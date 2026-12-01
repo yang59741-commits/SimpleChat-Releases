@@ -34,8 +34,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 48
-        versionName = "1.1.39-personal"
+        versionCode = 49
+        versionName = "1.1.40-personal"
         vectorDrawables { useSupportLibrary = true }
     }
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
