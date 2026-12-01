@@ -1,0 +1,126 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<style>
+html,body{margin:0;padding:0;background:transparent;overflow:hidden;width:100%;}
+#viewport{position:relative;width:100%;height:120px;overflow:hidden;touch-action:auto;}
+#viewport.fullscreen{touch-action:none;overscroll-behavior:none;}
+#c{position:absolute;left:0;top:0;transform-origin:0 0;}
+#c svg{display:block;max-width:none!important;overflow:visible;}
+#c .node rect{rx:8px;ry:8px;stroke-width:1.4px;}
+#c .edgePath path,#c .flowchart-link{stroke-width:1.4px;}
+</style>
+<script src="viewport.js"></script>
+</head>
+<body><div id="viewport"><div id="c"></div></div>
+<script>
+(function(){
+'use strict';
+var token=0,ready=false,full=false,touched=false,svg=null,gw=1,gh=1,state=null;
+var viewport=document.getElementById('viewport'),box=document.getElementById('c');
+var points=new Map(),gesture=null,lastTap=0,moved=false,tapStart=null;
+function report(message){try{if(window.Bridge)Bridge.onLog(String(message).slice(0,300));}catch(e){}}
+function fail(message){try{if(window.Bridge)Bridge.onError(String(message||'Render failed').slice(0,300));}catch(e){}}
+function height(){try{if(window.Bridge)Bridge.onHeight(Math.ceil(viewport.getBoundingClientRect().height));}catch(e){}}
+function draw(){if(!state)return;box.style.transform='translate('+state.x+'px,'+state.y+'px) scale('+state.scale+')';}
+function sizeViewport(previewHeight){
+ var pixels=(full?window.innerHeight:previewHeight)+'px';
+ // Explicit ancestor heights avoid zero-height vh resolution in Android WebView.
+ document.documentElement.style.height=pixels;document.body.style.height=pixels;viewport.style.height=pixels;
+}
+function fit(){
+ sizeViewport(full?window.innerHeight:120);
+ if(!svg)return;
+ touched=false;
+ state=DiagramViewport.fit(viewport.clientWidth,window.innerHeight,gw,gh,full);
+ sizeViewport(state.height);draw();height();
+}
+function reset(){if(!svg||!full)return;touched=true;state={scale:1,x:(viewport.clientWidth-gw)/2,y:0,height:window.innerHeight};draw();}
+function fitAll(){if(!full)return;sizeViewport(window.innerHeight);if(!svg)return;touched=true;state=DiagramViewport.fitAll(viewport.clientWidth,viewport.clientHeight,gw,gh);draw();height();}
+window.diagramFit=fitAll;
+window.diagramReset=reset;
+window.diagramZoom=function(factor){if(!full||!state||!isFinite(factor)||factor<=0)return;touched=true;state=DiagramViewport.zoom(state,factor,viewport.clientWidth/2,viewport.clientHeight/2);draw();};
+function theme(dark){
+ var text=dark?'#e7eaf3':'#26354d',line=dark?'#8c9ab4':'#7183a2',fill=dark?'#26344b':'#eef3ff',stroke=dark?'#7f9cdb':'#5174b9';
+ return {darkMode:dark,background:'transparent',fontFamily:'sans-serif',fontSize:'16px',textColor:text,primaryColor:fill,primaryTextColor:text,primaryBorderColor:stroke,
+ secondaryColor:dark?'#303047':'#f0edfa',secondaryTextColor:text,secondaryBorderColor:dark?'#a59ac7':'#8a79ae',tertiaryColor:dark?'#203b42':'#e8f4f5',tertiaryTextColor:text,tertiaryBorderColor:dark?'#71a6b0':'#568d98',
+ lineColor:line,nodeBorder:stroke,mainBkg:fill,clusterBkg:dark?'#202b3d':'#f6f8fc',clusterBorder:line,edgeLabelBackground:dark?'#202b3d':'#f6f8fc',titleColor:text,
+ actorBkg:fill,actorTextColor:text,actorBorder:stroke,actorLineColor:line,signalColor:line,signalTextColor:text,
+ noteBkgColor:dark?'#303047':'#f0edfa',noteTextColor:text,noteBorderColor:dark?'#a59ac7':'#8a79ae',activationBkgColor:dark?'#315861':'#d5e8ee',activationBorderColor:stroke,labelBoxBkgColor:fill,labelBoxBorderColor:stroke,labelTextColor:text,loopTextColor:text,
+ pie1:fill,pie2:dark?'#464566':'#dad4ed',pie3:dark?'#315861':'#bcdde2',pie4:dark?'#485773':'#b9c9e5',pie5:dark?'#645575':'#dccce7',pie6:dark?'#3b6265':'#c3e0db',pieStrokeColor:line,pieStrokeWidth:'1.4px',pieTitleTextColor:text,pieSectionTextColor:text,pieLegendTextColor:text,
+ xyChart:{backgroundColor:'transparent',titleColor:text,xAxisLabelColor:text,xAxisTitleColor:text,xAxisTickColor:line,xAxisLineColor:line,yAxisLabelColor:text,yAxisTitleColor:text,yAxisTickColor:line,yAxisLineColor:line,plotColorPalette:dark?'#7f9cdb,#a59ac7,#71a6b0':'#5174b9,#8a79ae,#568d98'}};
+}
+window.render=function(code,dark,id,fullscreen){
+ var request=++token;
+ full=!!fullscreen;touched=false;points.clear();gesture=null;svg=null;state=null;
+ viewport.classList.toggle('fullscreen',full);document.body.classList.toggle('fullscreen',full);
+ sizeViewport(120);box.style.transform='';box.replaceChildren();
+ import('./mermaid.esm.min.mjs').then(function(module){
+  if(request!==token)return;
+  try{
+   var mermaid=module.default;
+   mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'base',themeVariables:theme(!!dark),fontFamily:'sans-serif',fontSize:16,
+    flowchart:{curve:'basis',nodeSpacing:32,rankSpacing:44,padding:16,useMaxWidth:false,htmlLabels:false},
+    sequence:{useMaxWidth:false},gantt:{useMaxWidth:false}});
+   var pending=mermaid.render('diagram_'+request+'_'+String(id).replace(/[^a-zA-Z0-9_]/g,''),code);
+   Promise.resolve(pending).then(function(result){
+    if(request!==token)return;
+    if(!result||!result.svg)throw new Error('Mermaid returned an empty diagram');
+    box.innerHTML=result.svg;
+    svg=box.querySelector('svg');if(!svg)throw new Error('Missing SVG');
+    // strict rendering does not need Mermaid click bindings; links are inert in this viewer.
+    box.querySelectorAll('a').forEach(function(link){link.removeAttribute('href');link.removeAttribute('xlink:href');});
+    var view=svg.viewBox.baseVal;
+    gw=view&&view.width>0?view.width:parseFloat(svg.getAttribute('width'));
+    gh=view&&view.height>0?view.height:parseFloat(svg.getAttribute('height'));
+    if(!(gw>0&&gh>0))throw new Error('Invalid diagram dimensions');
+    svg.setAttribute('width',gw);svg.setAttribute('height',gh);svg.setAttribute('preserveAspectRatio','xMidYMin meet');
+    svg.style.width=gw+'px';svg.style.height=gh+'px';svg.style.maxWidth='none';
+    fit();requestAnimationFrame(function(){if(request===token)height();});
+   }).catch(function(error){if(request===token)fail(error&&error.message||error);});
+  }catch(error){if(request===token)fail(error&&error.message||error);}
+ }).catch(function(error){if(request===token)fail(error&&error.message||error);});
+};
+function beginGesture(){
+ var values=Array.from(points.values());
+ if(!state||!values.length){gesture=null;return;}
+ if(values.length===1)gesture={x:values[0].x,y:values[0].y,state:Object.assign({},state)};
+ else {var a=values[0],b=values[1];gesture={x:(a.x+b.x)/2,y:(a.y+b.y)/2,distance:Math.hypot(a.x-b.x,a.y-b.y),state:Object.assign({},state)};}
+}
+window.addEventListener('pointerdown',function(event){
+ if(!full||!state)return;event.preventDefault();
+ if(points.size===0){tapStart={x:event.clientX,y:event.clientY,time:Date.now()};moved=false;}
+ else moved=true;
+ points.set(event.pointerId,{x:event.clientX,y:event.clientY});beginGesture();
+},{passive:false});
+window.addEventListener('pointermove',function(event){
+ if(!full||!points.has(event.pointerId)||!gesture)return;event.preventDefault();
+ points.set(event.pointerId,{x:event.clientX,y:event.clientY});
+ var values=Array.from(points.values());
+ if(tapStart&&Math.hypot(event.clientX-tapStart.x,event.clientY-tapStart.y)>6)moved=true;
+ touched=true;
+ if(values.length===1){state=Object.assign({},gesture.state,{x:gesture.state.x+values[0].x-gesture.x,y:gesture.state.y+values[0].y-gesture.y});}
+ else {var a=values[0],b=values[1],x=(a.x+b.x)/2,y=(a.y+b.y)/2,distance=Math.hypot(a.x-b.x,a.y-b.y);
+  state=DiagramViewport.zoom(gesture.state,gesture.distance>0?distance/gesture.distance:1,gesture.x,gesture.y);state.x+=x-gesture.x;state.y+=y-gesture.y;}
+ draw();
+},{passive:false});
+function endPointer(event){
+ if(!full||!points.has(event.pointerId))return;event.preventDefault();points.delete(event.pointerId);
+ if(!points.size&&event.type!=='pointercancel'&&!moved&&tapStart&&Date.now()-tapStart.time<300){
+  var now=Date.now();if(now-lastTap<320){if(Math.abs(state.scale-1)<0.02)fitAll();else reset();lastTap=0;}else lastTap=now;
+ }
+ beginGesture();
+}
+window.addEventListener('pointerup',endPointer,{passive:false});window.addEventListener('pointercancel',endPointer,{passive:false});
+window.addEventListener('touchmove',function(event){if(full&&event.cancelable)event.preventDefault();},{passive:false});
+window.addEventListener('click',function(event){if(event.target.closest&&event.target.closest('a'))event.preventDefault();});
+window.addEventListener('resize',function(){points.clear();gesture=null;if(full&&touched)fitAll();else fit();});
+window.addEventListener('error',function(event){report(event.message);});
+window.addEventListener('unhandledrejection',function(event){report(event.reason&&event.reason.message||event.reason);});
+function onReady(){if(ready)return;ready=true;try{if(window.Bridge)Bridge.onReady();}catch(e){}}
+if(document.readyState==='complete')onReady();else window.addEventListener('load',onReady);setTimeout(onReady,0);
+})();
+</script></body></html>

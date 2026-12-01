@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimpleChat · 角色酒馆界面 demo（三版）</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="variants.css">
+</head>
+<body>
+<header class="page-hd">
+  <h1>SimpleChat · 角色酒馆 <small>界面 demo</small></h1>
+  <p>Muse 式的角色广场与沉浸聊天 + SillyTavern 式的角色卡、世界书、人设、预设、开场白切换、分支。三版共用同一套功能与数据，只换视觉与发现页布局；每台手机都可以独立点击操作。</p>
+  <div class="vbar">
+    <button class="on" data-show="all">三版并排</button>
+    <button data-show="simple">V1 简约延续</button>
+    <button data-show="muse">V2 沉浸夜幕</button>
+    <button data-show="crayon">V3 蜡笔手账</button>
+  </div>
+</header>
+
+<main class="stage">
+  <section class="col" data-v="simple">
+    <h2>V1 · 简约延续</h2>
+    <p>沿用现有 App 的白底、品牌蓝 #4D6BFE、圆角输入卡与胶囊按钮。角色回复不加气泡，用户气泡为浅蓝——老用户零学习成本。</p>
+    <div class="phone v-simple"><div class="app" id="p-simple"></div></div>
+  </section>
+  <section class="col" data-v="muse">
+    <h2>V2 · 沉浸夜幕</h2>
+    <p>Muse 式深色海报流：发现页大图主推 + 双列立绘；聊天页以角色立绘做背景，毛玻璃气泡，底栏悬浮。</p>
+    <div class="phone v-muse"><div class="app" id="p-muse"></div></div>
+  </section>
+  <section class="col" data-v="crayon">
+    <h2>V3 · 蜡笔手账</h2>
+    <p>贴合头像的蜡笔画风：米色纸张纹理、手绘描边、团扇蓝 + 暖橙点缀，卡片像贴纸一样微微倾斜，标题用楷体。</p>
+    <div class="phone v-crayon"><div class="app" id="p-crayon"></div></div>
+  </section>
+</main>
+
+<footer class="tips">
+  <b>可以试试：</b>发现页点「开始聊天」→ 在聊天里发「一起看烟花吧」或「你的伤疤怎么来的」（会触发世界书）→ 最后一条回复下方 ‹ › 切换/生成新回复 → 点任意气泡出现 编辑/分支/删除 →
+  右上 <i>⚙</i> 打开对话面板（作者注释、世界书、预设、记忆、分支）→ 输入框 ＋ 里有场景插图、语音通话。「我的」里有人设、世界书、预设、API 连接。
+</footer>
+
+<!-- 蜡笔描边滤镜：给小动物头像与 V3 的手绘边框用 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="crayon" x="-6%" y="-6%" width="112%" height="112%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+</svg>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+<script>
+  const apps = {
+    simple: new PhoneApp(document.getElementById('p-simple'), 'simple'),
+    muse: new PhoneApp(document.getElementById('p-muse'), 'muse'),
+    crayon: new PhoneApp(document.getElementById('p-crayon'), 'crayon'),
+  };
+  document.querySelectorAll('.vbar button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.vbar button').forEach(x => x.classList.toggle('on', x === b));
+    const v = b.dataset.show;
+    document.querySelectorAll('.col').forEach(c => c.hidden = v !== 'all' && c.dataset.v !== v);
+    document.body.classList.toggle('solo', v !== 'all');
+  });
+</script>
+</body>
+</html>

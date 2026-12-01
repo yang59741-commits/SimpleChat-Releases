@@ -1,0 +1,169 @@
+package com.simplechat.app.checkin
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.simplechat.app.R
+import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.JournalDialog
+import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.crayonBorder
+import com.simplechat.app.ui.common.dashedBorder
+import com.simplechat.app.ui.common.hardShadow
+import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.theme.LocalChatColors
+
+/**
+ * 聊天输入栏上方的「该打卡了」提示条：过了提醒时间还没打卡就一直挂着，右侧直接拍照打卡。
+ *
+ * 不给关闭按钮 —— 它要做的就是挂在眼前，打完卡自己消失。
+ */
+@Composable
+fun CheckInBanner(status: CheckInStatus, saving: Boolean, onCheckIn: () -> Unit) {
+    val colors = LocalChatColors.current
+    val shape = SketchShapes.CardNeat
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .hardShadow(shape, offsetX = 2.dp, offsetY = 2.dp)
+            .crayonBorder(shape, colors.warningText, width = 1.3.dp, seed = 72)
+            .clip(shape)
+            .paper(colors.fieldBackground)
+            .padding(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(AppIcons.CircleCheck, null, tint = colors.warningText, modifier = Modifier.size(19.dp))
+        Text(
+            text = bannerText(status),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.warningText,
+            modifier = Modifier.weight(1f),
+        )
+        if (saving) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = colors.warningText, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            }
+        } else {
+            CheckInAction(
+                text = stringResource(R.string.med_check_in),
+                onClick = onCheckIn,
+                icon = AppIcons.Camera,
+            )
+        }
+    }
+}
+
+@Composable
+private fun bannerText(status: CheckInStatus): String {
+    val time = status.reminderTime.format(TimeFormat)
+    return if (status.streak > 0) {
+        stringResource(R.string.med_chat_banner_streak, time, status.streak)
+    } else {
+        stringResource(R.string.med_chat_banner, time)
+    }
+}
+
+/**
+ * 发消息前的拦截弹窗（[CheckInGate.STRICT]）。
+ *
+ * - 「拍照打卡」：拉起相机，打卡成功后刚才那条消息自动发出；
+ * - 「这次先回答」：直接发，之后一段时间不再弹（模型仍会先提醒一句）；
+ * - 点外面：什么都不发，消息留在输入框里。
+ */
+@Composable
+fun CheckInGateDialog(
+    status: CheckInStatus,
+    onCheckIn: () -> Unit,
+    onBypass: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    val scheme = MaterialTheme.colorScheme
+    JournalDialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier.size(50.dp)
+                    .crayonBorder(SketchShapes.Small, colors.crayonLine, width = 1.4.dp, seed = 55)
+                    .clip(SketchShapes.Small)
+                    .paper(colors.capsuleSelected),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(AppIcons.CircleCheck, null, tint = scheme.onSurface, modifier = Modifier.size(25.dp))
+            }
+            Text(
+                text = stringResource(R.string.med_gate_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = gateMessage(status),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.actionText,
+                textAlign = TextAlign.Center,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .dashedBorder(SketchShapes.CardNeat, colors.actionText, width = 1.dp)
+                    .clip(SketchShapes.CardNeat)
+                    .paper(colors.fieldBackground)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(AppIcons.Info, null, tint = colors.actionText, modifier = Modifier.size(18.dp))
+                Text(
+                    stringResource(R.string.v3_med_photo_local),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.actionText,
+                )
+            }
+            CheckInAction(
+                text = stringResource(R.string.med_gate_check_in),
+                onClick = onCheckIn,
+                modifier = Modifier.fillMaxWidth(),
+                icon = AppIcons.Camera,
+            )
+            CapsuleButton(
+                text = stringResource(R.string.med_gate_bypass),
+                onClick = onBypass,
+                modifier = Modifier.sizeIn(minHeight = 48.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun gateMessage(status: CheckInStatus): String {
+    val time = status.reminderTime.format(TimeFormat)
+    val next = CheckInSchedule.nextMilestone(status.streak)
+    return when {
+        status.streak > 0 && next != null && next - status.streak == 1 ->
+            stringResource(R.string.med_gate_message_milestone, time, status.streak, next)
+        status.streak > 0 -> stringResource(R.string.med_gate_message_streak, time, status.streak)
+        else -> stringResource(R.string.med_gate_message, time)
+    }
+}

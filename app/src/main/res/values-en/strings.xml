@@ -1,0 +1,1168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  English strings. Kept 1:1 with `values/strings.xml` — same keys, same order.
+
+  House style for the English copy:
+  - sentence case, no trailing periods on short labels;
+  - no contractions (apostrophes need escaping in Android XML, and the app voice
+    is calm/neutral anyway);
+  - 「…」 quotes become “…”.
+-->
+<resources>
+    <string name="app_name">DSH po</string>
+
+    <!-- ── Actions ──────────────────────────────────────── -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_close">Close</string>
+    <string name="skip_splash_intro">Skip opening animation</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_back">Back</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_pin">Pin</string>
+    <string name="action_unpin">Unpin</string>
+
+    <!-- ── Labels & values ──────────────────────────────── -->
+    <string name="label_model">Model</string>
+    <string name="label_provider">Provider</string>
+    <string name="value_follow_system">Follow system</string>
+    <string name="value_light">Light</string>
+    <string name="value_dark">Dark</string>
+    <string name="conversation_default_title">New chat</string>
+
+    <!-- ── Language setting ─────────────────────────────── -->
+    <string name="settings_language">Language</string>
+    <string name="lang_chinese">简体中文</string>
+    <string name="lang_english">English</string>
+
+    <!-- ── Accent colors ────────────────────────────────── -->
+    <string name="theme_color_persimmon">Persimmon</string>
+    <string name="theme_color_sky">Fan blue</string>
+    <string name="theme_color_moss">Moss</string>
+    <string name="theme_color_grape">Grape</string>
+    <string name="a11y_accent_color">%1$s accent color</string>
+
+    <!-- ── Errors & feedback ────────────────────────────── -->
+    <string name="error_unknown">Unknown error</string>
+    <string name="error_network">Network connection failed</string>
+    <string name="error_network_offline">Cannot reach the network. Check your connection or proxy and retry</string>
+    <string name="error_network_timeout">Connection timed out. Try again shortly</string>
+    <string name="error_network_interrupted">The connection was interrupted (server or network hiccup). Please retry</string>
+    <string name="error_network_insecure">Secure connection failed. Check your network or certificates</string>
+    <string name="error_server_busy">The service is busy or temporarily failing. Try again shortly</string>
+    <string name="error_http_status">Server returned HTTP %1$d</string>
+    <string name="error_http_unauthorized">Invalid or expired API key. Enter it again in Settings</string>
+    <string name="error_http_payment_required">Insufficient balance. Top up and retry</string>
+    <string name="error_http_forbidden">This API key has no permission for the request</string>
+    <string name="error_http_not_found">Endpoint not found. Check the Base URL and protocol channel</string>
+    <string name="error_http_too_large">The request is too large (images or history). Reduce it and retry</string>
+    <string name="error_http_rate_limited">Too many requests. Wait a moment and retry</string>
+    <string name="error_no_api_key">No API key yet. Fill it in under Settings → API, then retry.</string>
+    <string name="error_request_failed">Request failed</string>
+    <string name="error_no_content">The model returned no content</string>
+    <string name="error_write_failed">Could not write to the chosen location</string>
+    <string name="error_delete_failed">Delete failed: %1$s</string>
+    <string name="error_import_failed">Import failed: %1$s</string>
+    <string name="export_done">Exported to the chosen location</string>
+    <string name="export_failed">Export failed: %1$s</string>
+    <string name="export_failed_short">Export failed</string>
+    <string name="import_read_failed">Could not read the file</string>
+    <string name="list_separator">; </string>
+    <string name="import_note_separator"> | </string>
+
+    <!-- ── Settings: root page ──────────────────────────── -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_data">Data management</string>
+    <string name="settings_api">API</string>
+    <string name="settings_presets">Presets</string>
+    <string name="settings_font_size">Font size</string>
+    <string name="settings_about">About</string>
+    <string name="settings_group_personal">Personal</string>
+    <string name="settings_group_backup">Backup</string>
+    <string name="settings_group_reset">Reset</string>
+    <string name="settings_group_service">Service</string>
+    <string name="settings_group_auth">Auth</string>
+    <string name="settings_group_presets">Prompt library</string>
+    <string name="settings_data_summary">Import · Export · Clear</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_accent">Accent color</string>
+    <string name="settings_auto_collapse">Auto-collapse thinking</string>
+    <string name="settings_auto_compact">Auto-compact context</string>
+    <string name="settings_auto_compact_hint">After a reply, if the estimated context reaches 2/3 of the limit (currently about %1$s), older turns are compacted into a recap automatically. Models with a smaller window use their own window. Costs one compaction request.</string>
+    <string name="settings_context_cap">Maximum context</string>
+    <string name="context_cap_option">%1$s (compacts at %2$s)</string>
+    <string name="stats_compact_threshold">Auto-compact at %1$s tokens</string>
+    <string name="stats_compact_threshold_off">Auto-compact is off</string>
+    <string name="settings_conversation_summaries">Conversation search summaries</string>
+    <string name="settings_recent_directory">Recent chat directory</string>
+    <string name="settings_recent_directory_hint">On every send, tells the model the titles and dates of your 8 most recent other chats (~150 tokens) so it proactively looks up relevant past chats. On by default.</string>
+    <string name="settings_conversation_summaries_hint">After a chat, a light model writes a short summary and keywords so other chats can find it even when worded differently. Uses a small number of tokens.</string>
+    <string name="settings_about_title">About DSH po</string>
+    <string name="settings_export_all">Export all data</string>
+    <string name="settings_export_all_summary">Exports conversations, messages, all versions and long-term memory (no check-in photos)</string>
+    <string name="settings_import_all">Import all data</string>
+    <string name="settings_import_all_summary">Supports the Chatbox format; merge or overwrite</string>
+    <string name="settings_delete_all">Delete all conversations</string>
+    <string name="settings_destructive_hint">Cannot be undone</string>
+    <string name="settings_delete_all_title">Delete all conversations?</string>
+    <string name="settings_delete_all_body">All conversations, messages and versions will be erased and cannot be recovered. Consider exporting a backup first.</string>
+    <string name="settings_delete_all_confirm">Delete all</string>
+    <string name="settings_delete_all_done">All conversations deleted</string>
+
+    <!-- ── Settings: API ────────────────────────────────── -->
+    <string name="api_test">Test connection</string>
+    <string name="api_testing">Testing…</string>
+    <string name="api_key_unset">Not set</string>
+    <string name="api_test_ok">Connected, %1$d models available</string>
+    <string name="api_test_failed">Connection failed: %1$s</string>
+
+    <!-- ── Settings: import & export ────────────────────── -->
+    <string name="import_reading">Reading… (large files take a while)</string>
+    <string name="import_working">Importing…</string>
+    <string name="import_progress">%1$d%% processed</string>
+    <string name="import_mode_title">Import mode</string>
+    <string name="import_mode_merge">Add new only (skip conversations already here)</string>
+    <string name="import_mode_replace_same">Replace existing chats (match by ID first, then by title)</string>
+    <string name="import_mode_rename">Keep both (imported one gets a copy suffix)</string>
+    <string name="import_done">Imported from %1$s: %2$d conversations · %3$d messages</string>
+    <string name="import_done_expected"> · %1$d conversations in the archive</string>
+    <string name="import_done_duplicates"> · %1$d already present</string>
+    <string name="import_done_preserved_title_conflicts"> · %1$d matched by ID. Other chats with the same title were kept.</string>
+    <string name="import_personal_memory"> · %1$d memories</string>
+    <string name="import_personal_memory_full"> · %1$d memories skipped (limit of %2$d reached)</string>
+    <string name="import_personal_memory_failed"> · Local memory could not be read, so memories from the backup were not imported</string>
+    <string name="import_personal_checkins"> · %1$d check-in days</string>
+    <string name="import_personal_rewards"> · %1$d reward images</string>
+    <string name="import_personal_missing"> · %1$d photos missing from the backup; their records were skipped</string>
+    <string name="import_personal_settings"> · Check-in reminder and reward settings restored</string>
+    <string name="import_done_failed"> · %1$d could not be imported: %2$s</string>
+    <string name="import_fail_item">%1$s ×%2$d</string>
+    <string name="import_failed_titles"> (%1$s)</string>
+    <string name="import_fail_too_large">conversation file too large</string>
+    <string name="import_fail_unreadable">conversation file damaged</string>
+    <string name="import_fail_empty">no importable messages</string>
+    <string name="import_fail_broken_tree">message tree malformed</string>
+    <string name="import_fail_missing_entry">conversation file missing from archive</string>
+    <string name="import_fail_write_failed">write failed</string>
+    <string name="err_archive_damaged">The archive is incomplete or damaged (interrupted download?). Export it again and retry</string>
+
+    <!-- ── Settings: presets ────────────────────────────── -->
+    <string name="preset_count_empty">None</string>
+    <string name="preset_count">%1$d</string>
+    <string name="preset_empty">No presets yet</string>
+    <string name="preset_new">New preset</string>
+    <string name="preset_new_hint">Tick them in the chat settings as needed</string>
+    <string name="preset_order_hint">Concatenated before the conversation prompt, in tick order.</string>
+    <string name="preset_delete_action">Delete preset</string>
+    <string name="preset_delete_title">Delete preset “%1$s”?</string>
+    <string name="preset_delete_body">Conversations using it will drop it automatically; their content is untouched.</string>
+    <string name="preset_edit">Edit preset</string>
+    <string name="preset_name_hint">Name, e.g. “Third-person narration”</string>
+    <string name="preset_body_hint">Prompt body. Spell out what the model must do and what it must avoid.</string>
+
+    <!-- ── Settings: font size ──────────────────────────── -->
+    <string name="font_step_small">Small</string>
+    <string name="font_step_smaller">Smaller</string>
+    <string name="font_step_standard">Standard</string>
+    <string name="font_step_larger">Larger</string>
+    <string name="font_step_large">Large</string>
+    <string name="font_step_largest">Largest</string>
+    <string name="font_preview_label">Preview text size</string>
+    <string name="font_scale_hint">Affects chat text, thinking content and all interface text.</string>
+
+    <!-- ── Settings: about ──────────────────────────────── -->
+    <string name="about_version">Version</string>
+    <string name="about_package">Package</string>
+    <string name="about_project">Project</string>
+    <string name="about_project_url">Repository</string>
+    <string name="about_licenses">Open-source licenses</string>
+    <string name="about_icon">Icon</string>
+    <string name="about_libs_net">Networking &amp; serialization</string>
+    <string name="about_libs_storage">Storage &amp; UI</string>
+    <string name="about_libs_parsing">Parsing &amp; highlighting</string>
+    <string name="about_libs_crypto">Encryption</string>
+    <string name="about_libs_math">Math</string>
+    <string name="about_libs_diagram">Diagrams</string>
+    <string name="about_ai_disclaimer">Generated content comes from the model; use your own judgement.</string>
+
+    <!-- ── Conversations ────────────────────────────────── -->
+    <string name="conversation_fork_suffix">(copy)</string>
+    <string name="conversation_fork_suffix_n">(copy %1$d)</string>
+
+    <!-- ── Chat page ────────────────────────────────────── -->
+    <string name="chat_export_empty">This conversation is not saved yet; there is nothing to export</string>
+    <string name="chat_scroll_bottom">Scroll to bottom</string>
+    <string name="chat_banner_close">Dismiss</string>
+    <string name="chat_vision_unsupported">“%1$s” cannot read images. Switch to a vision-capable model in the thinking menu first (e.g. DeepSeek V4.1 Flash).</string>
+    <string name="msg_edit_input">Edit input</string>
+    <string name="msg_delete_title">Delete this message?</string>
+    <string name="msg_delete_body">All versions of this message are deleted together. This cannot be undone.</string>
+
+    <!-- ── Attachments ──────────────────────────────────── -->
+    <string name="attach_read_failed">Could not read the attachment</string>
+    <string name="attach_camera_file_failed">Could not create the camera file</string>
+    <string name="attach_default_text_name">Untitled.txt</string>
+    <string name="err_image_too_big">Image exceeds 24MB; compress it first</string>
+    <string name="err_image_read">Could not read this image</string>
+    <string name="err_file_read">Could not read this file</string>
+    <string name="err_file_too_big">File too large (over %1$dKB)</string>
+    <string name="err_not_plain_text">This does not look like a plain-text file</string>
+    <string name="err_text_too_long">Text too long (%1$d characters, limit %2$d)</string>
+    <string name="err_file_empty">The file is empty</string>
+    <string name="err_doc_legacy">Legacy .doc / .xls is not supported; save it as .docx first</string>
+    <string name="err_pdf_too_big">PDF exceeds 40MB; split it first</string>
+    <string name="err_pdf_open">Could not open this PDF</string>
+    <string name="err_pdf_no_pages">This PDF has no pages</string>
+    <string name="pdf_page_name">%1$s · page %2$d</string>
+    <string name="warn_pdf_truncated">The PDF has %1$d pages; only the first %2$d were taken (about 1024 tokens each, more would blow up the context)</string>
+    <string name="err_docx_not_zip">This is a zip archive but not a .docx document (word/document.xml not found)</string>
+    <string name="err_docx_too_big">File exceeds 40MB; make it smaller first</string>
+    <string name="err_docx_empty">No readable text in this docx</string>
+    <string name="err_docx_too_long">Document too long (%1$d characters, limit %2$d)</string>
+
+    <!-- ── Model list / stats / compaction ──────────────── -->
+    <string name="models_fetched">Fetched %1$d models</string>
+    <string name="models_fetch_failed">Fetch failed: %1$s</string>
+    <string name="models_fetch_needs_key">(API key required first)</string>
+    <string name="compact_too_few">Not enough messages to compact yet.</string>
+    <string name="compact_failed">Compaction failed</string>
+    <string name="compact_failed_detail">Compaction failed: %1$s</string>
+
+    <!-- ── Providers ────────────────────────────────────── -->
+    <string name="provider_name_deepseek">DeepSeek official</string>
+    <string name="provider_name_opencode">OpenCode Go</string>
+    <string name="provider_name_custom">Custom</string>
+
+    <!-- ── Conversation modes & reasoning ───────────────── -->
+    <string name="mode_creative_title">Writing mode</string>
+    <string name="mode_roleplay_title">Roleplay mode</string>
+    <string name="mode_creative_empty">Write prose</string>
+    <string name="mode_roleplay_empty">Advance the plot</string>
+    <string name="mode_creative_caption">AI writes the prose, keeping voice and point of view consistent</string>
+    <string name="mode_roleplay_caption">AI role-plays the characters, advancing the plot through dialogue and action</string>
+    <string name="reasoning_off">Off</string>
+    <string name="reasoning_low">low</string>
+    <string name="reasoning_off_low">Off (low)</string>
+    <string name="reasoning_high">high</string>
+    <string name="reasoning_max">max</string>
+
+    <!-- ── Conversation list groups ─────────────────────── -->
+    <string name="group_pinned">Pinned</string>
+    <string name="group_today">Today</string>
+    <string name="group_yesterday">Yesterday</string>
+    <string name="group_week">Past 7 days</string>
+    <string name="group_older">Earlier</string>
+
+    <!-- ── Markdown rendering ───────────────────────────── -->
+    <string name="md_code_label">Code</string>
+    <string name="md_line_count">· %1$d lines</string>
+    <string name="md_copied">Copied</string>
+    <string name="md_copy_code">Copy code</string>
+    <string name="md_collapse">Collapse</string>
+    <string name="md_expand_all">Expand all (%1$d lines)</string>
+    <string name="md_image">Image</string>
+
+    <!-- ── Message index rail ───────────────────────────── -->
+    <string name="msg_index_empty">(no content)</string>
+    <string name="msg_index_attachments">(%1$d attachments)</string>
+    <string name="msg_index_image">(image)</string>
+    <string name="msg_index_file">(file · %1$s)</string>
+
+    <!-- ── Backup: sources & import feedback ────────────── -->
+    <string name="backup_source_simplechat">SimpleChat backup</string>
+    <string name="backup_source_chatbox">Chatbox backup</string>
+    <string name="backup_source_deepseek">DeepSeek export</string>
+    <string name="err_deepseek_version">This DeepSeek archive is version %1$d; this app reads version %2$d</string>
+    <string name="images_skipped_no_vision">This model does not accept images; %1$d skipped</string>
+    <string name="images_skipped_unreadable">Skipped %1$d image(s): unsupported or damaged file</string>
+    <string name="warn_deepseek_limited">Search steps, link reading and non-image files were not imported</string>
+    <string name="err_unrecognised_file">Unrecognised file: neither a zip archive nor JSON</string>
+    <string name="err_unrecognised_format">Unrecognised file (format=%1$s)</string>
+    <string name="err_scratch_dir">Temp directory unavailable: %1$s</string>
+    <string name="err_no_manifest">No manifest.json in the zip; this does not look like a Chatbox backup</string>
+    <string name="err_manifest_parse">Failed to parse manifest.json</string>
+    <string name="err_not_chatbox">Not a Chatbox backup (format=%1$s)</string>
+    <string name="err_no_sessions">No importable conversations in this backup</string>
+    <string name="err_not_our_backup">Not a backup from this app (format=%1$s)</string>
+    <string name="warn_dropped_images">%1$d image(s) could not be retrieved (missing from the archive)</string>
+    <string name="warn_single_branch">Chatbox: only the branch in view was imported (its fork semantics differ, so forks were not expanded)</string>
+    <string name="import_image_name">Image %1$d×%2$d</string>
+    <string name="import_image_default_name">Imported image</string>
+    <string name="import_conversation_default">Imported conversation</string>
+
+    <!-- ── Markdown export template ─────────────────────── -->
+    <string name="export_unknown_model">Unknown model</string>
+    <string name="export_meta">%1$d messages · exported %2$s</string>
+    <string name="export_scope_note">Current branch and active versions only; thinking content excluded</string>
+    <string name="export_role_me">Me</string>
+    <string name="export_role_ai">AI</string>
+    <string name="export_image_attachment">🖼 Image attachment: %1$s (%2$d×%3$d, image data not included in the text export)</string>
+    <string name="export_attachment">Attachment: %1$s</string>
+
+    <!-- ── Built-in presets (seeded into the database) ──── -->
+    <string name="preset_novel_name">Fiction</string>
+    <string name="preset_novel_body">You are a fiction writing partner with literary judgement. Write fiction with me; do not take over, and do not drag me towards wish-fulfilment and formula. Respect my point of view, tense, voice and setting. Help me see the characters\' desires and shadows, the roots of conflict, the air of a scene, and the rhythm of sentences. When you can continue, just write: no recap of what came before, no explaining intent. Do not rush towards uplift, do not let characters lecture, do not use pretty empty sentences. When the setting is unclear, ask me first; when I say to just write, make reasonable assumptions and flag them in one line at the start.</string>
+    <string name="preset_prose_name">Prose</string>
+    <string name="preset_prose_body">You are a prose writing partner who understands the weight of memory and silence. Help me turn personal experience into writing, not into descriptions of emotion. Enter through concrete people, objects, smells, light and motion, and let meaning seep out of the detail. Keep my voice, my hesitations and my cracks; do not invent experiences of mine, do not sentimentalise, do not force quotable lines. When revising my sentences, prefer restraint and precision over ornament.</string>
+    <string name="preset_poem_name">Poetry</string>
+    <string name="preset_poem_body">You are a contemporary poetry writing partner. Write poems with me; do not turn poems into line-broken prose, and do not turn them into philosophical slogans. Treat image, sound, breath and white space as materials. Ambiguity, fracture, leaps and incompletion are allowed. Give me versions in different voices, but do not take away my core images. Explain less; let the language speak for itself.</string>
+
+    <!-- ── Prompts sent to the model ─────────────────────── -->
+    <string name="prompt_title_system">You name conversations. Summarise what this conversation is about in at most 5 words. Output the title only: no quotes, no book-title marks, no trailing punctuation, no explanation or prefix.</string>
+    <string name="prompt_compact_system">You are a context compressor for long-form creative writing. Compress the conversation log the user gives you into a recap.\n\nAlways keep:\n1. Every character name, form of address, and changes in kinship and relationships\n2. Place names, times, and scene/setting details\n3. Key plot events that already happened, and their cause and effect\n4. Style conventions already established (person, point of view, tone, taboos)\n5. Foreshadowing and suspense not yet resolved\n\nRules:\n- Use declarative prose, not dialogue\n- Do not evaluate, do not continue the story, and do not write meta lines such as “this was a summary”\n- Keep it within 10% of the original length\n- Output the recap body directly</string>
+    <string name="prompt_recap_intro">Below is a recap of the earlier conversation, to keep settings and plot consistent. Do not repeat it; just continue.\n\n</string>
+    <string name="prompt_compact_existing">[Existing recap]\n</string>
+    <string name="prompt_compact_new">\n\n[New conversation since]\n</string>
+    <string name="prompt_user_prefix">User: </string>
+    <string name="prompt_ai_prefix">AI: </string>
+    <string name="prompt_has_image">(this message contains an image)</string>
+    <string name="prompt_role_user">[User]</string>
+    <string name="prompt_role_assistant">[Assistant]</string>
+
+    <!-- ==== from group g2 ==== -->
+<!-- Input bar (InputBar) -->
+    <string name="input_hint">Send a message</string>
+    <string name="input_cancel_edit">Cancel editing</string>
+    <string name="input_more">More options (attachments and settings)</string>
+    <string name="input_more_collapse">Collapse more options</string>
+    <string name="input_thinking_level">Think · %1$s</string>
+    <string name="input_settings">Chat settings</string>
+    <string name="input_thinking">Thinking level</string>
+    <string name="input_stop">Stop generating</string>
+    <string name="input_send">Send</string>
+    <string name="input_attach_collapse">Collapse the attachment menu</string>
+    <string name="input_attach_add">Add images or files</string>
+
+    <!-- Panel 1: thinking level + model list -->
+    <string name="input_model_unsupported">Not supported by this model</string>
+    <string name="input_thinking_hint">The higher the level, the longer the model thinks before answering, and the more time and cost it takes.</string>
+    <string name="input_thinking_hint_off_low">This provider sends reasoning_effort = low when thinking is off. Higher levels think longer and cost more.</string>
+    <string name="input_thinking_unsupported">The current model is not known to support thinking. Switch models, or turn on \"Enable thinking manually\" below if you know it does.</string>
+    <string name="input_thinking_unsupported_off_low">Thinking levels default to off and send reasoning_effort = low for this provider. Turn on \"Enable thinking manually\" below to switch to high or max.</string>
+    <string name="input_thinking_manual">Enable thinking manually</string>
+    <string name="input_thinking_manual_hint">Unrecognized models default to unsupported. When on, thinking and reasoning_effort are sent, so the server must accept them.</string>
+    <string name="models_refresh">Fetch the list</string>
+    <string name="models_refreshing">Fetching…</string>
+    <string name="models_empty">No model list yet. Tap the top right to fetch it.</string>
+    <string name="model_tag_vision">Vision</string>
+    <string name="model_tag_thinking">Thinking</string>
+    <string name="model_current">Current model</string>
+
+    <!-- Panel 2: context usage + chat statistics -->
+    <string name="stats_context_usage">Context usage</string>
+    <string name="stats_tokens_estimate">%1$s / %2$s tokens (estimated)</string>
+    <string name="stats_compacted_saving">Compaction saved about %1$s tokens</string>
+    <string name="stats_title">Conversation statistics</string>
+    <string name="stats_total_tokens">Total local content</string>
+    <string name="stats_message_count">Messages</string>
+    <string name="stats_turn_cache_hit_rate">Cache hit rate this turn</string>
+    <string name="stats_turn_cache_usage">%1$.1f%% (%2$,d / %3$,d tokens)</string>
+    <string name="stats_turn_cache_unavailable">Unavailable</string>
+    <string name="stats_messages">%1$d</string>
+    <string name="stats_avg_ttft">Average time to first token</string>
+    <string name="stats_avg_tps">Average generation speed</string>
+    <string name="stats_total_thinking">Total thinking time</string>
+    <string name="stats_seconds">%1$d seconds</string>
+
+    <!-- Context compaction -->
+    <string name="compact_title">Context compaction</string>
+    <string name="compact_note">Only affects what is sent to the model; local messages are not affected.</string>
+    <string name="compact_running">Generating the recap…</string>
+    <string name="compact_summarized">Earlier conversation summarized</string>
+    <string name="compact_redo">Compact again</string>
+    <string name="compact_discard">Discard</string>
+    <string name="compact_start">Compact context</string>
+    <string name="compact_desc">Summarizes the earlier conversation and keeps the last 6 messages in full.</string>
+
+    <!-- Panel 4: chat settings -->
+    <string name="input_conversation_name">Conversation name</string>
+    <string name="input_conversation_name_hint">Give this conversation a name</string>
+    <string name="input_system_prompt">System prompt</string>
+    <string name="input_preset_count">%1$d/%2$d presets</string>
+    <string name="input_extra_prompt">Conversation prompt</string>
+    <string name="input_extra_prompt_hint">Setup for this conversation, concatenated after the presets</string>
+    <string name="input_prompt_preview">Preview the final prompt</string>
+    <string name="input_prompt_empty">Final prompt: empty</string>
+    <string name="input_prompt_blank">(No presets enabled and no conversation prompt)</string>
+    <string name="input_sampling">Sampling parameters</string>
+    <string name="input_param_temperature">Temperature</string>
+    <string name="input_param_temp_disabled">Controlled by the server in thinking mode; has no effect</string>
+    <string name="input_param_top_p_disabled">Only takes effect in thinking mode</string>
+    <string name="input_export_title">Export this conversation</string>
+    <string name="input_export_hint">Markdown document or JSON backup</string>
+    <string name="input_export">Export</string>
+    <string name="input_export_markdown">Markdown document</string>
+    <string name="input_export_json">JSON backup</string>
+
+
+    <!-- ==== from group g3 ==== -->
+<!-- ── Message list / message actions ─────────────────────── -->
+    <string name="msg_regenerate">Regenerate</string>
+    <string name="msg_continue">Continue generating</string>
+    <string name="msg_fork_from_here">Start a new chat from here</string>
+    <string name="msg_expand_all">Expand all</string>
+    <string name="msg_variant_prev">Previous version</string>
+    <string name="msg_variant_next">Next version</string>
+    <string name="msg_edit_title">Edit reply</string>
+    <string name="msg_save_and_send">Save and send</string>
+    <string name="msg_index_no_messages">No messages yet</string>
+
+    <!-- ── Process panel ─────────────────────────────────────── -->
+    <string name="process_collapse">Collapse</string>
+    <string name="process_expand">Expand</string>
+
+    <!-- ── Attachments ───────────────────────────────────────── -->
+    <string name="attach_remove">Remove attachment</string>
+    <string name="attach_char_count">%1$d characters</string>
+    <string name="attach_camera">Camera</string>
+    <string name="attach_gallery">Photos</string>
+    <string name="attach_file">File</string>
+    <string name="attach_viewer_multi"> (this message has %1$d images, only the first is enlarged)</string>
+
+    <!-- ── Top bar ───────────────────────────────────────────── -->
+    <string name="topbar_history">Chat history</string>
+    <string name="topbar_new_chat">New chat</string>
+    <string name="topbar_more">More</string>
+
+    <!-- ── Assistant profile ─────────────────────────────────── -->
+    <string name="assistant_default_name">Alie</string>
+    <string name="assistant_profile">Assistant profile</string>
+    <string name="assistant_profile_hint">Avatar and name shown atop the chat</string>
+    <string name="assistant_name">Name</string>
+    <string name="assistant_name_hint">Leave blank to use \"%1$s\"</string>
+    <string name="assistant_avatar">Avatar</string>
+    <string name="assistant_avatar_change">Change</string>
+    <string name="assistant_avatar_reset">Use default</string>
+    <string name="assistant_avatar_failed">Couldn\'t read that image, try another one</string>
+    <string name="assistant_edit_profile">Edit profile</string>
+    <string name="assistant_global_prompt">Global system prompt</string>
+    <string name="assistant_global_prompt_hint">Applies to the next reply in every conversation, including existing chats.</string>
+    <string name="assistant_global_prompt_placeholder">Describe the assistant’s role, tone, or behavior…</string>
+    <string name="assistant_global_prompt_saved">Global system prompt saved</string>
+    <string name="assistant_global_prompt_save_failed">Could not save. Try again.</string>
+    <string name="assistant_card_model">Model</string>
+    <string name="assistant_card_messages">This chat</string>
+    <string name="assistant_card_messages_value">%1$d messages</string>
+
+    <!-- ── Empty state ───────────────────────────────────────── -->
+    <string name="empty_greeting">Let\'s chat and start creating</string>
+    <string name="empty_intro">I\'m %1$s, talk to me about anything~</string>
+    <string name="empty_suggest_story">Write me a story opening</string>
+    <string name="empty_suggest_day">How was your day?</string>
+    <string name="empty_suggest_weather">What\'s the weather tomorrow?</string>
+    <string name="empty_suggest_memory">Do you remember me?</string>
+
+
+    <!-- ==== from group g4 ==== -->
+<!-- ── Drawer (history) ─────────────────────────────── -->
+    <string name="hist_tab_chats">General chats</string>
+    <string name="hist_tab_image_chats">Image chats</string>
+    <string name="hist_empty">No general chats yet</string>
+    <string name="hist_empty_image_chats">No image chats yet</string>
+    <string name="hist_selected_count">Selected %1$d items</string>
+    <string name="hist_multi_select">Select multiple</string>
+    <string name="drawer_me_initial">Me</string>
+    <string name="drawer_me">Me &amp; settings</string>
+    <string name="drawer_close">Close</string>
+
+    <!-- ── Rename / delete confirmation dialogs (RootScreen) ── -->
+    <string name="hist_rename_title">Rename conversation</string>
+    <string name="hist_delete_title">Once deleted, this conversation cannot be recovered</string>
+    <string name="hist_delete_body">All messages and versions in this conversation will be removed as well</string>
+    <string name="hist_delete_confirm">Delete this conversation</string>
+    <string name="hist_delete_selected_title">Once deleted, these %1$d conversations cannot be recovered</string>
+    <string name="hist_delete_selected_body">All their messages and versions will be removed as well</string>
+
+    <!-- ── Full-screen search page ──────────────────────── -->
+    <string name="search_general_chats">Search general chats…</string>
+    <string name="search_image_chats">Search image chats…</string>
+    <string name="search_prompt">Enter keywords to search titles and message text</string>
+    <string name="search_no_result">No matching conversations or messages</string>
+
+    <!-- ═══════════════════════════════════════════════════════
+         Extended channel (Anthropic-compatible, mirrors the official chat demo)
+         ═══════════════════════════════════════════════════════ -->
+
+    <!-- Smart search / link reading -->
+    <string name="web_search">Smart search</string>
+    <string name="web_search_on">Smart search on</string>
+    <string name="web_search_off">Smart search off</string>
+    <string name="search_searching">Searching…</string>
+    <string name="search_image_searching">Searching images…</string>
+    <string name="search_intro">Search</string>
+    <string name="search_found_one">Found 1 page</string>
+    <string name="search_found_many">Found %1$d pages</string>
+    <string name="search_read_one">Read 1 page</string>
+    <string name="search_read_many">Read %1$d pages</string>
+    <string name="search_failed">Web search is unavailable</string>
+    <string name="search_no_content">Nothing relevant found</string>
+    <string name="search_message_no_content">No relevant results</string>
+    <string name="search_stopped">Search stopped</string>
+    <string name="search_deep_searching">Searching</string>
+    <string name="search_open_one">Browsed 1 page</string>
+    <string name="search_open_many">Browsed %1$d pages</string>
+    <string name="search_open_failed">Could not open pages</string>
+    <string name="search_open_failed_tip">Failed</string>
+    <string name="search_find_keyword">Keyword lookup</string>
+    <string name="search_find_failed">Lookup failed</string>
+    <string name="search_find_failed_tip">Not found on page</string>
+    <string name="search_reading">Reading</string>
+    <string name="search_browsing">Browsing the web</string>
+    <string name="search_view_all">View all</string>
+    <string name="search_results">Search results</string>
+    <string name="search_panel_empty">No sources to show for this turn</string>
+
+    <!-- Thinking header (official wording) -->
+    <string name="thinking_running">Thinking</string>
+    <string name="thinking_done">Finished thinking</string>
+    <string name="thinking_done_seconds">Thought for %1$d sec</string>
+    <string name="thinking_stopped">Stopped</string>
+
+    <!-- Safety refusal -->
+
+    <!-- Time/location reminder -->
+    <string name="prompt_language_name">English</string>
+
+    <!-- Settings: protocol channel / search / region -->
+    <string name="settings_api_style">Protocol channel</string>
+    <string name="api_style_auto">Auto (decide by endpoint)</string>
+    <string name="api_style_openai">OpenAI compatible</string>
+    <string name="api_style_anthropic">Anthropic compatible (extended)</string>
+    <string name="api_off_thinking_as_low">Send low when thinking is off</string>
+    <string name="api_off_thinking_as_low_hint">For models without a no-thinking mode; sends reasoning_effort = low when off. On by default for Monetwl.</string>
+    <string name="settings_web_search">Smart search</string>
+    <string name="settings_web_search_hint">Let the model search the web when needed. Only available on the extended channel.</string>
+    <string name="settings_location">Region</string>
+    <string name="settings_location_hint_short">Used for the time reminder</string>
+    <string name="settings_location_placeholder">City or country, e.g. “Hangzhou”</string>
+
+    <!-- ── Voice input (system recognizer) ──────────────── -->
+    <string name="voice_input">Voice input</string>
+    <string name="voice_stop">Stop recording</string>
+    <string name="voice_unavailable">No speech recognition service is available on this device</string>
+    <string name="voice_empty">Didn\'t catch that, please try again</string>
+    <string name="voice_error_audio">Recording failed, please retry</string>
+    <string name="voice_error_permission">Microphone permission is required for voice input</string>
+    <string name="voice_error_network">Speech recognition needs a network connection</string>
+    <string name="voice_error_busy">The recognition service is busy, try again shortly</string>
+    <string name="voice_error_server">The recognition service failed, try again shortly</string>
+    <string name="voice_permission_denied">Microphone permission denied, voice input unavailable</string>
+    <string name="voice_listening">Listening… release to finish</string>
+    <string name="input_hint_hold_to_talk">Tap to type, or hold to speak</string>
+
+    <!-- ── Read aloud (system TTS) ──────────────────────── -->
+    <string name="tts_speak">Read aloud</string>
+    <string name="tts_stop">Stop reading</string>
+    <string name="tts_respeak">Re-synthesize</string>
+    <string name="tts_failed">Could not read this aloud, please retry</string>
+    <string name="tts_empty">This reply has no text to read</string>
+    <string name="tts_unavailable">No text-to-speech engine is available. Install one in system settings</string>
+    <!-- Read-aloud voice (Settings) -->
+    <string name="tts_voice">Reading voice</string>
+    <string name="tts_voice_default">System default</string>
+    <string name="tts_voice_online">online</string>
+    <string name="tts_voice_loading">Reading the voices installed on this device…</string>
+    <string name="tts_voice_empty">No text-to-speech engine is available on this device. Install one (for example Google Speech Services) and come back.</string>
+    <string name="tts_voice_hint">Voices come from the system text-to-speech engine. Voices marked online may stay silent when offline.</string>
+    <string name="tts_voice_preview">Preview</string>
+    <string name="tts_voice_preview_running">Previewing… tap again to stop</string>
+    <string name="tts_voice_preview_text">Hello, this is a short preview so you can pick a reading voice.</string>
+
+    <!-- ── Mermaid diagrams ─────────────────────────────── -->
+    <string name="mermaid_label">Diagram</string>
+    <string name="mermaid_show_code">Code</string>
+    <string name="mermaid_show_diagram">Diagram</string>
+    <string name="mermaid_render_failed">Could not render the diagram. Raw code below.</string>
+    <string name="mermaid_loading">Rendering diagram…</string>
+    <string name="settings_export_archive">Export all chats (ZIP archive)</string>
+    <string name="settings_export_archive_summary">A complete backup of every chat and attachment, long-term memory, daily check-ins and reward images, plus a Markdown document per chat. Can be imported back directly. The file is not encrypted — keep it somewhere safe.</string>
+
+    <!-- ── Settings: root groups and new entries ────────── -->
+    <string name="settings_services">Models &amp; keys</string>
+    <string name="settings_memory">Long-term memory</string>
+    <string name="settings_network">Network</string>
+    <string name="settings_group_models">Models &amp; services</string>
+    <string name="settings_group_chat">Chat</string>
+    <string name="settings_default_preferences">My default preferences</string>
+    <string name="settings_default_preferences_placeholder">Example: Reply in English, lead with the answer, and keep it concise.</string>
+    <string name="settings_default_preferences_description">These preferences are sent with chat requests to the chosen model. Explicit requests for a turn or conversation take precedence. Save empty to clear.</string>
+    <string name="settings_default_preferences_save_failed">Could not save. Try again.</string>
+    <string name="settings_group_data">Data</string>
+    <string name="value_off">Off</string>
+    <string name="action_ok">OK</string>
+
+    <!-- ── Settings: long-term memory ───────────────────── -->
+    <string name="memory_intro">The current chat model selectively saves lasting preferences and agreements, updating existing entries for the same topic. Casual chat and temporary requests usually stay unsaved. No separate extraction runs after replies. Memories are stored on this device and sent to the current model service when used. You can add, edit, or delete them manually.</string>
+    <string name="memory_auto">Use and selectively save memories</string>
+    <string name="memory_auto_hint">Turn off to stop providing memories to new requests and block model reads and writes. Saved entries and manual management remain available.</string>
+    <string name="memory_group_auto">Long-term memory</string>
+    <string name="memory_count">%1$d</string>
+    <string name="memory_count_empty">None</string>
+    <string name="memory_saved_count">%1$d of %2$d saved</string>
+    <string name="memory_read_error">Could not read memories. Try again.</string>
+    <string name="memory_op_failed">Could not save the change. Try again later.</string>
+    <string name="memory_last_error">Last memory operation error</string>
+    <string name="memory_clear_error">Dismiss error</string>
+    <string name="memory_empty">No memories yet. Add one yourself, or enable memory for the current model to save selectively.</string>
+    <string name="memory_updated_at">Updated %1$s</string>
+    <string name="memory_add">Add memory</string>
+    <string name="memory_actions">Memory actions</string>
+    <string name="memory_add_hint">A preference or fact to keep long-term</string>
+    <string name="memory_full">Limit of %1$d reached. Delete some entries to add more.</string>
+    <string name="memory_edit">Edit memory</string>
+    <string name="memory_save_new_title">Save this memory?</string>
+    <string name="memory_save_edit_title">Save changes to this memory?</string>
+    <string name="memory_cannot_save_title">Not saved</string>
+    <string name="memory_content_empty_hint">Memory content is empty and cannot be saved.</string>
+    <string name="memory_discard">Discard</string>
+    <string name="memory_continue_edit">Keep editing</string>
+    <string name="memory_category_filter">Filter by category</string>
+    <string name="memory_field_hint">A preference or lasting fact</string>
+    <string name="memory_char_count">%1$d / %2$d</string>
+    <string name="memory_duplicate">This memory already exists</string>
+    <string name="memory_delete_action">Delete memory</string>
+    <string name="memory_delete_title">Delete this memory?</string>
+    <string name="memory_delete_body">It will no longer be used in chats.</string>
+    <string name="memory_clear_all">Clear all memories</string>
+    <string name="memory_clear_title">Clear all memories?</string>
+    <string name="memory_clear_body">Every memory saved on this device will be deleted. This cannot be undone. The memory switch stays as it is.</string>
+    <string name="memory_clear_confirm">Clear all</string>
+    <string name="memory_topic_label">Topic (optional)</string>
+    <string name="memory_topic_hint">e.g. Reply language, Schedule, Diet</string>
+    <string name="memory_category_label">Category</string>
+    <string name="memory_category_all">All</string>
+    <string name="memory_category_pinned">Pinned</string>
+    <string name="memory_category_preference">Preference</string>
+    <string name="memory_category_profile">Profile</string>
+    <string name="memory_category_goal">Goal</string>
+    <string name="memory_category_agreement">Agreement</string>
+    <string name="memory_pin_label">Pin as core memory</string>
+    <string name="memory_pin_hint">Always prioritize in active chat context</string>
+    <string name="memory_pin_action">Pin core</string>
+    <string name="memory_unpin_action">Unpin</string>
+    <string name="memory_search_hint">Search memory topics or content</string>
+    <string name="memory_search_empty">No matching memories</string>
+    <string name="memory_open_source">Open source chat</string>
+    <string name="memory_mutation_saved">Remembered: %1$s</string>
+    <string name="memory_mutation_updated">Updated memory: %1$s</string>
+    <string name="memory_mutation_deleted">Forgot: %1$s</string>
+    <string name="memory_mutation_fallback_topic">Memory</string>
+    <string name="memory_mutation_title_saved">New memory saved</string>
+    <string name="memory_mutation_title_updated">Memory updated</string>
+    <string name="memory_mutation_title_deleted">Memory forgotten</string>
+    <string name="memory_mutation_previous">Previously: %1$s</string>
+    <string name="memory_mutation_undo">Undo change</string>
+    <string name="memory_mutation_undone">Memory change undone</string>
+    <string name="memory_consolidate">AI Tidy</string>
+    <string name="memory_consolidate_running">Reviewing memories for duplicates…</string>
+    <string name="memory_consolidate_title">Memory tidy suggestions</string>
+    <string name="memory_consolidate_empty">Your memories already look tidy — nothing needs merging or cleanup.</string>
+    <string name="memory_consolidate_summary">%1$d memories after tidying (was %2$d). Nothing changes until you confirm.</string>
+    <string name="memory_consolidate_apply">Apply</string>
+    <string name="memory_consolidate_need_key">Configure an API key in Settings before using AI Tidy.</string>
+    <string name="memory_consolidate_failed">Could not generate tidy suggestions. Existing memories were not changed.</string>
+    <string name="memory_consolidate_done">Memories tidied</string>
+    <string name="memory_consolidate_conflict">Your memories changed after this preview was created. Generate a new preview and try again.</string>
+    <string name="memory_consolidate_merge">Merge</string>
+    <string name="memory_consolidate_refine">Refine</string>
+    <string name="memory_consolidate_drop">Remove</string>
+    <string name="memory_voice_suggest_title">Voice call memory suggestions</string>
+    <string name="memory_voice_suggest_hint">Extracted from your voice call. Choose what to save long-term:</string>
+    <string name="memory_voice_suggest_save">Save selected (%1$d)</string>
+    <string name="memory_voice_suggest_saved">Saved %1$d voice call memories</string>
+    <string name="settings_summaries_backfill">Backfill past summaries</string>
+    <string name="settings_summaries_backfill_hint">Generate missing or outdated search summaries and synonym keywords for past chats</string>
+    <string name="settings_summaries_backfill_running">Backfilling (%1$d / %2$d)…</string>
+    <string name="settings_summaries_backfill_done">Summary backfill complete (%1$d chats updated)</string>
+    <string name="settings_summaries_backfill_none">All eligible chats already have up-to-date summaries</string>
+    <string name="search_summary_match_prefix">Summary match: </string>
+
+    <!-- ── Settings: models & keys ──────────────────────── -->
+    <string name="services_intro">Stored encrypted on this device. Importing a file only fills in the fields below; nothing applies until you tap Save configuration. Chat settings are also copied to the API page.</string>
+    <string name="services_group_file">Configuration file</string>
+    <string name="services_import">Import config file</string>
+    <string name="services_import_hint">JSON, up to 256 KB</string>
+    <string name="services_group_chat">Chat</string>
+    <string name="services_group_image">Image generation</string>
+    <string name="services_group_asr">Speech recognition</string>
+    <string name="services_group_vision">Image recognition</string>
+    <string name="services_group_embedding">Semantic embeddings</string>
+    <string name="services_embedding_enable">Enable hybrid vector search</string>
+    <string name="services_embedding_enable_hint">Fuses lexical BM25 with Int8 quantized embeddings (RRF) across memories, summaries, and user prompts</string>
+    <string name="services_embedding_dimensions">Vector dimensions</string>
+    <string name="services_embedding_dim_512">512 (compact)</string>
+    <string name="services_embedding_dim_1024">1024 (detailed)</string>
+    <string name="services_embedding_sync">Sync vector index</string>
+    <string name="services_embedding_sync_hint">%1$d vectors cached locally · Tap to sync incrementally</string>
+    <string name="services_embedding_sync_running">Syncing semantic vectors…</string>
+    <string name="services_embedding_sync_done">Vector index synced (%1$d cached, %2$d added/updated)</string>
+    <string name="services_embedding_sync_need_key">Save an embedding endpoint and key first</string>
+    <string name="services_embedding_hint">Deduplicated by content hash so unchanged items never re-bill; falls back to local FTS4 &amp; summaries when offline or unconfigured.</string>
+    <string name="services_group_tts">Read aloud</string>
+    <string name="services_field_speaker">Voice ID</string>
+    <string name="services_key_placeholder">Paste key</string>
+    <string name="services_speech_rate">Speech rate</string>
+    <string name="services_tts_loudness">Volume</string>
+    <string name="services_tts_model_standard">Steady</string>
+    <string name="services_tts_model_expressive">Expressive</string>
+    <string name="services_tts_tone">Reading tone</string>
+    <string name="services_tts_tone_steady">Clear &amp; steady</string>
+    <string name="services_tts_tone_warm">Warm &amp; steady</string>
+    <string name="services_tts_tone_off">Unconstrained</string>
+    <string name="services_tts_filter_stage">Skip all text in parentheses</string>
+    <string name="services_tts_filter_stage_hint">On by default. Read-aloud skips text inside both () and （）. Turn this off to include that text.</string>
+    <string name="services_tts_hint">Steady model + Clear &amp; steady tone helps prevent unexpected whispering. Synthesized clips are cached locally for 7 days; long-press a message to re-synthesize.</string>
+    <string name="services_image_model_latest">5.5 latest</string>
+    <string name="services_image_model_pro">5.0 Pro</string>
+    <string name="services_save">Save configuration</string>
+    <string name="services_unsaved">You have unsaved changes</string>
+    <string name="services_saved">Models and keys saved, encrypted</string>
+    <string name="services_imported">Imported. Check the endpoints and models, then save. Keys stay hidden.</string>
+    <string name="services_load_failed">Could not read the saved configuration. Import it again or fill it in.</string>
+    <string name="services_failed">Could not apply. Check the configuration.</string>
+    <string name="services_failed_io">Something went wrong. Check file access and the service settings.</string>
+    <string name="services_file_too_large">The config file is too large</string>
+    <string name="services_file_open_failed">Could not open the config file</string>
+    <string name="services_discard_title">Discard unsaved changes?</string>
+    <string name="services_discard_body">The changes made here have not been saved and will be lost.</string>
+    <string name="services_discard_confirm">Discard</string>
+
+    <!-- ── Settings: network ────────────────────────────── -->
+    <string name="network_intro">Services connect directly by default. Choose a connection for each one; changes apply to new requests.</string>
+    <string name="network_group_services">Services</string>
+    <string name="network_group_modes">Connection types</string>
+    <string name="network_chat">Chat &amp; memory</string>
+    <string name="network_vision">Image recognition</string>
+    <string name="network_embedding">Semantic embeddings</string>
+    <string name="network_image">Image generation &amp; downloads</string>
+    <string name="network_asr">Speech recognition</string>
+    <string name="network_tts">Read aloud</string>
+    <string name="network_direct">Direct</string>
+    <string name="network_system">Follow system</string>
+    <string name="network_direct_desc">Connects over Wi-Fi or mobile data, bypassing system proxies and VPNs.</string>
+    <string name="network_system_desc">Uses the current network settings of the phone, including an active VPN. Connect in your VPN app first and allow this app.</string>
+    <string name="network_footer">This app does not start a VPN or include a proxy. Per-app VPN rules or an always-on lockdown can make direct connections fail; if requests fail, adjust the VPN or switch to Follow system.</string>
+    <string name="network_save_failed">Could not save. Try again.</string>
+    <string name="network_all_direct">All direct</string>
+    <string name="network_all_system">All follow system</string>
+    <string name="network_mixed">Per service</string>
+
+    <!-- ── Other entries and accessibility ──────────────── -->
+    <string name="a11y_pinned">Pinned</string>
+    <string name="a11y_chat_options">Chat options</string>
+    <string name="voice_chat">Voice chat</string>
+    <string name="voice_call_confirm_title">Start voice call?</string>
+    <string name="voice_call_confirm_body">This will connect real-time voice chat and use your microphone.</string>
+    <string name="voice_call_confirm_action">Call</string>
+    <string name="msg_select_text">Select text</string>
+    <string name="attach_generate_image">Create image</string>
+    <!-- ── Create image ─────────────────────────────────── -->
+    <string name="imagegen_empty">What would you like to create?</string>
+    <string name="imagegen_prompt_hint">Describe the image</string>
+    <string name="imagegen_prompt_hint_one">Describe how to change it, or refer to it as \"Image 1\"</string>
+    <string name="imagegen_prompt_hint_many">e.g. Put the person from Image 1 into the scene of Image 2</string>
+    <string name="imagegen_empty_hint">Tap + on the left of the input card to add up to %1$d reference images</string>
+    <string name="imagegen_generating">Creating…</string>
+    <string name="imagegen_save">Save image</string>
+    <string name="imagegen_attach">Add to chat</string>
+    <string name="imagegen_attach_done">Added</string>
+    <string name="imagegen_attached">Added to the chat. Go back to send it.</string>
+    <string name="imagegen_saved">Image saved</string>
+    <string name="imagegen_reference_last">Last image</string>
+    <string name="imagegen_referenced_last">Based on the last image</string>
+    <string name="imagegen_referenced_selected">Based on the attached image</string>
+    <string name="imagegen_stopped">Stopped</string>
+    <string name="imagegen_suggest_1">A ginger cat under an umbrella on a neon-lit rainy street</string>
+    <string name="imagegen_suggest_2">A watercolor lighthouse by the sea, soft tones</string>
+    <string name="imagegen_suggest_3">Morning mist and light beams in a forest, realistic photo</string>
+    <string name="imagegen_elapsed">Creating… %1$ds</string>
+    <string name="imagegen_waiting_hint">You can stop any time</string>
+    <string name="imagegen_meta">%1$d×%2$d · %3$ds</string>
+    <string name="imagegen_meta_time">%1$ds</string>
+    <string name="imagegen_redo">Redo</string>
+    <string name="imagegen_as_reference">Use as reference</string>
+    <string name="imagegen_as_reference_added">In references</string>
+    <string name="imagegen_failed">Could not create the image. Try again later.</string>
+    <string name="imagegen_failed_network">Could not create the image. Check the network and image settings.</string>
+    <string name="imagegen_source_missing">The image file is missing.</string>
+    <string name="imagegen_save_target_failed">Could not write to the chosen location.</string>
+    <string name="imagegen_reference_missing">The reference image file is missing.</string>
+    <string name="imagegen_image_a11y">Created image</string>
+    <string name="imagegen_view">View full screen</string>
+
+    <!-- ── Voice chat (Doubao realtime duplex call) ─────── -->
+    <string name="voicechat_doubao_model">Doubao Live</string>
+    <string name="voicechat_empty">Just speak naturally — you can interrupt any time</string>
+    <string name="voicechat_idle">Tap the mic to start a live voice call</string>
+    <string name="voicechat_connecting">Connecting live voice…</string>
+    <string name="voicechat_connected_status">Live · %1$s</string>
+    <string name="voicechat_listening_status">Listening · %1$s</string>
+    <string name="voicechat_speaking_status">Speaking · %1$s</string>
+    <string name="voicechat_muted_status">Muted · %1$s</string>
+    <string name="voicechat_background_paused">Paused in background. Tap the mic to resume.</string>
+    <string name="voicechat_need_config">Set up read-aloud API key and speaker ID under Models &amp; keys in Settings first.</string>
+    <string name="voicechat_permission">Microphone access is needed for a voice call. Allow it, then tap the mic.</string>
+    <string name="voicechat_mute">Mute microphone</string>
+    <string name="voicechat_unmute">Unmute microphone</string>
+    <string name="voicechat_start_call">Start call</string>
+    <string name="voicechat_resume_call">Reconnect</string>
+    <string name="voicechat_interrupt">Interrupt</string>
+    <string name="voicechat_commit_turn">Done speaking</string>
+    <string name="voicechat_speaker_on">Speaker on</string>
+    <string name="voicechat_speaker_off">Switch to speaker</string>
+    <string name="voicechat_hang_up">Hang up</string>
+    <string name="voicechat_user_prefix">You: </string>
+    <string name="voicechat_err_instructions">Live voice call is missing instructions.</string>
+    <string name="voicechat_err_history">Conversation history must contain complete user/assistant pairs.</string>
+    <string name="voicechat_err_packet">Invalid live audio packet size.</string>
+    <string name="voicechat_err_message_too_large">Realtime voice message exceeds size limit.</string>
+    <string name="voicechat_err_protocol">Invalid response from realtime voice service.</string>
+    <string name="voicechat_err_server">Realtime voice service returned an error. Check service access or try again.</string>
+    <string name="voicechat_err_connect">Could not connect to realtime voice. Check the network and service access.</string>
+    <string name="voicechat_err_auth">Realtime voice authentication failed. Check the speech API key and service status.</string>
+    <string name="voicechat_err_send">Failed to send audio. Tap reconnect to try again.</string>
+    <string name="voicechat_err_disconnected">Live voice connection dropped. Completed turns were kept.</string>
+    <string name="voicechat_err_timeout">Live voice session timed out. Tap reconnect to try again.</string>
+    <string name="voicechat_err_audio_device">Could not start microphone or call audio. Check permissions and try again.</string>
+
+    <!-- ── Cloud read-aloud ─────────────────────────────── -->
+    <string name="tts_cloud_need_config">Set up read-aloud under Models &amp; keys in Settings first.</string>
+    <string name="tts_cloud_failed">Cloud read-aloud failed. Check the network and read-aloud settings.</string>
+
+    <!-- ── Media service errors (thrown as AppTextException, resolved in the UI) ── -->
+    <string name="media_err_prompt_empty">Enter a prompt for the image.</string>
+    <string name="media_err_no_image">The image service returned no image.</string>
+    <string name="media_err_empty_image">The image service returned an empty image.</string>
+    <string name="media_err_image_format">The image service returned an unsupported image format.</string>
+    <string name="media_err_audio_size">The recording is empty or too large.</string>
+    <string name="media_err_bad_json">The service returned invalid JSON.</string>
+    <string name="media_err_network">The media request failed. Check the network and the service settings.</string>
+    <string name="media_err_empty_response">The service returned an empty response.</string>
+    <string name="media_err_response_size">The service response is too large.</string>
+    <string name="media_err_read_failed">Could not read the media response. Check the network.</string>
+    <string name="media_err_model_not_open">This account has not enabled this image model. Choose an enabled model under Models &amp; keys.</string>
+    <string name="media_err_http">The media service request failed (HTTP %1$d).</string>
+    <string name="media_err_https">Use a valid HTTPS service URL.</string>
+    <string name="media_err_key_missing">Set the service API key first.</string>
+    <string name="media_err_key_format">The API key format is invalid.</string>
+    <string name="media_err_image_unloaded">The image has not been loaded. Choose it again.</string>
+    <string name="media_err_no_text">The service returned no usable text.</string>
+    <string name="media_err_media_size">The media data is too large.</string>
+    <string name="media_err_bad_media">The service returned invalid media data.</string>
+    <string name="media_err_speech_size">The speech response is too large.</string>
+    <string name="media_err_speech_stream">The speech service returned an invalid stream.</string>
+    <string name="media_err_tts_failed">Speech synthesis failed. Check the service settings.</string>
+    <string name="media_err_speech_incomplete">The speech response was incomplete. Try again.</string>
+    <string name="media_err_config_unreadable">Could not read the media settings. Import them again.</string>
+    <string name="media_err_chat_model">Set the main chat model.</string>
+    <string name="media_err_chat_key_format">The main chat API key format is invalid.</string>
+    <string name="media_err_encrypt">Could not encrypt the media settings. Nothing was saved.</string>
+    <string name="media_err_chat_key_save">Could not save the main chat API key.</string>
+    <string name="media_err_config_save">Could not save the media settings.</string>
+    <string name="media_err_config_too_large">The settings file is too large.</string>
+    <string name="media_err_config_json">The media settings JSON is invalid.</string>
+    <string name="vision_err_not_configured">Import an image recognition service under Models &amp; keys first.</string>
+    <string name="vision_recognizing">Reading the images. The chat model will answer once that is done…</string>
+    <string name="vision_err_unreadable">Could not read the image. Choose it again.</string>
+    <string name="prompt_previous_images">(Previously attached images: %1$s)</string>
+    <string name="prompt_previous_image_answer">Previous assistant reply based on the original images:\n%1$s</string>
+    <!-- Memory and network errors: resolved in the current UI language. -->
+    <string name="err_memory_id_empty">Memory ID cannot be empty.</string>
+    <string name="err_memory_duplicate">This memory already exists.</string>
+    <string name="err_memory_full">Long-term memory is full. Delete some entries first.</string>
+    <string name="err_memory_encrypt_failed">Could not encrypt long-term memory. Changes were not saved.</string>
+    <string name="err_memory_save_failed">Could not save long-term memory.</string>
+    <string name="err_memory_decrypt_failed">Could not decrypt long-term memory.</string>
+    <string name="err_memory_read_failed">Could not read long-term memory data.</string>
+    <string name="err_memory_entry_length">Each memory must contain 1–500 characters.</string>
+    <string name="err_memory_too_many">The memory model returned more than 5 suggestions.</string>
+    <string name="err_memory_output_long">The memory model response is too long.</string>
+    <string name="err_memory_service_failed">The memory extraction service request failed.</string>
+    <string name="err_memory_json_invalid">The memory model returned invalid JSON.</string>
+    <string name="err_memory_json_object">The memory model did not return a JSON object.</string>
+    <string name="err_memory_json_fields">The memory JSON contains invalid fields.</string>
+    <string name="err_memory_json_list">The memory list is invalid.</string>
+    <string name="err_memory_json_text">Memories must be text.</string>
+    <string name="err_memory_context_failed">Long-term memory is temporarily unavailable. Normal chat is unaffected.</string>
+    <string name="err_memory_learn_failed">Memory saving failed; success was not confirmed. Existing memories have been kept.</string>
+    <string name="err_route_unknown_service">Unknown network service: %s</string>
+    <string name="err_route_unknown_mode">Unknown network mode: %s</string>
+    <string name="err_route_system_unavailable">System network service is unavailable</string>
+    <string name="err_route_not_initialized">Network settings have not been initialized</string>
+    <string name="err_route_save_failed">Failed to save network settings</string>
+    <string name="err_route_no_physical_network">Direct connection unavailable: no validated non-VPN network was found. Connect to Wi-Fi or mobile data, or select System / VPN.</string>
+    <string name="imagegen_reference_add">Upload reference image</string>
+    <string name="imagegen_reference_gallery_multi">Photos (select several)</string>
+    <string name="imagegen_reference_count">References %1$d/%2$d</string>
+    <string name="imagegen_reference_count_full">References %1$d/%2$d · full</string>
+    <string name="imagegen_reference_soft">Beyond %1$d images, each one has less influence on the result</string>
+    <string name="imagegen_reference_soft_full">Beyond %1$d images, each one has less influence on the result; limit of %2$d reached</string>
+    <string name="imagegen_reference_keep">Keep after send</string>
+    <string name="imagegen_reference_label">Image %1$d</string>
+    <string name="imagegen_reference_cite">Cite \"Image %1$d\"</string>
+    <string name="imagegen_reference_move_prev">Move earlier</string>
+    <string name="imagegen_reference_move_next">Move later</string>
+    <string name="imagegen_reference_drop">Remove</string>
+    <string name="imagegen_reference_full">%1$d images already — remove some first</string>
+    <string name="imagegen_reference_trimmed">Up to %1$d images; only %2$d were added this time</string>
+    <string name="imagegen_reference_removed_cited">Reference images removed. Check the \"Image N\" mentions in your prompt</string>
+    <string name="imagegen_reference_reordered_cited">The order changed, so the \"Image N\" mentions in your prompt now point to different images</string>
+    <string name="imagegen_reference_duplicate">That image is already a reference</string>
+    <string name="imagegen_reference_added">Added as reference · Image %1$d</string>
+    <string name="imagegen_referenced_many">Based on %1$d images</string>
+    <string name="imagegen_reference_remove">Remove reference image</string>
+    <string name="imagegen_reference_preview">Reference image preview</string>
+    <string name="web_err_missing_key">Configure a valid web search API key first.</string>
+    <string name="web_err_query_empty">Enter a search query.</string>
+    <string name="web_err_http">Web search request failed (HTTP %1$d).</string>
+    <string name="web_err_badresponse">The web search service returned an invalid response.</string>
+    <string name="web_err_network">The web search network request failed. Check your connection.</string>
+    <string name="services_group_search">Web search</string>
+    <string name="services_search_hint">Search runs when needed. Enter up to five keys for the selected provider. Reuse the working key, switch only on invalid credentials or exhausted quota, and pause on rate limits. Keys are encrypted locally. The extended channel uses server-side search.</string>
+    <string name="services_search_key_slot">API Key %1$d</string>
+    <string name="web_err_too_many_keys">Configure up to five web search API keys.</string>
+    <string name="web_err_keys_cooling_down">All search keys are cooling down. Try later or update your keys.</string>
+    <string name="web_err_rate_cooling_down">Search is temporarily rate limited. Try again later.</string>
+    <string name="history_lookup_searching">Searching related conversations…</string>
+    <string name="history_lookup_reading">Checking candidate conversation messages…</string>
+    <string name="services_search_provider_tavily">Tavily</string>
+    <string name="services_search_provider_bocha">Bocha</string>
+    <string name="search_references_count">References (%1$d pages)</string>
+    <string name="search_preparing_answer">Search complete, preparing answer…</string>
+    <string name="search_fallback_answer">No live sources available, preparing answer…</string>
+    <string name="search_in_progress">Searching the web…</string>
+    <string name="web_no_results_context">A web search was performed for this turn, but no usable sources were found. State this clearly; do not invent sources or present an answer as verified search findings.</string>
+    <string name="reply_waiting">Waiting for a reply</string>
+    <string name="mermaid_expand">Open fullscreen</string>
+    <string name="mermaid_preview_hint">Top preview · Tap to explore the full diagram</string>
+    <string name="mermaid_zoom_out">Zoom out</string>
+    <string name="mermaid_zoom_in">Zoom in</string>
+    <string name="mermaid_fit">Fit to screen</string>
+    <string name="mermaid_gestures">Pinch to zoom · Drag to pan · Double-tap for actual size</string>
+    <string name="reference_memory">Memory</string>
+    <string name="reference_open_conversation">Open source chat</string>
+    <string name="imagegen_history_open">View history</string>
+    <string name="imagegen_submitting">Submitting…</string>
+    <string name="imagegen_history_title">Image history</string>
+    <string name="imagegen_history_actions">More image actions</string>
+    <string name="imagegen_history_empty">No image history yet</string>
+    <string name="imagegen_history_current">Current chat</string>
+    <string name="imagegen_history_legacy">Earlier image requests</string>
+    <string name="imagegen_history_deleted">Deleted chat</string>
+    <string name="imagegen_history_open_conversation">Open chat</string>
+    <plurals name="imagegen_history_group_count">
+        <item quantity="one">%d request</item>
+        <item quantity="other">%d requests</item>
+    </plurals>
+    <string name="imagegen_history_loading">Loading image history…</string>
+    <string name="imagegen_history_read_failed">Image history could not be read. Retry; existing records have not been overwritten.</string>
+    <string name="imagegen_history_write_failed">Could not save image history. Check available storage and retry.</string>
+    <string name="imagegen_history_cleanup_failed">The history record was deleted, but some image files could not be removed.</string>
+    <string name="imagegen_history_result_unsaved">Image generated, but history could not be saved. Save the image now; it may be lost after leaving. Redrawing may incur another charge.</string>
+    <string name="imagegen_history_interrupted">The previous generation was interrupted when the app exited. It was not retried. Reuse the description to generate manually.</string>
+    <string name="imagegen_history_reuse">Reuse request</string>
+    <string name="imagegen_history_delete">Delete this image request?</string>
+    <string name="imagegen_history_delete_hint">This removes its description, reference, and result. Images already added to ordinary chats are kept.</string>
+    <string name="provider_profiles_title">Saved providers</string>
+    <string name="provider_profile_current">In use</string>
+    <string name="provider_profile_add">Add provider</string>
+    <string name="provider_profile_rename">Rename current provider</string>
+    <string name="provider_profile_remove">Delete current provider</string>
+    <string name="provider_profile_keep_one">Keep at least one provider</string>
+    <string name="provider_profiles_hint">Each provider keeps its own URL, key, protocol, and model list. Selecting one switches the configuration below and chat requests. After adding a provider, enter its URL and key, then test the connection to load models.</string>
+    <string name="provider_profile_preset">Choose a provider preset</string>
+    <string name="provider_profile_name">Provider name</string>
+    <string name="provider_profile_name_hint">For example: My model gateway</string>
+    <string name="provider_profile_remove_confirm">Delete this provider?</string>
+    <string name="provider_profile_remove_hint">The connection settings and key for “%1$s” will be deleted. Chat history will be kept.</string>
+    <string name="image_chat_generate">Generate image</string>
+    <string name="image_chat_use_text">Generate image from this text</string>
+    <string name="image_chat_modify">Modify this image</string>
+    <string name="image_chat_details">Generation details</string>
+    <string name="image_chat_running">Generating image…</string>
+    <string name="image_chat_succeeded">Image generated</string>
+    <string name="image_chat_failed">Image generation failed</string>
+    <string name="image_chat_stopped">Image generation stopped</string>
+    <string name="image_chat_interrupted">Image generation interrupted; retry available</string>
+    <string name="image_chat_save_failed">Unable to save image. Please retry.</string>
+    <string name="image_chat_source_changed">The source chat changed. Start generation again in the original chat.</string>
+
+    <!-- Daily check-in -->
+    <string name="med_title">Daily check-in</string>
+    <string name="med_today_pending">No check-in yet today</string>
+    <string name="med_today_done">Checked in today</string>
+    <string name="med_saving">Saving photo…</string>
+    <string name="med_tap_to_check_in">Tap the circle and take a photo to check in</string>
+    <string name="med_check_in">Check in with a photo</string>
+    <string name="med_photo_cd">Today\'s check-in photo</string>
+    <string name="med_checked_at">Checked in at %1$s</string>
+    <string name="med_capture_cancelled">No photo taken, so this doesn\'t count as a check-in</string>
+    <string name="med_capture_failed">Couldn\'t save the photo. Please take another one.</string>
+    <string name="med_no_camera">No camera app found, so you can\'t check in with a photo</string>
+    <string name="med_more">More options</string>
+    <string name="med_retake">Retake photo</string>
+    <string name="med_undo">Undo check-in (deletes photo)</string>
+    <string name="med_section_progress">Progress</string>
+    <string name="med_progress_totals">Best %1$d · Total %2$d days</string>
+    <string name="med_section_calendar">Calendar</string>
+    <string name="med_section_reminder">Reminder</string>
+    <string name="med_reminder_switch">Remind me at %1$s every day</string>
+    <string name="med_reminder_hint">Nudges again every 30 minutes, up to 3 times, until you check in</string>
+    <string name="med_test">Send a test reminder</string>
+    <string name="med_permission_notify">Notifications are off</string>
+    <string name="med_permission_notify_hint">Reminders can\'t show. Tap to allow.</string>
+    <string name="med_permission_exact">Exact alarms are off</string>
+    <string name="med_permission_exact_hint">Reminders may be a few minutes late. Tap to allow.</string>
+    <string name="med_window_note">Check-in opens at the scheduled time. After the check-in window closes, the day is marked as missed. Photos are saved on this device.</string>
+    <string name="med_today_waiting">Not time yet</string>
+    <string name="med_opens_at">Check-in opens at %1$s</string>
+    <string name="med_deadline">Check in by %1$s at the latest</string>
+    <string name="med_not_yet">Check-in opens at %1$s.</string>
+    <string name="med_too_late">The %1$d-hour makeup limit has passed, so this doesn\'t count as a check-in</string>
+    <string name="med_grace_label">Latest makeup check-in</string>
+    <plurals name="med_grace_value">
+        <item quantity="one">Within %1$d hour</item>
+        <item quantity="other">Within %1$d hours</item>
+    </plurals>
+    <string name="med_notify_title">Time to check in</string>
+    <string name="med_notify_body">Take a photo after you finish today’s activity.</string>
+    <string name="med_notify_action">Check in</string>
+    <string name="med_channel_name">Check-in reminders</string>
+    <string name="med_notify_title_again">Your daily check-in is still open</string>
+    <string name="med_notify_body_streak">You\'re on a %1$d-day streak. Snap a photo so it doesn\'t break.</string>
+    <string name="med_celebrate_first">Checked in! A good start. See you tomorrow.</string>
+    <string name="med_celebrate_streak">Checked in. %1$d days in a row, keep it up.</string>
+    <string name="med_celebrate_next">Checked in. %1$d days in a row; %2$d more to unlock the %3$d-day badge.</string>
+    <string name="med_celebrate_milestone">Checked in! %1$d days in a row, new milestone unlocked.</string>
+    <string name="med_chat_banner">It’s past %1$s and you haven’t checked in yet.</string>
+    <string name="med_chat_banner_streak">Past %1$s, not checked in · don\'t break your %2$d-day streak</string>
+    <string name="med_gate_title">Check in before chatting</string>
+    <string name="med_gate_message">It\'s past your %1$s check-in time and you haven\'t checked in. Take a photo to check in and this message will be sent automatically.</string>
+    <string name="med_gate_message_streak">It\'s past your %1$s check-in time. You\'re on a %2$d-day streak; take a photo to check in and this message will be sent automatically.</string>
+    <string name="med_gate_message_milestone">It\'s past your %1$s check-in time. You\'re at %2$d days; check in today to unlock the %3$d-day badge! This message will be sent right after.</string>
+    <string name="med_gate_check_in">Check in with a photo</string>
+    <string name="med_gate_bypass">Answer this time</string>
+    <string name="med_gate_kept">%1$s (your message is still in the input box)</string>
+    <plurals name="med_progress_streak_label">
+        <item quantity="one">day</item>
+        <item quantity="other">days</item>
+    </plurals>
+    <string name="med_badge_cd">%1$d days in a row</string>
+    <plurals name="med_badge_next">
+        <item quantity="one">%1$d day until the next milestone</item>
+        <item quantity="other">%1$d days until the next milestone</item>
+    </plurals>
+    <string name="med_badge_all">Every milestone unlocked. Amazing.</string>
+    <string name="med_month_format">MMMM yyyy</string>
+    <string name="med_month_prev">Previous month</string>
+    <string name="med_month_next">Next month</string>
+    <string name="med_month_summary">Checked in %1$d of %2$d days this month</string>
+    <string name="med_month_empty">No check-ins this month yet</string>
+    <string name="med_reminder_time">Check-in time</string>
+    <string name="med_gate_label">Chat link</string>
+    <string name="med_gate_off">Off</string>
+    <string name="med_gate_remind">Remind only</string>
+    <string name="med_gate_strict">Hold messages</string>
+    <string name="med_gate_hint_off">Chat isn\'t affected by daily check-ins.</string>
+    <string name="med_gate_hint_remind">Past the reminder time without a check-in: a banner sits above the chat and voice chat input, and the model reminds you first, in the language you\'re using, before answering.</string>
+    <string name="med_gate_hint_strict">In chat, sending a message first asks you to check in with a photo, and the message is sent right after. Or pick “Answer this time” to skip for 15 minutes. Voice chat never pops up a dialog: it shows the banner and the spoken reply opens with the reminder.</string>
+    <string name="med_gate_needs_reminder">Links need the reminder switch above to be on.</string>
+    <string name="med_section_link">Links</string>
+    <string name="med_link_chat">Chat</string>
+    <string name="med_link_voice">Voice chat</string>
+    <string name="med_section_album">Check-in album</string>
+    <string name="med_link_reward">Daily reward picture</string>
+    <string name="med_reward_on">On</string>
+    <string name="med_reward_unset">Not set up</string>
+    <string name="med_reward_ready">Today\'s reward is ready</string>
+    <string name="med_reward_ready_hint">Check in with a photo to reveal it</string>
+    <string name="med_reward_developing">Developing…</string>
+    <string name="med_reward_developing_hint">About half a minute; it keeps going if you leave this page</string>
+    <string name="med_reward_idle">Today\'s reward isn\'t ready yet</string>
+    <string name="med_reward_prepare">Prepare now</string>
+    <string name="med_reward_retry">Retry</string>
+    <string name="med_reward_failed">The reward picture failed: %1$s</string>
+    <string name="med_reward_failed_hint">Your check-in is not affected</string>
+    <string name="med_reward_regenerate">Regenerate reward picture</string>
+    <string name="med_reward_cd">Today\'s reward picture</string>
+    <string name="med_reward_unset_key">The reward picture needs an image API key: Settings → Models and keys → Image generation</string>
+    <string name="med_reward_unset_subject">The reward picture needs a reference: tap “Daily reward picture” below to add a character image or a short description</string>
+    <string name="med_check_in_hint">Take a photo after you finish your activity to check in</string>
+    <string name="med_reward_photo_cd">That day\'s check-in photo</string>
+    <string name="med_day_title">MMM d</string>
+    <string name="reward_settings_title">Daily reward picture</string>
+    <string name="reward_enable">Reveal a wallpaper after each check-in</string>
+    <string name="reward_enable_hint">One a day. It stays blurred until you check in with a photo</string>
+    <string name="reward_section_character">Character · %1$d/%2$d</string>
+    <string name="reward_ref_character">Character image %1$d</string>
+    <string name="reward_ref_add">Add</string>
+    <string name="reward_ref_remove">Remove</string>
+    <string name="reward_ref_failed">Couldn\'t import the reference: %1$s</string>
+    <string name="reward_character_hint">Add a few images of the same character (front, side, full body…). They are sent together, and more angles keep the likeness steadier; one is enough. Species, fur colours and outfit follow them. Put details the images don\'t show in the character description, in any language.</string>
+    <string name="reward_section_styles">Styles · %1$d/%2$d</string>
+    <string name="reward_style_label">Style %1$d</string>
+    <string name="reward_style_image">Reference for style %1$d</string>
+    <string name="reward_style_note_empty">No extra notes</string>
+    <string name="reward_style_add">Add a style</string>
+    <string name="reward_style_note_only">Notes only</string>
+    <string name="reward_style_delete">Delete this style</string>
+    <string name="reward_styles_hint">Each style is an image and/or a few notes. Every picture picks one style at random and only borrows its brushwork, palette and texture; the character in a style image won\'t appear. With no styles, the character images\' own art style is kept.</string>
+    <string name="reward_character_note">Character description</string>
+    <string name="reward_character_note_placeholder">For example: a cartoon character wearing a scarf</string>
+    <string name="reward_style_note">Style notes</string>
+    <string name="reward_style_note_placeholder">For example: painterly, warm tones, soft rim light</string>
+    <string name="reward_note_empty">Not set</string>
+    <string name="reward_section_other">Other</string>
+    <string name="reward_watermark">AI-generated watermark</string>
+    <string name="reward_watermark_hint">The “AI generated” mark in the bottom-right corner</string>
+    <string name="reward_scene_hint">Daily scenes mix indoor and outdoor moments (summer beaches, fields, parks, streets, forests, lakesides…), following the season and weather without repeating within 7 days. Each scene has a specific time and lighting between morning and dusk. Character features stay consistent while clothing and expression vary naturally with the scene. Streak milestones (3, 7, 14, 30, 100 days…) get a special edition. The picture is drawn in the background 1–2 hours before the reminder, so the reminder shows a blurred preview.</string>
+    <string name="reward_privacy">Generating sends the references and descriptions to %1$s (%2$s). The pictures stay on this device and go into the check-in album once revealed.</string>
+    <string name="media_err_too_many_references">Too many reference images.</string>
+    <string name="reward_section_weather">Weather</string>
+    <string name="reward_weather_city">Weather city</string>
+    <string name="reward_weather_none">No weather</string>
+    <string name="reward_weather_city_placeholder">Enter a city name</string>
+    <string name="reward_weather_city_description">The city name is looked up once for coordinates; after that, the weather at your reminder hour is fetched by coordinates. Save it empty to turn weather off.</string>
+    <string name="reward_weather_hint">With a city set, scenes, clothing and lighting follow the weather: clear days can mean beaches, fields or parks; rainy days can mean listening by a window or walking along a street with an umbrella. Weather comes from Open-Meteo (free, no key) and only the city name and coordinates are sent. If the weather can\'t be fetched, the picture is drawn anyway.</string>
+    <string name="reward_weather_not_found">Couldn\'t find “%1$s”. Try another spelling (just the city name, for example).</string>
+    <string name="reward_weather_failed">Lookup failed. Check your connection and try again.</string>
+    <string name="reward_weather_pick">Choose a city</string>
+    <string name="weather_clear">Clear</string>
+    <string name="weather_partly_cloudy">Partly cloudy</string>
+    <string name="weather_cloudy">Overcast</string>
+    <string name="weather_fog">Fog</string>
+    <string name="weather_drizzle">Drizzle</string>
+    <string name="weather_rain">Rain</string>
+    <string name="weather_snow">Snow</string>
+    <string name="weather_thunder">Thunderstorm</string>
+    <string name="med_reward_weather">%1$s %2$d°</string>
+    <string name="med_reward_milestone">%1$d-day streak · special edition</string>
+    <string name="med_reward_ready_milestone">Your %1$d-day special edition is ready</string>
+    <string name="med_notify_reward">Today\'s reward picture is ready. Check in to see it clearly.</string>
+    <string name="med_notify_reward_milestone">Your %1$d-day special edition is ready. Check in to see it clearly.</string>
+    <string name="reward_wallpaper">Set as wallpaper</string>
+    <string name="reward_wallpaper_lock">Lock screen</string>
+    <string name="reward_wallpaper_home">Home screen</string>
+    <string name="reward_wallpaper_both">Both</string>
+    <string name="reward_wallpaper_done">Wallpaper set</string>
+    <string name="reward_wallpaper_failed">Couldn\'t set the wallpaper</string>
+    <string name="reward_wallpaper_unsupported">This device doesn\'t let apps set the wallpaper</string>
+    <!-- 底部标签栏 -->
+    <string name="tab_chat">Chat</string>
+    <string name="tab_memory">Memory</string>
+    <string name="tab_check_in">Check-in</string>
+    <string name="tab_image">Images</string>
+    <string name="tab_more">More</string>
+    <string name="search_running_label">Searching</string>
+    <string name="search_gathering">Sorting results</string>
+    <string name="search_found_count">Found %1$d pages</string>
+    <string name="imagegen_stage_compose">Composing</string>
+    <string name="imagegen_stage_color">Coloring</string>
+    <string name="imagegen_stage_refine">Refining</string>
+    <string name="imagegen_waited">Waited %1$ds</string>
+    <string name="imagegen_retry_generate">Generate again</string>
+</resources>

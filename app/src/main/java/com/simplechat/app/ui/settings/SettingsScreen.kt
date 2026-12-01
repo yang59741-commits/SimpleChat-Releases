@@ -1,0 +1,908 @@
+package com.simplechat.app.ui.settings
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.simplechat.app.App
+import com.simplechat.app.R
+import com.simplechat.app.balance.DeepSeekCurrencyMode
+import com.simplechat.app.data.AppLanguage
+import com.simplechat.app.data.ImportFailure
+import com.simplechat.app.data.ImportMode
+import com.simplechat.app.data.Res
+import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.labelRes
+import com.simplechat.app.data.userMessage
+import com.simplechat.app.media.ServicesPage
+import com.simplechat.app.net.NetworkPage
+import com.simplechat.app.net.NetworkPreferences
+import com.simplechat.app.net.NetworkRouting
+import com.simplechat.app.net.headersFor
+import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.ui.chat.Preset
+import com.simplechat.app.ui.chat.SpeechVoice
+import com.simplechat.app.ui.chat.loadSpeechVoices
+import com.simplechat.app.ui.chat.rememberSpeechOutput
+import com.simplechat.app.ui.common.AppConfirmDialog
+import com.simplechat.app.ui.common.CrayonSheet
+import com.simplechat.app.ui.common.SheetButton
+import com.simplechat.app.ui.common.Space
+import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.common.screenTransform
+import com.simplechat.app.ui.theme.AccentColor
+import com.simplechat.app.ui.theme.ThemeMode
+import java.io.File
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * 设置页内的一级 / 二级页面。
+ *
+ * [depth] 只用来判断转场方向：二级页从右侧进来，返回时原路退回。
+ */
+internal enum class SettingsPage(val depth: Int) {
+    ROOT(0),
+    DATA(1),
+    API(1),
+    BALANCE(1),
+    /** 模型与密钥：主聊天 + 图像 / 语音 / 识图各项服务的统一配置。 */
+    SERVICES(1),
+    /** 网络连接：每项服务走直连还是跟随系统。 */
+    NETWORK(1),
+    PRESETS(1),
+    /** Bundle compatibility for restored state. The root tab owns this page. */
+    MEMORY(1),
+    FONT(1),
+    /** 朗读音色（系统 TTS）。 */
+    VOICE(1),
+    ABOUT(1),
+}
+
+private val SettingsPageSaver = Saver<SettingsPage, Any>(
+    save = { it.name },
+    restore = { saved ->
+        val name = if (saved is SettingsPage) saved.name else saved
+        SettingsPage.entries.firstOrNull { it.name == name && it != SettingsPage.MEMORY }
+            ?: SettingsPage.ROOT
+    },
+)
+
+internal sealed interface SettingsDialog {
+    data object Provider : SettingsDialog
+    data object BaseUrl : SettingsDialog
+    data object Model : SettingsDialog
+    data object ApiKey : SettingsDialog
+    data object DeleteAll : SettingsDialog
+    data object ImportFailures : SettingsDialog
+    data object ImportMode : SettingsDialog
+    /** 协议通道（自动 / OpenAI 兼容 / Anthropic 兼容）。 */
+    data object ApiStyle : SettingsDialog
+    /** 地区（时间地点提醒里的地点那一项）。 */
+    data object Location : SettingsDialog
+    data object DefaultPreferences : SettingsDialog
+    /** 编辑预设；[preset] 为 null 表示新建。 */
+    data class PresetEditor(val preset: Preset?) : SettingsDialog
+    data class DeletePreset(val preset: Preset) : SettingsDialog
+}
+
+/**
+ * 协议通道的**可选档位**（持久化的是枚举名）。
+ *
+ * 与 `net.ApiStyle` 刻意分开：那个是"实际走哪条"，只有两档；
+ * 这里的 `AUTO` 是用户意图（"你看着办"），落库后由 `ApiStyle.resolve` 按端点解析。
+ * 把 `AUTO` 塞进 `ApiStyle` 会让"实际通道"变成可选值，到处都是 null 判断。
+ */
+internal enum class ApiStylePreference(val labelRes: Int) {
+    AUTO(R.string.api_style_auto),
+    OPENAI(R.string.api_style_openai),
+    ANTHROPIC(R.string.api_style_anthropic),
+    ;
+
+    companion object {
+        fun fromId(id: String?): ApiStylePreference =
+            entries.firstOrNull { it.name == id } ?: AUTO
+    }
+}
+
+/**
+ * 更多标签内的设置与二级页。
+ *
+ * 一级列表只放**入口**，具体编辑都进二级页面 —— 一级列表保持一屏内可扫完。
+ * 外观例外：只有三个互斥选项，弹个菜单比切页面快。
+ *
+ * 每个一级入口配**各自不同**的图标（API 配置 / 模型与密钥 / 网络连接 / 预设 /
+ * 自动折叠思考 / 朗读音色 / 外观 / 语言 / 主题色 / 字体大小 /
+ * 数据管理 / 关于）；二级页面里的行不再配图标，避免图标语义打架。
+ *
+ * 一级分组按「这一组管什么」排：模型与服务 → 对话 → 个性化 → 数据 → 关于。
+ * 模型与密钥、网络连接等二级页共用返回分发和滚动位置恢复。
+ */
+@Composable
+fun SettingsScreen(
+    // The root tab owns its own navigation. Keep the existing call shape for callers.
+    @Suppress("UNUSED_PARAMETER") onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val container = (context.applicationContext as App).container
+    val scope = rememberCoroutineScope()
+    val store = container.settingsStore
+    val repository = container.chatRepository
+
+    var stored by remember { mutableStateOf(StoredSettings()) }
+    // rememberSaveable：换语言会 recreate()（见 MainActivity），二级页要停在原地
+    var page by rememberSaveable(stateSaver = SettingsPageSaver) { mutableStateOf(SettingsPage.ROOT) }
+    var apiOpenedFromBalance by rememberSaveable { mutableStateOf(false) }
+    var importServiceConfig by rememberSaveable { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    var summaryBackfillBusy by remember { mutableStateOf(false) }
+    var summaryBackfillStatus by remember { mutableStateOf<String?>(null) }
+    var importFailures by remember { mutableStateOf(emptyList<ImportFailure>()) }
+    var dataMessage by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<File?>(null) }
+    // 导入进度：null = 没在导入；0..1 = 解析进度（拷贝阶段是 indeterminate）
+    val importProgress = remember { MutableStateFlow<Float?>(null) }
+    val importPercent by importProgress.collectAsState()
+    // 读文件 / 开包阶段：没有可用进度，界面给循环进度条 + 「读取中」
+    var importReading by remember { mutableStateOf(false) }
+    var presets by remember { mutableStateOf<List<Preset>>(emptyList()) }
+
+    fun editConnection(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                testResult = error.userMessage()
+            }
+        }
+    }
+
+    /*
+     * 朗读音色。
+     *
+     * - 清单要**临时起一个 TTS 引擎**才拿得到（见 loadSpeechVoices），所以只在
+     *   进二级页时读一次，读到就缓存到页面关闭；
+     * - [speaker] 只用于「试听」与选完顺手念一句，不参与对话页的朗读。
+     */
+    var speechVoices by remember { mutableStateOf<List<SpeechVoice>?>(null) }
+    val speaker = if (page == SettingsPage.VOICE) rememberSpeechOutput(stored.ttsVoiceName) else null
+    /** 朗读相关的报错（引擎缺失 / 合成失败），显示在音色页的说明位置。 */
+    var speechError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(speaker?.error) {
+        speaker?.error?.let {
+            speechError = it
+            speaker.consumeError()
+        }
+    }
+    LaunchedEffect(page) {
+        if (page == SettingsPage.VOICE && speechVoices == null) {
+            speechError = null
+            /*
+             * 加超时兜底：个别设备的 TTS 引擎初始化回调可能**永远不来**
+             * （引擎被禁用 / 服务被冻结）。不设限的话这一页会永远停在「正在读取…」，
+             * 而用户完全不知道该怎么办。超时按"没有可用引擎"处理，至少给一句提示。
+             */
+            speechVoices = withTimeoutOrNull(TtsVoiceLoadTimeoutMs) {
+                loadSpeechVoices(context)
+            } ?: emptyList()
+        }
+    }
+
+    LaunchedEffect(Unit) { store.flow.collect { stored = it } }
+    LaunchedEffect(Unit) { repository.observePresets().collect { presets = it } }
+    LaunchedEffect(stored.activeProfileId, stored.baseUrl, stored.apiKey) { testResult = null }
+
+    val networkSummary: NetworkPreferences? by NetworkRouting.flow
+        .collectAsState(initial = null)
+
+    // 二级页面按返回键先回一级，而不是直接退出设置
+    fun leavePage() {
+        page = if (page == SettingsPage.API && apiOpenedFromBalance) SettingsPage.BALANCE else SettingsPage.ROOT
+        apiOpenedFromBalance = false
+    }
+    BackHandler(enabled = page != SettingsPage.ROOT) { leavePage() }
+
+    /*
+     * 左上角返回键与系统返回走**同一条路**：交给返回分发器，而不是直接改 page。
+     * 这样二级页自己挂的 BackHandler（如「模型与密钥」的未保存确认）对两种返回都生效 ——
+     * 否则点左上角会绕过确认，草稿直接丢掉。
+     */
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+
+    val provider = runCatching { ProviderKind.valueOf(stored.providerId) }
+        .getOrDefault(ProviderKind.DEEPSEEK)
+
+    val themeMode = runCatching { ThemeMode.valueOf(stored.themeModeId) }
+        .getOrDefault(ThemeMode.SYSTEM)
+
+    val accentColor = AccentColor.fromId(stored.accentColorId)
+
+    // ── 文件读写：导出 / 导入 ─────────────────────────────
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = repository.exportBackup()
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(text.toByteArray())
+                    } ?: error(Res.get(R.string.error_write_failed))
+                }
+            }
+            dataMessage = outcome.fold(
+                onSuccess = { Res.get(R.string.export_done) },
+                onFailure = { Res.get(R.string.export_failed, it.userMessage()) },
+            )
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            /*
+             * **流式**落到缓存文件，不再整包读进内存。
+             *
+             * 实测一份 228MB 的 DeepSeek 导出包：`readBytes()` 会直接 OOM，
+             * 或者卡到用户以为"点了没反应"。这里改成按块拷贝 —— 内存占用是常量，
+             * 之后 `ZipFile` 直接按中央目录读这个文件。
+             */
+            importReading = true
+            importFailures = emptyList()
+            dataMessage = null
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val target = File(context.cacheDir, "import-${System.currentTimeMillis()}.bak")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE * 8) }
+                    } ?: error(Res.get(R.string.import_read_failed))
+                    target
+                }.getOrNull()
+            }
+            if (file == null || file.length() == 0L) {
+                file?.delete()
+                importReading = false
+                dataMessage = Res.get(R.string.import_read_failed)
+            } else {
+                dataMessage = null
+                importProgress.value = null
+                importReading = false
+                pendingImport = file
+                dialog = SettingsDialog.ImportMode
+            }
+        }
+    }
+
+    fun startExport() {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        dataMessage = null
+        exportLauncher.launch("simplechat-$stamp.json")
+    }
+
+    /*
+     * ZIP 归档：同一份备份 + 每个会话一份 Markdown 文稿。
+     *
+     * 与 JSON 导出并列而不是替换：JSON 好读好 diff，ZIP 好传好归档
+     * （一个大文件里既有可导入的数据，也有能直接看的文稿）。
+     */
+    val archiveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    // 流式写：带打卡照片的归档可能上百 MB，不能先攒成一个 ByteArray
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: error(Res.get(R.string.error_write_failed))
+                    out.use { repository.exportArchive(it) }
+                }
+            }
+            dataMessage = outcome.fold(
+                onSuccess = { Res.get(R.string.export_done) },
+                onFailure = { Res.get(R.string.export_failed, it.userMessage()) },
+            )
+        }
+    }
+
+    fun startArchiveExport() {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        dataMessage = null
+        archiveLauncher.launch("simplechat-$stamp.zip")
+    }
+
+    fun startSummaryBackfill() {
+        if (summaryBackfillBusy) return
+        val providerKind = runCatching { com.simplechat.app.net.ProviderKind.valueOf(stored.providerId) }
+            .getOrDefault(com.simplechat.app.net.ProviderKind.DEEPSEEK)
+        if (!stored.hasKey && providerKind != com.simplechat.app.net.ProviderKind.OPENCODE_GO) {
+            summaryBackfillStatus = Res.get(R.string.memory_consolidate_need_key)
+            return
+        }
+        summaryBackfillBusy = true
+        summaryBackfillStatus = null
+        scope.launch {
+            try {
+                val catalog = com.simplechat.app.net.ModelCatalog.knownModels(providerKind)
+                val model = catalog.firstOrNull { it.id.contains("flash", ignoreCase = true) }
+                    ?: catalog.firstOrNull { it.id == stored.modelId }
+                    ?: com.simplechat.app.net.ModelCatalog.find(providerKind, stored.modelId)
+                val candidates = repository.staleSummaryCandidates("", 50)
+                val eligible = candidates.mapNotNull { id ->
+                    val material = repository.summaryMaterial(id) ?: return@mapNotNull null
+                    val existing = repository.conversationSummary(id)
+                    if (com.simplechat.app.data.ConversationSummaries.needsSummary(material.second, existing, minNew = 2)) {
+                        Triple(id, material, existing)
+                    } else null
+                }
+                if (eligible.isEmpty()) {
+                    summaryBackfillStatus = Res.get(R.string.settings_summaries_backfill_none)
+                    return@launch
+                }
+                var updated = 0
+                eligible.forEachIndexed { index, (id, material, existing) ->
+                    summaryBackfillStatus = Res.get(R.string.settings_summaries_backfill_running, index + 1, eligible.size)
+                    val prompt = com.simplechat.app.data.ConversationSummaries.material(material.first, existing?.summary, material.second)
+                    val collected = StringBuilder()
+                    runCatching {
+                        container.chatApi.streamChat(
+                            baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl },
+                            apiKey = stored.apiKey,
+                            model = model,
+                            messages = listOf(
+                                com.simplechat.app.net.OutMessageDto("system", com.simplechat.app.net.MessageContent.text(com.simplechat.app.data.ConversationSummaries.SYSTEM_PROMPT)),
+                                com.simplechat.app.net.OutMessageDto("user", com.simplechat.app.net.MessageContent.text(prompt)),
+                            ),
+                            thinkingEnabled = false,
+                            offReasoningEffort = stored.offReasoningEffort,
+                            maxTokens = 400,
+                            temperature = 0.2,
+                            extraHeaders = providerKind.headersFor(container.openCodeSessionId),
+                        ).collect { event ->
+                            if (event is com.simplechat.app.net.StreamEvent.Content) collected.append(event.text)
+                        }
+                    }.onFailure { if (it is CancellationException) throw it }
+                    val parsed = com.simplechat.app.data.ConversationSummaries.parse(collected.toString())
+                    if (parsed != null) {
+                        repository.saveConversationSummary(
+                            com.simplechat.app.db.ConversationSummaryEntity(
+                                conversationId = id,
+                                summary = parsed.summary,
+                                keywords = parsed.keywords.joinToString("、"),
+                                messageCount = material.second.size,
+                                throughMessageId = material.second.last().id,
+                                updatedAt = System.currentTimeMillis(),
+                            ),
+                        )
+                        updated++
+                    }
+                }
+                summaryBackfillStatus = Res.get(R.string.settings_summaries_backfill_done, updated)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                summaryBackfillStatus = Res.get(R.string.memory_op_failed)
+            } finally {
+                summaryBackfillBusy = false
+            }
+        }
+    }
+
+    // ── 页面 ──────────────────────────────────────────────
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .paper(),
+    ) {
+        SettingsTopBar(
+            title = when (page) {
+                SettingsPage.ROOT, SettingsPage.MEMORY -> stringResource(R.string.tab_more)
+                SettingsPage.DATA -> stringResource(R.string.settings_data)
+                SettingsPage.API -> stringResource(R.string.settings_api)
+                SettingsPage.BALANCE -> stringResource(R.string.balance_title)
+                SettingsPage.SERVICES -> stringResource(R.string.settings_services)
+                SettingsPage.NETWORK -> stringResource(R.string.settings_network)
+                SettingsPage.PRESETS -> stringResource(R.string.settings_presets)
+                SettingsPage.FONT -> stringResource(R.string.settings_font_size)
+                SettingsPage.VOICE -> stringResource(R.string.tts_voice)
+                SettingsPage.ABOUT -> stringResource(R.string.settings_about)
+            },
+            onBack = if (page == SettingsPage.ROOT) null else {
+                { if (backDispatcher != null) backDispatcher.onBackPressed() else leavePage() }
+            },
+        )
+
+        /*
+         * 二级页面从右侧滑入、返回原路退回（见 ui/common/Motion.kt）。
+         *
+         * 滚动容器放在 AnimatedContent **里面**，有两个原因：
+         *   1. 转场要在**整屏宽**上滑，放在外层 16dp 内边距里会从内容边缘"挤"出来；
+         *   2. 顺带修掉一个真问题 —— 六个页面原先共用同一个 scroll state，
+         *      从「设置」滚到底再进「数据管理」，进去就是滚到底的。
+         *      现在每页各有一份，且用 SaveableStateHolder 存档，来回切不丢位置。
+         */
+        val pageStates = rememberSaveableStateHolder()
+
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                screenTransform(forward = targetState.depth > initialState.depth)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            label = "settingsPage",
+        ) { target ->
+            pageStates.SaveableStateProvider(target.name) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = Space.ContentMaxWidth)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        when (target) {
+                            SettingsPage.ROOT, SettingsPage.MEMORY -> SettingsRootPage(
+                                stored = stored,
+                                balanceController = container.balanceController,
+                                deepSeekBalance = container.deepSeekBalance,
+                                presetCount = presets.size,
+                                network = networkSummary,
+                                themeMode = themeMode,
+                                accentColor = accentColor,
+                                language = AppLanguage.fromId(stored.languageId),
+                                onOpen = { page = it },
+                                onImportServiceConfig = {
+                                    importServiceConfig = true
+                                    page = SettingsPage.SERVICES
+                                },
+                                onThemeChange = { scope.launch { store.setThemeMode(it.name) } },
+                                onAccentChange = { scope.launch { store.setAccentColor(it.name) } },
+                                onLanguageChange = { scope.launch { store.setLanguage(it.name) } },
+                                onEditDefaultPreferences = { dialog = SettingsDialog.DefaultPreferences },
+                                onToggleAutoCollapse = {
+                                    scope.launch { store.setAutoCollapseThinking(it) }
+                                },
+                                onToggleSummaries = {
+                                    scope.launch { store.setConversationSummaries(it) }
+                                },
+                                summaryBackfillStatus = summaryBackfillStatus,
+                                summaryBackfillBusy = summaryBackfillBusy,
+                                onBackfillSummaries = ::startSummaryBackfill,
+                                onToggleRecentDirectory = {
+                                    scope.launch { store.setRecentDirectory(it) }
+                                },
+                                onToggleAutoCompact = {
+                                    scope.launch { store.setAutoCompact(it) }
+                                },
+                                onContextCapChange = {
+                                    scope.launch { store.setContextCap(it) }
+                                },
+                            )
+
+                            SettingsPage.DATA -> DataPage(
+                                message = dataMessage,
+                                hasFailures = importFailures.isNotEmpty(),
+                                onShowFailures = { dialog = SettingsDialog.ImportFailures },
+                                progress = importPercent,
+                                reading = importReading,
+                                onExport = { startExport() },
+                                onExportArchive = { startArchiveExport() },
+                                onImport = {
+                                    // 全放行：Chatbox 的备份是 .zip，有的设备报的 MIME 还很不标准。
+                                    // 真正的判定放在解析那一步，认不出来会给出明确原因。
+                                    importLauncher.launch(arrayOf("*/*"))
+                                },
+                                onDeleteAll = { dialog = SettingsDialog.DeleteAll },
+                            )
+
+                            SettingsPage.BALANCE -> BalancePage(
+                                controller = container.balanceController,
+                                deepSeek = container.deepSeekBalance,
+                                snapshots = container.balanceSnapshots,
+                                currencyMode = DeepSeekCurrencyMode.fromId(stored.deepSeekCurrencyId),
+                                onCurrencyModeChange = { scope.launch { store.setDeepSeekCurrency(it.name) } },
+                                onConfigureDeepSeek = {
+                                    apiOpenedFromBalance = true
+                                    page = SettingsPage.API
+                                },
+                            )
+
+                            SettingsPage.API -> ApiPage(
+                                stored = stored,
+                                provider = provider,
+                                testing = testing,
+                                testResult = testResult,
+                                onSelectProfile = { id -> editConnection { store.selectProfile(id) } },
+                                onAddProfile = { name, kind -> editConnection { store.addProfile(name, kind) } },
+                                onRenameProfile = { id, name -> editConnection { store.renameProfile(id, name) } },
+                                onRemoveProfile = { id -> editConnection { store.removeProfile(id) } },
+                                onPick = { dialog = it },
+                                onWebSearch = { enabled ->
+                                    scope.launch { store.setWebSearch(enabled) }
+                                },
+                                onOffThinkingAsLow = { enabled ->
+                                    editConnection { store.setProfileOffThinkingAsLow(stored.activeProfileId, enabled) }
+                                },
+                                onTest = {
+                                    if (testing) return@ApiPage
+                                    testing = true
+                                    testResult = null
+                                    val profileId = stored.activeProfileId
+                                    val baseUrl = stored.baseUrl.ifBlank { provider.defaultBaseUrl }
+                                    val apiKey = stored.apiKey
+                                    editConnection {
+                                        try {
+                                            val result = container.chatApi.fetchModels(
+                                                baseUrl = baseUrl,
+                                                apiKey = apiKey,
+                                            )
+                                            if (stored.activeProfileId == profileId &&
+                                                stored.baseUrl.ifBlank { provider.defaultBaseUrl } == baseUrl &&
+                                                stored.apiKey == apiKey
+                                            ) {
+                                                result.onSuccess { store.setProfileModels(profileId, it) }
+                                                testResult = result.fold(
+                                                    onSuccess = { Res.get(R.string.api_test_ok, it.size) },
+                                                    onFailure = { Res.get(R.string.api_test_failed, it.userMessage()) },
+                                                )
+                                            }
+                                        } finally {
+                                            testing = false
+                                        }
+                                    }
+                                },
+                            )
+
+                            SettingsPage.SERVICES -> ServicesPage(
+                                onLeave = { page = SettingsPage.ROOT },
+                                openImport = importServiceConfig,
+                                onImportOpened = { importServiceConfig = false },
+                            )
+
+                            SettingsPage.NETWORK -> NetworkPage()
+
+                            SettingsPage.PRESETS -> PresetsPage(
+                                presets = presets,
+                                onEdit = { dialog = SettingsDialog.PresetEditor(it) },
+                                onDelete = { dialog = SettingsDialog.DeletePreset(it) },
+                            )
+
+                            SettingsPage.FONT -> FontPage(
+                                stored = stored,
+                                onFollowSystem = { scope.launch { store.setFollowSystemFont(it) } },
+                                onScaleCommit = { scope.launch { store.setFontScale(it) } },
+                            )
+
+                            SettingsPage.ABOUT -> AboutPage()
+
+                            SettingsPage.VOICE -> VoicePage(
+                                selectedName = stored.ttsVoiceName,
+                                voices = speechVoices,
+                                previewing = speaker?.previewing == true,
+                                error = speechError,
+                                onSelect = { voice ->
+                                    scope.launch { store.setTtsVoice(voice?.name.orEmpty(), voice?.label.orEmpty()) }
+                                    // 选完顺手念一句：省得用户"选了但不知道变了没有"
+                                    speaker?.preview(Res.get(R.string.tts_voice_preview_text), voice?.name.orEmpty())
+                                },
+                                onPreview = { voice ->
+                                    speaker?.preview(Res.get(R.string.tts_voice_preview_text), voice?.name.orEmpty())
+                                },
+                            )
+                        }
+
+                        Spacer(Modifier.size(32.dp))
+                        Spacer(Modifier.navigationBarsPadding())
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 弹窗 ──────────────────────────────────────────────
+
+    // 先收进局部变量：dialog 是委托属性，直接 when(dialog) 无法智能转换
+    val activeDialog = dialog
+    when (activeDialog) {
+        SettingsDialog.Provider -> ChoiceDialog(
+            title = stringResource(R.string.label_provider),
+            options = ProviderKind.entries.map { it to it.displayName },
+            selected = provider,
+            onDismiss = { dialog = null },
+            onSelect = { picked ->
+                dialog = null
+                editConnection {
+                    store.setProvider(
+                        providerId = picked.name,
+                        baseUrl = picked.defaultBaseUrl,
+                        modelId = picked.defaultModel.ifBlank { stored.modelId },
+                    )
+                }
+            },
+        )
+
+        SettingsDialog.BaseUrl -> TextInputDialog(
+            title = "Base URL",
+            initial = stored.baseUrl.ifBlank { provider.defaultBaseUrl },
+            placeholder = "https://api.deepseek.com",
+            onDismiss = { dialog = null },
+            onConfirm = { value ->
+                dialog = null
+                editConnection { store.setBaseUrl(value) }
+            },
+        )
+
+        SettingsDialog.Model -> ChoiceDialog(
+            title = stringResource(R.string.label_model),
+            options = profileModels(stored, provider).map { it to it.displayName },
+            selected = profileModels(stored, provider).firstOrNull { it.id == stored.modelId },
+            onDismiss = { dialog = null },
+            onSelect = { picked ->
+                dialog = null
+                editConnection { store.setModel(picked.id) }
+            },
+        )
+
+        SettingsDialog.ApiKey -> TextInputDialog(
+            title = "API Key",
+            initial = stored.apiKey,
+            placeholder = "sk-…",
+            secret = true,
+            onDismiss = { dialog = null },
+            onConfirm = { value ->
+                dialog = null
+                editConnection { store.setApiKey(value) }
+            },
+        )
+
+        SettingsDialog.ApiStyle -> ChoiceDialog(
+            title = stringResource(R.string.settings_api_style),
+            options = ApiStylePreference.entries.map { it to stringResource(it.labelRes) },
+            selected = ApiStylePreference.fromId(stored.apiStyleId),
+            onDismiss = { dialog = null },
+            onSelect = { picked ->
+                dialog = null
+                editConnection { store.setApiStyle(picked.name) }
+            },
+        )
+
+        SettingsDialog.Location -> TextInputDialog(
+            title = stringResource(R.string.settings_location),
+            initial = stored.locationRegion,
+            // 占位符要给出**可照抄的例子**，而不是复述"这是干什么用的"
+            placeholder = stringResource(R.string.settings_location_placeholder),
+            onDismiss = { dialog = null },
+            onConfirm = { value ->
+                dialog = null
+                scope.launch { store.setLocationRegion(value) }
+            },
+        )
+
+        SettingsDialog.DefaultPreferences -> {
+            var saving by remember { mutableStateOf(false) }
+            var saveFailed by remember { mutableStateOf(false) }
+            TextInputDialog(
+                title = stringResource(R.string.settings_default_preferences),
+                initial = stored.defaultPreferences,
+                placeholder = stringResource(R.string.settings_default_preferences_placeholder),
+                description = stringResource(R.string.settings_default_preferences_description),
+                multiline = true,
+                saving = saving,
+                error = if (saveFailed) stringResource(R.string.settings_default_preferences_save_failed) else null,
+                onDismiss = { dialog = null },
+                onConfirm = { value ->
+                    if (!saving) {
+                        saving = true
+                        saveFailed = false
+                        scope.launch {
+                            try {
+                                store.setDefaultPreferences(value)
+                                dialog = null
+                            } catch (_: IOException) {
+                                saveFailed = true
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        SettingsDialog.DeleteAll -> AppConfirmDialog(
+            title = stringResource(R.string.settings_delete_all_title),
+            message = stringResource(R.string.settings_delete_all_body),
+            confirmText = stringResource(R.string.settings_delete_all_confirm),
+            destructive = true,
+            onDismiss = { dialog = null },
+            onConfirm = {
+                dialog = null
+                scope.launch {
+                    val outcome = runCatching { repository.deleteAllConversations() }
+                    dataMessage = outcome.fold(
+                        onSuccess = { Res.get(R.string.settings_delete_all_done) },
+                        onFailure = { Res.get(R.string.error_delete_failed, it.userMessage()) },
+                    )
+                }
+            },
+        )
+
+        SettingsDialog.ImportFailures -> CrayonSheet(onDismiss = { dialog = null }) {
+            Text(
+                text = stringResource(R.string.import_failure_details),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 360.dp)) {
+                items(importFailures) { failure ->
+                    Column(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
+                        Text(
+                            text = failure.title?.takeIf(String::isNotBlank) ?: failure.reference
+                                ?: stringResource(R.string.import_failure_unknown),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = stringResource(failure.reason.labelRes()),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            SheetButton(
+                text = stringResource(R.string.action_close),
+                onClick = { dialog = null },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        SettingsDialog.ImportMode -> ChoiceDialog(
+            title = stringResource(R.string.import_mode_title),
+            options = listOf(
+                ImportMode.MERGE to stringResource(R.string.import_mode_merge),
+                ImportMode.REPLACE_SAME to stringResource(R.string.import_mode_replace_same),
+                ImportMode.RENAME to stringResource(R.string.import_mode_rename),
+            ),
+            selected = null,
+            onDismiss = {
+                dialog = null
+                pendingImport = null
+            },
+            onSelect = { mode ->
+                dialog = null
+                val file = pendingImport
+                pendingImport = null
+                if (file == null) return@ChoiceDialog
+                scope.launch {
+                    dataMessage = Res.get(R.string.import_working)
+                    importPercent
+                    // 认得三种备份：本应用的 JSON / ZIP、Chatbox 的 ZIP / JSON、DeepSeek 导出
+                    val outcome = runCatching {
+                        withContext(Dispatchers.IO) {
+                            repository.importExternal(file, context.cacheDir, mode) { p ->
+                                // 回调来自 IO 线程：StateFlow 是线程安全的，界面侧 collectAsState 收。
+                                // 0 就先不给 —— 停在 0% 看着像卡死，等真有进展再显示百分比
+                                if (p > 0f) importProgress.value = p.coerceIn(0f, 1f)
+                            }
+                        }
+                    }
+                    importProgress.value = null
+                    // 大文件的临时副本用过就删，别占着缓存
+                    withContext(Dispatchers.IO) { file.delete() }
+                    dataMessage = outcome.fold(
+                        // 结果文案由仓库层统一按"对账"口径生成（会话 4 个 · 归档共 5 个 · …），
+                        // 界面只负责显示，不再自己拼数字
+                        onSuccess = { (report, summary) ->
+                            importFailures = report.failures
+                            summary
+                        },
+                        onFailure = { Res.get(R.string.error_import_failed, it.userMessage()) },
+                    )
+                }
+            },
+        )
+
+        is SettingsDialog.PresetEditor -> PresetEditorDialog(
+            initial = activeDialog.preset,
+            onDismiss = { dialog = null },
+            onConfirm = { name, content ->
+                val target = activeDialog.preset
+                dialog = null
+                scope.launch {
+                    repository.upsertPreset(
+                        preset = Preset(
+                            id = target?.id ?: UUID.randomUUID().toString(),
+                            name = name,
+                            content = content,
+                        ),
+                        // 新建排在末尾；编辑保持原有位置
+                        order = target?.let { presets.indexOfFirst { p -> p.id == it.id } }
+                            ?.takeIf { it >= 0 }
+                            ?: presets.size,
+                    )
+                }
+            },
+        )
+
+        is SettingsDialog.DeletePreset -> AppConfirmDialog(
+            title = stringResource(R.string.preset_delete_title, activeDialog.preset.name),
+            message = stringResource(R.string.preset_delete_body),
+            confirmText = stringResource(R.string.action_delete),
+            destructive = true,
+            onDismiss = { dialog = null },
+            onConfirm = {
+                val id = activeDialog.preset.id
+                dialog = null
+                scope.launch { repository.deletePreset(id) }
+            },
+        )
+
+        null -> Unit
+    }
+}
+
+/**
+ * 读系统音色列表的超时。
+ *
+ * `TextToSpeech` 的初始化回调在个别设备上可能永远不来（引擎被禁用 / 服务被冻结）。
+ * 不设上限的话，音色页会永远停在「正在读取…」—— 用户既看不到音色、也不知道该怎么办。
+ */
+private const val TtsVoiceLoadTimeoutMs = 4_000L

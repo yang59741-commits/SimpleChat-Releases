@@ -1,0 +1,24 @@
+<resources>
+    <string name="sticker_art_preview">Preview sticker</string>
+    <string name="sticker_art_checkin">Check-in · Transparent WebP</string>
+    <string name="sticker_art_core">Everyday · Transparent WebP</string>
+    <string name="sticker_art_send">Send this sticker</string>
+    <string name="sticker_art_alie_hug">Arms open for a comforting hug</string>
+    <string name="sticker_art_alie_happy">Waving with a big grin</string>
+    <string name="sticker_art_alie_pat">A gentle head pat</string>
+    <string name="sticker_art_alie_cheer">Paws up to cheer you on</string>
+    <string name="sticker_art_alie_confused">Ears perked in puzzlement</string>
+    <string name="sticker_art_alie_smug">A proud little grin</string>
+    <string name="sticker_art_alie_shy">Hiding behind both paws</string>
+    <string name="sticker_art_alie_sweat">An awkward smile and a bead of sweat</string>
+    <string name="sticker_art_alie_sad">Drooping ears and watery eyes</string>
+    <string name="sticker_art_alie_shock">Wide eyes and fur standing on end</string>
+    <string name="sticker_art_alie_angry">Puffed cheeks and a fierce face</string>
+    <string name="sticker_art_alie_love">Holding a little heart</string>
+    <string name="sticker_art_alie_sleepy">Resting a sleepy head on folded arms</string>
+    <string name="sticker_art_alie_thinking">Thinking with a little notebook</string>
+    <string name="sticker_art_alie_ok">A wink and a thumbs-up</string>
+    <string name="sticker_art_alie_eat">Enjoying a meal</string>
+    <string name="sticker_art_alie_checkin_watch">Keeping a watchful eye</string>
+    <string name="sticker_art_alie_checkin_praise">A thumbs-up and a little red flower</string>
+</resources>

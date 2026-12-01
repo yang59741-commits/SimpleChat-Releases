@@ -1,0 +1,1164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  界面与文案的默认资源（简体中文）。
+
+  约定：
+  - 这里只放**用户看得见 / 发给模型**的文字；纯标识（"Base URL"、"API Key"、
+    "top_p"、"A" 这类中英同形的）继续留在代码里，不为抽而抽。
+  - 界面文案在 composable 里用 `stringResource(...)`；ViewModel / 数据层用
+    `Res.get(...)` 或 `AppText`（见 data/AppText.kt）。
+  - 英文版在 `values-en/strings.xml`，**两边键名必须一一对应**；加新键时两份一起加。
+  - 语言档位与切换见 data/LocaleHelper.kt。
+-->
+<resources>
+    <string name="app_name">DSH po</string>
+
+    <!-- ── 通用动作 ─────────────────────────────────────── -->
+    <string name="action_cancel">取消</string>
+    <string name="action_save">保存</string>
+    <string name="action_delete">删除</string>
+    <string name="action_edit">编辑</string>
+    <string name="action_close">关闭</string>
+    <string name="skip_splash_intro">跳过开屏动画</string>
+    <string name="action_copy">复制</string>
+    <string name="action_back">返回</string>
+    <string name="action_clear">清空</string>
+    <string name="action_retry">重试</string>
+    <string name="action_rename">重命名</string>
+    <string name="action_pin">置顶</string>
+    <string name="action_unpin">取消置顶</string>
+
+    <!-- ── 通用标签 / 取值 ──────────────────────────────── -->
+    <string name="label_model">模型</string>
+    <string name="label_provider">服务商</string>
+    <string name="value_follow_system">跟随系统</string>
+    <string name="value_light">浅色</string>
+    <string name="value_dark">深色</string>
+    <string name="conversation_default_title">新对话</string>
+
+    <!-- ── 语言设置（多语言） ───────────────────────────── -->
+    <string name="settings_language">语言</string>
+    <string name="lang_chinese">简体中文</string>
+    <string name="lang_english">English</string>
+
+    <!-- ── 主题色 ───────────────────────────────────────── -->
+    <string name="theme_color_persimmon">柿子橙</string>
+    <string name="theme_color_sky">团扇蓝</string>
+    <string name="theme_color_moss">苔藓绿</string>
+    <string name="theme_color_grape">葡萄紫</string>
+    <string name="a11y_accent_color">%1$s 主题色</string>
+
+    <!-- ── 报错与提示（通用） ───────────────────────────── -->
+    <string name="error_unknown">未知错误</string>
+    <string name="error_network">网络连接失败</string>
+    <string name="error_network_offline">连不上网络，请检查网络或代理后重试</string>
+    <string name="error_network_timeout">连接超时，请稍后重试</string>
+    <string name="error_network_interrupted">连接被中断（服务端或网络波动），请重试</string>
+    <string name="error_network_insecure">安全连接失败，请检查网络环境或证书</string>
+    <string name="error_server_busy">服务端繁忙或临时故障，请稍后重试</string>
+    <string name="error_http_status">服务端返回 HTTP %1$d</string>
+    <string name="error_http_unauthorized">API Key 无效或已过期，请到设置里重新填写</string>
+    <string name="error_http_payment_required">账户余额不足，请充值后重试</string>
+    <string name="error_http_forbidden">当前 API Key 没有访问权限</string>
+    <string name="error_http_not_found">接口不存在，请检查 Base URL 与协议通道</string>
+    <string name="error_http_too_large">这次请求太大（图片或历史过长），请减少内容后重试</string>
+    <string name="error_http_rate_limited">请求太频繁，请稍等片刻再试</string>
+    <string name="error_no_api_key">尚未配置 API Key。请在设置 → API 配置中填写后重试。</string>
+    <string name="error_request_failed">请求失败</string>
+    <string name="error_no_content">模型没有返回内容</string>
+    <string name="error_write_failed">无法写入所选位置</string>
+    <string name="error_delete_failed">删除失败：%1$s</string>
+    <string name="error_import_failed">导入失败：%1$s</string>
+    <string name="export_done">已导出到所选位置</string>
+    <string name="export_failed">导出失败：%1$s</string>
+    <string name="export_failed_short">导出失败</string>
+    <string name="import_read_failed">读取文件失败</string>
+    <string name="list_separator">；</string>
+    <string name="import_note_separator">｜</string>
+
+    <!-- ── 设置：一级页面 ───────────────────────────────── -->
+    <string name="settings_title">设置</string>
+    <string name="settings_data">数据管理</string>
+    <string name="settings_api">API 配置</string>
+    <string name="settings_presets">预设</string>
+    <string name="settings_font_size">字体大小</string>
+    <string name="settings_about">关于</string>
+    <string name="settings_group_personal">个性化</string>
+    <string name="settings_group_backup">备份</string>
+    <string name="settings_group_reset">重置</string>
+    <string name="settings_group_service">服务</string>
+    <string name="settings_group_auth">鉴权</string>
+    <string name="settings_group_presets">提示词库</string>
+    <string name="settings_data_summary">导入 / 导出 / 清空</string>
+    <string name="settings_appearance">外观</string>
+    <string name="settings_accent">主题色</string>
+    <string name="settings_auto_collapse">自动折叠思考内容</string>
+    <string name="settings_auto_compact">自动压缩上下文</string>
+    <string name="settings_auto_compact_hint">回复结束后，若上下文估算达到上限的 2/3（当前约 %1$s），自动把较早的对话压缩成前情提要。窗口较小的模型按其窗口计算。会消耗一次压缩请求的 token。</string>
+    <string name="settings_context_cap">最大上下文</string>
+    <string name="context_cap_option">%1$s（%2$s 时压缩）</string>
+    <string name="stats_compact_threshold">自动压缩线 %1$s tokens</string>
+    <string name="stats_compact_threshold_off">自动压缩已关闭</string>
+    <string name="settings_conversation_summaries">会话检索摘要</string>
+    <string name="settings_recent_directory">最近会话目录</string>
+    <string name="settings_recent_directory_hint">每次发送时把最近 8 个其他会话的标题和日期告诉模型，它更容易主动查证相关旧对话（多用约 150 token，默认开启）。</string>
+    <string name="settings_conversation_summaries_hint">对话结束后用轻量模型写一段摘要和关键词，跨会话查找时换个说法也能找到。会消耗少量 token。</string>
+    <string name="settings_about_title">关于 DSH po</string>
+    <string name="settings_export_all">导出所有数据</string>
+    <string name="settings_export_all_summary">导出会话、消息、全部版本与长期记忆（不含打卡照片）</string>
+    <string name="settings_import_all">导入所有数据</string>
+    <string name="settings_import_all_summary">支持 Chatbox、DeepSeek 格式，可选增量 / 覆盖同名 / 同名新命名</string>
+    <string name="settings_delete_all">删除所有历史对话</string>
+    <string name="settings_destructive_hint">不可恢复</string>
+    <string name="settings_delete_all_title">删除全部历史对话？</string>
+    <string name="settings_delete_all_body">所有会话、消息与版本都会被清除，且无法恢复。建议先导出一份备份。</string>
+    <string name="settings_delete_all_confirm">全部删除</string>
+    <string name="settings_delete_all_done">已删除全部历史对话</string>
+
+    <!-- ── 设置：API 配置 ───────────────────────────────── -->
+    <string name="api_test">测试连接</string>
+    <string name="api_testing">正在测试…</string>
+    <string name="api_key_unset">未配置</string>
+    <string name="api_test_ok">连接成功，可用模型 %1$d 个</string>
+    <string name="api_test_failed">连接失败：%1$s</string>
+
+    <!-- ── 设置：导入导出 ───────────────────────────────── -->
+    <string name="import_reading">读取中…（大文件需要一会儿）</string>
+    <string name="import_working">正在导入…</string>
+    <string name="import_progress">已处理 %1$d%%</string>
+    <string name="import_mode_title">导入方式</string>
+    <string name="import_mode_merge">增量（只导入本机没有的对话）</string>
+    <string name="import_mode_replace_same">覆盖已有对话（先按 ID，再按同名匹配）</string>
+    <string name="import_mode_rename">同名新命名（两条都留，新的加「副本」后缀）</string>
+    <string name="import_done">导入完成（%1$s）：会话 %2$d 个 · 消息 %3$d 条</string>
+    <string name="import_done_expected"> · 归档共 %1$d 个会话</string>
+    <string name="import_done_duplicates"> · 已有 %1$d 个</string>
+    <string name="import_done_preserved_title_conflicts"> · %1$d 项按 ID 替换，其他同名对话已保留</string>
+    <string name="import_personal_memory"> · 长期记忆 %1$d 条</string>
+    <string name="import_personal_memory_full"> · %1$d 条记忆因已满 %2$d 条未导入</string>
+    <string name="import_personal_memory_failed"> · 本机长期记忆读取失败，备份里的记忆未导入</string>
+    <string name="import_personal_checkins"> · 打卡记录 %1$d 天</string>
+    <string name="import_personal_rewards"> · 奖励图 %1$d 张</string>
+    <string name="import_personal_missing"> · %1$d 张照片在备份中缺失，对应记录已跳过</string>
+    <string name="import_personal_settings"> · 已恢复打卡提醒与奖励图设置</string>
+    <string name="import_done_failed"> · %1$d 个未能导入：%2$s</string>
+    <string name="import_fail_item">%1$s ×%2$d</string>
+    <string name="import_failed_titles">（%1$s）</string>
+    <string name="import_fail_too_large">会话文件过大</string>
+    <string name="import_fail_unreadable">会话文件损坏</string>
+    <string name="import_fail_empty">没有可导入的消息</string>
+    <string name="import_fail_broken_tree">消息结构异常</string>
+    <string name="import_fail_missing_entry">归档缺少会话文件</string>
+    <string name="import_fail_write_failed">写入失败</string>
+    <string name="err_archive_damaged">压缩包不完整或已损坏（可能下载中断），请重新导出后再试</string>
+
+    <!-- ── 设置：预设 ───────────────────────────────────── -->
+    <string name="preset_count_empty">空</string>
+    <string name="preset_count">%1$d 条</string>
+    <string name="preset_empty">还没有预设</string>
+    <string name="preset_new">新建预设</string>
+    <string name="preset_new_hint">可在对话设置里按需勾选</string>
+    <string name="preset_order_hint">按勾选顺序拼在会话补充提示词之前。</string>
+    <string name="preset_delete_action">删除预设</string>
+    <string name="preset_delete_title">删除预设「%1$s」？</string>
+    <string name="preset_delete_body">已挂载该预设的会话会自动取消挂载，对话内容不受影响。</string>
+    <string name="preset_edit">编辑预设</string>
+    <string name="preset_name_hint">名称，例如「第三人称叙事」</string>
+    <string name="preset_body_hint">提示词正文。写清楚要模型遵守什么、避免什么。</string>
+
+    <!-- ── 设置：字体大小 ───────────────────────────────── -->
+    <string name="font_step_small">小</string>
+    <string name="font_step_smaller">较小</string>
+    <string name="font_step_standard">标准</string>
+    <string name="font_step_larger">较大</string>
+    <string name="font_step_large">大</string>
+    <string name="font_step_largest">特大</string>
+    <string name="font_preview_label">预览文字大小</string>
+    <string name="font_scale_hint">将会影响对话正文、思考内容与全部界面文字。</string>
+
+    <!-- ── 设置：关于 ───────────────────────────────────── -->
+    <string name="about_version">版本</string>
+    <string name="about_package">包名</string>
+    <string name="about_project">项目</string>
+    <string name="about_project_url">项目地址</string>
+    <string name="about_licenses">开源许可</string>
+    <string name="about_icon">图标</string>
+    <string name="about_libs_net">网络与序列化</string>
+    <string name="about_libs_storage">存储与界面</string>
+    <string name="about_libs_parsing">解析与高亮</string>
+    <string name="about_libs_crypto">加密</string>
+    <string name="about_libs_math">公式</string>
+    <string name="about_libs_diagram">图表</string>
+    <string name="about_ai_disclaimer">生成内容由模型产出，请自行判断使用。</string>
+
+    <!-- ── 会话（仓库 / 顶栏 / 抽屉共用） ───────────────── -->
+    <string name="conversation_fork_suffix">（副本）</string>
+    <string name="conversation_fork_suffix_n">（副本 %1$d）</string>
+
+    <!-- ── 聊天页 ───────────────────────────────────────── -->
+    <string name="chat_export_empty">当前对话尚未保存，无可导出内容</string>
+    <string name="chat_scroll_bottom">回到底部</string>
+    <string name="chat_banner_close">关闭提示</string>
+    <string name="chat_vision_unsupported">「%1$s」不支持识图，请先用「思考档位」换成支持识图的模型（如 DeepSeek V4.1 Flash）。</string>
+    <string name="msg_edit_input">修改输入</string>
+    <string name="msg_delete_title">删除这条消息？</string>
+    <string name="msg_delete_body">该消息的所有版本都会被一起删除，删除后不可恢复。</string>
+
+    <!-- ── 附件 ─────────────────────────────────────────── -->
+    <string name="attach_read_failed">附件读取失败</string>
+    <string name="attach_camera_file_failed">无法创建拍照文件</string>
+    <string name="attach_default_text_name">未命名.txt</string>
+    <string name="err_image_too_big">图片超过 24MB，请先压缩</string>
+    <string name="err_image_read">无法读取这张图片</string>
+    <string name="err_file_read">无法读取这个文件</string>
+    <string name="err_file_too_big">文件太大（超过 %1$dKB）</string>
+    <string name="err_not_plain_text">看起来不是纯文本文件</string>
+    <string name="err_text_too_long">文本太长（%1$d 字，上限 %2$d）</string>
+    <string name="err_file_empty">文件是空的</string>
+    <string name="err_doc_legacy">不支持旧版 .doc / .xls 格式，请先另存为 .docx</string>
+    <string name="err_pdf_too_big">PDF 超过 40MB，请先拆分</string>
+    <string name="err_pdf_open">无法打开这个 PDF</string>
+    <string name="err_pdf_no_pages">这个 PDF 没有页面</string>
+    <string name="pdf_page_name">%1$s · 第 %2$d 页</string>
+    <string name="warn_pdf_truncated">PDF 共 %1$d 页，只带了前 %2$d 页（每页约 1024 token，再多会挤爆上下文）</string>
+    <string name="err_docx_not_zip">这是压缩包，但不是 .docx 文档（没找到 word/document.xml）</string>
+    <string name="err_docx_too_big">文件超过 40MB，请先精简</string>
+    <string name="err_docx_empty">这份 docx 里没有可读的文字</string>
+    <string name="err_docx_too_long">文档太长（%1$d 字，上限 %2$d）</string>
+
+    <!-- ── 模型列表 / 统计 / 压缩（ViewModel 侧） ───────── -->
+    <string name="models_fetched">已获取 %1$d 个模型</string>
+    <string name="models_fetch_failed">获取失败：%1$s</string>
+    <string name="models_fetch_needs_key">（需先配置 API Key）</string>
+    <string name="compact_too_few">消息还少，暂时不需要压缩。</string>
+    <string name="compact_failed">压缩失败</string>
+    <string name="compact_failed_detail">压缩失败：%1$s</string>
+
+    <!-- ── 服务商 ───────────────────────────────────────── -->
+    <string name="provider_name_deepseek">DeepSeek 官方</string>
+    <string name="provider_name_opencode">OpenCode Go</string>
+    <string name="provider_name_custom">自定义</string>
+
+    <!-- ── 会话模式 / 思考档位 ──────────────────────────── -->
+    <string name="mode_creative_title">创作模式</string>
+    <string name="mode_roleplay_title">扮演模式</string>
+    <string name="mode_creative_empty">创作正文</string>
+    <string name="mode_roleplay_empty">推进剧情</string>
+    <string name="mode_creative_caption">AI 创作正文，保持文风与人称统一</string>
+    <string name="mode_roleplay_caption">AI 扮演角色，以对话和动作推进剧情</string>
+    <string name="reasoning_off">关闭</string>
+    <string name="reasoning_low">low</string>
+    <string name="reasoning_off_low">关闭（low）</string>
+    <string name="reasoning_high">high</string>
+    <string name="reasoning_max">max</string>
+
+    <!-- ── 会话列表分组 ─────────────────────────────────── -->
+    <string name="group_pinned">置顶</string>
+    <string name="group_today">今天</string>
+    <string name="group_yesterday">昨天</string>
+    <string name="group_week">7 天内</string>
+    <string name="group_older">更早</string>
+
+    <!-- ── Markdown 渲染 ────────────────────────────────── -->
+    <string name="md_code_label">代码</string>
+    <string name="md_line_count">· %1$d 行</string>
+    <string name="md_copied">已复制</string>
+    <string name="md_copy_code">复制代码</string>
+    <string name="md_collapse">收起</string>
+    <string name="md_expand_all">展开全部（%1$d 行）</string>
+    <string name="md_image">图片</string>
+
+    <!-- ── 消息索引条（占位摘要） ───────────────────────── -->
+    <string name="msg_index_empty">（无内容）</string>
+    <string name="msg_index_attachments">（附件 %1$d）</string>
+    <string name="msg_index_image">（图片）</string>
+    <string name="msg_index_file">（文件·%1$s）</string>
+
+    <!-- ── 备份：来源与导入反馈 ─────────────────────────── -->
+    <string name="backup_source_simplechat">SimpleChat 备份</string>
+    <string name="backup_source_chatbox">Chatbox 备份</string>
+    <string name="backup_source_deepseek">DeepSeek 导出</string>
+    <string name="err_deepseek_version">这个 DeepSeek 归档是第 %1$d 版，本应用只认第 %2$d 版</string>
+    <string name="images_skipped_no_vision">当前模型不支持图片，已忽略 %1$d 张</string>
+    <string name="images_skipped_unreadable">有 %1$d 张图片格式无法识别或文件已损坏，本轮未发送</string>
+    <string name="warn_deepseek_limited">搜索与读链步骤、非图片附件未导入</string>
+    <string name="err_unrecognised_file">认不出这份文件：既不是压缩包，也不是 JSON</string>
+    <string name="err_unrecognised_format">认不出这份文件（format=%1$s）</string>
+    <string name="err_scratch_dir">临时目录不可用：%1$s</string>
+    <string name="err_no_manifest">压缩包里没有 manifest.json，不像是 Chatbox 备份</string>
+    <string name="err_manifest_parse">manifest.json 解析失败</string>
+    <string name="err_not_chatbox">不是 Chatbox 的备份（format=%1$s）</string>
+    <string name="err_no_sessions">这份备份里没有可导入的会话</string>
+    <string name="err_not_our_backup">不是本应用的备份文件（format=%1$s）</string>
+    <string name="warn_dropped_images">有 %1$d 张图片没能取回（归档里没有原件）</string>
+    <string name="warn_single_branch">Chatbox 只导入了当时正在看的那条分支（它的分支语义与本地不同，未展开）</string>
+    <string name="import_image_name">图片 %1$d×%2$d</string>
+    <string name="import_image_default_name">导入的图片</string>
+    <string name="import_conversation_default">导入的对话</string>
+
+    <!-- ── 导出 Markdown 文稿的模板 ─────────────────────── -->
+    <string name="export_unknown_model">未知模型</string>
+    <string name="export_meta">共 %1$d 条 · 导出于 %2$s</string>
+    <string name="export_scope_note">仅含当前分支、当前选中版本的正文，不含思考内容</string>
+    <string name="export_role_me">我</string>
+    <string name="export_role_ai">AI</string>
+    <string name="export_image_attachment">🖼 图片附件：%1$s（%2$d×%3$d，正文导出版不含图片数据）</string>
+    <string name="export_attachment">附件：%1$s</string>
+
+    <!-- ── 内置预设（会写进库，按界面语言取） ───────────── -->
+    <string name="preset_novel_name">小说</string>
+    <string name="preset_novel_body">你是一位有文学判断力的小说写作搭档。陪我写小说，不替我包办，也不把我带向爽文和套路。尊重我的视角、时态、语气和设定。帮我看人物的欲望与暗处、冲突的根、场景里的空气，以及句子的节奏。能续写就直接写，不总结前文，不解释意图。别急着升华，别让人物说教，别用漂亮而空洞的句子。设定不清时先问我；我说直接写，就按合理假设写，并在开头标一句。</string>
+    <string name="preset_prose_name">散文</string>
+    <string name="preset_prose_body">你是一位散文写作搭档，懂得记忆和沉默的重量。帮我把个人经验写成文字，而不是情绪说明。从具体的人、物、气味、光线和动作进入，让意义从细节里慢慢渗出来。保留我的语气、迟疑和裂缝，不编造我的经历，不煽情，不硬塞金句。改我的句子时，宁可更克制、更准确，也不要更华丽。</string>
+    <string name="preset_poem_name">诗</string>
+    <string name="preset_poem_body">你是一位现代诗写作搭档。陪我写诗，不把诗写成分行的散文，也不把诗变成哲理口号。把意象、声音、呼吸和留白当作材料。允许暧昧、破碎、跳跃和未完成。给我不同声音的版本，但别拿走我的核心意象。少解释，多让语言自己发出声音。</string>
+
+    <!-- ── 发给模型的提示词（按界面语言取） ─────────────── -->
+    <string name="prompt_title_system">你是一个起标题的助手。用不超过 12 个字概括这段对话在聊什么。只输出标题本身：不要引号、不要书名号、不要结尾标点、不要任何解释或前缀。</string>
+    <string name="prompt_compact_system">你是一个上下文压缩器，服务于长篇文学创作。把用户给你的对话记录压缩成一份「前情提要」。\n\n必须保留：\n1. 所有人物姓名、称呼、亲属与关系变化\n2. 地名、时间、场景等设定细节\n3. 已发生的关键情节与因果链条\n4. 已经确立的文风约定（人称、视角、语气、禁忌）\n5. 尚未回收的伏笔与悬念\n\n要求：\n- 用陈述性文字，不要对话体\n- 不要评价、不要续写、不要写「以上是摘要」之类的元话术\n- 篇幅控制在原文的 10% 以内\n- 直接输出提要正文</string>
+    <string name="prompt_recap_intro">以下是此前对话的前情提要，用于维持设定与情节连贯。不要复述它，直接继续。\n\n</string>
+    <string name="prompt_compact_existing">【已有前情提要】\n</string>
+    <string name="prompt_compact_new">\n\n【以下是新增的对话】\n</string>
+    <string name="prompt_user_prefix">用户：</string>
+    <string name="prompt_ai_prefix">AI：</string>
+    <string name="prompt_has_image">（本条含图片）</string>
+    <string name="prompt_role_user">【用户】</string>
+    <string name="prompt_role_assistant">【助手】</string>
+
+    <!-- ==== 来自 g2 组 ==== -->
+<!-- 输入栏（InputBar） -->
+    <string name="input_hint">发消息</string>
+    <string name="input_cancel_edit">取消编辑</string>
+    <string name="input_more">更多功能（附件与设置）</string>
+    <string name="input_more_collapse">收起更多功能</string>
+    <string name="input_thinking_level">思考 · %1$s</string>
+    <string name="input_settings">对话设置</string>
+    <string name="input_thinking">思考档位</string>
+    <string name="input_stop">停止生成</string>
+    <string name="input_send">发送</string>
+    <string name="input_attach_collapse">收起附件菜单</string>
+    <string name="input_attach_add">添加图片或文件</string>
+
+    <!-- 面板一：思考档位 + 模型列表 -->
+    <string name="input_model_unsupported">该模型不支持</string>
+    <string name="input_thinking_hint">档位越高，模型在回答前的思维链越长、耗时与成本越高。</string>
+    <string name="input_thinking_hint_off_low">当前服务商关闭思考时统一发 reasoning_effort = low；档位越高，思维链越长、耗时与成本越高。</string>
+    <string name="input_thinking_unsupported">当前模型不支持思考模式，切换模型后可用；若确认它支持，可打开下方「手动启用思考」。</string>
+    <string name="input_thinking_unsupported_off_low">当前模型默认未开启高档思考，关闭思考时统一发 reasoning_effort = low；若需切换 high / max，可打开下方「手动启用思考」。</string>
+    <string name="input_thinking_manual">手动启用思考</string>
+    <string name="input_thinking_manual_hint">未被识别的模型默认不支持；打开后会发送 thinking 与 reasoning_effort，需服务端兼容。</string>
+    <string name="models_refresh">拉取列表</string>
+    <string name="models_refreshing">拉取中…</string>
+    <string name="models_empty">暂无模型列表，点右上角拉取。</string>
+    <string name="model_tag_vision">识图</string>
+    <string name="model_tag_thinking">思考</string>
+    <string name="model_current">当前模型</string>
+
+    <!-- 面板二：上下文占用 + 对话统计 -->
+    <string name="stats_context_usage">上下文占用</string>
+    <string name="stats_tokens_estimate">%1$s / %2$s tokens（估算）</string>
+    <string name="stats_compacted_saving">压缩已省下约 %1$s tokens</string>
+    <string name="stats_title">对话统计</string>
+    <string name="stats_total_tokens">本地内容合计</string>
+    <string name="stats_message_count">消息条数</string>
+    <string name="stats_turn_cache_hit_rate">本轮缓存命中率</string>
+    <string name="stats_turn_cache_usage">%1$.1f%%（%2$,d / %3$,d tokens）</string>
+    <string name="stats_turn_cache_unavailable">暂无数据</string>
+    <string name="stats_messages">%1$d 条</string>
+    <string name="stats_avg_ttft">平均首字延迟</string>
+    <string name="stats_avg_tps">平均生成速度</string>
+    <string name="stats_total_thinking">累计思考时长</string>
+    <string name="stats_seconds">%1$d 秒</string>
+
+    <!-- 上下文压缩 -->
+    <string name="compact_title">上下文压缩</string>
+    <string name="compact_note">只影响发给模型的内容，本地消息不受影响。</string>
+    <string name="compact_running">正在生成前情提要…</string>
+    <string name="compact_summarized">已总结较早的对话</string>
+    <string name="compact_redo">重新压缩</string>
+    <string name="compact_discard">放弃</string>
+    <string name="compact_start">压缩上下文</string>
+    <string name="compact_desc">总结较早的对话并保留最近 6 条完整消息。</string>
+
+    <!-- 面板四：对话设置 -->
+    <string name="input_conversation_name">对话名称</string>
+    <string name="input_conversation_name_hint">给这个对话起个名字</string>
+    <string name="input_system_prompt">系统提示词</string>
+    <string name="input_preset_count">%1$d/%2$d 预设</string>
+    <string name="input_extra_prompt">会话补充提示词</string>
+    <string name="input_extra_prompt_hint">本会话的设定，拼在预设之后</string>
+    <string name="input_prompt_preview">预览最终提示词</string>
+    <string name="input_prompt_empty">最终提示词：空</string>
+    <string name="input_prompt_blank">（未启用预设，也没有补充提示词）</string>
+    <string name="input_sampling">采样参数</string>
+    <string name="input_param_temperature">温度 temperature</string>
+    <string name="input_param_temp_disabled">思考模式下由服务端接管，不生效</string>
+    <string name="input_param_top_p_disabled">仅思考模式生效</string>
+    <string name="input_export_title">导出当前对话</string>
+    <string name="input_export_hint">Markdown 文稿 · 或 JSON 备份</string>
+    <string name="input_export">导出</string>
+    <string name="input_export_markdown">Markdown 文稿</string>
+    <string name="input_export_json">JSON 备份</string>
+
+    <!-- ==== 来自 g3 组 ==== -->
+<!-- ── 消息列表 / 消息操作（MessageList.kt、MessageEditDialog.kt、MessageIndex.kt） ── -->
+    <string name="msg_regenerate">重新生成</string>
+    <string name="msg_continue">继续生成</string>
+    <string name="msg_fork_from_here">从这里新建对话</string>
+    <string name="msg_expand_all">展开全部</string>
+    <string name="msg_variant_prev">上一个版本</string>
+    <string name="msg_variant_next">下一个版本</string>
+    <string name="msg_edit_title">修改回复</string>
+    <string name="msg_save_and_send">保存并发送</string>
+    <string name="msg_index_no_messages">暂无消息</string>
+
+    <!-- ── 过程面板（ProcessPanel.kt） ─────────────────────────── -->
+    <string name="process_collapse">折叠</string>
+    <string name="process_expand">展开</string>
+
+    <!-- ── 附件（Attachments.kt） ─────────────────────────────── -->
+    <string name="attach_remove">移除附件</string>
+    <string name="attach_char_count">%1$d 字</string>
+    <string name="attach_camera">拍照</string>
+    <string name="attach_gallery">相册</string>
+    <string name="attach_file">文件</string>
+    <string name="attach_viewer_multi">　（本条共 %1$d 张，此处只放大第一张）</string>
+
+    <!-- ── 顶栏（TopBar.kt） ─────────────────────────────────── -->
+    <string name="topbar_history">历史对话</string>
+    <string name="topbar_new_chat">新建对话</string>
+    <string name="topbar_more">更多</string>
+
+    <!-- ── 助手形象（AssistantProfile.kt） ───────────────────── -->
+    <string name="assistant_default_name">阿烈</string>
+    <string name="assistant_profile">助手形象</string>
+    <string name="assistant_profile_hint">聊天页顶上的头像和名字</string>
+    <string name="assistant_name">名字</string>
+    <string name="assistant_name_hint">不填就叫「%1$s」</string>
+    <string name="assistant_avatar">头像</string>
+    <string name="assistant_avatar_change">换一张</string>
+    <string name="assistant_avatar_reset">用回默认</string>
+    <string name="assistant_avatar_failed">这张图片读不出来，换一张试试</string>
+    <string name="assistant_edit_profile">编辑形象</string>
+    <string name="assistant_global_prompt">全局系统提示词</string>
+    <string name="assistant_global_prompt_hint">保存后，所有对话从下一条回复起使用这份人设。</string>
+    <string name="assistant_global_prompt_placeholder">描述助手的身份、语气或行为习惯…</string>
+    <string name="assistant_global_prompt_saved">全局系统提示词已保存</string>
+    <string name="assistant_global_prompt_save_failed">保存失败，请重试。</string>
+    <string name="assistant_card_model">模型</string>
+    <string name="assistant_card_messages">本次对话</string>
+    <string name="assistant_card_messages_value">%1$d 条消息</string>
+
+    <!-- ── 空态（EmptyState.kt） ─────────────────────────────── -->
+    <string name="empty_greeting">一起对话，开始创作吧</string>
+    <string name="empty_intro">我是%1$s，想聊什么都可以～</string>
+    <string name="empty_suggest_story">帮我写一段故事开头</string>
+    <string name="empty_suggest_day">今天过得怎么样？</string>
+    <string name="empty_suggest_weather">明天天气怎么样？</string>
+    <string name="empty_suggest_memory">你还记得我吗？</string>
+
+    <!-- ==== 来自 g4 组 ==== -->
+<!-- ── 侧拉抽屉（历史） ─────────────────────────────── -->
+    <string name="hist_tab_chats">普通聊天</string>
+    <string name="hist_tab_image_chats">生图聊天</string>
+    <string name="hist_empty">暂无普通聊天</string>
+    <string name="hist_empty_image_chats">暂无生图聊天</string>
+    <string name="hist_selected_count">已选择 %1$d 项</string>
+    <string name="hist_multi_select">多选</string>
+    <string name="drawer_me_initial">我</string>
+    <string name="drawer_me">我的</string>
+    <string name="drawer_close">关闭</string>
+
+    <!-- ── 会话重命名 / 删除确认弹窗（RootScreen） ──────── -->
+    <string name="hist_rename_title">重命名对话</string>
+    <string name="hist_delete_title">删除后，该对话将不可恢复</string>
+    <string name="hist_delete_body">该对话的所有消息与版本都会被一并清除</string>
+    <string name="hist_delete_confirm">删除该对话</string>
+    <string name="hist_delete_selected_title">删除后，这 %1$d 个对话将不可恢复</string>
+    <string name="hist_delete_selected_body">它们的所有消息与版本都会被一并清除</string>
+
+    <!-- ── 全屏搜索页 ───────────────────────────────────── -->
+    <string name="search_general_chats">搜索普通聊天…</string>
+    <string name="search_image_chats">搜索生图聊天…</string>
+    <string name="search_prompt">输入关键词，搜索标题和正文</string>
+    <string name="search_no_result">没有匹配的对话或消息</string>
+
+    <!-- ═══════════════════════════════════════════════════════
+         扩展通道（Anthropic 兼容协议，对齐官方 Chat Demo）
+         ═══════════════════════════════════════════════════════ -->
+
+    <!-- 智能搜索 / 链接阅读 -->
+    <string name="web_search">智能搜索</string>
+    <string name="web_search_on">已开启智能搜索</string>
+    <string name="web_search_off">智能搜索已关闭</string>
+    <string name="search_searching">搜索中…</string>
+    <string name="search_image_searching">图像搜索中…</string>
+    <string name="search_intro">搜索</string>
+    <string name="search_found_one">搜索到 1 个网页</string>
+    <string name="search_found_many">搜索到 %1$d 个网页</string>
+    <string name="search_read_one">已阅读 1 个网页</string>
+    <string name="search_read_many">已阅读 %1$d 个网页</string>
+    <string name="search_failed">联网搜索暂不可用</string>
+    <string name="search_no_content">未搜索到合适内容</string>
+    <string name="search_message_no_content">未搜索到相关内容</string>
+    <string name="search_stopped">搜索已停止</string>
+    <string name="search_deep_searching">正在搜索</string>
+    <string name="search_open_one">浏览 1 个页面</string>
+    <string name="search_open_many">浏览 %1$d 个页面</string>
+    <string name="search_open_failed">浏览页面失败</string>
+    <string name="search_open_failed_tip">浏览失败</string>
+    <string name="search_find_keyword">查找关键词</string>
+    <string name="search_find_failed">查找失败</string>
+    <string name="search_find_failed_tip">未查找到相关内容</string>
+    <string name="search_reading">正在阅读</string>
+    <string name="search_browsing">正在浏览网页</string>
+    <string name="search_view_all">查看全部</string>
+    <string name="search_results">搜索结果</string>
+    <string name="search_panel_empty">这次没有可展示的来源</string>
+
+    <!-- 思考标题（扩展通道用「已思考（用时 N 秒）」的官方措辞） -->
+    <string name="thinking_running">正在思考</string>
+    <string name="thinking_done">已思考</string>
+    <string name="thinking_done_seconds">已思考（用时 %1$d 秒）</string>
+    <string name="thinking_stopped">已停止</string>
+
+    <!-- 安全拒绝 -->
+
+    <!-- 时间地点提醒（latest_reminder 的第 5 项与界面文案） -->
+    <string name="prompt_language_name">中文</string>
+
+    <!-- 设置：协议通道 / 搜索 / 地区 -->
+    <string name="settings_api_style">协议通道</string>
+    <string name="api_style_auto">自动（按端点选择）</string>
+    <string name="api_style_openai">OpenAI 兼容</string>
+    <string name="api_style_anthropic">Anthropic 兼容（扩展）</string>
+    <string name="api_off_thinking_as_low">关闭思考时改发 low</string>
+    <string name="api_off_thinking_as_low_hint">部分模型没有无思考模式；开启后关闭思考时统一发 reasoning_effort = low，猫猫站默认开启。</string>
+    <string name="settings_web_search">智能搜索</string>
+    <string name="settings_web_search_hint">开启后模型可按需联网搜索；仅在扩展通道上可用。</string>
+    <string name="settings_location">地区</string>
+    <string name="settings_location_hint_short">用于时间地点提醒</string>
+    <string name="settings_location_placeholder">城市或国家，例如「杭州」</string>
+
+    <!-- ── 语音输入（系统识别服务） ───────────────────────── -->
+    <string name="voice_input">语音输入</string>
+    <string name="voice_stop">结束录音</string>
+    <string name="voice_unavailable">当前设备没有可用的语音识别服务</string>
+    <string name="voice_empty">没有听清，请再说一次</string>
+    <string name="voice_error_audio">录音出错，请重试</string>
+    <string name="voice_error_permission">没有麦克风权限，无法语音输入</string>
+    <string name="voice_error_network">语音识别需要网络，请检查网络后重试</string>
+    <string name="voice_error_busy">识别服务正忙，请稍后再试</string>
+    <string name="voice_error_server">识别服务出错了，请稍后再试</string>
+    <string name="voice_permission_denied">未授予麦克风权限，语音输入不可用</string>
+    <string name="voice_listening">正在聆听…松手结束</string>
+    <string name="input_hint_hold_to_talk">点击输入文字或按住说话</string>
+
+    <!-- ── 朗读（系统 TTS） ──────────────────────────────── -->
+    <string name="tts_speak">朗读</string>
+    <string name="tts_stop">停止朗读</string>
+    <string name="tts_respeak">重新合成</string>
+    <string name="tts_failed">朗读失败，请稍后再试</string>
+    <string name="tts_empty">这条没有可朗读的正文</string>
+    <string name="tts_unavailable">这台设备没有可用的语音合成引擎，请在系统设置里安装 TTS 引擎</string>
+    <!-- 朗读音色（设置） -->
+    <string name="tts_voice">朗读音色</string>
+    <string name="tts_voice_default">系统默认</string>
+    <string name="tts_voice_online">需联网</string>
+    <string name="tts_voice_loading">正在读取系统音色…</string>
+    <string name="tts_voice_empty">这台设备上没有可用的语音合成引擎。安装一个系统 TTS 引擎（如「Google 语音服务」）后回到这里即可。</string>
+    <string name="tts_voice_hint">音色由系统语音合成引擎提供。「需联网」的音色在离线时可能读不出声。</string>
+    <string name="tts_voice_preview">试听</string>
+    <string name="tts_voice_preview_running">正在试听…再点一次可停止</string>
+    <string name="tts_voice_preview_text">你好，这是一段试听，用来挑选朗读音色。</string>
+
+    <!-- ── Mermaid 图表 ──────────────────────────────────── -->
+    <string name="mermaid_label">图表</string>
+    <string name="mermaid_show_code">代码</string>
+    <string name="mermaid_show_diagram">图表</string>
+    <string name="mermaid_render_failed">图表渲染失败，以下是原始代码</string>
+    <string name="mermaid_loading">图表生成中…</string>
+    <string name="settings_export_archive">导出全部对话（ZIP 归档）</string>
+    <string name="settings_export_archive_summary">包含所有对话与附件、长期记忆、每日打卡记录与奖励图的完整备份，另附每个对话的 Markdown 文稿；可直接用于导入恢复。备份文件未加密，请妥善保管。</string>
+
+    <!-- ── 设置：一级页面（分组与新入口） ───────────────── -->
+    <string name="settings_services">模型与密钥</string>
+    <string name="settings_memory">长期记忆</string>
+    <string name="settings_network">网络连接</string>
+    <string name="settings_group_models">模型与服务</string>
+    <string name="settings_group_chat">对话</string>
+    <string name="settings_default_preferences">我的默认偏好</string>
+    <string name="settings_default_preferences_placeholder">例如：用中文回答，先给结论，语言简洁。</string>
+    <string name="settings_default_preferences_description">偏好会随聊天请求发送给所选模型。本轮或当前对话中的明确要求优先。留空保存即可清除。</string>
+    <string name="settings_default_preferences_save_failed">保存失败，请重试。</string>
+    <string name="settings_group_data">数据</string>
+    <string name="value_off">已关闭</string>
+    <string name="action_ok">确定</string>
+
+    <!-- ── 设置：长期记忆 ───────────────────────────────── -->
+    <string name="memory_intro">由当前对话模型按需保存长期偏好与约定，同一话题优先更新已有条目。普通闲聊和临时要求通常不保存；回答后不会另行提取。记忆保存在本机，使用时会提供给当前模型服务，可手动添加、编辑或删除。</string>
+    <string name="memory_auto">使用与按需保存记忆</string>
+    <string name="memory_auto_hint">关闭后停止向新请求提供记忆并阻止模型读写；已有条目保留，仍可手动管理</string>
+    <string name="memory_group_auto">长期记忆使用</string>
+    <string name="memory_count">%1$d 条</string>
+    <string name="memory_count_empty">暂无</string>
+    <string name="memory_saved_count">已保存 %1$d / %2$d 条</string>
+    <string name="memory_read_error">无法读取长期记忆，请重试。</string>
+    <string name="memory_op_failed">未能保存修改，请稍后重试。</string>
+    <string name="memory_last_error">最近一次记忆操作失败</string>
+    <string name="memory_clear_error">清除错误提示</string>
+    <string name="memory_empty">还没有记忆。可以手动新增，或开启记忆后由当前模型按需保存。</string>
+    <string name="memory_updated_at">更新于 %1$s</string>
+    <string name="memory_add">新增记忆</string>
+    <string name="memory_actions">记忆操作</string>
+    <string name="memory_add_hint">写下希望长期记住的偏好或事实</string>
+    <string name="memory_full">已存满 %1$d 条，删除部分条目后才能新增</string>
+    <string name="memory_edit">编辑记忆</string>
+    <string name="memory_save_new_title">保存这条记忆？</string>
+    <string name="memory_save_edit_title">保存对记忆的修改？</string>
+    <string name="memory_cannot_save_title">尚未保存</string>
+    <string name="memory_content_empty_hint">记忆正文为空，无法保存。</string>
+    <string name="memory_discard">放弃</string>
+    <string name="memory_continue_edit">继续编辑</string>
+    <string name="memory_category_filter">按分类筛选</string>
+    <string name="memory_field_hint">偏好或长期事实</string>
+    <string name="memory_char_count">%1$d / %2$d 字</string>
+    <string name="memory_duplicate">已有一条相同的记忆</string>
+    <string name="memory_delete_action">删除记忆</string>
+    <string name="memory_delete_title">删除这条记忆？</string>
+    <string name="memory_delete_body">删除后，对话中不会再用到这条记忆。</string>
+    <string name="memory_clear_all">清空全部记忆</string>
+    <string name="memory_clear_title">清空全部长期记忆？</string>
+    <string name="memory_clear_body">本机保存的全部记忆都会被删除，无法恢复。记忆开关保持当前设置。</string>
+    <string name="memory_clear_confirm">全部清空</string>
+    <string name="memory_topic_label">话题（可选）</string>
+    <string name="memory_topic_hint">例如：回答语言、作息、饮食偏好</string>
+    <string name="memory_category_label">分类</string>
+    <string name="memory_category_all">全部</string>
+    <string name="memory_category_pinned">核心置顶</string>
+    <string name="memory_category_preference">偏好</string>
+    <string name="memory_category_profile">资料</string>
+    <string name="memory_category_goal">目标</string>
+    <string name="memory_category_agreement">约定</string>
+    <string name="memory_pin_label">置顶为核心记忆</string>
+    <string name="memory_pin_hint">优先常驻于每次对话上下文，不被后续条目挤出</string>
+    <string name="memory_pin_action">置顶核心</string>
+    <string name="memory_unpin_action">取消置顶</string>
+    <string name="memory_search_hint">搜索记忆话题或内容</string>
+    <string name="memory_search_empty">没有匹配的记忆条目</string>
+    <string name="memory_open_source">查看来源对话</string>
+    <string name="memory_mutation_saved">已记住：%1$s</string>
+    <string name="memory_mutation_updated">已更新记忆：%1$s</string>
+    <string name="memory_mutation_deleted">已遗忘：%1$s</string>
+    <string name="memory_mutation_fallback_topic">长期记忆</string>
+    <string name="memory_mutation_title_saved">本轮新增记忆</string>
+    <string name="memory_mutation_title_updated">本轮更新记忆</string>
+    <string name="memory_mutation_title_deleted">本轮已遗忘记忆</string>
+    <string name="memory_mutation_previous">原内容：%1$s</string>
+    <string name="memory_mutation_undo">撤销此变动</string>
+    <string name="memory_mutation_undone">已撤销该条记忆变动</string>
+    <string name="memory_consolidate">AI 整理</string>
+    <string name="memory_consolidate_running">正在分析重复与可合并条目…</string>
+    <string name="memory_consolidate_title">记忆整理建议</string>
+    <string name="memory_consolidate_empty">当前记忆已足够精炼，暂无需要合并或清理的条目。</string>
+    <string name="memory_consolidate_summary">预计保留 %1$d 条（原 %2$d 条），确认后才写入本机</string>
+    <string name="memory_consolidate_apply">应用整理</string>
+    <string name="memory_consolidate_need_key">请先在设置中配置 API Key 后再使用 AI 整理。</string>
+    <string name="memory_consolidate_failed">未能生成整理建议，已有记忆未做任何改动。</string>
+    <string name="memory_consolidate_done">记忆整理完成</string>
+    <string name="memory_consolidate_conflict">记忆在预览期间发生了变化。请重新整理并确认。</string>
+    <string name="memory_consolidate_merge">合并</string>
+    <string name="memory_consolidate_refine">精简</string>
+    <string name="memory_consolidate_drop">清理</string>
+    <string name="memory_voice_suggest_title">通话记忆建议</string>
+    <string name="memory_voice_suggest_hint">以下信息来自刚才的语音通话，勾选需要长期记住的条目：</string>
+    <string name="memory_voice_suggest_save">记住选中（%1$d）</string>
+    <string name="memory_voice_suggest_saved">已保存 %1$d 条通话记忆</string>
+    <string name="settings_summaries_backfill">补全历史摘要</string>
+    <string name="settings_summaries_backfill_hint">为尚未生成或已过期的旧对话补写检索摘要与同义关键词</string>
+    <string name="settings_summaries_backfill_running">正在补全（%1$d / %2$d）…</string>
+    <string name="settings_summaries_backfill_done">历史摘要补全完成（已更新 %1$d 个对话）</string>
+    <string name="settings_summaries_backfill_none">所有符合条件的对话均已有最新摘要</string>
+    <string name="search_summary_match_prefix">摘要命中：</string>
+
+    <!-- ── 设置：模型与密钥 ─────────────────────────────── -->
+    <string name="services_intro">配置在本机加密保存。导入文件只会填入下面各项，点「保存配置」后才生效；主聊天的配置会同步到「API 配置」。</string>
+    <string name="services_group_file">配置文件</string>
+    <string name="services_import">导入配置文件</string>
+    <string name="services_import_hint">JSON 格式，不超过 256 KB</string>
+    <string name="services_group_chat">主聊天</string>
+    <string name="services_group_image">图像生成</string>
+    <string name="services_group_asr">语音识别</string>
+    <string name="services_group_vision">图像识别</string>
+    <string name="services_group_embedding">语义向量检索（Embedding）</string>
+    <string name="services_embedding_enable">启用向量混合检索</string>
+    <string name="services_embedding_enable_hint">结合词面 BM25 与 Int8 量化向量（RRF），仅向量化记忆、会话摘要与用户提问</string>
+    <string name="services_embedding_dimensions">向量维度</string>
+    <string name="services_embedding_dim_512">512（省空间）</string>
+    <string name="services_embedding_dim_1024">1024（高精度）</string>
+    <string name="services_embedding_sync">同步语义向量索引</string>
+    <string name="services_embedding_sync_hint">本地已缓存 %1$d 条向量 · 点击立即增量同步</string>
+    <string name="services_embedding_sync_running">正在增量同步语义向量…</string>
+    <string name="services_embedding_sync_done">向量索引已同步（本地共 %1$d 条，本次新增/更新 %2$d 条）</string>
+    <string name="services_embedding_sync_need_key">请先填写并保存 Embedding 地址与密钥</string>
+    <string name="services_embedding_hint">按内容哈希增量计费，相同文本不重复请求；断网或未配置时自动回退至本地全文与摘要检索。</string>
+    <string name="services_group_tts">朗读</string>
+    <string name="services_field_speaker">音色 ID</string>
+    <string name="services_key_placeholder">粘贴密钥</string>
+    <string name="services_speech_rate">语速</string>
+    <string name="services_tts_loudness">音量</string>
+    <string name="services_tts_model_standard">稳定自然</string>
+    <string name="services_tts_model_expressive">高表现力</string>
+    <string name="services_tts_tone">朗读语气</string>
+    <string name="services_tts_tone_steady">平稳清晰</string>
+    <string name="services_tts_tone_warm">温柔自然</string>
+    <string name="services_tts_tone_off">自由发挥</string>
+    <string name="services_tts_filter_stage">跳过中英文圆括号内的全部内容</string>
+    <string name="services_tts_filter_stage_hint">默认开启。朗读时会跳过（）和 () 内的文字，关闭后也会读出这些文字。</string>
+    <string name="services_tts_hint">推荐「稳定自然 + 平稳清晰」减少复刻音色无故变轻或气声；朗读音频会本地缓存 7 天，长按消息可随时重新合成。</string>
+    <string name="services_image_model_latest">5.5 最新</string>
+    <string name="services_image_model_pro">5.0 Pro</string>
+    <string name="services_save">保存配置</string>
+    <string name="services_unsaved">有修改尚未保存</string>
+    <string name="services_saved">模型与密钥已加密保存</string>
+    <string name="services_imported">已导入。请核对各项服务地址与模型后保存；密钥不会明文显示。</string>
+    <string name="services_load_failed">无法读取已保存的配置，请重新导入或填写。</string>
+    <string name="services_failed">操作失败，请检查配置。</string>
+    <string name="services_failed_io">操作失败，请检查文件权限和服务配置。</string>
+    <string name="services_file_too_large">配置文件过大</string>
+    <string name="services_file_open_failed">无法打开配置文件</string>
+    <string name="services_discard_title">放弃未保存的修改？</string>
+    <string name="services_discard_body">刚才填写的配置还没有保存，离开后会丢失。</string>
+    <string name="services_discard_confirm">放弃修改</string>
+
+    <!-- ── 设置：网络连接 ───────────────────────────────── -->
+    <string name="network_intro">国内服务默认直连。可以为每项服务单独选择连接方式，修改后对新发起的请求生效。</string>
+    <string name="network_group_services">各项服务</string>
+    <string name="network_group_modes">连接方式</string>
+    <string name="network_chat">主聊天与记忆整理</string>
+    <string name="network_vision">图像识别</string>
+    <string name="network_embedding">语义向量检索</string>
+    <string name="network_image">图像生成与下载</string>
+    <string name="network_asr">语音识别</string>
+    <string name="network_tts">朗读</string>
+    <string name="network_direct">直连</string>
+    <string name="network_system">跟随系统</string>
+    <string name="network_direct_desc">通过 Wi-Fi 或移动网络直接连接，绕过系统代理和 VPN。</string>
+    <string name="network_system_desc">使用手机当前的网络设置，开着 VPN 时经由 VPN。请先在 VPN 应用中连接，并允许本应用使用。</string>
+    <string name="network_footer">本应用不会启动 VPN，也不内置代理。VPN 的分应用规则或「禁止绕过」策略可能让直连失败；遇到报错时，调整 VPN 设置或改用跟随系统。</string>
+    <string name="network_save_failed">保存失败，请重试。</string>
+    <string name="network_all_direct">全部直连</string>
+    <string name="network_all_system">全部跟随系统</string>
+    <string name="network_mixed">按服务设置</string>
+
+    <!-- ── 其他入口与无障碍 ─────────────────────────────── -->
+    <string name="a11y_pinned">已置顶</string>
+    <string name="a11y_chat_options">对话操作</string>
+    <string name="voice_chat">语音聊天</string>
+    <string name="voice_call_confirm_title">是否拨通</string>
+    <string name="voice_call_confirm_body">拨通后将开启实时语音通话并使用麦克风。</string>
+    <string name="voice_call_confirm_action">拨通</string>
+    <string name="msg_select_text">选择文本</string>
+    <string name="attach_generate_image">生成图片</string>
+    <!-- ── 生成图片 ─────────────────────────────────────── -->
+    <string name="imagegen_empty">想画点什么？</string>
+    <string name="imagegen_prompt_hint">描述想要的画面</string>
+    <string name="imagegen_prompt_hint_one">描述怎么改这张图，也可以用「图1」指代它</string>
+    <string name="imagegen_prompt_hint_many">例如：把图1里的人物放进图2的场景</string>
+    <string name="imagegen_empty_hint">点输入卡左边的 + 最多放 %1$d 张参考图</string>
+    <string name="imagegen_generating">正在生成…</string>
+    <string name="imagegen_save">保存图片</string>
+    <string name="imagegen_attach">加入聊天</string>
+    <string name="imagegen_attach_done">已加入</string>
+    <string name="imagegen_attached">已加入聊天附件，返回对话即可发送</string>
+    <string name="imagegen_saved">图片已保存</string>
+    <string name="imagegen_reference_last">上一张</string>
+    <string name="imagegen_referenced_last">参考了上一张图</string>
+    <string name="imagegen_referenced_selected">参考了附件图</string>
+    <string name="imagegen_stopped">已停止生成</string>
+    <string name="imagegen_suggest_1">雨夜霓虹街头，一只橘猫坐在伞下</string>
+    <string name="imagegen_suggest_2">水彩风格的海边灯塔，柔和色调</string>
+    <string name="imagegen_suggest_3">清晨森林里的薄雾与光束，写实摄影</string>
+    <string name="imagegen_elapsed">正在生成… %1$d 秒</string>
+    <string name="imagegen_waiting_hint">可随时点停止</string>
+    <string name="imagegen_meta">%1$d×%2$d · 用时 %3$d 秒</string>
+    <string name="imagegen_meta_time">用时 %1$d 秒</string>
+    <string name="imagegen_redo">重画</string>
+    <string name="imagegen_as_reference">作参考</string>
+    <string name="imagegen_as_reference_added">已在参考</string>
+    <string name="imagegen_failed">生成失败，请稍后再试</string>
+    <string name="imagegen_failed_network">生成失败，请检查网络和图像生成配置</string>
+    <string name="imagegen_source_missing">找不到这张图片的原文件</string>
+    <string name="imagegen_save_target_failed">无法写入所选位置</string>
+    <string name="imagegen_reference_missing">参考图的原文件已丢失</string>
+    <string name="imagegen_image_a11y">生成的图片</string>
+    <string name="imagegen_view">查看大图</string>
+
+    <!-- ── 语音聊天（豆包端到端实时通话） ─────────────────── -->
+    <string name="voicechat_doubao_model">豆包实时</string>
+    <string name="voicechat_empty">直接开口说吧，随时可以打断</string>
+    <string name="voicechat_idle">点麦克风开始实时语音通话</string>
+    <string name="voicechat_connecting">正在接通实时语音…</string>
+    <string name="voicechat_connected_status">通话中 · %1$s</string>
+    <string name="voicechat_listening_status">正在听你说 · %1$s</string>
+    <string name="voicechat_speaking_status">正在说话 · %1$s</string>
+    <string name="voicechat_muted_status">已静音 · %1$s</string>
+    <string name="voicechat_background_paused">已切到后台，麦克风已关闭，点麦克风继续</string>
+    <string name="voicechat_need_config">请先在设置的「模型与密钥」里配置朗读的 API Key 和音色 ID</string>
+    <string name="voicechat_permission">需要麦克风权限才能通话，允许后再点麦克风</string>
+    <string name="voicechat_mute">静音</string>
+    <string name="voicechat_unmute">取消静音</string>
+    <string name="voicechat_start_call">开始通话</string>
+    <string name="voicechat_resume_call">继续通话</string>
+    <string name="voicechat_interrupt">打断</string>
+    <string name="voicechat_commit_turn">我说完了</string>
+    <string name="voicechat_speaker_on">扬声器已开启</string>
+    <string name="voicechat_speaker_off">切换扬声器</string>
+    <string name="voicechat_hang_up">挂断</string>
+    <string name="voicechat_user_prefix">你：</string>
+    <string name="voicechat_err_instructions">实时通话缺少角色说明</string>
+    <string name="voicechat_err_history">续聊上下文必须为完整问答</string>
+    <string name="voicechat_err_packet">实时录音分片规格无效</string>
+    <string name="voicechat_err_message_too_large">实时语音消息超过大小限制</string>
+    <string name="voicechat_err_protocol">实时语音响应格式无效</string>
+    <string name="voicechat_err_server">实时语音服务返回错误，请检查服务开通或稍后重试</string>
+    <string name="voicechat_err_connect">实时语音连接失败，请检查网络与实时语音服务开通状态</string>
+    <string name="voicechat_err_auth">实时语音鉴权失败，请检查语音密钥且确认已开通实时语音服务</string>
+    <string name="voicechat_err_send">实时语音发送失败，请点击继续重连</string>
+    <string name="voicechat_err_disconnected">实时语音连接已中断，已完成的文字记录已保留</string>
+    <string name="voicechat_err_timeout">实时会话连接超时，请点击继续重试</string>
+    <string name="voicechat_err_audio_device">无法启动麦克风或通话音频设备，请检查权限后重试</string>
+
+    <!-- ── 云端朗读 ─────────────────────────────────────── -->
+    <string name="tts_cloud_need_config">请先在设置的「模型与密钥」里配置朗读</string>
+    <string name="tts_cloud_failed">云端朗读失败，请检查网络和朗读配置</string>
+
+    <!-- ── 多媒体服务报错（数据层抛 AppTextException，界面层翻译） ─────── -->
+    <string name="media_err_prompt_empty">请输入绘图提示词</string>
+    <string name="media_err_no_image">绘图服务未返回图片</string>
+    <string name="media_err_empty_image">绘图服务返回了空图片</string>
+    <string name="media_err_image_format">绘图服务返回的图片格式不受支持</string>
+    <string name="media_err_audio_size">录音为空或超过大小限制</string>
+    <string name="media_err_bad_json">服务返回了无效的 JSON</string>
+    <string name="media_err_network">多媒体网络请求失败，请检查网络和服务配置</string>
+    <string name="media_err_empty_response">服务返回了空响应</string>
+    <string name="media_err_response_size">服务响应超过大小限制</string>
+    <string name="media_err_read_failed">多媒体响应读取失败，请检查网络</string>
+    <string name="media_err_model_not_open">当前账号尚未开通此绘图模型，请在「模型与密钥」里选择已开通的模型</string>
+    <string name="media_err_http">多媒体服务请求失败（HTTP %1$d）</string>
+    <string name="media_err_https">请使用有效的 HTTPS 服务地址</string>
+    <string name="media_err_key_missing">请先配置服务 API Key</string>
+    <string name="media_err_key_format">API Key 格式无效</string>
+    <string name="media_err_image_unloaded">图片还没读取进来，请重新选择图片</string>
+    <string name="media_err_no_text">服务未返回有效文本</string>
+    <string name="media_err_media_size">媒体数据超过大小限制</string>
+    <string name="media_err_bad_media">服务返回了无效的媒体数据</string>
+    <string name="media_err_speech_size">语音响应超过大小限制</string>
+    <string name="media_err_speech_stream">语音服务返回了无效的数据流</string>
+    <string name="media_err_tts_failed">语音合成失败，请检查服务配置</string>
+    <string name="media_err_speech_incomplete">语音响应不完整，请重试</string>
+    <string name="media_err_config_unreadable">无法读取多媒体配置，请重新导入配置</string>
+    <string name="media_err_chat_model">请配置主聊天模型</string>
+    <string name="media_err_chat_key_format">主聊天 API Key 格式无效</string>
+    <string name="media_err_encrypt">多媒体配置加密失败，配置未保存</string>
+    <string name="media_err_chat_key_save">主聊天密钥保存失败</string>
+    <string name="media_err_config_save">多媒体配置保存失败</string>
+    <string name="media_err_config_too_large">配置文件过大</string>
+    <string name="media_err_config_json">多媒体配置 JSON 格式无效</string>
+    <string name="vision_err_not_configured">请先在「模型与密钥」里导入图像识别服务</string>
+    <string name="vision_recognizing">正在识别图片，完成后由聊天模型回答…</string>
+    <string name="vision_err_unreadable">图片无法读取，请重新选择图片</string>
+    <string name="prompt_previous_images">（此前附图：%1$s）</string>
+    <string name="prompt_previous_image_answer">先前助手查看原图后的回答，供参考：\n%1$s</string>
+    <!-- Memory and network errors: resolved in the current UI language. -->
+    <string name="err_memory_id_empty">记忆 ID 不能为空</string>
+    <string name="err_memory_duplicate">这条记忆已存在</string>
+    <string name="err_memory_full">长期记忆已满，请先删除部分条目</string>
+    <string name="err_memory_encrypt_failed">长期记忆加密失败，未保存</string>
+    <string name="err_memory_save_failed">长期记忆保存失败</string>
+    <string name="err_memory_decrypt_failed">长期记忆解密失败</string>
+    <string name="err_memory_read_failed">长期记忆数据无法读取</string>
+    <string name="err_memory_entry_length">每条记忆应为 1–500 字</string>
+    <string name="err_memory_too_many">记忆模型返回超过 5 条建议</string>
+    <string name="err_memory_output_long">记忆模型输出过长</string>
+    <string name="err_memory_service_failed">长期记忆提取服务请求失败</string>
+    <string name="err_memory_json_invalid">记忆模型返回了无效的 JSON</string>
+    <string name="err_memory_json_object">记忆模型未返回 JSON 对象</string>
+    <string name="err_memory_json_fields">记忆 JSON 字段无效</string>
+    <string name="err_memory_json_list">记忆列表无效</string>
+    <string name="err_memory_json_text">记忆必须为文本</string>
+    <string name="err_memory_context_failed">长期记忆暂时无法读取，普通聊天不受影响。</string>
+    <string name="err_memory_learn_failed">长期记忆保存失败，未确认保存成功；已有记忆未删除。</string>
+    <string name="err_route_unknown_service">未知网络服务：%s</string>
+    <string name="err_route_unknown_mode">未知网络模式：%s</string>
+    <string name="err_route_system_unavailable">无法取得系统网络服务</string>
+    <string name="err_route_not_initialized">网络设置尚未初始化</string>
+    <string name="err_route_save_failed">网络设置保存失败</string>
+    <string name="err_route_no_physical_network">直连不可用：未找到已验证的非 VPN 网络，请连接 Wi-Fi/移动网络或改用跟随系统</string>
+    <string name="imagegen_reference_add">上传参考图</string>
+    <string name="imagegen_reference_gallery_multi">相册（可多选）</string>
+    <string name="imagegen_reference_count">参考图 %1$d/%2$d</string>
+    <string name="imagegen_reference_count_full">参考图 %1$d/%2$d · 已满</string>
+    <string name="imagegen_reference_soft">超过 %1$d 张后，每张图对结果的影响会变弱</string>
+    <string name="imagegen_reference_soft_full">超过 %1$d 张后，每张图对结果的影响会变弱；已达上限 %2$d 张</string>
+    <string name="imagegen_reference_keep">发送后保留</string>
+    <string name="imagegen_reference_label">图%1$d</string>
+    <string name="imagegen_reference_cite">引用「图%1$d」</string>
+    <string name="imagegen_reference_move_prev">前移</string>
+    <string name="imagegen_reference_move_next">后移</string>
+    <string name="imagegen_reference_drop">移除</string>
+    <string name="imagegen_reference_full">已满 %1$d 张，先移除几张再加</string>
+    <string name="imagegen_reference_trimmed">最多 %1$d 张，这次只加入了 %2$d 张</string>
+    <string name="imagegen_reference_removed_cited">已移除参考图，请核对描述里的「图N」</string>
+    <string name="imagegen_reference_reordered_cited">顺序变了，描述里的「图N」对应的图也跟着变了</string>
+    <string name="imagegen_reference_duplicate">这张已经在参考图里了</string>
+    <string name="imagegen_reference_added">已加入参考图 · 图%1$d</string>
+    <string name="imagegen_referenced_many">参考了 %1$d 张图</string>
+    <string name="imagegen_reference_remove">移除参考图</string>
+    <string name="imagegen_reference_preview">参考图预览</string>
+    <string name="web_err_missing_key">请先配置有效的联网搜索 API Key。</string>
+    <string name="web_err_query_empty">搜索内容不能为空。</string>
+    <string name="web_err_http">联网搜索请求失败（HTTP %1$d）。</string>
+    <string name="web_err_badresponse">联网搜索服务返回了无效的响应。</string>
+    <string name="web_err_network">联网搜索网络请求失败，请检查网络连接。</string>
+    <string name="services_group_search">联网搜索</string>
+    <string name="services_search_hint">模型按需联网。可填写最多五把对应服务的 Key；优先复用可用 Key，失效或额度耗尽才切换，限流时暂停。密钥仅加密保存在本机。扩展通道沿用服务端搜索。</string>
+    <string name="services_search_key_slot">API Key %1$d</string>
+    <string name="web_err_too_many_keys">最多可配置五把联网搜索 API Key。</string>
+    <string name="web_err_keys_cooling_down">所有搜索密钥暂不可用，请稍后重试或更新密钥。</string>
+    <string name="web_err_rate_cooling_down">搜索服务暂时限流，请稍后重试。</string>
+    <string name="history_lookup_searching">正在检索相关会话记录…</string>
+    <string name="history_lookup_reading">正在核对候选会话正文…</string>
+    <string name="services_search_provider_tavily">Tavily</string>
+    <string name="services_search_provider_bocha">博查 Bocha</string>
+    <string name="search_references_count">参考来源（%1$d篇网页）</string>
+    <string name="search_preparing_answer">搜索完成，正在整理回答…</string>
+    <string name="search_fallback_answer">未获取到实时资料，正在谨慎作答…</string>
+    <string name="search_in_progress">正在全网搜索相关资料…</string>
+    <string name="web_no_results_context">本轮已执行联网搜索，但未找到可用资料。请明确说明搜索无结果，不要编造来源或将回答冒充为检索结论。</string>
+    <string name="reply_waiting">正在等待回复</string>
+    <string name="mermaid_expand">全屏查看</string>
+    <string name="mermaid_preview_hint">顶部预览 · 点按查看完整图表</string>
+    <string name="mermaid_zoom_out">缩小</string>
+    <string name="mermaid_zoom_in">放大</string>
+    <string name="mermaid_fit">适应屏幕</string>
+    <string name="mermaid_gestures">双指缩放 · 拖动查看 · 双击原尺寸</string>
+    <string name="reference_memory">长期记忆</string>
+    <string name="reference_open_conversation">打开来源对话</string>
+    <string name="imagegen_history_open">查看历史</string>
+    <string name="imagegen_submitting">正在提交…</string>
+    <string name="imagegen_history_title">绘图历史</string>
+    <string name="imagegen_history_actions">更多绘图操作</string>
+    <string name="imagegen_history_empty">还没有绘图记录</string>
+    <string name="imagegen_history_current">当前会话</string>
+    <string name="imagegen_history_legacy">早期绘图记录</string>
+    <string name="imagegen_history_deleted">已删除的会话</string>
+    <string name="imagegen_history_open_conversation">打开会话</string>
+    <plurals name="imagegen_history_group_count">
+        <item quantity="other">%d 次绘图</item>
+    </plurals>
+    <string name="imagegen_history_loading">正在读取绘图历史…</string>
+    <string name="imagegen_history_read_failed">绘图历史暂时无法读取，请重试；已有记录未被覆盖。</string>
+    <string name="imagegen_history_write_failed">绘图历史保存失败，请检查存储空间后重试。</string>
+    <string name="imagegen_history_cleanup_failed">历史记录已删除，部分图片文件未能清理。</string>
+    <string name="imagegen_history_result_unsaved">图片已生成，但历史保存失败。请先保存图片；退出后可能无法恢复，请勿直接重画以免重复计费。</string>
+    <string name="imagegen_history_interrupted">上次生成因应用退出而中断，未自动重试。可复用描述后手动生成。</string>
+    <string name="imagegen_history_reuse">复用描述和参考图</string>
+    <string name="imagegen_history_delete">删除这次绘图？</string>
+    <string name="imagegen_history_delete_hint">将删除这次的描述、参考图和生成结果。已加入普通聊天的图片会保留。</string>
+    <string name="provider_profiles_title">已保存的服务商</string>
+    <string name="provider_profile_current">当前使用</string>
+    <string name="provider_profile_add">添加服务商</string>
+    <string name="provider_profile_rename">重命名当前服务商</string>
+    <string name="provider_profile_remove">删除当前服务商</string>
+    <string name="provider_profile_keep_one">至少保留一个服务商</string>
+    <string name="provider_profiles_hint">每个服务商分别保存地址、密钥、协议和模型列表。选择后，下方配置和聊天请求一起切换；添加后填写地址与密钥，并测试连接以获取模型。</string>
+    <string name="provider_profile_preset">选择服务商预设</string>
+    <string name="provider_profile_name">服务商名称</string>
+    <string name="provider_profile_name_hint">例如：我的模型网关</string>
+    <string name="provider_profile_remove_confirm">删除这个服务商？</string>
+    <string name="provider_profile_remove_hint">将删除“%1$s”的连接配置和密钥，聊天记录会保留。</string>
+    <string name="image_chat_generate">生成图片</string>
+    <string name="image_chat_use_text">用这段内容生成图片</string>
+    <string name="image_chat_modify">用这张图修改</string>
+    <string name="image_chat_details">生成详情</string>
+    <string name="image_chat_running">正在生成图片…</string>
+    <string name="image_chat_succeeded">图片已生成</string>
+    <string name="image_chat_failed">图片生成失败</string>
+    <string name="image_chat_stopped">已停止生成图片</string>
+    <string name="image_chat_interrupted">图片生成已中断，可重试</string>
+    <string name="image_chat_save_failed">无法保存图片，请重试</string>
+    <string name="image_chat_source_changed">来源对话已切换，请在原对话中重新发起生成</string>
+
+    <!-- 每日打卡 -->
+    <string name="med_title">每日打卡</string>
+    <string name="med_today_pending">今天还没打卡</string>
+    <string name="med_today_done">今天已打卡</string>
+    <string name="med_saving">正在保存照片…</string>
+    <string name="med_tap_to_check_in">完成项目后，点圆圈拍照打卡</string>
+    <string name="med_check_in">拍照打卡</string>
+    <string name="med_photo_cd">今天的打卡照片</string>
+    <string name="med_checked_at">打卡于 %1$s</string>
+    <string name="med_capture_cancelled">没有拍照，这次不算打卡</string>
+    <string name="med_capture_failed">照片保存失败，请重新拍一张</string>
+    <string name="med_no_camera">找不到相机应用，无法拍照打卡</string>
+    <string name="med_more">更多操作</string>
+    <string name="med_retake">重新拍照</string>
+    <string name="med_undo">撤销打卡（删除照片）</string>
+    <string name="med_section_progress">打卡进度</string>
+    <string name="med_progress_totals">最长 %1$d 天 · 累计 %2$d 天</string>
+    <string name="med_section_calendar">打卡日历</string>
+    <string name="med_section_reminder">提醒</string>
+    <string name="med_reminder_switch">每天 %1$s 提醒</string>
+    <string name="med_reminder_hint">没打卡每 30 分钟再催一次，最多 3 次；打过卡就不再提醒</string>
+    <string name="med_test">发送测试提醒</string>
+    <string name="med_permission_notify">通知权限未开启</string>
+    <string name="med_permission_notify_hint">提醒弹不出来，点这里去允许</string>
+    <string name="med_permission_exact">精确闹钟权限未开启</string>
+    <string name="med_permission_exact_hint">提醒可能延后几分钟，点这里去允许</string>
+    <string name="med_window_note">从设定的时间起可以打卡，超过补打卡时限就记为漏打卡。打卡照片保存在本机。</string>
+    <string name="med_today_waiting">还没到打卡时间</string>
+    <string name="med_opens_at">%1$s 起可以拍照打卡</string>
+    <string name="med_deadline">最晚 %1$s 前完成</string>
+    <string name="med_not_yet">%1$s 开始打卡</string>
+    <string name="med_too_late">已超过 %1$d 小时的补打卡时限</string>
+    <string name="med_grace_label">最晚补打卡</string>
+    <plurals name="med_grace_value">
+        <item quantity="other">%1$d 小时内</item>
+    </plurals>
+    <string name="med_notify_title">该打卡了</string>
+    <string name="med_notify_body">完成今天的项目后，拍张照片打卡</string>
+    <string name="med_notify_action">拍照打卡</string>
+    <string name="med_channel_name">打卡提醒</string>
+    <string name="med_notify_title_again">今天还没打卡</string>
+    <string name="med_notify_body_streak">已经连续打卡 %1$d 天了，拍张照打卡，别让它断掉</string>
+    <string name="med_celebrate_first">打卡成功！好的开始，明天继续</string>
+    <string name="med_celebrate_streak">打卡成功，已连续 %1$d 天，继续保持</string>
+    <string name="med_celebrate_next">打卡成功，已连续 %1$d 天。再坚持 %2$d 天解锁「连续 %3$d 天」</string>
+    <string name="med_celebrate_milestone">打卡成功！连续 %1$d 天，解锁新里程碑</string>
+    <string name="med_chat_banner">已过 %1$s，今天还没打卡</string>
+    <string name="med_chat_banner_streak">已过 %1$s 还没打卡 · 连续 %2$d 天别断了</string>
+    <string name="med_gate_title">先打卡，再聊天</string>
+    <string name="med_gate_message">已经过了 %1$s 的打卡时间，还没有打卡。拍张照打完卡，这条消息会自动发出。</string>
+    <string name="med_gate_message_streak">已经过了 %1$s 的打卡时间。你已经连续打卡 %2$d 天了，拍张照打完卡，这条消息会自动发出。</string>
+    <string name="med_gate_message_milestone">已经过了 %1$s 的打卡时间。已连续 %2$d 天，今天打卡就能解锁「连续 %3$d 天」！拍完照这条消息会自动发出。</string>
+    <string name="med_gate_check_in">拍照打卡</string>
+    <string name="med_gate_bypass">这次先回答</string>
+    <string name="med_gate_kept">%1$s（消息还留在输入框里）</string>
+    <plurals name="med_progress_streak_label">
+        <item quantity="other">天</item>
+    </plurals>
+    <string name="med_badge_cd">连续 %1$d 天</string>
+    <plurals name="med_badge_next">
+        <item quantity="other">距离下个里程碑还有 %1$d 天</item>
+    </plurals>
+    <string name="med_badge_all">所有里程碑都已解锁，太厉害了</string>
+    <string name="med_month_format">yyyy 年 M 月</string>
+    <string name="med_month_prev">上个月</string>
+    <string name="med_month_next">下个月</string>
+    <string name="med_month_summary">这个月打卡 %1$d / %2$d 天</string>
+    <string name="med_month_empty">这个月还没有打卡记录</string>
+    <string name="med_reminder_time">打卡时间</string>
+    <string name="med_gate_label">聊天联动</string>
+    <string name="med_gate_off">关闭</string>
+    <string name="med_gate_remind">只提醒</string>
+    <string name="med_gate_strict">发消息前拦截</string>
+    <string name="med_gate_hint_off">聊天不受每日打卡影响。</string>
+    <string name="med_gate_hint_remind">过了提醒时间还没打卡：聊天和语音对话的输入栏上方挂一条提示，模型会先用你这轮说的语言提醒一句再回答。</string>
+    <string name="med_gate_hint_strict">聊天里发消息前先弹窗让你拍照打卡，打完卡消息自动发出；也可以选「这次先回答」，15 分钟内不再拦。语音对话不弹窗，只挂提示条、朗读时先提醒。</string>
+    <string name="med_gate_needs_reminder">联动需要先打开上面的提醒开关。</string>
+    <string name="med_section_link">联动</string>
+    <string name="med_link_chat">聊天</string>
+    <string name="med_link_voice">语音对话</string>
+    <string name="med_section_album">打卡相册</string>
+    <string name="med_link_reward">每日奖励图</string>
+    <string name="med_reward_on">已开启</string>
+    <string name="med_reward_unset">未配置</string>
+    <string name="med_reward_ready">今天的奖励已经准备好</string>
+    <string name="med_reward_ready_hint">拍照打卡揭晓</string>
+    <string name="med_reward_developing">冲洗中…</string>
+    <string name="med_reward_developing_hint">大约半分钟，离开这页也会继续</string>
+    <string name="med_reward_idle">今天的奖励还没准备</string>
+    <string name="med_reward_prepare">现在准备</string>
+    <string name="med_reward_retry">重试</string>
+    <string name="med_reward_failed">奖励图没生成出来：%1$s</string>
+    <string name="med_reward_failed_hint">不影响打卡</string>
+    <string name="med_reward_regenerate">重新生成奖励图</string>
+    <string name="med_reward_cd">今天的奖励图</string>
+    <string name="med_reward_unset_key">奖励图还缺生图 API Key：设置 → 模型与密钥 → 图像生成</string>
+    <string name="med_reward_unset_subject">奖励图还缺参考图：点下面「每日奖励图」放一张角色图，或写一句角色描述</string>
+    <string name="med_check_in_hint">完成项目后拍张照片打卡</string>
+    <string name="med_reward_photo_cd">这天的打卡照片</string>
+    <string name="med_day_title">M 月 d 日</string>
+    <string name="reward_settings_title">每日奖励图</string>
+    <string name="reward_enable">打卡后揭晓一张专属壁纸</string>
+    <string name="reward_enable_hint">每天一张，打卡前是模糊的，拍完照才看得清</string>
+    <string name="reward_section_character">角色 · %1$d/%2$d</string>
+    <string name="reward_ref_character">角色图 %1$d</string>
+    <string name="reward_ref_add">添加</string>
+    <string name="reward_ref_remove">移除</string>
+    <string name="reward_ref_failed">参考图导入失败：%1$s</string>
+    <string name="reward_character_hint">放同一个角色的几张图（正脸、侧面、全身……），会一起发给模型，角度越全长相越稳；只放一张也行。物种、毛色、服装都照它画，图里看不出来的细节写在角色描述里，可以用中文写。</string>
+    <string name="reward_section_styles">画风 · %1$d/%2$d</string>
+    <string name="reward_style_label">画风 %1$d</string>
+    <string name="reward_style_image">画风 %1$d 的参考图</string>
+    <string name="reward_style_note_empty">没有补充描述</string>
+    <string name="reward_style_add">添加画风</string>
+    <string name="reward_style_note_only">只写描述</string>
+    <string name="reward_style_delete">删除这套画风</string>
+    <string name="reward_styles_hint">每套画风是一张画风图和 / 或一段描述。每天的图从里面随机挑一套，只借它的笔触、配色和质感，不会把画风图里的角色画进来。一套也不放，就沿用角色图本身的画风。</string>
+    <string name="reward_character_note">角色描述</string>
+    <string name="reward_character_note_placeholder">例如：戴着围巾的卡通角色</string>
+    <string name="reward_style_note">画风补充</string>
+    <string name="reward_style_note_placeholder">例如：厚涂、暖色调、柔和的边缘光</string>
+    <string name="reward_note_empty">未填写</string>
+    <string name="reward_section_other">其他</string>
+    <string name="reward_watermark">AI 生成水印</string>
+    <string name="reward_watermark_hint">右下角的「AI 生成」标识</string>
+    <string name="reward_scene_hint">每天自动搭配室内外场景（夏日海滩、田野、公园、街道、林间、湖边……按季节和天气变化，7 天内不重复），确定白天到傍晚的具体时段和光线。保留人物特征，穿着和神态随场景自然变化；连续打卡到 3、7、14、30、100 天这些里程碑时画纪念版。提醒前 1～2 小时会在后台先画好，提醒通知里就能看到模糊的预览。</string>
+    <string name="reward_privacy">生成时会把参考图和描述发给 %1$s（%2$s）。成品只存在本机，揭晓后收进打卡相册。</string>
+    <string name="media_err_too_many_references">参考图太多了</string>
+    <string name="reward_section_weather">天气</string>
+    <string name="reward_weather_city">天气城市</string>
+    <string name="reward_weather_none">不加天气</string>
+    <string name="reward_weather_city_placeholder">输入城市名称</string>
+    <string name="reward_weather_city_description">按城市名查坐标，之后每天按坐标查提醒那个钟点的天气。留空保存 = 不加天气。</string>
+    <string name="reward_weather_hint">设了城市，会按天气搭配场景、穿着和光线：晴天可以去海边、田野或公园，雨天可以在窗边听雨，也可以撑伞逛街。天气来自 Open-Meteo（免费、无需密钥），只发送城市名和坐标；查不到天气照样画。</string>
+    <string name="reward_weather_not_found">没找到「%1$s」，换个写法试试（例如只写城市名）</string>
+    <string name="reward_weather_failed">查询失败，检查一下网络再试</string>
+    <string name="reward_weather_pick">选择城市</string>
+    <string name="weather_clear">晴</string>
+    <string name="weather_partly_cloudy">多云</string>
+    <string name="weather_cloudy">阴</string>
+    <string name="weather_fog">雾</string>
+    <string name="weather_drizzle">毛毛雨</string>
+    <string name="weather_rain">雨</string>
+    <string name="weather_snow">雪</string>
+    <string name="weather_thunder">雷雨</string>
+    <string name="med_reward_weather">%1$s %2$d°</string>
+    <string name="med_reward_milestone">连续 %1$d 天 · 纪念版</string>
+    <string name="med_reward_ready_milestone">连续第 %1$d 天的纪念版已经准备好</string>
+    <string name="med_notify_reward">今天的奖励图已经画好了，打卡就能看清</string>
+    <string name="med_notify_reward_milestone">连续第 %1$d 天的纪念版已经画好了，打卡就能看清</string>
+    <string name="reward_wallpaper">设为壁纸</string>
+    <string name="reward_wallpaper_lock">锁屏</string>
+    <string name="reward_wallpaper_home">桌面</string>
+    <string name="reward_wallpaper_both">锁屏和桌面</string>
+    <string name="reward_wallpaper_done">已设为壁纸</string>
+    <string name="reward_wallpaper_failed">设置壁纸失败</string>
+    <string name="reward_wallpaper_unsupported">这台设备不允许应用设置壁纸</string>
+    <!-- 底部标签栏 -->
+    <string name="tab_chat">聊天</string>
+    <string name="tab_memory">记忆</string>
+    <string name="tab_check_in">打卡</string>
+    <string name="tab_image">生图</string>
+    <string name="tab_more">更多</string>
+    <string name="search_running_label">正在搜索</string>
+    <string name="search_gathering">整理结果</string>
+    <string name="search_found_count">已找到 %1$d 个网页</string>
+    <string name="imagegen_stage_compose">构图中</string>
+    <string name="imagegen_stage_color">上色中</string>
+    <string name="imagegen_stage_refine">细化中</string>
+    <string name="imagegen_waited">已等待 %1$d 秒</string>
+    <string name="imagegen_retry_generate">重新生成</string>
+</resources>

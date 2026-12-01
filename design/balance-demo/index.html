@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimpleChat · 余额页美术方案 Demo</title>
+<style>
+:root{
+  --bg:#F5F6F8; --card:#fff; --text:#1A1A1A; --sub:#8A8F99; --ph:#B8BCC4; --div:#F0F0F2; --outline:#EAEBEF;
+  --pri:#4D6BFE; --pri-soft:rgba(77,107,254,.09); --grn:#12A150; --grn-soft:rgba(18,161,80,.10);
+  --warn:#D98A1F; --warn-soft:rgba(217,138,31,.11); --danger:#F5222D; --danger-soft:rgba(245,34,45,.09);
+  --field:#F2F3F5; --stage:#E4E7EC; --stage-text:#4a4f59;
+}
+body.dark{
+  --bg:#151517; --card:#1A1A1C; --text:#E8E8EA; --sub:#9BA1AC; --ph:#6B7079; --div:#26272A; --outline:#2E2F33;
+  --pri:#6B84FF; --pri-soft:rgba(107,132,255,.14); --grn:#3DBF74; --grn-soft:rgba(61,191,116,.14);
+  --warn:#E8A33D; --warn-soft:rgba(232,163,61,.14); --danger:#FF5A5F; --danger-soft:rgba(255,90,95,.14);
+  --field:#232427; --stage:#0b0b0c; --stage-text:#b9bec8;
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--stage);color:var(--stage-text);transition:background .25s}
+.tnum{font-variant-numeric:tabular-nums}
+header.top{padding:28px 32px 8px;display:flex;flex-wrap:wrap;gap:16px 32px;align-items:flex-end;justify-content:space-between}
+header.top h1{font-size:22px;font-weight:600;color:var(--text)}
+header.top p{font-size:13px;margin-top:6px;max-width:640px;line-height:1.6}
+.ctrls{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+.seg{display:inline-flex;background:var(--card);border-radius:999px;padding:3px;gap:2px;border:1px solid var(--outline)}
+.seg button{border:0;background:transparent;color:var(--sub);font:inherit;font-size:12.5px;padding:6px 13px;border-radius:999px;cursor:pointer}
+.seg button.on{background:var(--pri);color:#fff}
+.lbl{font-size:11.5px;margin-bottom:5px;color:var(--sub)}
+.stage{display:flex;flex-wrap:wrap;gap:36px 32px;padding:20px 32px 56px;justify-content:center}
+.variant{width:372px}
+.variant h2{font-size:15px;font-weight:600;color:var(--text);margin-bottom:4px}
+.variant h2 span{display:inline-block;background:var(--pri);color:#fff;border-radius:6px;font-size:12px;padding:1px 7px;margin-right:8px}
+.variant .desc{font-size:12.5px;line-height:1.6;min-height:60px;margin-bottom:12px}
+.phone{width:372px;height:740px;border-radius:36px;background:var(--bg);border:8px solid #101114;overflow:hidden;position:relative;box-shadow:0 18px 50px rgba(0,0,0,.22);color:var(--text)}
+body.dark .phone{border-color:#2a2b30}
+.scroll{height:100%;overflow-y:auto;padding:0 16px 28px;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;align-items:center;gap:6px;padding:18px 0 12px;margin:0 -16px;padding-left:12px;font-size:17px;font-weight:600}
+.bar .back{width:36px;height:36px;display:grid;place-items:center;border-radius:50%}
+.card{background:var(--card);border-radius:18px;overflow:hidden}
+.pad{padding:20px}
+.sec{font-size:12.5px;color:var(--ph);padding:22px 4px 10px}
+.foot{font-size:11.5px;color:var(--sub);padding:10px 6px 0;line-height:1.55}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:4px 9px;border-radius:999px;white-space:nowrap}
+.badge i{width:5px;height:5px;border-radius:50%;background:currentColor}
+.b-ok{color:var(--pri);background:var(--pri-soft)} .b-warn{color:var(--warn);background:var(--warn-soft)}
+.b-off{color:var(--sub);background:var(--field)} .b-bad{color:var(--danger);background:var(--danger-soft)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;cursor:pointer;font:inherit;font-size:14px;font-weight:500;color:var(--pri);background:var(--pri-soft);height:46px;border-radius:999px}
+.btn.plain{background:transparent}
+.btn[disabled]{opacity:.55;cursor:default}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+svg.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px}
+.row+.row{border-top:1px solid var(--div)}
+.row .t{font-size:14.5px} .row .h{font-size:11.5px;color:var(--sub);margin-top:3px;line-height:1.5}
+.sw{width:46px;height:28px;border-radius:999px;background:var(--pri);position:relative;flex:none}
+.sw::after{content:"";position:absolute;right:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff}
+.note{font-size:12px;line-height:1.55;border-radius:12px;padding:9px 12px;margin-top:2px}
+.note.warn{color:var(--warn);background:var(--warn-soft)}
+.note.info{color:var(--sub);background:var(--field)}
+.dim{color:var(--sub)}
+.cur{font-size:.55em;color:var(--sub);margin-right:.25em;font-weight:500}
+.empty-amt{color:var(--ph)}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+
+/* A — hero */
+.heroA{border-radius:24px;padding:22px 20px 18px;color:#fff;position:relative;overflow:hidden;
+  background:radial-gradient(120% 90% at 100% 0%,#9CABFF 0%,rgba(156,171,255,0) 55%),linear-gradient(145deg,#4D6BFE,#3550E0)}
+body.dark .heroA{background:radial-gradient(120% 90% at 100% 0%,#4560d8 0%,rgba(69,96,216,0) 55%),linear-gradient(145deg,#2A3556,#1c2547)}
+.heroA::before{content:"";position:absolute;width:220px;height:220px;border-radius:50%;right:-70px;bottom:-110px;border:30px solid rgba(255,255,255,.08)}
+.heroA .k{font-size:12.5px;opacity:.82;display:flex;justify-content:space-between;align-items:center}
+.heroA .big{font-size:44px;font-weight:600;letter-spacing:-.5px;margin:8px 0 14px;line-height:1.1}
+.heroA .big small{font-size:20px;font-weight:500;opacity:.8;margin-right:6px}
+.rf{width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;display:grid;place-items:center;cursor:pointer}
+.share{display:flex;height:8px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.18);gap:2px}
+.share b{display:block;height:100%}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.chip{background:rgba(255,255,255,.14);border-radius:14px;padding:11px 12px;backdrop-filter:blur(4px)}
+.chip .n{font-size:11.5px;opacity:.85;display:flex;align-items:center;gap:6px}
+.chip .v{font-size:18px;font-weight:600;margin-top:4px}
+.heroA .ts{font-size:11px;opacity:.72;margin-top:14px;display:flex;justify-content:space-between}
+.heroA .rf[disabled]{opacity:.7}
+
+/* B — composition */
+.hd{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.logo{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;flex:none}
+.hd .nm{font-size:14px;font-weight:600} .hd .sb{font-size:11.5px;color:var(--sub);margin-top:2px}
+.hd .badge{margin-left:auto}
+.bigB{font-size:38px;font-weight:600;letter-spacing:-.5px;line-height:1.1}
+.stack{display:flex;height:12px;border-radius:99px;overflow:hidden;gap:3px;margin:16px 0 12px}
+.stack b{display:block;border-radius:99px}
+.legend{display:flex;justify-content:space-between;gap:10px;font-size:12px}
+.legend div{display:flex;flex-direction:column;gap:3px}
+.legend .l{display:flex;align-items:center;gap:6px;color:var(--sub)}
+.legend .v{font-size:15px;font-weight:600;padding-left:14px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.tile{background:var(--field);border-radius:14px;padding:11px 13px}
+.tile .l{font-size:11.5px;color:var(--sub)} .tile .v{font-size:16px;font-weight:600;margin-top:4px}
+.ring{--p:70;width:64px;height:64px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:conic-gradient(var(--grn) calc(var(--p)*1%),var(--field) 0)}
+.ring::after{content:"";width:48px;height:48px;border-radius:50%;background:var(--card);grid-area:1/1}
+.ring span{grid-area:1/1;z-index:1;font-size:11.5px;font-weight:600}
+.mrow{display:flex;gap:16px;align-items:center;justify-content:space-between}
+
+/* C — ledger */
+.cTotal{padding:6px 4px 18px}
+.cTotal .k{font-size:12.5px;color:var(--sub)}
+.cTotal .big{font-size:52px;font-weight:300;letter-spacing:-1.5px;line-height:1.05;margin-top:6px}
+.cTotal .big small{font-size:22px;font-weight:400;color:var(--sub);margin-right:6px;letter-spacing:0}
+.fresh{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--sub);margin-top:14px}
+.fresh .trk{flex:1;height:3px;background:var(--div);border-radius:3px;overflow:hidden}
+.fresh .trk i{display:block;height:100%;background:var(--pri);border-radius:3px;transition:width 1s linear}
+.led{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:15px 20px}
+.led+.led{border-top:1px solid var(--div)}
+.led .a{display:flex;align-items:center;gap:10px;font-size:14.5px}
+.led .a small{display:block;font-size:11.5px;color:var(--sub);margin-top:2px}
+.led .v{font-size:20px;font-weight:500}
+.led.sub{padding:9px 20px 9px 38px;background:var(--field)}
+.led.sub+.led.sub{border-top:0}
+.led.sub .a{font-size:12.5px;color:var(--sub)} .led.sub .v{font-size:14px;font-weight:500;color:var(--text)}
+.led.sub.last{padding-bottom:13px}
+
+/* D — wallet */
+.deck{position:relative;height:256px;margin:4px 0 10px}
+.wc{position:absolute;left:0;right:0;height:176px;border-radius:22px;padding:18px 20px;color:#fff;cursor:pointer;
+  transition:transform .35s cubic-bezier(.3,.8,.3,1),top .35s cubic-bezier(.3,.8,.3,1),filter .3s;overflow:hidden;box-shadow:0 10px 24px rgba(0,0,0,.18)}
+.wc::before{content:"";position:absolute;inset:auto -40px -90px auto;width:200px;height:200px;border-radius:50%;background:rgba(255,255,255,.1)}
+.wc::after{content:"";position:absolute;left:-30px;top:-80px;width:170px;height:170px;border-radius:50%;background:rgba(255,255,255,.07)}
+.wc.ds{background:linear-gradient(135deg,#4D6BFE,#2F46D0)} body.dark .wc.ds{background:linear-gradient(135deg,#34457f,#1d2a58)}
+.wc.mn{background:linear-gradient(135deg,#17B26A,#0B7C4A)} body.dark .wc.mn{background:linear-gradient(135deg,#1f6d4a,#124030)}
+.wc.back{top:0;transform:scale(.93);filter:brightness(.88)}
+.wc.front{top:62px;transform:scale(1)}
+.wc .r1{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;position:relative;z-index:1}
+.wc .r1 .badge{background:rgba(255,255,255,.2);color:#fff}
+.wc .am{font-size:34px;font-weight:600;letter-spacing:-.5px;margin-top:28px;position:relative;z-index:1}
+.wc .am small{font-size:16px;font-weight:500;opacity:.8;margin-right:5px}
+.wc .r3{position:absolute;left:20px;right:20px;bottom:14px;display:flex;justify-content:space-between;font-size:11px;opacity:.78;z-index:1}
+.wc.back .am,.wc.back .r3{opacity:0}
+.hint{text-align:center;font-size:11.5px;color:var(--sub);margin-bottom:12px}
+.kv{display:flex;justify-content:space-between;padding:13px 20px;font-size:14px}
+.kv+.kv{border-top:1px solid var(--div)} .kv span:first-child{color:var(--sub)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>余额页 · 4 版美术方案 Demo</h1>
+    <p>数据与状态完全对应现有 <code>BalancePage.kt</code>：DeepSeek（总额 / 充值 / 赠金）+ Monetwl（元 / credits）、四种状态徽标、刷新、自动刷新开关。配色沿用 App 的 <code>BrandBlue</code>、卡片圆角与深浅主题。手机框内可滚动，点“刷新”能看到加载态。</p>
+  </div>
+  <div class="ctrls">
+    <div><div class="lbl">主题</div><div class="seg" id="segTheme"><button data-theme="light" class="on">浅色</button><button data-theme="dark">深色</button></div></div>
+    <div><div class="lbl">状态（四版同步切换）</div><div class="seg" id="segState">
+      <button data-st="ok" class="on">正常</button><button data-st="refreshing">刷新中</button><button data-st="stale">查询失败</button><button data-st="empty">未配置</button></div></div>
+  </div>
+</header>
+<main class="stage" id="stage"></main>
+
+<script>
+const S = {theme:'light', st:'ok', card:'ds', cd:192};
+// 演示用虚构余额与时间。
+const D = {mn:{yuan:'100.00', credits:'2,000,000', exact:'100.0000'}, ds:{total:'50.00', top:'40.00', gift:'10.00'}, sum:'150.00', time:'2026-01-01 12:00:00'};
+const I = {
+  refresh:'<svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+  back:'<svg class="ic" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+  key:'<svg class="ic" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg>',
+};
+const empty = () => S.st === 'empty', busy = () => S.st === 'refreshing';
+const num = (v, cls='') => empty() ? `<span class="empty-amt">—</span>` : v;
+const badge = () => ({ok:['b-ok','已连接'],refreshing:['b-ok','更新中'],stale:['b-warn','待更新'],empty:['b-off','未连接']}[S.st]);
+const badgeHtml = () => { const [c,t] = badge(); return `<span class="badge ${c}"><i></i>${t}</span>`; };
+const refreshBtn = (cls='') => empty()
+  ? `<button class="btn ${cls}">${I.key}前往 API 配置</button>`
+  : `<button class="btn ${cls}" data-act="refresh" ${busy()?'disabled':''}>${busy()?'<div class="spin"></div>正在刷新余额…':I.refresh+'刷新余额'}</button>`;
+const statusNote = () => S.st==='stale'
+  ? `<div class="note warn">网络连接失败，请检查网络后重试。以上保留上次成功的数据，非实时余额，请留意查询时间。</div>`
+  : empty() ? `<div class="note info">添加只读查询令牌后即可查看账号余额。</div>` : '';
+const stamp = () => empty() ? '尚未查询' : `上次查询成功：${D.time}`;
+const tail = () => `
+  <div class="sec">更新偏好</div>
+  <div class="card"><div class="row"><div><div class="t">自动刷新</div><div class="h">在前台每 5 分钟查询一次已配置的 DeepSeek 和 Monetwl 余额，返回 App 时也会查询。</div></div><div class="sw"></div></div></div>
+  <div class="sec">只读查询令牌</div>
+  <div class="card"><div class="row"><div style="display:flex;gap:12px;align-items:center"><span style="color:var(--pri)">${I.key}</span><div><div class="t">${empty()?'尚未配置查询令牌':'已配置查询令牌'}</div><div class="h">仅用于查询余额，在本机加密保存。</div></div></div></div></div>`;
+const shell = body => `<div class="phone"><div class="scroll"><div class="bar"><span class="back">${I.back}</span>账户余额</div>${body}${tail()}</div></div>`;
+
+/* ---------- A ---------- */
+function A(){
+  return shell(`
+  <div class="heroA">
+    <div class="k"><span>总可用余额（人民币）</span><button class="rf" data-act="refresh" ${busy()?'disabled':''}>${busy()?'<div class="spin" style="width:15px;height:15px"></div>':I.refresh}</button></div>
+    <div class="big tnum">${empty()?'<span style="opacity:.5">—</span>':`<small>¥</small>${D.sum}`}</div>
+    <div class="share"><b style="width:${empty()?0:69.3}%;background:#fff"></b><b style="width:${empty()?0:30.7}%;background:rgba(255,255,255,.55)"></b></div>
+    <div class="chips">
+      <div class="chip"><div class="n"><span class="dot" style="background:#fff"></span>Monetwl</div><div class="v tnum">${empty()?'—':'¥ '+D.mn.yuan}</div></div>
+      <div class="chip"><div class="n"><span class="dot" style="background:rgba(255,255,255,.55)"></span>DeepSeek</div><div class="v tnum">${empty()?'—':'¥ '+D.ds.total}</div></div>
+    </div>
+    <div class="ts"><span>${badge()[1]}</span><span class="tnum">${empty()?'尚未查询':D.time.slice(5,16)}</span></div>
+  </div>
+  ${statusNote()?`<div style="margin-top:12px">${statusNote()}</div>`:''}
+  <div class="sec">账户明细</div>
+  <div class="card">
+    <div class="row"><div><div class="t">DeepSeek 官方余额</div><div class="h">${empty()?'尚未配置官方连接':'余额可用 · 充值 ¥ '+D.ds.top+' · 赠金 ¥ '+D.ds.gift}</div></div><b class="tnum">${empty()?'—':'¥ '+D.ds.total}</b></div>
+    <div class="row"><div><div class="t">Monetwl 账号余额</div><div class="h">${empty()?'尚未配置查询令牌':D.mn.credits+' credits'}</div></div><b class="tnum">${empty()?'—':'¥ '+D.mn.yuan}</b></div>
+  </div>
+  <div class="foot">此余额由 Monetwl 账号共享，单个 Key 的调用限额以官网为准。 ${S.st==='ok'||S.st==='stale'?'· 合计仅为同币种（CNY）相加。':''}</div>`);
+}
+
+/* ---------- B ---------- */
+function B(){
+  const dsBar = empty() ? '' : `<div class="stack"><b style="width:70.4%;background:var(--pri)"></b><b style="width:29.6%;background:#FFB020"></b></div>
+    <div class="legend"><div><span class="l"><span class="dot" style="background:var(--pri)"></span>充值余额</span><span class="v tnum">¥ ${D.ds.top}</span></div>
+    <div style="text-align:right;align-items:flex-end"><span class="l"><span class="dot" style="background:#FFB020"></span>赠金余额</span><span class="v tnum" style="padding:0 0 0 0">¥ ${D.ds.gift}</span></div></div>`;
+  return shell(`
+  <div class="card pad" style="margin-top:2px">
+    <div class="hd"><div class="logo" style="background:var(--pri)">D</div><div><div class="nm">DeepSeek 官方余额</div><div class="sb">${empty()?'未配置官方连接':'余额可用 · CNY'}</div></div>${badgeHtml()}</div>
+    <div class="bigB tnum"><span class="cur">¥</span>${num(D.ds.total)}</div>
+    ${dsBar}
+  </div>
+  <div class="card pad" style="margin-top:12px">
+    <div class="hd"><div class="logo" style="background:var(--grn)">M</div><div><div class="nm">Monetwl 账号余额</div><div class="sb">${empty()?'未配置查询令牌':'与账号下所有 Key 共享'}</div></div>${badgeHtml()}</div>
+    <div class="mrow">
+      <div class="bigB tnum"><span class="cur">¥</span>${num(D.mn.yuan)}</div>
+      ${empty()?'':`<div class="ring" style="--p:64"><span>64%</span></div>`}
+    </div>
+    ${empty()?'':`<div class="tiles"><div class="tile"><div class="l">精确余额（元）</div><div class="v tnum">${D.mn.exact}</div></div><div class="tile"><div class="l">可用额度 credits</div><div class="v tnum">${D.mn.credits}</div></div></div>`}
+    ${statusNote()}
+    <div class="dim tnum" style="font-size:11.5px;margin:12px 0 12px">${stamp()}</div>
+    ${refreshBtn()}
+  </div>
+  <div class="foot">环形为“相对本月初充值额的剩余比例”示意（需新增本地基线数据，当前版本无此字段）。</div>`);
+}
+
+/* ---------- C ---------- */
+function C(){
+  const m = String(Math.floor(S.cd/60)), s = String(S.cd%60).padStart(2,'0');
+  const pct = ((300-S.cd)/300*100).toFixed(1);
+  return shell(`
+  <div class="cTotal">
+    <div class="k">合计可用 · ${badge()[1]}</div>
+    <div class="big tnum">${empty()?'<span style="color:var(--ph)">—</span>':`<small>¥</small>${D.sum}`}</div>
+    <div class="fresh"><span class="tnum" data-cd="t">${empty()||S.st==='stale'?'暂停自动刷新':busy()?'正在更新…':'下次刷新 '+m+':'+s}</span>
+      <div class="trk"><i data-cd="b" style="width:${empty()||S.st==='stale'?0:busy()?100:pct}%;${busy()?'opacity:.4':''}"></i></div>
+      <span style="color:var(--pri);cursor:pointer;display:flex" data-act="refresh">${busy()?'<div class="spin"></div>':I.refresh}</span></div>
+  </div>
+  <div class="card">
+    <div class="led"><div class="a"><span class="dot" style="background:var(--pri)"></span><div>DeepSeek<small>官方 · ${empty()?'未连接':'余额可用'}</small></div></div><div class="v tnum">${empty()?'<span class="empty-amt">—</span>':'¥ '+D.ds.total}</div></div>
+    ${empty()?'':`<div class="led sub"><div class="a">充值余额</div><div class="v tnum">${D.ds.top}</div></div><div class="led sub last"><div class="a">赠金余额</div><div class="v tnum">${D.ds.gift}</div></div>`}
+    <div class="led"><div class="a"><span class="dot" style="background:var(--grn)"></span><div>Monetwl<small>账号 · ${empty()?'未连接':D.mn.credits+' credits'}</small></div></div><div class="v tnum">${empty()?'<span class="empty-amt">—</span>':'¥ '+D.mn.yuan}</div></div>
+  </div>
+  ${statusNote()?`<div style="margin-top:12px">${statusNote()}</div>`:''}
+  <div class="foot tnum">${stamp()}</div>
+  ${empty()?`<div style="margin-top:14px">${refreshBtn()}</div>`:''}`);
+}
+
+/* ---------- D ---------- */
+function Dw(){
+  const ds = S.card === 'ds';
+  const card = (k, name, amt, sub) => `<div class="wc ${k} ${S.card===k?'front':'back'}" data-act="pick" data-k="${k}">
+      <div class="r1"><span>${name}</span>${badgeHtml()}</div>
+      <div class="am tnum">${empty()?'<span style="opacity:.55">—</span>':`<small>¥</small>${amt}`}</div>
+      <div class="r3"><span class="tnum">${sub}</span><span>${empty()?'未连接':'更新 '+D.time.slice(11,16)}</span></div></div>`;
+  const dsCard = card('ds','DeepSeek 官方',D.ds.total,'CNY · 余额可用');
+  const mnCard = card('mn','Monetwl 账号',D.mn.yuan,'mqb_ ••••••••');
+  const detail = ds
+    ? `<div class="kv"><span>总余额</span><b class="tnum">${empty()?'—':'¥ '+D.ds.total}</b></div><div class="kv"><span>充值余额</span><span class="tnum" style="color:var(--text)">${empty()?'—':D.ds.top}</span></div><div class="kv"><span>赠金余额</span><span class="tnum" style="color:var(--text)">${empty()?'—':D.ds.gift}</span></div>`
+    : `<div class="kv"><span>精确余额（元）</span><b class="tnum">${empty()?'—':D.mn.exact}</b></div><div class="kv"><span>可用额度</span><span class="tnum" style="color:var(--text)">${empty()?'—':D.mn.credits+' credits'}</span></div><div class="kv"><span>数据更新于</span><span class="tnum" style="color:var(--text)">${empty()?'—':D.time.slice(5,16)}</span></div>`;
+  return shell(`
+  <div class="deck">${ds ? mnCard+dsCard : dsCard+mnCard}</div>
+  <div class="hint">点按卡片切换账户</div>
+  <div class="card">${detail}</div>
+  ${statusNote()?`<div style="margin-top:12px">${statusNote()}</div>`:''}
+  <div style="margin-top:14px">${refreshBtn()}</div>
+  <div class="foot tnum" style="text-align:center">${stamp()}</div>`);
+}
+
+const VARIANTS = [
+  ['A','总览英雄卡','一张品牌渐变大卡先回答“我一共还有多少”，下方用占比条 + 两个账户芯片说明构成，再接常规明细列表。信息层级最清晰，视觉冲击最强；代价是需要把两个账户相加（仅限 CNY）。',A],
+  ['B','账户分卡 · 构成可视化','每个账户一张独立卡：DeepSeek 用“充值 / 赠金”分段条，Monetwl 用环形 + 双数据块。强调“钱由什么构成”，对已有字段利用最充分，改动最贴近现有结构。',B],
+  ['C','极简账本','去掉渐变与装饰，靠大号细字重数字 + 账本式明细行 + 5 分钟自动刷新倒计时细线建立秩序。最克制、最接近当前设置页气质，深色下尤其干净。',C],
+  ['D','钱包卡片堆叠','两个账户做成可点按切换的卡片堆（类似银行卡 / 钱包），详情在卡下展开。辨识度最高、有“账户”的实体感；占用高度较多，适合账户数量固定为 2 个的情形。',Dw],
+];
+function render(){
+  document.body.classList.toggle('dark', S.theme==='dark');
+  const scrollTops = [...document.querySelectorAll('.scroll')].map(e=>e.scrollTop);
+  document.getElementById('stage').innerHTML = VARIANTS.map(([k,t,d,f])=>`<section class="variant"><h2><span>${k}</span>${t}</h2><p class="desc">${d}</p>${f()}</section>`).join('');
+  document.querySelectorAll('.scroll').forEach((e,i)=>e.scrollTop=scrollTops[i]||0);
+  document.querySelectorAll('#segTheme button').forEach(b=>b.classList.toggle('on',b.dataset.theme===S.theme));
+  document.querySelectorAll('#segState button').forEach(b=>b.classList.toggle('on',b.dataset.st===S.st));
+}
+document.addEventListener('click', e=>{
+  const th = e.target.closest('[data-theme]'); if(th){S.theme=th.dataset.theme;return render();}
+  const st = e.target.closest('[data-st]'); if(st){S.st=st.dataset.st;return render();}
+  const a = e.target.closest('[data-act]'); if(!a) return;
+  if(a.dataset.act==='pick'){S.card=a.dataset.k;return render();}
+  if(a.dataset.act==='refresh' && S.st!=='refreshing'){
+    const prev = S.st; S.st='refreshing'; render();
+    setTimeout(()=>{ S.st = prev==='stale'?'ok':prev; S.cd=300; render(); }, 1400);
+  }
+});
+setInterval(()=>{
+  if(S.st!=='ok') return;
+  S.cd = S.cd<=0 ? 300 : S.cd-1;
+  document.querySelectorAll('[data-cd="t"]').forEach(e=>e.textContent='下次刷新 '+Math.floor(S.cd/60)+':'+String(S.cd%60).padStart(2,'0'));
+  document.querySelectorAll('[data-cd="b"]').forEach(e=>e.style.width=((300-S.cd)/3)+'%');
+},1000);
+render();
+</script>
+</body>
+</html>

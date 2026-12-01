@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!--
+        每日打卡（按设置的时间提醒）：
+        - POST_NOTIFICATIONS：Android 13+ 运行时申请，在打开提醒开关时弹出；
+        - RECEIVE_BOOT_COMPLETED：重启后闹钟会丢，开机重排；
+        - 精确闹钟：Android 12 用 SCHEDULE_EXACT_ALARM（安装即授予），
+          13+ 用 USE_EXACT_ALARM（自动授予；上架 Google Play 需要提醒类 App 的资质，
+          本项目是个人侧载包，不受影响）。
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- 奖励图「设为壁纸」：普通权限，安装即授予 -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
+    <!--
+        云端语音输入使用 AudioRecord，RECORD_AUDIO 在用户点录音时申请。
+        原系统识别入口仍关闭，不需要识别服务的 queries。
+
+        朗读（TTS）已开启：Android 11+ 的包可见性要求显式声明 TTS 服务的 intent，
+        否则 `TextToSpeech` 可能找不到引擎、读不出音色列表（见 `FeatureFlags`）。
+        重新开启系统语音输入时，补上识别服务的包可见性声明：
+        ```xml
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        ```
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SimpleChat">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.SimpleChat">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 打卡提醒：闹钟、通知上的「打卡」、开机/改时间后重排。只收系统与自己的广播。 -->
+        <receiver
+            android:name=".medication.MedicationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 奖励图的后台预生成：提醒前由闹钟排进来，等到有网再画。只有系统能绑定。 -->
+        <service
+            android:name=".medication.RewardPrepareJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!--
+            「拍照」要一个可写的位置给相机 App，并把 URI 授权给它。
+
+            FileProvider 是**唯一**能给出去临时写权限的做法 —— 直接传
+            `file://` 从 Android 7 起会抛 FileUriExposedException。
+            用自己包名下的 `cacheDir/captures`，图片导入后立刻删掉：
+            它只是中转，base64 已经进库了。
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+
+</manifest>

@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simple-chat 生成图片页 · 多参考图方案 demo</title>
+<style>
+  :root{
+    --brand:#4D6BFE;--page:#fff;--card:#fff;--field:#F2F3F5;--line:#EAEBEF;--bubble:#DCE6FF;--onbubble:#1A1A1A;
+    --text:#1A1A1A;--process:#8A8F99;--ph:#B8BCC4;--cap:#E8EDFF;--grey:#F5F6F8;--danger:#E5383B;--amber:#B7791F;
+    --shadow:0 6px 24px rgba(20,30,60,.10);
+  }
+  body.dark{
+    --brand:#6B84FF;--page:#0F0F10;--card:#1A1A1C;--field:#232427;--line:#2E2F33;--bubble:#2A3556;--onbubble:#E8E8EA;
+    --text:#E8E8EA;--process:#9BA1AC;--ph:#6B7079;--cap:#243056;--grey:#151517;--danger:#FF6B6E;--amber:#E0A94A;
+    --shadow:0 6px 24px rgba(0,0,0,.5);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:20px 16px 60px;background:#e9ebf1;color:#222;font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  body.dark{background:#050506;color:#ddd}
+  h1{font-size:18px;margin:0 0 4px}
+  .sub{color:#6b6f7a;font-size:12.5px;margin:0 0 14px;max-width:960px}
+  body.dark .sub{color:#8d93a0}
+  .bar{display:flex;gap:8px;align-items:center;margin-bottom:18px;flex-wrap:wrap}
+  .bar button,.ctl button{font:inherit;font-size:12px;padding:5px 12px;border-radius:999px;border:1px solid #cfd3dd;background:#fff;color:#222;cursor:pointer}
+  body.dark .bar button,body.dark .ctl button{background:#1c1d21;color:#ddd;border-color:#34363d}
+  .ctl button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  .row{display:flex;flex-wrap:wrap;gap:28px;justify-content:center}
+  .col{display:flex;flex-direction:column;align-items:center;gap:10px;width:344px}
+  .col h2{font-size:14px;margin:0;align-self:flex-start;display:flex;align-items:center;gap:8px}
+  .col h2 i{font-style:normal;font-size:11px;padding:1px 8px;border-radius:9px;background:#fde8e8;color:#c0262b}
+  .col h2 i.good{background:#e1f3e6;color:#1f7a3a}
+  body.dark .col h2 i{background:#3a1a1c;color:#ff8a8d}
+  body.dark .col h2 i.good{background:#17301f;color:#7fd69a}
+  .col>p{font-size:12px;margin:0;color:#6b6f7a;align-self:flex-start;min-height:54px}
+  body.dark .col>p{color:#8d93a0}
+  .ctl{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+  .pts{align-self:stretch;margin:0;padding:10px 14px 10px 28px;background:#fff;border-radius:12px;font-size:12px;line-height:1.65;color:#444}
+  body.dark .pts{background:#16171b;color:#aab}
+  .pts li::marker{color:var(--brand)}
+  .pts.bad li::marker{color:#c0262b}
+
+  /* ---- 手机外壳 ---- */
+  .phone{width:344px;height:720px;border-radius:38px;border:8px solid #15161a;background:var(--page);overflow:hidden;position:relative;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+  .scr{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--page);color:var(--text);font-size:14px}
+  .stat{height:26px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:11px;font-weight:600}
+  .hdr{height:48px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 12px}
+  .hdr b{font-size:16px;font-weight:600}
+  .circ{width:36px;height:36px;border-radius:50%;background:var(--grey);display:grid;place-items:center;color:var(--text);flex:none}
+  body.dark .circ{background:#232427}
+  svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .body{flex:1;min-height:0;position:relative;overflow:hidden}
+  .scroll{position:absolute;inset:0;overflow-y:auto;padding:10px 16px 14px;display:flex;flex-direction:column;gap:16px;scrollbar-width:none}
+  .scroll::-webkit-scrollbar{display:none}
+  [data-a]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .dis{opacity:.4;pointer-events:none}
+
+  /* 空态 */
+  .empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 24px;text-align:center;gap:14px}
+  .empty .ic{color:var(--brand)}
+  .empty h3{margin:0;font-size:22px;font-weight:600}
+  .empty .hint{font-size:12.5px;color:var(--process);margin-top:-6px}
+  .chips{display:flex;flex-direction:column;gap:8px;align-items:center}
+  .chip{padding:8px 16px;border-radius:18px;background:var(--field);font-size:12.5px;color:var(--text);border:1px solid transparent}
+  .chip:hover{border-color:var(--brand)}
+
+  /* 对话 */
+  .um{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+  .bub{max-width:88%;background:var(--bubble);color:var(--onbubble);padding:11px 14px;border-radius:18px 18px 4px 18px;font-size:15px;display:flex;flex-direction:column;gap:8px}
+  .rtag{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.6}
+  .rtag svg{width:14px;height:14px}
+  .brefs{display:flex;gap:6px;flex-wrap:wrap}
+  .bth{position:relative;width:42px;height:42px;border-radius:10px;overflow:hidden;background:var(--field);flex:none}
+  .bth.big{width:64px;height:64px;border-radius:12px}
+  .bth b{position:absolute;left:3px;bottom:3px;min-width:16px;height:16px;border-radius:8px;background:rgba(20,22,30,.62);color:#fff;font:600 10.5px/16px inherit;text-align:center;padding:0 4px}
+  .bth.more{display:grid;place-items:center;background:rgba(255,255,255,.55);color:var(--onbubble);font-size:12px;font-weight:600}
+  .reuse{display:flex}
+  .note{font-size:12.5px;color:var(--process)}
+  .cap{height:40px;padding:0 14px;border-radius:20px;background:var(--field);display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text);white-space:nowrap;flex:none}
+  .cap.sel{background:var(--cap);color:var(--brand)}
+  .cap.s{height:32px;padding:0 12px;font-size:12.5px;border-radius:16px}
+  .img{position:relative;overflow:hidden;background:var(--field)}
+  .A-img{width:100%;aspect-ratio:1;border-radius:20px}
+  .A-meta{display:flex;justify-content:space-between;font-size:12px;color:var(--process);margin-top:10px}
+  .iconacts{display:flex;gap:6px;margin-top:12px}
+  .ia{display:flex;flex-direction:column;align-items:center;gap:5px;flex:1;font-size:11.5px;color:var(--process)}
+  .ia .circ{width:44px;height:44px;background:var(--field)}
+  .ia.pri .circ{background:var(--brand);color:#fff}
+  .ia.pri{color:var(--brand)}
+  .ia.on{color:var(--brand)}
+  .ia.on .circ{background:var(--cap);color:var(--brand)}
+  .img svg,.pic svg,.bth svg,.rt svg,.big svg,.gt svg,.stack i svg{width:100%;height:100%;display:block}
+
+  /* 极光占位 */
+  .aur{position:relative;overflow:hidden;background:var(--field);display:grid;place-items:center}
+  .aur::before,.aur::after{content:"";position:absolute;width:90%;height:90%;border-radius:50%;filter:blur(34px);opacity:.55;animation:drift 5s ease-in-out infinite alternate}
+  .aur::before{background:var(--brand);left:-20%;top:-20%}
+  .aur::after{background:#c06bff;right:-25%;bottom:-25%;animation-delay:-2.5s}
+  @keyframes drift{to{transform:translate(38%,30%) scale(1.15)}}
+  .aur .sweep{position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.45) 50%,transparent 65%);transform:translateX(-100%);animation:sweep 2.2s linear infinite}
+  @keyframes sweep{to{transform:translateX(100%)}}
+  .aur .lbl{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12.5px}
+  .shim{background:linear-gradient(100deg,var(--process) 35%,var(--brand) 50%,var(--process) 65%) 0 0/250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sh 1.8s linear infinite}
+  @keyframes sh{from{background-position:150% 0}to{background-position:-50% 0}}
+
+  /* 状态行 */
+  .ntc{margin:0 18px 6px;font-size:12.5px;color:var(--process);display:flex;gap:6px;align-items:flex-start;line-height:1.4}
+  .ntc.err{color:var(--danger)}
+  .ntc svg{width:15px;height:15px;margin-top:1px}
+
+  /* ---- 输入卡 ---- */
+  .comp{position:relative;margin:0 14px 12px;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:10px 14px;box-shadow:var(--shadow);flex:none}
+  textarea.inp{display:block;width:100%;border:0;outline:0;resize:none;background:transparent;color:var(--text);font:15px/22px inherit;font-family:inherit;min-height:26px;max-height:92px;padding:2px 0;margin:0}
+  textarea.inp::placeholder{color:var(--ph)}
+  .ctrls{display:flex;align-items:center;gap:8px;margin-top:8px}
+  .sp{flex:1}
+  .btn40{width:40px;height:40px;border-radius:50%;background:var(--field);display:grid;place-items:center;color:var(--text);flex:none}
+  .btn40.pri{background:var(--brand);color:#fff}
+  .btn40.plain{background:transparent;border:1px solid var(--line)}
+  .menuwrap{position:relative;flex:none}
+  .menu{position:absolute;left:0;bottom:48px;min-width:168px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:6px;z-index:3}
+  .mi{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;font-size:14px;white-space:nowrap}
+  .mi:hover{background:var(--field)}
+  .mi small{margin-left:auto;font-size:11px;color:var(--process)}
+
+  /* 参考图缩略图条 */
+  .rhead{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+  .rcount{font-size:12.5px;color:var(--process);font-weight:600}
+  .rcount.soft{color:var(--amber)}
+  .rcount.full{color:var(--danger)}
+  .keep{height:26px;padding:0 10px;border-radius:13px;background:var(--field);font-size:12px;color:var(--process);display:inline-flex;gap:4px;align-items:center}
+  .keep.on{background:var(--cap);color:var(--brand)}
+  .keep svg{width:14px;height:14px}
+  .rstrip{display:flex;gap:10px;overflow-x:auto;padding:9px 8px 8px 0;scrollbar-width:none}
+  .rstrip::-webkit-scrollbar{display:none}
+  .th{position:relative;width:56px;height:56px;flex:none;border-radius:14px}
+  .th .pic{position:absolute;inset:0;border-radius:14px;overflow:hidden;background:var(--field)}
+  .th .no{position:absolute;left:4px;bottom:4px;min-width:18px;height:18px;border-radius:9px;background:rgba(20,22,30,.66);color:#fff;font:600 11px/18px inherit;text-align:center;padding:0 5px}
+  .th .x{position:absolute;right:-7px;top:-7px;width:22px;height:22px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;color:var(--process);box-shadow:0 1px 4px rgba(0,0,0,.18)}
+  .th .x svg{width:12px;height:12px;stroke-width:2.2}
+  .th.add{border:1.5px dashed var(--ph);display:grid;place-items:center;color:var(--process)}
+  .th.add:hover{border-color:var(--brand);color:var(--brand)}
+  .warnln{display:flex;gap:6px;align-items:flex-start;font-size:12px;color:var(--amber);margin:0 0 6px;line-height:1.4}
+  .warnln svg{width:14px;height:14px;margin-top:1px}
+  .divl{height:1px;background:var(--line);margin:0 -2px 6px}
+
+  /* 托盘方案：叠放缩略图胶囊 */
+  .stack{display:flex;align-items:center}
+  .stack i{width:24px;height:24px;border-radius:8px;overflow:hidden;border:2px solid var(--card);margin-left:-9px;display:block;background:var(--field)}
+  .stack i:first-child{margin-left:0}
+  .cap.tray{padding:0 12px 0 10px;gap:8px}
+
+  /* 现状：输入卡上方那一行 */
+  .nowref{display:flex;align-items:center;gap:8px;margin:0 16px 8px}
+  .nowref .rt{width:64px;height:64px;border-radius:12px;overflow:hidden;background:var(--field);flex:none}
+  .nowref span{flex:1;font-size:12.5px;color:var(--process)}
+
+  /* 弹层 */
+  .scrim{position:absolute;inset:0;background:rgba(0,0,0,.34);z-index:4}
+  .sheet{position:absolute;left:0;right:0;bottom:0;max-height:82%;overflow-y:auto;background:var(--card);border-radius:26px 26px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.25);padding:10px 18px 18px;z-index:5;animation:up .26s cubic-bezier(.2,.8,.2,1)}
+  @keyframes up{from{transform:translateY(40%);opacity:.4}}
+  .grab{width:36px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
+  .sh-h{display:flex;align-items:center;gap:8px}
+  .sh-h b{font-size:16px}
+  .link{font-size:13px;color:var(--brand)}
+  .sh-p{margin:6px 0 12px;font-size:12.5px;color:var(--process);line-height:1.5}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .gt{position:relative;aspect-ratio:1;border-radius:14px}
+  .gt .pic{position:absolute;inset:0;border-radius:14px;overflow:hidden;background:var(--field)}
+  .gt .no{position:absolute;left:5px;bottom:5px;min-width:18px;height:18px;border-radius:9px;background:rgba(20,22,30,.66);color:#fff;font:600 11px/18px inherit;text-align:center;padding:0 5px}
+  .gt .x{position:absolute;right:-6px;top:-6px;width:22px;height:22px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;color:var(--process);box-shadow:0 1px 4px rgba(0,0,0,.18)}
+  .gt .x svg{width:12px;height:12px;stroke-width:2.2}
+  .gt.add{border:1.5px dashed var(--ph);display:grid;place-items:center;color:var(--process)}
+  .srcs{display:flex;gap:6px;margin-top:16px}
+  .srcs .s{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11.5px;color:var(--process)}
+  .srcs .circ{width:44px;height:44px;background:var(--field)}
+  .keeprow{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:13px}
+  .keeprow small{display:block;color:var(--process);font-size:11.5px}
+  .sw{width:40px;height:24px;border-radius:12px;background:var(--line);position:relative;margin-left:auto;flex:none;transition:background .2s}
+  .sw::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+  .sw.on{background:var(--brand)}
+  .sw.on::after{transform:translateX(16px)}
+  .modal{position:absolute;left:22px;right:22px;top:50%;transform:translateY(-50%);background:var(--card);border-radius:22px;padding:14px;z-index:8;box-shadow:0 18px 50px rgba(0,0,0,.4);animation:pop .2s ease-out}
+  @keyframes pop{from{transform:translateY(-46%) scale(.96);opacity:0}}
+  .modal .big{aspect-ratio:1;border-radius:16px;overflow:hidden;background:var(--field)}
+  .modal .mt{display:flex;align-items:baseline;gap:8px;margin:12px 2px 10px}
+  .modal .mt b{font-size:16px}
+  .modal .mt small{color:var(--process);font-size:12px}
+  .macts{display:flex;flex-wrap:wrap;gap:6px}
+  .macts .cap{height:38px;padding:0 10px;font-size:13px;justify-content:center;flex:1 1 0}
+  .macts .cap.pri{background:var(--brand);color:#fff;flex:1 1 100%}
+  .macts .cap.danger{color:var(--danger)}
+  .scrim.m{z-index:7}
+
+  /* ---- 调研 & 取舍 ---- */
+  .doc{max-width:1200px;margin:40px auto 0}
+  .doc h2{font-size:16px;margin:0 0 10px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px}
+  .card{background:#fff;border-radius:14px;padding:13px 15px;font-size:12.5px;line-height:1.65;color:#444}
+  body.dark .card{background:#16171b;color:#aab}
+  .card b{display:block;font-size:13.5px;margin-bottom:3px;color:#222}
+  body.dark .card b{color:#eee}
+  .card .take{margin-top:6px;padding-top:6px;border-top:1px dashed #d8dbe3;color:#2d4fd6}
+  body.dark .card .take{border-color:#33363d;color:#8ea2ff}
+  .card a{color:#2d4fd6;text-decoration:none;word-break:break-all}
+  body.dark .card a{color:#8ea2ff}
+  .card a:hover{text-decoration:underline}
+  table.t{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;font-size:12.5px;line-height:1.6;color:#444}
+  body.dark table.t{background:#16171b;color:#aab}
+  table.t th,table.t td{text-align:left;padding:9px 12px;border-bottom:1px solid #eceef3;vertical-align:top}
+  body.dark table.t th,body.dark table.t td{border-color:#26282d}
+  table.t th{font-size:12px;color:#6b6f7a;background:#f7f8fb}
+  body.dark table.t th{background:#1b1c20}
+  .ask{background:#fff;border-radius:14px;padding:6px 16px 6px 34px;font-size:13px;line-height:1.8;color:#333}
+  body.dark .ask{background:#16171b;color:#bbc}
+</style>
+</head>
+<body>
+<h1>生成图片页 · 多参考图方案 demo</h1>
+<p class="sub">只改「参考图」这一块：数量从 1 张放开到最多 10 张，位置从输入卡外的一整行挪进输入卡里。左边是现在的样子（加第二张会把第一张顶掉），中间和右边是两种摆法。每台手机都能点：加图、删图、点缩略图预览 / 引用「图N」/ 调顺序、发送、点结果的「作参考」。图都是 SVG 占位画，不是真实生成结果。外壳、颜色、40dp 圆钮沿用 App 现有设计语言（#4D6BFE）。</p>
+<div class="bar">
+  <button id="dark">切换暗色</button>
+  <button id="reset">全部重置</button>
+</div>
+<div class="row" id="row"></div>
+
+<div class="doc">
+  <h2>别人怎么做的（联网调研）</h2>
+  <div class="cards">
+    <div class="card"><b>Gemini App</b>
+      最早加第二张图时会弹警告「要不要替换第一张」，后来放开到<b style="display:inline">单条提示最多 10 张</b>；相册选择器一次多选。Nano Banana Pro 的模型上限是 14 张参考图。
+      <div class="take">借鉴：相册一次多选；「替换第一张」正是我们现状的毛病。<br>
+      <a href="https://www.howtogeek.com/gemini-just-got-a-lot-better-with-images/" target="_blank" rel="noopener">How-To Geek</a> ·
+      <a href="https://www.gadgets360.com/how-to/features/how-to-use-gemini-3-pro-powered-nano-banana-pro-and-what-it-can-do-9675045" target="_blank" rel="noopener">Gadgets360</a></div></div>
+    <div class="card"><b>即梦 / Seedream 官方文档</b>
+      4.6 接口最多输入 14 张；<b style="display:inline">建议控制在 6 张以内，图太多参考效果会降低</b>；输入 + 输出总数 ≤ 15。教程里推荐在描述里按「图1 / 图2」分工，例如「将图1中的角色放入图2的背景中」。
+      <div class="take">借鉴：6 张起给软提示、上限硬卡；缩略图带序号并能一键写入「图N」。<br>
+      <a href="https://docs.volcengine.com/docs/jimeng-ai/jimeng-ai-image-generation-46-interface-documentation" target="_blank" rel="noopener">即梦 4.6 接口文档</a> ·
+      <a href="https://new.waytoagi.com/kb/ai-art/seedream-4-0-guide" target="_blank" rel="noopener">Seedream 4.0 玩法攻略</a></div></div>
+    <div class="card"><b>Midjourney 网页版</b>
+      输入栏上方放已上传的图，可拖进不同槽位（风格 / 图片提示 / 编辑）；有<b style="display:inline">锁图标</b>让图留在输入栏里，有垃圾桶一键清空；Edit 模型最多 4 张参考图。
+      <div class="take">借鉴：「发送后保留」（锁）和「全部清除」。<br>
+      <a href="https://docs.midjourney.com/hc/en-us/articles/33390732264589-Creating-on-Web" target="_blank" rel="noopener">Creating on Web</a> ·
+      <a href="https://docs.midjourney.com/hc/en-us/articles/36285124473997-Omni-Reference" target="_blank" rel="noopener">Omni Reference</a></div></div>
+    <div class="card"><b>Krea</b>
+      每张参考图一个强度滑块；Elements 里第一张是封面，右键可设封面 / 移除；提示词里用「第二张图里的球鞋」这种<b style="display:inline">按位置</b>指代，或输入 @ 唤出引用。
+      <div class="take">借鉴：按位置指代 → 我们用「图N」。不借鉴：逐张强度滑块 —— 我们的接口没有逐张权重字段。<br>
+      <a href="https://www.krea.ai/docs/user-guide/features/krea-3" target="_blank" rel="noopener">Krea 3 文档</a> ·
+      <a href="https://krea.mintlify.dev/docs/cn/user-guide/features/elements" target="_blank" rel="noopener">Elements</a></div></div>
+    <div class="card"><b>Google Whisk</b>
+      固定三个槽位：主体 / 场景 / 风格，每个槽位可放图，再补一句文字。
+      <div class="take">不借鉴：Seedream 的 <code>image</code> 只是一个有序数组，没有「角色」字段，固定槽位只会让用户以为有约束。角色靠描述里的「图N」说清楚即可。<br>
+      <a href="https://blog.google/innovation-and-ai/models-and-research/google-labs/whisk/" target="_blank" rel="noopener">Google 博客</a></div></div>
+    <div class="card"><b>ReelyArt · ShipGenAI</b>
+      ReelyArt 最多挂 8 张，支持拖入 / 粘贴 / 复用之前传过的；ShipGenAI 选中的缩略图<b style="display:inline">带顺序编号</b>。
+      <div class="take">借鉴：缩略图序号；「复用描述和参考图」我们已经有了。<br>
+      <a href="https://reely.art/studio" target="_blank" rel="noopener">ReelyArt</a> ·
+      <a href="https://github.com/benlamiro/ShipGenAI/tree/main/platforms/Open-Generative-AI" target="_blank" rel="noopener">ShipGenAI</a></div></div>
+  </div>
+
+  <h2 style="margin-top:28px">两种摆法对比</h2>
+  <table class="t">
+    <tr><th></th><th>方案一 · 输入卡内缩略图条（推荐）</th><th>方案二 · 参考图托盘</th></tr>
+    <tr><th>一眼能看到什么</th><td>每张图都看得见，序号、✕ 就在图上</td><td>只看到叠放的小图 + 张数，要点开才见全部</td></tr>
+    <tr><th>占用高度</th><td>有图时输入卡多约 90dp；没图时和现在一样</td><td>永远只多一个胶囊，输入卡不长高</td></tr>
+    <tr><th>适合张数</th><td>1–4 张一屏看全，更多横向滚动（第 5 张露出半张提示可滑）；官方建议的 6 张以内都够用</td><td>7–10 张时更好管理，整屏网格</td></tr>
+    <tr><th>改动量</th><td>Compose 里一个 LazyRow，和聊天输入栏的附件预览同构</td><td>多一个底部抽屉，要处理抽屉与键盘的叠放</td></tr>
+  </table>
+
+  <h2 style="margin-top:28px">需要你定的几件事</h2>
+  <ol class="ask">
+    <li><b>上限</b>：代码里 <code>MAX_REFERENCES = 10</code>；当前默认模型是 doubao-seedream-5-5，官方对较新模型写的是 14。先保持 10，还是按模型决定？</li>
+    <li><b>发送后参考图去留</b>：现在是一直留着（容易悄悄带进下一条不相关的描述）。demo 默认「发送后清空」，提供一个「发送后保留」开关（Midjourney 的锁）。</li>
+    <li><b>摆法</b>：只做方案一，还是方案一 + 在计数上点开方案二的网格（两者合并，张数多时才需要）。</li>
+  </ol>
+</div>
+
+<script>
+const MAX = 10, SOFT = 6;
+const I = {
+  back:'<path d="M15 5l-7 7 7 7"/>',
+  img:'<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>',
+  plus:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  plus2:'<path d="M12 5v14M5 12h14"/>',
+  up:'<path d="M12 19V6M6 11l6-6 6 6"/>',
+  stop:'<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>',
+  dl:'<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+  chat:'<path d="M5 6.5A2.5 2.5 0 017.5 4h9A2.5 2.5 0 0119 6.5v6a2.5 2.5 0 01-2.5 2.5H11l-4 3.5V15a2.5 2.5 0 01-2-2.5z"/><path d="M12 7v5M9.5 9.5h5"/>',
+  redo:'<path d="M20 5v5h-5"/><path d="M19.5 10A8 8 0 104.8 14"/>',
+  ref:'<rect x="3.5" y="3.5" width="12" height="12" rx="3"/><path d="M9 20.5h9a2.5 2.5 0 002.5-2.5V9"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  close:'<path d="M6 6l12 12M18 6L6 18"/>',
+  camera:'<path d="M4 8.5A2.5 2.5 0 016.5 6h1.2l1.2-2h6.2l1.2 2h1.2A2.5 2.5 0 0120 8.5v9a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 17.5z"/><circle cx="12" cy="13" r="3.6"/>',
+  file:'<path d="M7 3.5h6.5L19 9v9.5A2.5 2.5 0 0116.5 21h-9A2.5 2.5 0 015 18.5v-12A2.5 2.5 0 017 3.5z"/><path d="M13.5 3.5V9H19"/>',
+  trash:'<path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12h8.4L17 7"/>',
+  pin:'<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>',
+  left:'<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  right:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  warn:'<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/>',
+  last:'<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 016 6v2"/>',
+};
+const ic = (n,s) => `<svg class="i" viewBox="0 0 24 24"${s?` style="width:${s}px;height:${s}px"`:''}>${I[n]}</svg>`;
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- SVG 占位「照片」：8 种母题，缩略图里一眼能分清 ---------- */
+let gid = 0, uid = 0;
+const NAMES = ['人物照','橘猫','雪山','城市夜景','花','运动鞋','水彩画风','老房子'];
+function photoSvg(k){
+  const g = 'p'+(gid++);
+  const head = '<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">';
+  const bg = (a,b) => `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="100" height="100" fill="url(#${g})"/>`;
+  let s = '';
+  switch(((k%8)+8)%8){
+    case 0: s = bg('#ffd8c2','#ffb199') + '<path d="M16 100C16 72 34 64 50 64s34 8 34 36z" fill="#5b6bbf"/><circle cx="50" cy="43" r="16" fill="#f2c4a6"/><path d="M33 42C33 22 67 22 67 42 62 33 38 33 33 42z" fill="#3b2a2a"/>'; break;
+    case 1: s = bg('#cfe8ff','#eaf4ff') + '<polygon points="24,46 28,20 46,34" fill="#f0a050"/><polygon points="76,46 72,20 54,34" fill="#f0a050"/><polygon points="29,38 31,27 39,34" fill="#ffc9a0"/><polygon points="71,38 69,27 61,34" fill="#ffc9a0"/><ellipse cx="50" cy="58" rx="28" ry="24" fill="#f0a050"/><circle cx="40" cy="55" r="3.4" fill="#222"/><circle cx="60" cy="55" r="3.4" fill="#222"/><polygon points="46,63 54,63 50,68" fill="#d9667a"/><path d="M20 62h14M20 68l13-3M80 62H66M80 68l-13-3" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>'; break;
+    case 2: s = bg('#ff9a6b','#ffd6a5') + '<circle cx="66" cy="34" r="11" fill="#fff" opacity=".85"/><path d="M0 62L22 40L40 58L58 36L80 60L100 46V100H0Z" fill="#3b2a6b"/><path d="M0 74L28 54L50 72L72 52L100 70V100H0Z" fill="#26194d"/><path d="M0 86Q30 72 55 84T100 80V100H0Z" fill="#120d2c"/>'; break;
+    case 3: {
+      s = bg('#141e3c','#4a2f78') + '<circle cx="74" cy="24" r="9" fill="#fff6c8"/>';
+      [[6,14,44],[22,12,30],[36,16,56],[54,12,36],[68,14,48],[84,12,28]].forEach(([x,w,h])=>{
+        s += `<rect x="${x}" y="${100-h}" width="${w}" height="${h}" fill="#0d1226"/>`;
+        for(let y=100-h+5;y<96;y+=9) for(let xx=x+3;xx<x+w-3;xx+=5) if((xx*7+y*3)%4) s += `<rect x="${xx}" y="${y}" width="2.4" height="3.6" fill="#ffd86b"/>`;
+      });
+      break;
+    }
+    case 4: {
+      s = bg('#ffe3ef','#fff4f8');
+      for(let a=0;a<6;a++){ const t=a*Math.PI/3; s += `<circle cx="${(50+17*Math.cos(t)).toFixed(1)}" cy="${(50+17*Math.sin(t)).toFixed(1)}" r="12.5" fill="#ff7ab3" opacity=".95"/>`; }
+      s += '<circle cx="50" cy="50" r="9" fill="#ffd23f"/>';
+      break;
+    }
+    case 5: s = bg('#f1f2f6','#dfe3ec') + '<path d="M13 68C13 55 24 53 34 49L43 36C50 31 56 40 62 44C72 48 87 52 87 64L87 71H13Z" fill="#e8453c"/><rect x="11" y="70" width="78" height="9" rx="4.5" fill="#fff" stroke="#cfd3dc"/><path d="M44 40l6 5M50 36l6 6M56 40l5 5" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'; break;
+    case 6: s = bg('#d6ecff','#ffe3f1') + `<filter id="${g}f"><feGaussianBlur stdDeviation="5"/></filter><g filter="url(#${g}f)"><circle cx="30" cy="36" r="22" fill="#6fb1ff" opacity=".8"/><circle cx="68" cy="30" r="20" fill="#ff8fc0" opacity=".75"/><circle cx="56" cy="70" r="26" fill="#ffd36b" opacity=".75"/><circle cx="22" cy="78" r="16" fill="#9be3c3" opacity=".75"/></g>`; break;
+    default: s = bg('#ffe9c7','#fff6e6') + '<ellipse cx="50" cy="86" rx="46" ry="12" fill="#8ac26a"/><rect x="28" y="52" width="44" height="32" fill="#d9a066"/><polygon points="22,54 50,30 78,54" fill="#b5523b"/><rect x="45" y="64" width="11" height="20" fill="#6b3f22"/><rect x="32" y="58" width="9" height="9" fill="#9fd8ff"/><rect x="60" y="58" width="9" height="9" fill="#9fd8ff"/>';
+  }
+  return head + s + '</svg>';
+}
+/* 生成结果用的风景画（同旧 draft 的配色） */
+const PAL = [['#ff9a6b','#ffd6a5','#3b2a6b','#26194d','#120d2c'],['#9fd8ff','#e6f6ff','#2f6c9a','#1d4a73','#0f2a4a'],['#ffe3a3','#fff5d6','#6fae6a','#3f8a5a','#1f5a42'],['#ff7ad1','#ffc2ec','#5b3aa8','#3a2380','#1d1250'],['#b8e0ff','#fff','#9ab4d8','#6f8fc0','#44629a']];
+function art(i){
+  const p = PAL[i % PAL.length], id = 'g'+(gid++);
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p[0]}"/><stop offset="1" stop-color="${p[1]}"/></linearGradient></defs><rect width="100" height="100" fill="url(#${id})"/><circle cx="${62+i*4}" cy="${34+i%2*6}" r="11" fill="#fff" opacity=".85"/><path d="M0 62L22 40L40 58L58 36L80 60L100 46V100H0Z" fill="${p[2]}"/><path d="M0 74L28 54L50 72L72 52L100 70V100H0Z" fill="${p[3]}"/><path d="M0 86Q30 72 55 84T100 80V100H0Z" fill="${p[4]}"/></svg>`;
+}
+const mkRef = (k, src) => ({ id: ++uid, name: NAMES[((k%8)+8)%8], src, svg: photoSvg(k) });
+
+/* ---------- 状态与渲染 ---------- */
+const MODES = [
+  { m:'now',   t:'现状', tag:['只能放 1 张',''], d:'参考图占输入卡上方一整行；再选一张直接顶掉；开关胶囊和 ✕ 管同一件事。' },
+  { m:'strip', t:'方案一 · 输入卡内缩略图条', tag:['推荐','good'], d:'缩略图带序号放进输入卡，最多 10 张；点缩略图预览 / 引用「图N」/ 调顺序。' },
+  { m:'tray',  t:'方案二 · 参考图托盘', tag:['',''], d:'输入卡里只留一个叠放小图的胶囊；点开底部抽屉用网格管理全部参考图。' },
+];
+const POINTS = {
+  now:['选第二张图 → 第一张被顶掉，没有任何提示','「作参考」同样覆盖；原图 + 生成图没法同时用','缩略图独占一行，出现 / 消失会把对话区挤一下','缩略图不能点开看大图','「参考附件图 / 参考上一张」胶囊和缩略图行的 ✕ 是两个控件管同一件事'],
+  strip:['有图才出现缩略图条，没图时和现在一样高','序号 = 描述里的「图1」「图2」；点缩略图 →「引用图N」','「+」和虚线格都能加；相册一次可多选，超出上限自动截断','7 张起出现软提示，10 张封顶；「发送后保留」默认关','结果上的「作参考」改为追加；「上一张」芯片一键加入'],
+  tray:['输入卡不长高：只多一个「叠放小图 + 张数」胶囊','抽屉里 4 列网格，10 张一屏看完，有「全部清除」','来源按钮（相机 / 相册 / 文件 / 上一张结果）集中在抽屉里','缺点：看不到每张图，要多点一次'],
+};
+const PRESETS = {
+  now:[['empty','空态'],['one','已选 1 张'],['gen','生成中'],['done','有结果']],
+  strip:[['empty','空态'],['three','3 张'],['seven','7 张'],['full','10 张'],['gen','生成中'],['done','有结果']],
+};
+PRESETS.tray = PRESETS.strip;
+const Ps = {};
+const stat = '<div class="stat"><span>9:41</span><span>5G ▮▮▮</span></div>';
+const hdr = `<div class="hdr"><div class="circ">${ic('back')}</div><b>生成图片</b><div class="circ">${ic('chat')}</div></div>`;
+
+function lastResult(P){
+  for(let i=P.turns.length-1;i>=0;i--) if(P.turns[i].img) return { id:++uid, name:'上一张结果', src:'生成结果', svg:P.turns[i].svg, turnId:P.turns[i].id };
+  return null;
+}
+function notify(P, text, err){
+  clearTimeout(P.nt); P.notice = text; P.noticeErr = !!err; paint(P,'n');
+  if(text) P.nt = setTimeout(()=>{ P.notice=''; paint(P,'n'); }, 3800);
+}
+
+function turnHTML(P,t){
+  if(t.user){
+    const refs = t.refs||[];
+    let inner = `<div>${esc(t.text)}</div>`;
+    if(refs.length){
+      inner += `<div class="rtag">${ic('img')}${P.mode==='now' ? esc(t.note) : `参考了 ${refs.length} 张图`}</div>`;
+      inner += P.mode==='now'
+        ? `<div class="bth big">${refs[0].svg}</div>`
+        : `<div class="brefs">${refs.slice(0,5).map((r,i)=>`<div class="bth">${r.svg}<b>${i+1}</b></div>`).join('')}${refs.length>5?`<div class="bth more">+${refs.length-5}</div>`:''}</div>`;
+    }
+    return `<div class="um"><div class="bub">${inner}</div><div class="reuse"><div class="cap s" data-a="reuse" data-t="${t.id}">复用描述和参考图</div></div></div>`;
+  }
+  if(t.img){
+    const added = P.refs.some(r=>r.turnId===t.id);
+    return `<div><div class="img A-img">${t.svg}</div>
+      <div class="A-meta"><span>2K · 1:1 · 用时 ${t.sec}s</span><span>点图整屏查看</span></div>
+      <div class="iconacts">
+        <div class="ia" data-a="toast" data-v="已保存（demo）"><div class="circ">${ic('dl')}</div>保存</div>
+        <div class="ia pri" data-a="toast" data-v="已加入聊天（demo）"><div class="circ">${ic('chat')}</div>加入聊天</div>
+        <div class="ia" data-a="redo"><div class="circ">${ic('redo')}</div>重画</div>
+        <div class="ia ${added?'on':''}" data-a="asref" data-t="${t.id}"><div class="circ">${ic(added?'check':'ref')}</div>${added?'已在参考':'作参考'}</div>
+      </div></div>`;
+  }
+  return `<div class="note">${esc(t.note)}</div>`;
+}
+function paintList(P){
+  const box = P.el.querySelector('[data-list]');
+  if(!P.turns.length && !P.busy){
+    box.innerHTML = `<div class="empty"><div class="ic">${ic('img',44)}</div><h3>想画点什么？</h3>
+      <div class="hint">${P.mode==='now'?'点输入卡左边的 + 可以放一张参考图':'点输入卡左边的 + 最多放 10 张参考图'}</div>
+      <div class="chips"><div class="chip" data-a="fill" data-v="雨夜霓虹街头，一只橘猫坐在伞下">雨夜霓虹街头，一只橘猫坐在伞下</div><div class="chip" data-a="fill" data-v="水彩风格的海边灯塔，柔和色调">水彩风格的海边灯塔，柔和色调</div></div></div>`;
+    return;
+  }
+  const gen = P.busy ? `<div><div class="aur" style="width:64%;aspect-ratio:1;border-radius:20px"><div class="sweep"></div><div class="lbl">${ic('img',28)}<span class="shim">正在生成… <span data-tm>${P.sec||0}</span>s</span></div></div><div class="note" style="margin-top:10px">一般需要 10–30 秒，可随时点「停止」</div></div>` : '';
+  box.innerHTML = `<div class="scroll">${P.turns.map(t=>turnHTML(P,t)).join('')}${gen}</div>`;
+  const sc = box.firstElementChild; sc.scrollTop = sc.scrollHeight;
+}
+function paintNotice(P){
+  P.el.querySelector('[data-notice]').innerHTML = P.notice ? `<div class="ntc ${P.noticeErr?'err':''}">${ic(P.noticeErr?'warn':'info')}<span>${esc(P.notice)}</span></div>` : '';
+  const n = P.mode==='now' && P.refs[0];
+  P.el.querySelector('[data-nowref]').innerHTML = n ? `<div class="nowref"><div class="rt">${P.refs[0].svg}</div><span>所选参考图 · 优先用于图生图</span><div class="btn40" data-a="rm" data-i="0">${ic('close')}</div></div>` : '';
+}
+function compHTML(P){
+  const n = P.refs.length, full = n >= MAX;
+  const last = lastResult(P);
+  const ph = P.mode==='now' ? '描述想要的画面' : n>=2 ? '例如：把图1里的人物放进图2的场景' : n===1 ? '描述怎么改这张图，也可以用「图1」指代它' : '描述想要的画面';
+  const menu = P.menu ? `<div class="menu">
+      <div class="mi" data-a="pick" data-src="camera">${ic('camera')}相机</div>
+      <div class="mi" data-a="pick" data-src="gallery">${ic('img')}相册${P.mode!=='now'?'<small>可多选</small>':''}</div>
+      <div class="mi" data-a="pick" data-src="file">${ic('file')}文件</div></div>` : '';
+  let top = '', mid = '';
+  if(P.mode==='strip' && n){
+    const cls = full ? 'full' : n>SOFT ? 'soft' : '';
+    top = `<div class="rhead"><span class="rcount ${cls}">参考图 ${n}/${MAX}${full?' · 已满':''}</span><span class="sp"></span>
+        <span class="keep ${P.keep?'on':''}" data-a="keep">${ic('pin')}发送后保留</span></div>
+      <div class="rstrip">${P.refs.map((r,i)=>`<div class="th" data-a="open" data-i="${i}"><div class="pic">${r.svg}</div><b class="no">${i+1}</b><u class="x" data-a="rm" data-i="${i}" title="移除">${ic('close')}</u></div>`).join('')}${full?'':`<div class="th add" data-a="menu">${ic('plus2',20)}</div>`}</div>
+      ${n>SOFT?`<div class="warnln">${ic('warn')}<span>超过 ${SOFT} 张后，每张图对结果的影响会变弱${full?'；已达上限 '+MAX+' 张':''}</span></div>`:''}
+      <div class="divl"></div>`;
+  }
+  let ctrls = `<div class="menuwrap"><div class="btn40" data-a="menu" title="添加参考图">${ic('plus')}</div>${menu}</div>`;
+  if(P.mode==='now'){
+    const latest = P.refs[0] || last;
+    if(latest) ctrls += `<div class="cap ${P.useRef?'sel':''}" data-a="useref">${ic('img',16)}${!P.refs[0] && last ? '参考上一张' : '参考附件图'}</div>`;
+  } else if(P.mode==='strip'){
+    if(last && !full && !P.refs.some(r=>r.turnId===P.turns.filter(t=>t.img).pop().id))
+      ctrls += `<div class="cap" data-a="addlast">${ic('last',16)}上一张</div>`;
+  } else if(n){
+    ctrls += `<div class="cap tray ${P.sheet?'sel':''}" data-a="tray"><span class="stack">${P.refs.slice(0,3).map(r=>`<i>${r.svg}</i>`).join('')}</span><span class="${n>SOFT?'':''}">参考图 ${n}/${MAX}</span></div>`;
+  }
+  const canSend = P.busy || P.prompt.trim();
+  ctrls += `<div class="sp"></div><div class="btn40 pri ${canSend?'':'dis'}" data-a="send" data-send>${ic(P.busy?'stop':'up')}</div>`;
+  return `<div class="comp">${top}<textarea class="inp" rows="1" placeholder="${esc(ph)}">${esc(P.prompt)}</textarea><div class="ctrls">${ctrls}</div></div>`;
+}
+function paintComp(P){
+  const host = P.el.querySelector('[data-comp]');
+  const old = host.querySelector('textarea'); const had = old && document.activeElement===old;
+  host.innerHTML = compHTML(P);
+  const ta = host.querySelector('textarea'); autosize(ta);
+  if(had){ ta.focus(); ta.setSelectionRange(P.sel[0],P.sel[1]); }
+}
+function autosize(ta){ ta.style.height='auto'; ta.style.height=Math.min(ta.scrollHeight,92)+'px'; }
+function overHTML(P){
+  let h = '';
+  const n = P.refs.length;
+  if(P.mode==='tray' && P.sheet){
+    const last = lastResult(P), full = n>=MAX;
+    h += `<div class="scrim" data-a="tray"></div><div class="sheet">
+      <div class="grab"></div>
+      <div class="sh-h"><b>参考图</b><span class="rcount ${full?'full':n>SOFT?'soft':''}">${n}/${MAX}${full?' · 已满':''}</span><span class="sp"></span>${n?`<span class="link" data-a="clear">全部清除</span>`:''}</div>
+      <p class="sh-p">顺序就是描述里的「图1」「图2」。点一张可预览、引用、调整顺序。</p>
+      <div class="grid4">${P.refs.map((r,i)=>`<div class="gt" data-a="open" data-i="${i}"><div class="pic">${r.svg}</div><b class="no">${i+1}</b><u class="x" data-a="rm" data-i="${i}">${ic('close')}</u></div>`).join('')}${full?'':`<div class="gt add" data-a="pick" data-src="gallery">${ic('plus2',22)}</div>`}</div>
+      ${n>SOFT?`<div class="warnln" style="margin-top:12px">${ic('warn')}<span>超过 ${SOFT} 张后，每张图对结果的影响会变弱${full?'；已达上限 '+MAX+' 张':''}</span></div>`:''}
+      <div class="srcs">
+        <div class="s" data-a="pick" data-src="camera"><div class="circ">${ic('camera')}</div>相机</div>
+        <div class="s" data-a="pick" data-src="gallery"><div class="circ">${ic('img')}</div>相册</div>
+        <div class="s" data-a="pick" data-src="file"><div class="circ">${ic('file')}</div>文件</div>
+        <div class="s ${last?'':'dis'}" data-a="addlast"><div class="circ">${ic('last')}</div>上一张结果</div>
+      </div>
+      <div class="keeprow" data-a="keep"><div>发送后保留参考图<small>适合同一个角色连画几张；默认发送后清空</small></div><span class="sw ${P.keep?'on':''}"></span></div>
+    </div>`;
+  }
+  if(P.detail!=null && P.refs[P.detail]){
+    const i = P.detail, r = P.refs[i];
+    h += `<div class="scrim m" data-a="closedetail"></div><div class="modal">
+      <div class="big">${r.svg}</div>
+      <div class="mt"><b>图${i+1}</b><span>${esc(r.name)}</span><small>${esc(r.src)}</small></div>
+      <div class="macts">
+        <div class="cap pri" data-a="cite">引用「图${i+1}」</div>
+        <div class="cap ${i===0?'dis':''}" data-a="mv" data-d="-1">${ic('left',16)}前移</div>
+        <div class="cap ${i===n-1?'dis':''}" data-a="mv" data-d="1">后移${ic('right',16)}</div>
+        <div class="cap danger" data-a="drm">${ic('trash',16)}移除</div>
+      </div></div>`;
+  }
+  return h;
+}
+function paint(P, parts='lncoO'){
+  if(parts.includes('l')) paintList(P);
+  if(parts.includes('n')) paintNotice(P);
+  if(parts.includes('c')) paintComp(P);
+  if(parts.includes('o')||parts.includes('O')) P.el.querySelector('[data-over]').innerHTML = overHTML(P);
+}
+
+/* ---------- 行为 ---------- */
+function cited(P){ return /图\d/.test(P.prompt); }
+function addRefs(P, list){
+  if(P.mode==='now'){
+    P.refs = [list[0]]; P.useRef = true; notify(P,'');
+    paint(P,'ncoO'); return;
+  }
+  const room = MAX - P.refs.length;
+  if(room<=0){ paint(P,'coO'); notify(P,`已满 ${MAX} 张，先移除几张再加`,true); return; }
+  const take = list.slice(0,room);
+  P.refs.push(...take);
+  paint(P,'coO');
+  if(take.length<list.length) notify(P,`最多 ${MAX} 张，这次只加入了 ${take.length} 张`,true);
+  else notify(P, P.refs.length>SOFT ? '' : '');
+}
+function removeRef(P,i){
+  const r = P.refs[i]; if(!r) return;
+  P.refs.splice(i,1); P.detail=null; paint(P,'ncoO');
+  if(P.mode!=='now' && cited(P) && P.refs.length) notify(P,`已移除图${i+1}，后面的图序号前移了，描述里的「图N」请核对`,true);
+}
+function pick(P,src){
+  P.menu=false;
+  const label = {camera:'相机',gallery:'相册',file:'文件'}[src];
+  const count = (src==='gallery' && P.mode!=='now') ? 2 : 1;
+  const list = Array.from({length:count},()=>mkRef(P.photoN++, label));
+  addRefs(P,list);
+}
+function cite(P){
+  const i=P.detail, t=`图${i+1}`, [s,e]=P.sel;
+  P.prompt = P.prompt.slice(0,s)+t+P.prompt.slice(e); P.sel=[s+t.length,s+t.length]; P.detail=null;
+  paint(P,'coO');
+  const ta=P.el.querySelector('textarea'); ta.focus(); ta.setSelectionRange(P.sel[0],P.sel[1]);
+}
+function send(P){
+  if(P.busy){ stop(P); return; }
+  const text = P.prompt.trim(); if(!text) return;
+  let refs = [], note = null;
+  if(P.mode==='now'){ const r = P.refs[0] || lastResult(P); if(P.useRef && r){ refs=[r]; note = P.refs[0] ? '参考了附件图' : '参考了上一张图'; } }
+  else refs = P.refs.slice();
+  P.turns.push({ id:++uid, user:true, text, refs, note });
+  P.prompt=''; P.sel=[0,0]; P.menu=false; P.sheet=false;
+  if(P.mode!=='now' && !P.keep) P.refs=[];
+  run(P);
+}
+function run(P){
+  P.busy=true; P.sec=0; clearInterval(P.tick); clearTimeout(P.done);
+  paint(P,'lncoO');
+  P.tick = setInterval(()=>{ P.sec++; P.el.querySelectorAll('[data-tm]').forEach(n=>n.textContent=P.sec); },1000);
+  P.done = setTimeout(()=>finish(P), 3600);
+}
+function finish(P){
+  clearInterval(P.tick); P.busy=false;
+  P.turns.push({ id:++uid, img:true, svg:art(P.genN++), sec:12+(P.genN*3)%9 });
+  paint(P,'lncoO');
+}
+function stop(P){
+  clearTimeout(P.done); clearInterval(P.tick); P.busy=false;
+  P.turns.push({ id:++uid, note:'已停止生成' }); paint(P,'lncoO');
+}
+function preset(P, s){
+  clearTimeout(P.done); clearInterval(P.tick); clearTimeout(P.nt);
+  Object.assign(P,{ refs:[], turns:[], prompt:'', busy:false, menu:false, sheet:false, detail:null, notice:'', useRef:false, sel:[0,0], keep:false });
+  const mk = (...ks) => ks.map(k=>mkRef(k,'相册'));
+  const multi = P.mode!=='now';
+  const seedTurns = () => {
+    const refs = multi ? mk(0,2,6) : mk(0);
+    P.turns.push({ id:++uid, user:true, text: multi ? '把图1里的人物放进图2的雪山，用图3的水彩画风' : '让他站在雪山脚下', refs, note:'参考了附件图' });
+  };
+  if(s==='one'){ P.refs = mk(0); P.useRef = true; P.prompt = '让他站在雪山脚下'; }
+  else if(s==='three'){ P.refs = mk(0,2,6); P.prompt = '把图1里的人物放进图2的雪山，用图3的水彩画风'; }
+  else if(s==='seven'){ P.refs = mk(0,1,2,3,4,5,6); }
+  else if(s==='full'){ P.refs = mk(0,1,2,3,4,5,6,7,0,1); }
+  else if(s==='done'){ seedTurns(); P.turns.push({ id:++uid, img:true, svg:art(0), sec:14 }); }
+  else if(s==='gen'){ seedTurns(); P.sel=[0,0]; P.cur=s; run(P); document.querySelectorAll(`.ctl[data-k="${P.mode}"] button`).forEach(b=>b.classList.toggle('on',b.dataset.s===s)); return; }
+  P.cur = s;
+  document.querySelectorAll(`.ctl[data-k="${P.mode}"] button`).forEach(b=>b.classList.toggle('on',b.dataset.s===s));
+  paint(P,'lncoO');
+  const ta = P.el.querySelector('textarea'); if(ta) autosize(ta);
+}
+
+/* ---------- 组装页面 ---------- */
+const row = document.getElementById('row');
+MODES.forEach(M=>{
+  const c = document.createElement('div'); c.className='col';
+  c.innerHTML = `<h2>${M.t}${M.tag[0]?`<i class="${M.tag[1]}">${M.tag[0]}</i>`:''}</h2><p>${M.d}</p>
+    <div class="phone"><div class="scr" data-k="${M.m}">${stat}${hdr}<div class="body" data-list></div><div data-notice></div><div data-nowref></div><div data-comp></div><div data-over></div></div></div>
+    <div class="ctl" data-k="${M.m}">${PRESETS[M.m].map(([k,t])=>`<button data-s="${k}">${t}</button>`).join('')}</div>
+    <ul class="pts ${M.m==='now'?'bad':''}">${POINTS[M.m].map(x=>`<li>${x}</li>`).join('')}</ul>`;
+  row.appendChild(c);
+  const P = { mode:M.m, el:c.querySelector('.scr'), refs:[], turns:[], prompt:'', busy:false, keep:false, menu:false, sheet:false, detail:null, notice:'', noticeErr:false, useRef:false, photoN:3, genN:1, sec:0, sel:[0,0] };
+  Ps[M.m] = P;
+});
+function initAll(){ preset(Ps.now,'one'); preset(Ps.strip,'three'); preset(Ps.tray,'three'); }
+initAll();
+
+/* ---------- 事件 ---------- */
+// 点按钮时别让输入框失焦：「引用图N」要靠光标位置
+document.addEventListener('mousedown',e=>{ if(e.target.closest('.scr [data-a]')) e.preventDefault(); });
+document.addEventListener('input',e=>{
+  const ta = e.target.closest('textarea.inp'); if(!ta) return;
+  const P = Ps[ta.closest('.scr').dataset.k];
+  P.prompt = ta.value; P.sel=[ta.selectionStart,ta.selectionEnd]; autosize(ta);
+  const b = P.el.querySelector('[data-send]'); b.classList.toggle('dis', !(P.busy || P.prompt.trim()));
+});
+['keyup','click','select','blur'].forEach(ev=>document.addEventListener(ev,e=>{
+  const ta = e.target.closest && e.target.closest('textarea.inp'); if(!ta) return;
+  Ps[ta.closest('.scr').dataset.k].sel=[ta.selectionStart,ta.selectionEnd];
+},true));
+document.addEventListener('click',e=>{
+  const ctl = e.target.closest('.ctl button');
+  if(ctl){ preset(Ps[ctl.parentElement.dataset.k], ctl.dataset.s); return; }
+  const scr = e.target.closest('.scr'); if(!scr) return;
+  const P = Ps[scr.dataset.k];
+  const el = e.target.closest('[data-a]');
+  const act = el && el.dataset.a;
+  if(P.menu && act!=='menu' && !(el && el.closest('.menu'))){ P.menu=false; paint(P,'c'); }
+  if(!act) return;
+  const i = +el.dataset.i;
+  switch(act){
+    case 'menu': P.menu=!P.menu; paint(P,'c'); break;
+    case 'pick': pick(P, el.dataset.src); break;
+    case 'addlast': { const r=lastResult(P); if(r) addRefs(P,[r]); break; }
+    case 'rm': removeRef(P,i); break;
+    case 'open': P.detail=i; paint(P,'o'); break;
+    case 'closedetail': P.detail=null; paint(P,'o'); break;
+    case 'cite': cite(P); break;
+    case 'mv': {
+      const d=+el.dataset.d, j=P.detail, k=j+d; if(k<0||k>=P.refs.length) break;
+      [P.refs[j],P.refs[k]]=[P.refs[k],P.refs[j]]; P.detail=k; paint(P,'coO');
+      if(cited(P)) notify(P,'顺序变了，描述里的「图N」对应的图也跟着变了',true);
+      break;
+    }
+    case 'drm': removeRef(P,P.detail); break;
+    case 'tray': P.sheet=!P.sheet; P.detail=null; paint(P,'coO'); break;
+    case 'clear': P.refs=[]; P.sheet=false; paint(P,'coO'); if(cited(P)) notify(P,'参考图已清空，描述里的「图N」不再有对应',true); break;
+    case 'keep': P.keep=!P.keep; paint(P,'coO'); break;
+    case 'useref': P.useRef=!P.useRef; paint(P,'c'); break;
+    case 'send': send(P); break;
+    case 'fill': P.prompt=el.dataset.v; paint(P,'c'); break;
+    case 'toast': notify(P, el.dataset.v); break;
+    case 'redo': { if(P.busy) break; run(P); break; }
+    case 'reuse': {
+      const t = P.turns.find(x=>x.id==el.dataset.t); if(!t||P.busy) break;
+      P.prompt=t.text; P.sel=[t.text.length,t.text.length];
+      const src = t.refs||[];
+      if(P.mode==='now'){ P.refs = src[0]?[src[0]]:[]; P.useRef=!!src[0]; }
+      else P.refs = src.map(r=>({...r,id:++uid}));
+      paint(P,'ncoO'); break;
+    }
+    case 'asref': {
+      const t = P.turns.find(x=>x.id==el.dataset.t); if(!t) break;
+      const r = { id:++uid, name:'生成结果', src:'生成结果', svg:t.svg, turnId:t.id };
+      if(P.mode==='now'){ P.refs=[r]; P.useRef=true; paint(P,'ncoO'); notify(P,'已设为参考图，下一条描述会基于它'); break; }
+      if(P.refs.some(x=>x.turnId===t.id)){ notify(P,'这张已经在参考图里了'); break; }
+      if(P.refs.length>=MAX){ notify(P,`已满 ${MAX} 张，先移除几张再加`,true); break; }
+      P.refs.push(r); paint(P,'lcoO'); notify(P,`已加入参考图 · 图${P.refs.length}`);
+      break;
+    }
+  }
+});
+document.getElementById('dark').onclick = ()=>document.body.classList.toggle('dark');
+document.getElementById('reset').onclick = initAll;
+</script>
+</body>
+</html>

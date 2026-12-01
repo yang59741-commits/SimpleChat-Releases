@@ -1,0 +1,622 @@
+package com.simplechat.app.media
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.simplechat.app.App
+import com.simplechat.app.R
+import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.Res
+import com.simplechat.app.net.WebSearchProvider
+import com.simplechat.app.ui.common.AppConfirmDialog
+import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.AppSlider
+import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.PrimaryPillButton
+import com.simplechat.app.ui.settings.RowDivider
+import com.simplechat.app.ui.settings.SettingsActionRow
+import com.simplechat.app.ui.settings.SettingsCard
+import com.simplechat.app.ui.settings.SettingsFootnote
+import com.simplechat.app.ui.settings.SettingsNavRow
+import com.simplechat.app.ui.settings.SettingsSectionLabel
+import com.simplechat.app.ui.settings.SettingsSwitchRow
+import com.simplechat.app.ui.settings.TextInputDialog
+import com.simplechat.app.ui.settings.maskKey
+import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.TabularNumbers
+import java.io.ByteArrayOutputStream
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 火山方舟 Seedream 的两个常用版本：一键切换，省得手抄一长串模型 ID。 */
+private const val SeedreamLatest = "doubao-seedream-5-5-261028"
+private const val SeedreamPro = "doubao-seedream-5-0-pro-260628"
+
+/** 语速：服务端接受的区间，以及滑动时吸附的步长（逐 1 调没有意义，也很难停准）。 */
+private val SpeechRateRange = -50f..100f
+private const val SpeechRateStep = 5
+
+/** 正在编辑的那一项：弹窗标题、初值、占位、是否密钥，以及怎样写回草稿。 */
+private class FieldEdit(
+    val title: String,
+    val initial: String,
+    val placeholder: String,
+    val secret: Boolean,
+    val apply: (MediaConfig, String) -> MediaConfig,
+)
+
+/**
+ * 模型与密钥：主聊天 + 图像生成 / 语音识别 / 图像识别 / 朗读的统一配置。
+ *
+ * 以前是一个全屏 Material 弹窗，十几个描边输入框一字排开。现在和「API 配置」同一套写法：
+ * 按服务分组的卡片，每行显示当前值（密钥只露首尾），点开单独编辑。
+ *
+ * **草稿制**：编辑和导入只改草稿，主聊天字段编辑打开页面时的连接。
+ * 所以有未保存的修改时，返回会先确认 —— 左上角返回同样经过这里（见 SettingsScreen 的顶栏）。
+ */
+@Composable
+fun ServicesPage(
+    onLeave: () -> Unit,
+    openImport: Boolean = false,
+    onImportOpened: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val colors = LocalChatColors.current
+    val store = remember { (context.applicationContext as App).container.mediaConfigStore }
+    val settingsStore = remember { (context.applicationContext as App).container.settingsStore }
+    val semanticIndexer = remember { (context.applicationContext as App).container.semanticIndexer }
+    val cachedVectors by semanticIndexer.cachedCount.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    var saved by remember { mutableStateOf(MediaConfig()) }
+    var draft by remember { mutableStateOf(MediaConfig()) }
+    var loaded by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var embeddingSyncBusy by remember { mutableStateOf(false) }
+    var embeddingSyncNotice by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var noticeError by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<FieldEdit?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var chatProfileId by remember { mutableStateOf("") }
+    var chatProfileName by remember { mutableStateOf("") }
+
+    val dirty = loaded && draft != saved
+    val failedText = stringResource(R.string.services_failed)
+    val failedIoText = stringResource(R.string.services_failed_io)
+    val loadFailedText = stringResource(R.string.services_load_failed)
+    val importedText = stringResource(R.string.services_imported)
+    val savedText = stringResource(R.string.services_saved)
+
+    fun perform(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        notice = null
+        scope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // 校验类错误（格式、缺模型）带着可读的原因；其余多半是文件或存储问题
+                notice = when (error) {
+                    is AppTextException -> error.text.resolve()
+                    is IllegalStateException, is IllegalArgumentException -> error.message ?: failedText
+                    else -> failedIoText
+                }
+                noticeError = true
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(store) {
+        busy = true
+        try {
+            val connection = settingsStore.flow.first()
+            chatProfileId = connection.activeProfileId
+            chatProfileName = connection.activeProfile?.name.orEmpty()
+            val current = store.flow.first().copy(chatBaseUrl = connection.baseUrl,
+                chatApiKey = connection.apiKey, chatModel = connection.modelId)
+            saved = current
+            draft = current
+            semanticIndexer.refreshCachedCount()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // 读不出来也让表单可用：用户可以重新导入或手动填写后覆盖保存
+            notice = loadFailedText
+            noticeError = true
+        } finally {
+            loaded = true
+            busy = false
+        }
+    }
+
+    val importConfig = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) perform {
+            val text = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        check(output.size() + count <= 256 * 1024) { Res.get(R.string.services_file_too_large) }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toString(Charsets.UTF_8.name())
+                } ?: error(Res.get(R.string.services_file_open_failed))
+            }
+            draft = store.importJson(text)
+            notice = importedText
+            noticeError = false
+        }
+    }
+    fun launchImport() {
+        importConfig.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
+    }
+    LaunchedEffect(openImport, loaded, busy) {
+        if (openImport && loaded && !busy) {
+            onImportOpened()
+            launchImport()
+        }
+    }
+
+    /*
+     * 有未保存的修改 → 返回先确认；保存进行中 → 返回直接吞掉。
+     * 后者是防止保存写到一半页面被移出组合、协程随之取消，留下半截配置。
+     */
+    BackHandler(enabled = busy || dirty) {
+        if (!busy) confirmLeave = true
+    }
+
+    // ── 配置文件 ──
+    SettingsSectionLabel(stringResource(R.string.services_group_file))
+
+    SettingsCard {
+        SettingsActionRow(
+            label = stringResource(R.string.services_import),
+            hint = stringResource(R.string.services_import_hint),
+            enabled = loaded && !busy,
+            onClick = { launchImport() },
+        )
+    }
+
+    SettingsFootnote(stringResource(R.string.services_intro))
+
+    // ── 各项服务 ──
+    val unset = stringResource(R.string.api_key_unset)
+    val keyPlaceholder = stringResource(R.string.services_key_placeholder)
+    val modelLabel = stringResource(R.string.label_model)
+    val defaults = remember { MediaConfig() }
+
+    fun open(edit: FieldEdit) {
+        if (!busy && loaded) editing = edit
+    }
+
+    @Composable
+    fun UrlRow(value: String, placeholder: String, apply: (MediaConfig, String) -> MediaConfig) {
+        SettingsNavRow(
+            icon = null,
+            label = "Base URL",
+            value = value.ifBlank { unset },
+            onClick = { open(FieldEdit("Base URL", value, placeholder, secret = false, apply = apply)) },
+        )
+    }
+
+    @Composable
+    fun KeyRow(value: String, label: String = "API Key", apply: (MediaConfig, String) -> MediaConfig) {
+        SettingsNavRow(
+            icon = null,
+            label = label,
+            value = if (value.isBlank()) unset else maskKey(value),
+            onClick = { open(FieldEdit(label, value, keyPlaceholder, secret = true, apply = apply)) },
+        )
+    }
+
+    @Composable
+    fun TextRow(label: String, value: String, placeholder: String, apply: (MediaConfig, String) -> MediaConfig) {
+        SettingsNavRow(
+            icon = null,
+            label = label,
+            value = value.ifBlank { unset },
+            onClick = { open(FieldEdit(label, value, placeholder, secret = false, apply = apply)) },
+        )
+    }
+
+    SettingsSectionLabel(stringResource(R.string.services_group_chat))
+    SettingsFootnote(chatProfileName)
+    SettingsCard {
+        UrlRow(draft.chatBaseUrl, "https://…") { c, v -> c.copy(chatBaseUrl = v) }
+        RowDivider(inset = 16.dp)
+        KeyRow(draft.chatApiKey) { c, v -> c.copy(chatApiKey = v) }
+        RowDivider(inset = 16.dp)
+        TextRow(modelLabel, draft.chatModel, "") { c, v -> c.copy(chatModel = v) }
+    }
+
+    SettingsSectionLabel(stringResource(R.string.services_group_search))
+    SettingsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CapsuleButton(
+                text = stringResource(R.string.services_search_provider_tavily),
+                selected = draft.searchProvider == WebSearchProvider.TAVILY,
+                enabled = loaded && !busy,
+                onClick = { draft = draft.copy(searchProvider = WebSearchProvider.TAVILY) },
+            )
+            CapsuleButton(
+                text = stringResource(R.string.services_search_provider_bocha),
+                selected = draft.searchProvider == WebSearchProvider.BOCHA,
+                enabled = loaded && !busy,
+                onClick = { draft = draft.copy(searchProvider = WebSearchProvider.BOCHA) },
+            )
+        }
+        RowDivider(inset = 16.dp)
+        repeat(5) { slot ->
+            if (slot > 0) RowDivider(inset = 16.dp)
+            val value = if (slot == 0) draft.searchApiKey else draft.searchApiKeys.getOrElse(slot - 1) { "" }
+            KeyRow(value, stringResource(R.string.services_search_key_slot, slot + 1)) { c, v -> c.withSearchKey(slot, v) }
+        }
+    }
+    SettingsFootnote(stringResource(R.string.services_search_hint))
+
+    SettingsSectionLabel(stringResource(R.string.services_group_image))
+    SettingsCard {
+        UrlRow(draft.imageBaseUrl, defaults.imageBaseUrl) { c, v -> c.copy(imageBaseUrl = v) }
+        RowDivider(inset = 16.dp)
+        KeyRow(draft.imageApiKey) { c, v -> c.copy(imageApiKey = v) }
+        RowDivider(inset = 16.dp)
+        TextRow(modelLabel, draft.imageModel, defaults.imageModel) { c, v -> c.copy(imageModel = v) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CapsuleButton(
+                text = stringResource(R.string.services_image_model_latest),
+                selected = draft.imageModel == SeedreamLatest,
+                enabled = loaded && !busy,
+                onClick = { draft = draft.copy(imageModel = SeedreamLatest) },
+            )
+            CapsuleButton(
+                text = stringResource(R.string.services_image_model_pro),
+                selected = draft.imageModel == SeedreamPro,
+                enabled = loaded && !busy,
+                onClick = { draft = draft.copy(imageModel = SeedreamPro) },
+            )
+        }
+    }
+
+    SettingsSectionLabel(stringResource(R.string.services_group_asr))
+    SettingsCard {
+        UrlRow(draft.asrBaseUrl, "https://…") { c, v -> c.copy(asrBaseUrl = v) }
+        RowDivider(inset = 16.dp)
+        KeyRow(draft.asrApiKey) { c, v -> c.copy(asrApiKey = v) }
+        RowDivider(inset = 16.dp)
+        TextRow(modelLabel, draft.asrModel, defaults.asrModel) { c, v -> c.copy(asrModel = v) }
+    }
+
+    SettingsSectionLabel(stringResource(R.string.services_group_vision))
+    SettingsCard {
+        UrlRow(draft.visionBaseUrl, "https://…") { c, v -> c.copy(visionBaseUrl = v) }
+        RowDivider(inset = 16.dp)
+        KeyRow(draft.visionApiKey) { c, v -> c.copy(visionApiKey = v) }
+        RowDivider(inset = 16.dp)
+        TextRow(modelLabel, draft.visionModel, defaults.visionModel) { c, v -> c.copy(visionModel = v) }
+    }
+
+    SettingsSectionLabel(stringResource(R.string.services_group_embedding))
+    SettingsCard {
+        SettingsSwitchRow(
+            label = stringResource(R.string.services_embedding_enable),
+            hint = stringResource(R.string.services_embedding_enable_hint),
+            checked = draft.embeddingEnabled,
+            enabled = loaded && !busy,
+            onCheckedChange = { draft = draft.copy(embeddingEnabled = it) },
+        )
+        RowDivider(inset = 16.dp)
+        UrlRow(draft.embeddingBaseUrl, "https://…") { c, v -> c.copy(embeddingBaseUrl = v) }
+        RowDivider(inset = 16.dp)
+        KeyRow(draft.embeddingApiKey) { c, v -> c.copy(embeddingApiKey = v) }
+        RowDivider(inset = 16.dp)
+        TextRow(modelLabel, draft.embeddingModel, defaults.embeddingModel) { c, v -> c.copy(embeddingModel = v) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CapsuleButton(
+                text = stringResource(R.string.services_embedding_dim_512),
+                selected = draft.embeddingDimensions == 512,
+                enabled = loaded && !busy,
+                onClick = { draft = draft.copy(embeddingDimensions = 512) },
+            )
+            CapsuleButton(
+                text = stringResource(R.string.services_embedding_dim_1024),
+                selected = draft.embeddingDimensions == 1024,
+                enabled = loaded && !busy,
+                onClick = { draft = draft.copy(embeddingDimensions = 1024) },
+            )
+        }
+        RowDivider(inset = 16.dp)
+        SettingsActionRow(
+            icon = AppIcons.Refresh,
+            label = stringResource(R.string.services_embedding_sync),
+            hint = embeddingSyncNotice ?: stringResource(R.string.services_embedding_sync_hint, cachedVectors),
+            enabled = loaded && !busy && !embeddingSyncBusy,
+            onClick = {
+                if (dirty || !saved.hasEmbedding) {
+                    embeddingSyncNotice = Res.get(R.string.services_embedding_sync_need_key)
+                } else {
+                    embeddingSyncBusy = true
+                    embeddingSyncNotice = Res.get(R.string.services_embedding_sync_running)
+                    scope.launch {
+                        try {
+                            val report = semanticIndexer.syncNow()
+                            embeddingSyncNotice = Res.get(
+                                R.string.services_embedding_sync_done,
+                                report.totalCached,
+                                report.updated,
+                            )
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (e: Exception) {
+                            embeddingSyncNotice = when (e) {
+                                is AppTextException -> e.text.resolve()
+                                else -> failedIoText
+                            }
+                        } finally {
+                            embeddingSyncBusy = false
+                        }
+                    }
+                }
+            },
+        )
+    }
+    SettingsFootnote(stringResource(R.string.services_embedding_hint))
+
+    SettingsSectionLabel(stringResource(R.string.services_group_tts))
+    SettingsCard {
+        KeyRow(draft.speechApiKey) { c, v -> c.copy(speechApiKey = v) }
+        RowDivider(inset = 16.dp)
+        TextRow(stringResource(R.string.services_field_speaker), draft.speakerId, "") { c, v -> c.copy(speakerId = v) }
+        RowDivider(inset = 16.dp)
+        TextRow(modelLabel, draft.ttsModel, defaults.ttsModel) { c, v -> c.copy(ttsModel = v) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CapsuleButton(
+                text = stringResource(R.string.services_tts_model_standard),
+                selected = draft.ttsModel == TtsModelStandard,
+                enabled = loaded && !busy,
+                onClick = { draft = draft.copy(ttsModel = TtsModelStandard) },
+            )
+            CapsuleButton(
+                text = stringResource(R.string.services_tts_model_expressive),
+                selected = draft.ttsModel == TtsModelExpressive,
+                enabled = loaded && !busy,
+                onClick = { draft = draft.copy(ttsModel = TtsModelExpressive) },
+            )
+        }
+        RowDivider(inset = 16.dp)
+
+        if (draft.effectiveTtsTone != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.services_tts_tone),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CapsuleButton(
+                        text = stringResource(R.string.services_tts_tone_steady),
+                        selected = draft.ttsToneMode == SpeechToneMode.STEADY,
+                        enabled = loaded && !busy,
+                        onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.STEADY) },
+                    )
+                    CapsuleButton(
+                        text = stringResource(R.string.services_tts_tone_warm),
+                        selected = draft.ttsToneMode == SpeechToneMode.WARM,
+                        enabled = loaded && !busy,
+                        onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.WARM) },
+                    )
+                    CapsuleButton(
+                        text = stringResource(R.string.services_tts_tone_off),
+                        selected = draft.ttsToneMode == SpeechToneMode.OFF,
+                        enabled = loaded && !busy,
+                        onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.OFF) },
+                    )
+                }
+            }
+            RowDivider(inset = 16.dp)
+        }
+
+        SettingsSwitchRow(
+            label = stringResource(R.string.services_tts_filter_stage),
+            hint = stringResource(R.string.services_tts_filter_stage_hint),
+            checked = draft.ttsFilterStageDirections,
+            enabled = loaded && !busy,
+            onCheckedChange = { draft = draft.copy(ttsFilterStageDirections = it) },
+        )
+        RowDivider(inset = 16.dp)
+
+        fun formatSignedRate(value: Int): String = when {
+            value > 0 -> "+$value"
+            value < 0 -> "−${-value}"
+            else -> "0"
+        }
+
+        val rate = draft.speechRate
+        val rateText = formatSignedRate(rate)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.services_speech_rate),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = rateText,
+                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            AppSlider(
+                value = rate.toFloat().coerceIn(SpeechRateRange),
+                onValueChange = {
+                    val snapped = (it / SpeechRateStep).roundToInt() * SpeechRateStep
+                    if (snapped != draft.speechRate) draft = draft.copy(speechRate = snapped)
+                },
+                valueRange = SpeechRateRange,
+                enabled = loaded && !busy,
+                // 读屏念和右上角一样的数，而不是轨道百分比
+                valueLabel = rateText,
+            )
+        }
+        RowDivider(inset = 16.dp)
+
+        val loudness = draft.ttsLoudnessRate
+        val loudnessText = formatSignedRate(loudness)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.services_tts_loudness),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = loudnessText,
+                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            AppSlider(
+                value = loudness.toFloat().coerceIn(SpeechRateRange),
+                onValueChange = {
+                    val snapped = (it / SpeechRateStep).roundToInt() * SpeechRateStep
+                    if (snapped != draft.ttsLoudnessRate) draft = draft.copy(ttsLoudnessRate = snapped)
+                },
+                valueRange = SpeechRateRange,
+                enabled = loaded && !busy,
+                valueLabel = loudnessText,
+            )
+        }
+    }
+    SettingsFootnote(stringResource(R.string.services_tts_hint))
+
+    // ── 保存 ──
+    Spacer(Modifier.size(24.dp))
+
+    PrimaryPillButton(
+        text = stringResource(R.string.services_save),
+        enabled = dirty && !busy,
+        onClick = {
+            val target = draft
+            perform {
+                val chatChanged = target.chatBaseUrl != saved.chatBaseUrl ||
+                    target.chatApiKey != saved.chatApiKey || target.chatModel != saved.chatModel
+                store.save(target, chatProfileId.takeIf { chatChanged && it.isNotBlank() })
+                saved = target
+                embeddingSyncNotice = null
+                semanticIndexer.refreshCachedCount()
+                if (target.hasEmbedding) semanticIndexer.request()
+                notice = savedText
+                noticeError = false
+            }
+        },
+    )
+
+    val status = notice ?: if (dirty) stringResource(R.string.services_unsaved) else null
+    if (status != null) {
+        SettingsFootnote(
+            text = status,
+            color = if (notice != null && noticeError) colors.danger else null,
+        )
+    }
+
+    // ── 弹窗 ──
+
+    editing?.let { edit ->
+        TextInputDialog(
+            title = edit.title,
+            initial = edit.initial,
+            placeholder = edit.placeholder,
+            secret = edit.secret,
+            // 这里只改草稿，真正生效要点「保存配置」—— 按钮叫「确定」而不是「保存」
+            confirmText = stringResource(R.string.action_ok),
+            onDismiss = { editing = null },
+            onConfirm = { value ->
+                draft = edit.apply(draft, value.trim())
+                editing = null
+            },
+        )
+    }
+
+    if (confirmLeave) {
+        AppConfirmDialog(
+            title = stringResource(R.string.services_discard_title),
+            message = stringResource(R.string.services_discard_body),
+            confirmText = stringResource(R.string.services_discard_confirm),
+            destructive = true,
+            onDismiss = { confirmLeave = false },
+            onConfirm = {
+                confirmLeave = false
+                draft = saved
+                onLeave()
+            },
+        )
+    }
+}

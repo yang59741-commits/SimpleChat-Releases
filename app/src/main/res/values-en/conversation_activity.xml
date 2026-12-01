@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_generating">Generating reply</string>
+    <string name="conversation_unseen">Unread reply</string>
+    <string name="conversation_draft">Has draft</string>
+</resources>

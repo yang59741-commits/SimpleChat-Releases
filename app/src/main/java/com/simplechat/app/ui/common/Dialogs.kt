@@ -1,0 +1,292 @@
+package com.simplechat.app.ui.common
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.simplechat.app.R
+import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.SimpleChatTheme
+import com.simplechat.app.ui.theme.ThemeMode
+
+@Composable
+internal fun JournalDialog(
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(),
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        val colors = LocalChatColors.current
+        val shape = SketchShapes.Card
+        Column(
+            modifier = modifier
+                .imePadding()
+                .widthIn(max = 428.dp)
+                .fillMaxWidth()
+                .padding(5.dp)
+                .hardShadow(shape)
+                .background(colors.menuBackground, shape)
+                .crayonBorder(shape, width = 1.7.dp, seed = 17)
+                .padding(18.dp),
+            content = content,
+        )
+    }
+}
+
+/** 通用文本输入弹窗（重命名 / 编辑等）。 */
+@Composable
+fun AppTextInputDialog(
+    title: String,
+    initial: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+    placeholder: String = "",
+) {
+    val colors = LocalChatColors.current
+    // 光标放在末尾：改名多半是在原标题后面补几个字。默认的光标在开头，得先拖到最后
+    var value by remember { mutableStateOf(TextFieldValue(initial, selection = TextRange(initial.length))) }
+    val focusRequester = remember { FocusRequester() }
+    val shape = SketchShapes.Small
+
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    JournalDialog(
+        onDismissRequest = onDismiss,
+        // 见 AiEditDialog 里同一处的注释：不吃掉 inset，imePadding() 才有值
+        properties = DialogProperties(decorFitsSystemWindows = false),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.size(14.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.fieldBackground, shape)
+                .crayonBorder(shape, colors.outline, width = 1.dp, seed = 3)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = { value = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                singleLine = true,
+                // 键盘上的「完成」= 保存，不必再伸手去点按钮
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onConfirm(value.text) }),
+                decorationBox = { inner ->
+                    Box {
+                        if (value.text.isEmpty() && placeholder.isNotEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+        }
+
+        Spacer(Modifier.size(18.dp))
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            JournalDialogAction(stringResource(R.string.action_cancel), onClick = onDismiss)
+            JournalDialogAction(
+                stringResource(R.string.action_save),
+                primary = true,
+                onClick = { onConfirm(value.text) },
+            )
+        }
+    }
+}
+
+/** 通用确认弹窗（删除等破坏性操作）。 */
+@Composable
+fun AppConfirmDialog(
+    title: String,
+    message: String? = null,
+    confirmText: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    destructive: Boolean = false,
+    icon: ImageVector? = null,
+) {
+    JournalDialog(onDismissRequest = onDismiss) {
+        JournalConfirmContents(title, message, confirmText, destructive, onDismiss, onConfirm, icon)
+    }
+}
+
+@Composable
+private fun JournalConfirmContents(
+    title: String,
+    message: String?,
+    confirmText: String,
+    destructive: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    icon: ImageVector? = null,
+) {
+    val colors = LocalChatColors.current
+    val tint = if (destructive) colors.dangerText else MaterialTheme.colorScheme.onSurface
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .background(if (destructive) colors.danger.copy(alpha = 0.14f) else colors.capsuleSelected, SketchShapes.Small),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon ?: if (destructive) AppIcons.Trash else AppIcons.Check, contentDescription = null, tint = tint)
+    }
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+    )
+    if (message != null) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        JournalDialogAction(stringResource(R.string.action_cancel), onClick = onDismiss)
+        JournalDialogAction(confirmText, onConfirm, primary = !destructive, destructive = destructive)
+    }
+}
+
+@Composable
+internal fun JournalDialogAction(
+    text: String,
+    onClick: () -> Unit,
+    primary: Boolean = false,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    val colors = LocalChatColors.current
+    val scheme = MaterialTheme.colorScheme
+    val shape = SketchShapes.PillNeat
+    val ink = when {
+        !enabled -> colors.placeholder
+        destructive -> colors.dangerText
+        primary -> scheme.onPrimary
+        else -> scheme.onSurface
+    }
+    val button = if (destructive || primary) {
+        val background = when {
+            !enabled -> colors.divider
+            destructive -> colors.danger.copy(alpha = 0.14f)
+            else -> scheme.primary
+        }
+        Modifier.crayonPressable(
+            shape = shape,
+            background = background,
+            onClick = onClick,
+            enabled = enabled,
+            shadow = enabled,
+            borderColor = if (destructive) colors.danger else colors.crayonLine,
+            borderWidth = if (enabled) 1.3.dp else 0.dp,
+            shadowX = 2.dp,
+            shadowY = 3.dp,
+        )
+    } else {
+        Modifier.clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    }
+    Row(
+        modifier = button.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleSmall,
+            color = ink,
+        )
+    }
+}
+
+@Preview(name = "Journal confirmation · day", locale = "zh", widthDp = 360)
+@Preview(name = "Journal confirmation · night", locale = "zh", widthDp = 360, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun JournalConfirmPreview() {
+    SimpleChatTheme(themeMode = ThemeMode.SYSTEM) {
+        Column(Modifier.paper().padding(24.dp).background(LocalChatColors.current.card, SketchShapes.Card).padding(18.dp)) {
+            JournalConfirmContents(
+                title = stringResource(R.string.memory_clear_title),
+                message = stringResource(R.string.memory_clear_body),
+                confirmText = stringResource(R.string.memory_clear_confirm),
+                destructive = true,
+                onDismiss = {},
+                onConfirm = {},
+            )
+        }
+    }
+}

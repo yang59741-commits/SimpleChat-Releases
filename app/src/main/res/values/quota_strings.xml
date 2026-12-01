@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quota_title">额度监控</string>
+    <string name="quota_account_monetwl">Monetwl</string>
+    <string name="quota_account_deepseek">DeepSeek · %1$s</string>
+    <string name="quota_chip_ok">充足</string>
+    <string name="quota_chip_warn">注意</string>
+    <string name="quota_chip_danger">即将用尽</string>
+    <string name="quota_chip_empty">已用尽</string>
+    <string name="quota_chip_stale">待更新</string>
+    <string name="quota_chip_base">待建立基准</string>
+    <string name="quota_remaining">剩余</string>
+    <string name="quota_remaining_of">剩余 / 本轮 %1$s</string>
+    <string name="quota_used_pct">已用 %1$d%%</string>
+    <string name="quota_used_unknown">已用 —</string>
+    <string name="quota_meter_description">%1$s，%2$s，%3$s，%4$s</string>
+    <string name="quota_note_empty">余额为 0：新消息暂时无法发送，已有对话仍可查看；充值后自动恢复。</string>
+    <string name="quota_note_stale_hours">数据已 %1$d 小时未更新，上次剩余 %2$s；过期数据不做预测。</string>
+    <string name="quota_note_stale_days">数据已 %1$d 天未更新，上次剩余 %2$s；过期数据不做预测。</string>
+    <string name="quota_note_base">只有一次查询记录，还不知道本轮总额；下次查询起开始记录。</string>
+    <string name="quota_note_no_trend">趋势暂不可用：至少需要 24 小时的查询记录。</string>
+    <string name="quota_note_no_spend">近 7 天没有消耗。</string>
+    <string name="quota_note_long">近 7 天日均 %1$s · 按此速度可用 60 天以上</string>
+    <string name="quota_note_forecast">近 7 天日均 %1$s · 预计 %2$s前后用尽（约 %3$s 天）</string>
+    <string name="quota_foot">预付余额，没有重置日期。「本轮总额」= 上次充值后见到的最高余额；余额上升即视为充值，自动开始新一轮。</string>
+    <string name="quota_banner_empty_title">%1$s 余额已用尽</string>
+    <string name="quota_banner_empty_text">新消息暂时无法发送，已有对话和历史仍可查看。充值后自动恢复。</string>
+    <string name="quota_banner_fast_title">%1$s 消耗偏快</string>
+    <string name="quota_banner_fast_text">余额还剩 %1$d%%，但按近 7 天消耗，预计 %2$s 天后用尽。</string>
+    <string name="quota_banner_low_title">%1$s 余额偏低</string>
+    <string name="quota_banner_danger_title">%1$s 余额即将用尽</string>
+    <string name="quota_banner_text">剩余 %1$d%%，按近 7 天消耗约 %2$s 天后用尽。用尽后聊天请求会失败。</string>
+    <string name="quota_banner_text_level">剩余 %1$d%%。用尽后聊天请求会失败。</string>
+    <string name="quota_trend_title">余额走势与预测</string>
+    <string name="quota_view_chart">图表</string>
+    <string name="quota_view_table">表格</string>
+    <string name="quota_legend_balance">余额</string>
+    <string name="quota_legend_forecast">预测</string>
+    <string name="quota_legend_spend">日消耗</string>
+    <string name="quota_legend_zones">注意 / 危险区</string>
+    <string name="quota_chart_note_forecast">预测 = 近 7 天日均消耗的线性外推，不含将来的突发用量，仅作参考。</string>
+    <string name="quota_chart_note_stale">数据已过期，未绘制预测；刷新成功后恢复。</string>
+    <string name="quota_chart_note_none">暂不预测：需要至少 24 小时的查询记录，且近 7 天有消耗。</string>
+    <string name="quota_chart_note_table">表格与图表数据一致；每个读数都可以在这里找到，不依赖点按。</string>
+    <string name="quota_label_topup">充值 +%1$s</string>
+    <string name="quota_label_runout">%1$s 用尽</string>
+    <string name="quota_axis_spend">日耗</string>
+    <string name="quota_readout_hint">点按或左右拖动图表，查看某一天的读数</string>
+    <string name="quota_readout_day">%1$s · 余额 %2$s</string>
+    <string name="quota_readout_spend">当日消耗 %1$s</string>
+    <string name="quota_readout_topup">充值 +%1$s</string>
+    <string name="quota_readout_forecast">%1$s · 预测余额约 %2$s</string>
+    <string name="quota_action_previous">上一个读数</string>
+    <string name="quota_action_next">下一个读数</string>
+    <string name="quota_account_selector">选择账户</string>
+    <string name="quota_view_selector">图表或表格</string>
+    <string name="quota_col_date">日期</string>
+    <string name="quota_col_balance">余额</string>
+    <string name="quota_col_change">变动</string>
+    <string name="quota_change_spend">−%1$s</string>
+    <string name="quota_change_none">—</string>
+    <string name="quota_table_forecast">预测</string>
+    <string name="quota_table_runout">%1$s前后用尽（日均 %2$s）</string>
+    <string name="quota_chart_description">%1$s 余额走势，当前 %2$s。可切换到表格视图逐日查看。</string>
+    <string name="quota_chart_description_forecast">%1$s 余额走势，当前 %2$s，预计 %3$s前后用尽。可切换到表格视图逐日查看。</string>
+</resources>

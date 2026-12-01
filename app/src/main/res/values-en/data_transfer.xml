@@ -1,0 +1,8 @@
+<resources>
+    <string name="export_conversation_txt">Export as TXT</string>
+    <string name="import_missing_attachment">Attachment: %1$s (file not included in the archive)</string>
+    <string name="import_failure_details">View import failures</string>
+    <string name="import_failure_unknown">Unknown conversation</string>
+    <string name="import_deepseek_archive_limit">The official archive omits inline citation positions and original non-image files</string>
+    <string name="conversation_export_formats_hint">Plain text, Markdown, or JSON backup</string>
+</resources>

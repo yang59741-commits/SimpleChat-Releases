@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking the latest release…</string>
+    <string name="update_current">You have the latest version</string>
+    <string name="update_download">Download and install %1$s</string>
+    <string name="update_downloading">Downloading %1$d%%</string>
+    <string name="update_verifying">Verifying update…</string>
+    <string name="update_install">Install %1$s</string>
+    <string name="update_rate_limit">GitHub has temporarily limited requests. Check again later.</string>
+    <string name="update_invalid_release">The latest release is missing valid version or package information. Check again later.</string>
+    <string name="update_invalid_file">The package failed verification. Check for updates and download it again.</string>
+    <string name="update_missing_file">The downloaded package was removed. Check for updates and download it again.</string>
+    <string name="update_check_failed">Could not reach GitHub. Check your connection and try again.</string>
+    <string name="update_download_failed">Download failed. Check your connection and available storage, then try again.</string>
+    <string name="update_permission_needed">The update is downloaded. Tap Install again and allow apps from this source in system settings.</string>
+    <string name="update_install_blocked">Android blocked installation. Check the permission to install apps from this source and try again.</string>
+    <string name="update_install_failed">Could not open the Android installer. Tap Install to try again.</string>
+</resources>

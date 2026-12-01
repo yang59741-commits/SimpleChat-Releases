@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v3_med_reward_seal">今日奖励封纸</string>
+    <string name="v3_med_reward_tear_hint">拍照打卡 · 撕开封纸揭晓</string>
+    <string name="v3_med_reward_tearing">正在撕开封纸…</string>
+    <string name="v3_med_photo_view">查看打卡照</string>
+    <string name="v3_med_photo_local">打卡照片只保存在本机。</string>
+    <string name="v3_med_permission_section">提醒权限</string>
+    <string name="v3_med_badge_unlocked">连续 %1$d 天，已解锁</string>
+    <string name="v3_med_badge_locked">连续 %1$d 天，未解锁</string>
+    <string name="v3_med_reference_slot_empty">参考图暂未添加</string>
+    <string name="v3_med_progress_title">连续打卡</string>
+</resources>

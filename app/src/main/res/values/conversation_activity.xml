@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_generating">正在生成</string>
+    <string name="conversation_unseen">有未读回复</string>
+    <string name="conversation_draft">有草稿</string>
+</resources>

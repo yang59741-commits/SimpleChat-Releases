@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimpleChat · 额度用量可视化方案 Demo</title>
+<style>
+/* 色值全部取自 App 的 Color.kt：主色 / 警告 / 危险，卡片与页面底。 */
+:root{
+  --stage:#E4E7EC; --stage-text:#4a4f59; --bg:#F5F6F8; --card:#FFFFFF;
+  --text:#1A1A1A; --sub:#8A8F99; --ph:#B8BCC4; --div:#F0F0F2; --outline:#EAEBEF;
+  --pri:#4D6BFE; --warn:#D98A1F; --danger:#F5222D; --muted:#8A8F99;
+  --grid:#EEF0F3; --axis:#D5D8DE;
+}
+body.dark{
+  --stage:#0b0b0c; --stage-text:#b9bec8; --bg:#151517; --card:#1A1A1C;
+  --text:#E8E8EA; --sub:#9BA1AC; --ph:#6B7079; --div:#26272A; --outline:#2E2F33;
+  --pri:#6B84FF; --warn:#E8A33D; --danger:#FF5A5F; --muted:#9BA1AC;
+  --grid:#242528; --axis:#34363A;
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--stage);color:var(--stage-text);transition:background .25s}
+.tnum{font-variant-numeric:tabular-nums}
+header.top{padding:28px 32px 8px;max-width:1000px;margin:0 auto}
+header.top h1{font-size:22px;font-weight:600;color:var(--text)}
+header.top p{font-size:13px;margin-top:6px;max-width:660px;line-height:1.6}
+.ctrls{display:flex;flex-wrap:wrap;gap:12px 24px;margin-top:16px;align-items:center;font-size:13px}
+.ctrls label{display:flex;gap:8px;align-items:center}
+select,.seg button{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--outline);border-radius:10px;padding:7px 10px}
+.seg{display:inline-flex;gap:4px;background:var(--bg);border-radius:12px;padding:3px}
+.seg button{border:0;background:transparent;border-radius:9px;color:var(--sub);cursor:pointer;padding:6px 12px}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+button:focus-visible,select:focus-visible,.plot:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.wrap{display:grid;grid-template-columns:minmax(300px,410px) minmax(260px,360px);gap:32px;justify-content:center;padding:20px 24px 56px}
+@media(max-width:820px){.wrap{grid-template-columns:minmax(0,420px)}}
+.phone{background:var(--bg);border-radius:28px;padding:8px 16px 24px;color:var(--text);transition:background .25s}
+.label{font-size:13px;color:var(--sub);margin:22px 4px 8px}
+.foot{font-size:12px;color:var(--sub);line-height:1.55;margin:8px 4px 0}
+.card{background:var(--card);border-radius:16px;padding:4px 16px;transition:background .25s}
+.card.pad{padding:14px 16px}
+aside h2{font-size:13px;font-weight:600;color:var(--text);margin:22px 4px 8px}
+aside h2:first-child{margin-top:0}
+aside ul{font-size:12.5px;line-height:1.7;padding-left:20px}
+aside .card{background:var(--bg)}
+/* ── 提示条 ── */
+.banner{display:flex;gap:10px;align-items:flex-start;border-radius:14px;padding:12px 14px;margin-top:16px;font-size:13px;line-height:1.5;
+  background:color-mix(in srgb,var(--tone) 12%,var(--card))}
+.banner b{display:block;font-weight:600;color:var(--text)}
+.banner span{color:var(--sub)}
+.banner a{margin-left:auto;align-self:center;white-space:nowrap;color:var(--pri);font-weight:600;font-size:13px;text-decoration:none;padding:6px 4px}
+.banner svg{flex:none;margin-top:1px}
+/* ── 仪表行（meter list） ── */
+.row{padding:14px 0}
+.row+.row{border-top:1px solid var(--div)}
+.row.dim{opacity:.62}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.name{font-size:14px;font-weight:600;color:var(--text)}
+.chip{margin-left:auto;display:inline-flex;gap:5px;align-items:center;font-size:12px;color:var(--text);border-radius:999px;padding:3px 9px 3px 7px;
+  background:color-mix(in srgb,var(--tone) 14%,var(--card))}
+.chip svg{flex:none}
+/* 轨道 = 同一条色带里更浅的一档；填充随严重度变色；剩余优先：填充会随花费而变短 */
+.meter{position:relative;height:8px;border-radius:999px;background:color-mix(in srgb,var(--tone) 18%,var(--card))}
+.meter i{position:absolute;inset:0 auto 0 0;border-radius:999px;background:var(--tone);min-width:8px;transition:width .35s ease}
+.meter.empty i{display:none}
+.meter u{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ph);border-radius:1px}
+.fig{display:flex;align-items:baseline;gap:6px;margin-top:9px;font-size:13px;color:var(--sub)}
+.fig strong{font-size:17px;font-weight:600;color:var(--text)}
+.fig .pct{margin-left:auto;color:var(--text);font-weight:600}
+.note{margin-top:5px;font-size:12px;line-height:1.5;color:var(--sub)}
+/* ── 走势图 ── */
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px}
+.filters .seg button{padding:5px 10px;font-size:12.5px}
+.plot{position:relative;touch-action:pan-y;border-radius:8px}
+.plot svg{display:block;width:100%;height:auto;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--outline);border-radius:10px;padding:7px 10px;font-size:12px;line-height:1.5;
+  color:var(--text);box-shadow:0 4px 14px rgba(0,0,0,.12);white-space:nowrap;opacity:0;transition:opacity .1s;z-index:2}
+.tip span{color:var(--sub)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--sub);margin-top:8px}
+.legend i{display:inline-block;vertical-align:middle;margin-right:6px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;color:var(--text)}
+th,td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--div)}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:500;color:var(--sub)}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>额度用量可视化 · 余额页「额度监控」</h1>
+  <p>放在设置 → 余额页，英雄卡下方。四个信息层：<b>仪表行</b>（还剩多少、会不会不够）→ <b>提示条</b>（只在需要行动时出现）→ <b>走势 + 预测</b>（花得快不快）→ <b>明细表</b>（无障碍与核对）。上下文窗口沿用同一个仪表组件。</p>
+  <div class="ctrls">
+    <label>场景
+      <select id="scn">
+        <option value="healthy">充足（正常）</option>
+        <option value="warning">余额偏低（注意）</option>
+        <option value="fast">余额还多，但烧得快（按预测预警）</option>
+        <option value="danger">即将用尽（危险）</option>
+        <option value="empty">已用尽</option>
+        <option value="stale">数据过期（离线）</option>
+        <option value="fresh">刚接入（暂无趋势）</option>
+      </select>
+    </label>
+    <div class="seg" role="group" aria-label="主题"><button id="tLight" aria-pressed="true">浅色</button><button id="tDark" aria-pressed="false">深色</button></div>
+  </div>
+</header>
+
+<div class="wrap">
+  <main class="phone">
+    <div id="banner"></div>
+    <div class="label">额度监控</div>
+    <div class="card" id="meters"></div>
+    <p class="foot" id="metersFoot"></p>
+
+    <div class="label">余额走势与预测</div>
+    <div class="card pad">
+      <div class="filters">
+        <div class="seg" id="acctSeg" role="group" aria-label="账户"></div>
+        <div class="seg" role="group" aria-label="视图"><button id="vChart" aria-pressed="true">图表</button><button id="vTable" aria-pressed="false">表格</button></div>
+      </div>
+      <div id="chartView"><div class="plot" id="plot" tabindex="0" role="img"></div><div class="tip" id="tip"></div><div class="legend" id="legend"></div></div>
+      <div id="tableView" class="hidden"></div>
+    </div>
+    <p class="foot" id="chartFoot"></p>
+
+    <div class="label">本对话上下文</div>
+    <div class="card" id="ctx"></div>
+  </main>
+
+  <aside>
+    <h2>状态阶梯（同一组件）</h2>
+    <div class="card" id="ladder"></div>
+    <h2>判定规则</h2>
+    <ul>
+      <li>剩余优先：条越短越紧张；颜色按「剩余比例」与「预计可用天数」取更差的一个。</li>
+      <li>阈值沿用 App 现有的上下文条：已用 70% 起「注意」、90% 起「危险」，即剩余 ≤30% / ≤10%。</li>
+      <li>预测：近 7 天日均消耗；预计 &lt;7 天「注意」，&lt;2 天「危险」。</li>
+      <li>颜色之外永远带图标 + 文字；每条都写明「已用 / 总量」。</li>
+      <li>红色只给「即将 / 已经」用尽；其余提示保持平静，不闪烁、不倒计时。</li>
+    </ul>
+  </aside>
+</div>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

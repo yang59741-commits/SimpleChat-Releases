@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quota_title">Usage</string>
+    <string name="quota_account_monetwl">Monetwl</string>
+    <string name="quota_account_deepseek">DeepSeek · %1$s</string>
+    <string name="quota_chip_ok">Plenty</string>
+    <string name="quota_chip_warn">Low</string>
+    <string name="quota_chip_danger">Almost out</string>
+    <string name="quota_chip_empty">Depleted</string>
+    <string name="quota_chip_stale">Outdated</string>
+    <string name="quota_chip_base">Learning</string>
+    <string name="quota_remaining">left</string>
+    <string name="quota_remaining_of">left of %1$s this cycle</string>
+    <string name="quota_used_pct">%1$d%% used</string>
+    <string name="quota_used_unknown">Used —</string>
+    <string name="quota_meter_description">%1$s, %2$s, %3$s, %4$s</string>
+    <string name="quota_note_empty">Balance is 0: new messages can\'t be sent for now, existing chats stay readable. It recovers automatically after a top-up.</string>
+    <string name="quota_note_stale_hours">No update for %1$d h. Last balance %2$s. Outdated data is not used for forecasts.</string>
+    <string name="quota_note_stale_days">No update for %1$d d. Last balance %2$s. Outdated data is not used for forecasts.</string>
+    <string name="quota_note_base">Only one reading so far, so this cycle\'s total is unknown. Tracking starts with the next check.</string>
+    <string name="quota_note_no_trend">Trend unavailable: at least 24 hours of readings are needed.</string>
+    <string name="quota_note_no_spend">No spending in the last 7 days.</string>
+    <string name="quota_note_long">Avg %1$s/day over 7 days · lasts 60+ days at this pace</string>
+    <string name="quota_note_forecast">Avg %1$s/day over 7 days · runs out around %2$s (about %3$s days)</string>
+    <string name="quota_foot">Prepaid balance with no reset date. “This cycle” is the highest balance seen since the last top-up; a rise in balance counts as a top-up and starts a new cycle.</string>
+    <string name="quota_banner_empty_title">%1$s balance is depleted</string>
+    <string name="quota_banner_empty_text">New messages can\'t be sent for now; existing chats and history stay readable. It recovers automatically after a top-up.</string>
+    <string name="quota_banner_fast_title">%1$s is spending fast</string>
+    <string name="quota_banner_fast_text">%1$d%% of the balance is left, but at the last 7 days\' pace it runs out in about %2$s days.</string>
+    <string name="quota_banner_low_title">%1$s balance is low</string>
+    <string name="quota_banner_danger_title">%1$s is almost out</string>
+    <string name="quota_banner_text">%1$d%% left; at the last 7 days\' pace it runs out in about %2$s days. Chat requests fail once it does.</string>
+    <string name="quota_banner_text_level">%1$d%% left. Chat requests fail once it runs out.</string>
+    <string name="quota_trend_title">Balance trend and forecast</string>
+    <string name="quota_view_chart">Chart</string>
+    <string name="quota_view_table">Table</string>
+    <string name="quota_legend_balance">Balance</string>
+    <string name="quota_legend_forecast">Forecast</string>
+    <string name="quota_legend_spend">Daily spend</string>
+    <string name="quota_legend_zones">Low / critical zone</string>
+    <string name="quota_chart_note_forecast">Forecast = linear extrapolation of the 7-day average. It ignores future bursts and is only a guide.</string>
+    <string name="quota_chart_note_stale">Data is outdated, so no forecast is drawn. It returns after a successful refresh.</string>
+    <string name="quota_chart_note_none">No forecast yet: it needs at least 24 hours of readings and some spending in the last 7 days.</string>
+    <string name="quota_chart_note_table">The table matches the chart; every reading is here without needing a tap.</string>
+    <string name="quota_label_topup">Top-up +%1$s</string>
+    <string name="quota_label_runout">Out %1$s</string>
+    <string name="quota_axis_spend">Spend</string>
+    <string name="quota_readout_hint">Tap or drag across the chart to read a day</string>
+    <string name="quota_readout_day">%1$s · balance %2$s</string>
+    <string name="quota_readout_spend">Spent that day %1$s</string>
+    <string name="quota_readout_topup">Top-up +%1$s</string>
+    <string name="quota_readout_forecast">%1$s · forecast balance about %2$s</string>
+    <string name="quota_action_previous">Previous reading</string>
+    <string name="quota_action_next">Next reading</string>
+    <string name="quota_account_selector">Choose account</string>
+    <string name="quota_view_selector">Chart or table</string>
+    <string name="quota_col_date">Date</string>
+
+    <string name="quota_col_balance">Balance</string>
+    <string name="quota_col_change">Change</string>
+    <string name="quota_change_spend">−%1$s</string>
+    <string name="quota_change_none">—</string>
+    <string name="quota_table_forecast">Forecast</string>
+    <string name="quota_table_runout">Runs out around %1$s (avg %2$s/day)</string>
+    <string name="quota_chart_description">%1$s balance trend, now %2$s. Switch to the table view to read each day.</string>
+    <string name="quota_chart_description_forecast">%1$s balance trend, now %2$s, forecast to run out around %3$s. Switch to the table view to read each day.</string>
+</resources>

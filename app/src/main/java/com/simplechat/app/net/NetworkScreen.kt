@@ -1,0 +1,167 @@
+package com.simplechat.app.net
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.simplechat.app.R
+import com.simplechat.app.ui.common.AppMenu
+import com.simplechat.app.ui.common.AppMenuItem
+import com.simplechat.app.ui.settings.RowDivider
+import com.simplechat.app.ui.settings.SettingsCard
+import com.simplechat.app.ui.settings.SettingsFootnote
+import com.simplechat.app.ui.settings.SettingsNavRow
+import com.simplechat.app.ui.settings.SettingsSectionLabel
+import com.simplechat.app.ui.theme.LocalChatColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private const val ModeDirect = "DIRECT"
+private const val ModeSystem = "SYSTEM"
+
+/** 一项服务：显示名、当前取值、怎样写回。顺序即页面上的顺序。 */
+private class RouteRow(
+    val key: String,
+    val label: Int,
+    val read: (NetworkPreferences) -> String,
+    val write: (NetworkPreferences, String) -> NetworkPreferences,
+)
+
+private val RouteRows = listOf(
+    RouteRow("chat", R.string.network_chat, { it.chat }) { p, m -> p.copy(chat = m) },
+    RouteRow("vision", R.string.network_vision, { it.vision }) { p, m -> p.copy(vision = m) },
+    RouteRow("embedding", R.string.network_embedding, { it.embedding }) { p, m -> p.copy(embedding = m) },
+    RouteRow("image", R.string.network_image, { it.image }) { p, m -> p.copy(image = m) },
+    RouteRow("asr", R.string.network_asr, { it.asr }) { p, m -> p.copy(asr = m) },
+    RouteRow("tts", R.string.network_tts, { it.tts }) { p, m -> p.copy(tts = m) },
+)
+
+/**
+ * 网络连接：每项服务单独选「直连」或「跟随系统」。
+ *
+ * 以前是全屏 Material 弹窗 + 一排 FilterChip + 底部「保存」。现在和「外观」「语言」同一个手势：
+ * 行上显示当前方式，点开菜单二选一，**选完即生效**（对之后发起的请求）——
+ * 只有两个选项、随时能改回来，多一步保存只会让人忘了点。
+ *
+ * 写入期间先显示新值（乐观更新）；写失败退回存储里的旧值并提示。
+ * 连续快速切换也安全：[NetworkRouting.save] 内部按顺序排队，最后一次选择最后落盘。
+ */
+@Composable
+fun NetworkPage() {
+    val colors = LocalChatColors.current
+    val scope = rememberCoroutineScope()
+    val stored by NetworkRouting.flow.collectAsState(initial = null)
+
+    var pending by remember { mutableStateOf<NetworkPreferences?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    val current = pending ?: stored
+
+    fun choose(next: NetworkPreferences) {
+        if (next == current) return
+        pending = next
+        failed = false
+        scope.launch {
+            try {
+                NetworkRouting.save(next)
+                if (pending == next) failed = false
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                // 只有「最后一次选择」结束时才撤掉乐观值；之后显示的就是存储里的真值
+                if (pending == next) pending = null
+            }
+        }
+    }
+
+    val directLabel = stringResource(R.string.network_direct)
+    val systemLabel = stringResource(R.string.network_system)
+
+    SettingsSectionLabel(stringResource(R.string.network_group_services))
+
+    SettingsCard {
+        RouteRows.forEachIndexed { index, row ->
+            if (index > 0) RowDivider(inset = 16.dp)
+            val mode = current?.let(row.read)
+            Box {
+                SettingsNavRow(
+                    icon = null,
+                    label = stringResource(row.label),
+                    value = when (mode) {
+                        ModeDirect -> directLabel
+                        ModeSystem -> systemLabel
+                        else -> null
+                    },
+                    onClick = { if (current != null) menuFor = row.key },
+                )
+                AppMenu(
+                    expanded = menuFor == row.key,
+                    onDismissRequest = { menuFor = null },
+                ) {
+                    listOf(ModeDirect to directLabel, ModeSystem to systemLabel).forEach { (option, label) ->
+                        AppMenuItem(
+                            label = label,
+                            selected = option == mode,
+                            onClick = {
+                                menuFor = null
+                                current?.let { choose(row.write(it, option)) }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    SettingsFootnote(
+        text = stringResource(if (failed) R.string.network_save_failed else R.string.network_intro),
+        color = if (failed) colors.danger else null,
+    )
+
+    // ── 两种方式各是什么意思：图例，不可点 ──
+    SettingsSectionLabel(stringResource(R.string.network_group_modes))
+
+    SettingsCard {
+        ModeLegend(title = directLabel, body = stringResource(R.string.network_direct_desc))
+        RowDivider(inset = 16.dp)
+        ModeLegend(title = systemLabel, body = stringResource(R.string.network_system_desc))
+    }
+
+    SettingsFootnote(stringResource(R.string.network_footer))
+}
+
+@Composable
+private fun ModeLegend(title: String, body: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

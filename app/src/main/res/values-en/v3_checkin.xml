@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v3_med_reward_seal">Today’s reward wrap</string>
+    <string name="v3_med_reward_tear_hint">Check in with a photo to open the wrap</string>
+    <string name="v3_med_reward_tearing">Opening the wrap…</string>
+    <string name="v3_med_photo_view">View check-in photo</string>
+    <string name="v3_med_photo_local">Check-in photos stay on this device.</string>
+    <string name="v3_med_permission_section">Reminder permissions</string>
+    <string name="v3_med_badge_unlocked">%1$d-day streak, unlocked</string>
+    <string name="v3_med_badge_locked">%1$d-day streak, locked</string>
+    <string name="v3_med_reference_slot_empty">No reference image added</string>
+    <string name="v3_med_progress_title">Current streak</string>
+</resources>

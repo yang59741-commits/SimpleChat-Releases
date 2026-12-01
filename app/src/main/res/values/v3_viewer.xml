@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v3_viewer_chat_attachment">聊天附件</string>
+    <string name="v3_viewer_previous">上一张</string>
+    <string name="v3_viewer_next">下一张</string>
+    <string name="v3_viewer_zoom">放大图片</string>
+    <string name="v3_viewer_fit">适合屏幕</string>
+</resources>

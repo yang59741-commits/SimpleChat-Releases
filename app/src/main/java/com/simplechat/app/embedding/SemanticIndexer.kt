@@ -1,0 +1,395 @@
+package com.simplechat.app.embedding
+
+import com.simplechat.app.data.SearchIndexer
+import com.simplechat.app.db.AppDatabase
+import com.simplechat.app.media.MediaConfig
+import com.simplechat.app.memory.MemoryEntry
+import com.simplechat.app.memory.MemoryState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+data class SemanticSyncReport(
+    val totalCached: Int,
+    val updated: Int,
+)
+
+internal data class SemanticConversationHit(
+    val conversationId: String,
+    val score: Double,
+    val focusMessageIds: List<String>,
+)
+
+/**
+ * 语义向量增量索引与混合召回调度器（A2 策略：长期记忆 + 会话摘要/标题 + 用户消息）。
+ *
+ * - 按 SHA-256 内容哈希比对，未变更文本零 API 调用；
+ * - 每 10 条落盘一次，中途退出不丢进度；
+ * - 后台同步遇到网络/限流错误进入 30s 冷却，绝不循环烧 Token；
+ * - 查询带严格超时（默认 1.8s），断网或未配置时静默返回空集，上层无缝退回本地 FTS4 BM25。
+ */
+class SemanticIndexer internal constructor(
+    private val db: AppDatabase,
+    private val memoryStates: Flow<MemoryState>,
+    private val vectorStore: VectorStorage,
+    private val api: EmbeddingApi,
+    private val configFlow: Flow<MediaConfig>,
+) {
+    private val memoryEnabled = memoryStates.map { it.enabled }
+    private val mutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var scheduledJob: Job? = null
+    @Volatile private var backoffUntilMs: Long = 0L
+
+    private val _cachedCount = MutableStateFlow(0)
+    val cachedCount: StateFlow<Int> = _cachedCount.asStateFlow()
+
+    suspend fun refreshCachedCount(): Int = withContext(Dispatchers.IO) {
+        val cfg = runCatching { configFlow.first() }.getOrNull()
+        val count = if (cfg == null || cfg.embeddingBaseUrl.isBlank() || cfg.embeddingModel.isBlank()) {
+            0
+        } else {
+            runCatching { vectorStore.count(cfg.embeddingSignature) }.getOrDefault(0)
+        }
+        _cachedCount.value = count
+        count
+    }
+
+    /** 触发后台防抖增量同步（450ms 合并突发写入）。 */
+    fun request() {
+        synchronized(this) {
+            scheduledJob?.cancel()
+            scheduledJob = scope.launch {
+                delay(450)
+                if (System.currentTimeMillis() < backoffUntilMs) return@launch
+                try {
+                    syncInternal(maxBatches = AUTO_SYNC_MAX_BATCHES, throwOnError = false)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    backoffUntilMs = System.currentTimeMillis() + ERROR_BACKOFF_MS
+                    android.util.Log.w("SimpleChat", "Background semantic sync deferred", e)
+                }
+            }
+        }
+    }
+
+    /** 设置页手动触发：清除冷却并同步全量待更新项，异常原样抛给界面提示。 */
+    suspend fun syncNow(): SemanticSyncReport = withContext(Dispatchers.IO) {
+        backoffUntilMs = 0L
+        syncInternal(maxBatches = Int.MAX_VALUE, throwOnError = true)
+    }
+
+    suspend fun deleteConversations(ids: Collection<String>) = withContext(Dispatchers.IO) {
+        ids.forEach { runCatching { vectorStore.deleteConversation(it) } }
+        refreshCachedCount()
+    }
+
+    suspend fun clearAll() = withContext(Dispatchers.IO) {
+        runCatching { vectorStore.clearAll() }
+        _cachedCount.value = 0
+    }
+
+    internal suspend fun syncInternal(maxBatches: Int, throwOnError: Boolean): SemanticSyncReport = mutex.withLock {
+        val config = configFlow.first()
+        if (!config.hasEmbedding) {
+            refreshCachedCount()
+            if (throwOnError) error("Embedding not configured")
+            return@withLock SemanticSyncReport(0, 0)
+        }
+        val report = whileConfigured(config) { syncConfigured(config, maxBatches, throwOnError) }
+        if (report != null) return@withLock report
+        if (throwOnError) error("Embedding configuration changed")
+        SemanticSyncReport(refreshCachedCount(), 0)
+    }
+
+    private suspend fun syncConfigured(config: MediaConfig, maxBatches: Int, throwOnError: Boolean): SemanticSyncReport? {
+        val signature = config.embeddingSignature
+        val desired = collectDesiredItems()
+        val existing = vectorStore.storedHashes(signature)
+
+        val staleKeys = existing.keys - desired.keys
+        if (staleKeys.isNotEmpty()) {
+            vectorStore.deleteKeys(signature, staleKeys)
+        }
+
+        val changed = desired.values.filter { existing[it.itemKey] != it.contentHash }
+        var updatedCount = 0
+        // Revoking automatic memory must cancel its HTTP request without interrupting chat indexing.
+        val (memories, conversations) = changed.partition { it.kind == SqliteVectorStore.KIND_MEMORY }
+        val batches = (memories.chunked(EmbeddingApi.BATCH_SIZE) + conversations.chunked(EmbeddingApi.BATCH_SIZE)).take(maxBatches)
+        for (batch in batches) {
+            val vectors = try {
+                if (!sameEmbeddingConnection(config, configFlow.first())) return null
+                if (batch.first().kind == SqliteVectorStore.KIND_MEMORY) {
+                    memoryEnabled.whileAllowed { api.embedDocuments(config, batch.map { it.text }) } ?: continue
+                } else {
+                    api.embedDocuments(config, batch.map { it.text })
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                backoffUntilMs = System.currentTimeMillis() + ERROR_BACKOFF_MS
+                if (throwOnError) throw e else break
+            }
+            val entries = batch.mapIndexed { idx, candidate ->
+                VectorEntry(
+                    itemKey = candidate.itemKey,
+                    kind = candidate.kind,
+                    conversationId = candidate.conversationId,
+                    refId = candidate.refId,
+                    createdAt = candidate.createdAt,
+                    contentHash = candidate.contentHash,
+                    vector = vectors[idx],
+                )
+            }
+            vectorStore.upsertBatch(signature, entries)
+            updatedCount += entries.size
+        }
+
+        if (updatedCount > 0 || existing.isNotEmpty()) {
+            runCatching { vectorStore.deleteOtherSignatures(signature) }
+        }
+        val total = vectorStore.count(signature)
+        _cachedCount.value = total
+        return SemanticSyncReport(totalCached = total, updated = updatedCount)
+    }
+
+    /**
+     * 跨会话语义召回：按会话聚合摘要分与前三条用户提问分，供外层与 FTS4 BM25 做 RRF 融合。
+     */
+    internal suspend fun searchConversations(
+        currentId: String,
+        query: String,
+        since: Long? = null,
+        until: Long? = null,
+        timeoutMs: Long = QUERY_TIMEOUT_MS,
+    ): List<SemanticConversationHit> = withContext(Dispatchers.IO) {
+        val config = runCatching { configFlow.first() }.getOrNull() ?: return@withContext emptyList()
+        if (!config.hasEmbedding || query.isBlank()) return@withContext emptyList()
+        val signature = config.embeddingSignature
+
+        // Query-time quick catch-up: at most 1 batch within 600ms if mutex is free, never blocking search on large backfills.
+        if (System.currentTimeMillis() >= backoffUntilMs && !mutex.isLocked) {
+            withTimeoutOrNull(600L) {
+                try { syncInternal(maxBatches = 1, throwOnError = false) }
+                catch (c: CancellationException) { throw c }
+                catch (_: Exception) { /* Search the existing index when catch-up fails. */ }
+            }
+        }
+        if (vectorStore.count(signature) == 0) return@withContext emptyList()
+
+        val queryVec = withTimeoutOrNull(timeoutMs) {
+            try {
+                whileConfigured(config) { api.embedQuery(config, query) }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+        } ?: return@withContext emptyList()
+
+        val rawHits = vectorStore.search(
+            signature = signature,
+            queryVector = queryVec,
+            kinds = CONVERSATION_KINDS,
+            excludeConversationId = currentId,
+            minScore = MIN_CONVERSATION_SCORE,
+            since = since,
+            until = until,
+            limit = 80,
+        )
+        if (rawHits.isEmpty()) return@withContext emptyList()
+
+        rawHits.groupBy { it.conversationId }
+            .filterKeys { it.isNotBlank() }
+            .map { (convId, group) ->
+                val sumScore = group.filter { it.kind == SqliteVectorStore.KIND_SUMMARY }
+                    .maxOfOrNull { it.score.toDouble() } ?: 0.0
+                val userHits = group.filter { it.kind == SqliteVectorStore.KIND_USER }
+                    .sortedByDescending { it.score }
+                val userScore = userHits.take(3)
+                    .mapIndexed { idx, hit -> hit.score.toDouble() / (1 shl idx) }
+                    .sum()
+                // Combine the strongest signal with a bounded bonus from corroborating hits.
+                val combined = maxOf(sumScore * 1.05, userScore) + minOf(sumScore, userScore) * 0.25
+                SemanticConversationHit(
+                    conversationId = convId,
+                    score = combined,
+                    focusMessageIds = userHits.map { it.refId }.distinct().take(3),
+                )
+            }
+            .sortedByDescending { it.score }
+            .take(25)
+    }
+
+    /**
+     * `read_conversation` 零成本辅助定位：仅当同一查询已在内存缓存中有向量时，
+     * 返回该会话中语义最接近的最多 3 条用户消息 ID，不发起任何网络请求。
+     */
+    internal suspend fun cachedMatchedMessageIds(conversationId: String, query: String): List<String> =
+        withContext(Dispatchers.IO) {
+            val config = runCatching { configFlow.first() }.getOrNull() ?: return@withContext emptyList()
+            if (!config.hasEmbedding) return@withContext emptyList()
+            val queryVec = api.cachedQueryVector(config, query) ?: return@withContext emptyList()
+            vectorStore.scoreConversationMessages(
+                signature = config.embeddingSignature,
+                conversationId = conversationId,
+                queryVector = queryVec,
+                minScore = MIN_CONVERSATION_SCORE,
+                limit = 3,
+            ).map { it.refId }
+        }
+
+    /**
+     * 当记忆库条目数多到单轮上下文放不下（溢出预算）时，按语义余弦为记忆条目补充打分。
+     */
+    internal suspend fun scoreMemoriesForOverflow(
+        entries: List<MemoryEntry>,
+        query: String,
+        timeoutMs: Long = 1200L,
+    ): Map<String, Float> = withContext(Dispatchers.IO) {
+        if (entries.isEmpty() || query.isBlank()) return@withContext emptyMap()
+        val config = runCatching { configFlow.first() }.getOrNull() ?: return@withContext emptyMap()
+        if (!config.hasEmbedding) return@withContext emptyMap()
+        val signature = config.embeddingSignature
+        if (vectorStore.count(signature) == 0) return@withContext emptyMap()
+
+        val queryVec = withTimeoutOrNull(timeoutMs) {
+            try {
+                memoryEnabled.whileAllowed { whileConfigured(config) { api.embedQuery(config, query) } }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+        } ?: return@withContext emptyMap()
+
+        vectorStore.search(
+            signature = signature,
+            queryVector = queryVec,
+            kinds = MEMORY_KINDS,
+            minScore = MIN_MEMORY_SCORE,
+            limit = entries.size,
+        ).associate { it.refId to it.score }
+    }
+
+    private data class DesiredItem(
+        val itemKey: String,
+        val kind: String,
+        val conversationId: String,
+        val refId: String,
+        val createdAt: Long,
+        val text: String,
+        val contentHash: String,
+    )
+
+    private suspend fun collectDesiredItems(): LinkedHashMap<String, DesiredItem> {
+        val map = LinkedHashMap<String, DesiredItem>()
+
+        // 1. Memories (<= 80 entries)
+        val memState = memoryStates.first()
+        if (memState.enabled) {
+            for (entry in memState.entries) {
+                val text = EmbeddingText.forMemory(entry.topic, entry.content)
+                if (text.isEmpty()) continue
+                val key = "mem:${entry.id}"
+                map[key] = DesiredItem(
+                    itemKey = key,
+                    kind = SqliteVectorStore.KIND_MEMORY,
+                    conversationId = entry.sourceConversationId,
+                    refId = entry.id,
+                    createdAt = entry.updatedAt,
+                    text = text,
+                    contentHash = VectorQuantizer.contentHash(text),
+                )
+            }
+        }
+
+        // 2. Conversation summaries + meaningful titles
+        val headers = db.conversationDao().allLinkedHeaders()
+        val summariesById = db.summaryDao().getAll().associateBy { it.conversationId }
+        for (header in headers) {
+            val sum = summariesById[header.id]
+            val text = EmbeddingText.forSummary(
+                title = header.title,
+                summary = sum?.summary.orEmpty(),
+                keywords = sum?.keywords.orEmpty(),
+            )
+            if (text.isEmpty()) continue
+            val key = "sum:${header.id}"
+            map[key] = DesiredItem(
+                itemKey = key,
+                kind = SqliteVectorStore.KIND_SUMMARY,
+                conversationId = header.id,
+                refId = header.id,
+                createdAt = header.updatedAt,
+                text = text,
+                contentHash = VectorQuantizer.contentHash(text),
+            )
+        }
+
+        // 3. Active user messages (capped at MAX_USER_MESSAGES & 400 chars/msg)
+        val searchDao = db.searchDao()
+        val userRows = searchDao.activeUserMessagesForEmbedding(MAX_USER_MESSAGES)
+        for (row in userRows) {
+            val attText = if (row.hasTextAttachments) {
+                SearchIndexer.extractAttachmentIndexText(
+                    runCatching { searchDao.sourceTextAttachmentChunk(row.id) }.getOrNull(),
+                )
+            } else ""
+            val text = EmbeddingText.forUserMessage(row.content, attText)
+            if (text.isEmpty()) continue
+            val key = "usr:${row.id}"
+            map[key] = DesiredItem(
+                itemKey = key,
+                kind = SqliteVectorStore.KIND_USER,
+                conversationId = row.conversationId,
+                refId = row.id,
+                createdAt = row.createdAt,
+                text = text,
+                contentHash = VectorQuantizer.contentHash(text),
+            )
+        }
+
+        return map
+    }
+
+    private suspend fun <T> whileConfigured(config: MediaConfig, block: suspend () -> T): T? =
+        configFlow.map { sameEmbeddingConnection(config, it) }.whileAllowed(block)
+
+    companion object {
+        const val MAX_USER_MESSAGES = 3000
+        const val AUTO_SYNC_MAX_BATCHES = 30
+        const val QUERY_TIMEOUT_MS = 1800L
+        const val MIN_CONVERSATION_SCORE = 0.34f
+        const val MIN_MEMORY_SCORE = 0.30f
+        private const val ERROR_BACKOFF_MS = 30_000L
+        private val CONVERSATION_KINDS = setOf(SqliteVectorStore.KIND_SUMMARY, SqliteVectorStore.KIND_USER)
+        private val MEMORY_KINDS = setOf(SqliteVectorStore.KIND_MEMORY)
+    }
+}
+
+private fun sameEmbeddingConnection(expected: MediaConfig, current: MediaConfig): Boolean =
+    current.hasEmbedding && current.embeddingSignature == expected.embeddingSignature &&
+        current.embeddingApiKey == expected.embeddingApiKey
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private suspend fun <T> Flow<Boolean>.whileAllowed(block: suspend () -> T): T? =
+    distinctUntilChanged().mapLatest { allowed -> if (allowed) block() else null }.first()

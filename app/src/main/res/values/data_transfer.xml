@@ -1,0 +1,8 @@
+<resources>
+    <string name="export_conversation_txt">导出为 TXT</string>
+    <string name="import_missing_attachment">附件：%1$s（导出未包含原件）</string>
+    <string name="import_failure_details">查看导入失败详情</string>
+    <string name="import_failure_unknown">未知会话</string>
+    <string name="import_deepseek_archive_limit">部分原始信息未随官方归档提供，包括正文引用位置和非图片附件原件</string>
+    <string name="conversation_export_formats_hint">TXT 纯文本 · Markdown 文稿 · JSON 备份</string>
+</resources>
