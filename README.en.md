@@ -1,13 +1,15 @@
-# SimpleChat
+# DSH po Public
 
 > A lightweight, natively fast AI chat client for Android. Built with Jetpack Compose.
 
 **[中文](README.md) | English**
 
-[![Version](https://img.shields.io/github/v/release/yang59741-commits/SimpleChat-Releases)](https://github.com/yang59741-commits/SimpleChat-Releases/releases)
+[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.0.0-public/DSH-po-1.0.0-public.apk) · [v1.0.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.0.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
+
+You can install the public and personal editions side by side. Each edition stores its own chats and settings.
 
 An Android AI chat client aimed at long-form, continuous creative writing. It talks to any OpenAI-compatible endpoint, stores everything locally, and has no accounts and no cloud sync.
 

@@ -2,6 +2,7 @@ package com.simplechat.app.update
 
 import java.io.IOException
 import java.security.MessageDigest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -49,6 +50,58 @@ class AppUpdateClientTest {
             val failure = assertThrows(UpdateFailure::class.java) { parseAppRelease(invalid, "1.1.10-personal") }
             assertEquals(UpdateFailure.Reason.INVALID_RELEASE, failure.reason)
         }
+    }
+
+    @Test fun `public updates search all pages for the highest stable public version`() = runBlocking {
+        val first = listOf(
+            metadata("9.0.0-personal"),
+            metadata("8.0.0-public").replace("\"draft\":false", "\"draft\":true"),
+            metadata("7.0.0-public").replace("\"prerelease\":false", "\"prerelease\":true"),
+            metadata("5.0.0-public").replace("\"v5.0.0-public\"", "\"5.0.0-public\""),
+        )
+        val second = listOf(metadata("1.0.9-public"), metadata("1.0.12-public"), metadata("1.0.3-public"))
+        val pages = listOf(first, second)
+        var requests = 0
+        val release = requireNotNull(findAppUpdate("1.0.0-public") { path ->
+            assertEquals("releases?per_page=20&page=${requests + 1}", path)
+            val json = pages[requests++].joinToString(",", "[", "]")
+            ReleaseMetadata(json, requests < pages.size)
+        })
+        assertEquals(pages.size, requests)
+        assertEquals("DSH-po-1.0.12-public.apk", release.fileName)
+        assertEquals(digest, release.sha256)
+    }
+
+    @Test fun `missing and older public releases are ordinary no update results`() = runBlocking {
+        for (releases in listOf(
+            "[]", "[${metadata("2.0.0-personal")}]",
+            "[${metadata("1.0.0-public")},${metadata("1.0.1-public")}]",
+        )) {
+            assertNull(findAppUpdate("1.0.1-public") { ReleaseMetadata(releases) })
+        }
+    }
+
+    @Test fun `public releases enforce the expected download URL digest size and name`() {
+        val valid = metadata("1.1.0-public")
+        for (bad in listOf(
+            valid.replace("yang59741-commits", "other-owner"),
+            valid.replace(digest, "invalid"),
+            valid.replace("\"size\":${contents.size}", "\"size\":0"),
+            valid.replace("DSH-po-1.1.0-public.apk", "debug.apk"),
+        )) {
+            val failure = assertThrows(UpdateFailure::class.java) {
+                runBlocking { findAppUpdate("1.0.0-public") { ReleaseMetadata("[$bad]") } }
+            }
+            assertEquals(UpdateFailure.Reason.INVALID_RELEASE, failure.reason)
+        }
+    }
+
+    @Test fun `personal installations continue to check latest only`() = runBlocking {
+        val release = findAppUpdate("1.1.9-personal") { path ->
+            assertEquals("releases/latest", path)
+            ReleaseMetadata(metadata())
+        }
+        assertEquals("1.1.10-personal", release?.versionName)
     }
 
     @Test fun `only a complete verified download becomes installable`() {

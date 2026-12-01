@@ -30,12 +30,12 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.simplechat.app"
+        applicationId = "com.simplechat.app.publicedition"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 49
-        versionName = "1.1.40-personal"
+        versionCode = 1
+        versionName = "1.0.0-public"
         vectorDrawables { useSupportLibrary = true }
     }
     sourceSets.getByName("androidTest").assets.srcDir("schemas")

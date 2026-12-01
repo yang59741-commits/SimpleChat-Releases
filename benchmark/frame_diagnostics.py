@@ -13,7 +13,7 @@ import subprocess
 from frame_trace import read_frames
 from run import find_processor, percentile, REPORT_NAME
 
-PACKAGE = "com.simplechat.app.benchmark"
+PACKAGE = "com.simplechat.app.publicedition.benchmark"
 # Each result set has a unique first column. csv.reader preserves newlines inside quoted fields.
 SQL = f"""
 INCLUDE PERFETTO MODULE android.binder;
@@ -530,7 +530,7 @@ def main():
         "sourceReport": str(source),
         "apiLevel": api,
         "definitions": {
-            "scope": "Package com.simplechat.app.benchmark; one complete AndroidX measureBlock per trace. Times are ns in Perfetto's clock.",
+            "scope": "Package com.simplechat.app.publicedition.benchmark; one complete AndroidX measureBlock per trace. Times are ns in Perfetto's clock.",
             "streamBatches": "Completed main-thread SimpleChat.streamBatch slice starts in the union of completed streamReveal intervals. Batch rate measures UI text updates, not screen presentations. Each unique AndroidX-matched doFrame that overlaps a reveal window is counted once. Left-inclusive/right-exclusive attribution; starts outside a matched frame remain separate. Streaks count neighboring matched doFrames sharing a track and reveal interval, not necessarily neighboring display VSYNC slots. No cross-trace pairs; missing marks give null.",
             "binder": "Raw main-thread outbound transaction/async slices starting in measureBlock, joined by slice ID to android_binder_txns. Only exact decoded IContentService methods count; unknown transactions are listed. Counts do not identify which library registered an observer.",
             "events": "App UI/RenderThread slices starting inside measureBlock, durations clipped at its end. Per-kind wall times union nested spans per thread; do not add categories. Framebuffer calls include ordinary display bindings; allocation, attachment and layer indicators remain distinguishable by exact names. 872–888px wide, >1800px tall uploads are geometry candidates only. Other large = at least 512×512 pixels in area.",

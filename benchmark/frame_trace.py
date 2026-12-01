@@ -37,8 +37,8 @@ def _by_frame(slices, frame):
 _QUERY = """
 WITH target AS (
     SELECT upid FROM process
-    WHERE name = 'com.simplechat.app.benchmark' OR name LIKE 'com.simplechat.app.benchmark:%'
-       OR name = substr('com.simplechat.app.benchmark', -15)
+    WHERE name = 'com.simplechat.app.publicedition.benchmark' OR name LIKE 'com.simplechat.app.publicedition.benchmark:%'
+       OR name = substr('com.simplechat.app.publicedition.benchmark', -15)
 ), frames(kind, name, ts, dur, track, jank) AS (
     SELECT CASE WHEN s.name LIKE 'DrawFrame%' THEN 'render'
                 WHEN s.name = 'postAndWait' OR s.name GLOB 'eglSwapBuffers*' THEN 'wait'

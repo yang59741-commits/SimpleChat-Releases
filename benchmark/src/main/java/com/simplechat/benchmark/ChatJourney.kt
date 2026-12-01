@@ -17,7 +17,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.json.JSONObject
 
-internal const val Target = "com.simplechat.app.benchmark"
+internal const val Target = "com.simplechat.app.publicedition.benchmark"
 internal const val TextPrompt = "PERF_TEXT"
 internal const val CodePrompt = "PERF_CODE"
 private const val Timeout = 30_000L

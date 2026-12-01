@@ -9,7 +9,7 @@
   - 「…」 quotes become “…”.
 -->
 <resources>
-    <string name="app_name">DSH po</string>
+    <string name="app_name">DSH po Public</string>
 
     <!-- ── Actions ──────────────────────────────────────── -->
     <string name="action_cancel">Cancel</string>
@@ -101,7 +101,7 @@
     <string name="settings_recent_directory">Recent chat directory</string>
     <string name="settings_recent_directory_hint">On every send, tells the model the titles and dates of your 8 most recent other chats (~150 tokens) so it proactively looks up relevant past chats. On by default.</string>
     <string name="settings_conversation_summaries_hint">After a chat, a light model writes a short summary and keywords so other chats can find it even when worded differently. Uses a small number of tokens.</string>
-    <string name="settings_about_title">About DSH po</string>
+    <string name="settings_about_title">About DSH po Public</string>
     <string name="settings_export_all">Export all data</string>
     <string name="settings_export_all_summary">Exports conversations, messages, all versions and long-term memory (no check-in photos)</string>
     <string name="settings_import_all">Import all data</string>

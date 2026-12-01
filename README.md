@@ -1,13 +1,15 @@
-# SimpleChat
+# DSH po 公开版
 
 > 轻量、原生性能的 Android AI 对话客户端，使用 Jetpack Compose 构建。
 
 **中文 | [English](README.en.md)**
 
-[![Version](https://img.shields.io/github/v/release/yang59741-commits/SimpleChat-Releases)](https://github.com/yang59741-commits/SimpleChat-Releases/releases)
+[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.0.0-public/DSH-po-1.0.0-public.apk) · [v1.0.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.0.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## 简介
+
+安装后，公开版和个人版可以同时保留在同一台设备上。两者各自保存对话和设置。
 
 面向长文本连续创作的 Android 端 AI 对话客户端。接入任意 OpenAI 兼容端点，数据完全本地存储，无账号体系与云同步。
 

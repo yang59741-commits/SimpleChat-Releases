@@ -11,7 +11,7 @@
   - 语言档位与切换见 data/LocaleHelper.kt。
 -->
 <resources>
-    <string name="app_name">DSH po</string>
+    <string name="app_name">DSH po 公开版</string>
 
     <!-- ── 通用动作 ─────────────────────────────────────── -->
     <string name="action_cancel">取消</string>
@@ -103,7 +103,7 @@
     <string name="settings_recent_directory">最近会话目录</string>
     <string name="settings_recent_directory_hint">每次发送时把最近 8 个其他会话的标题和日期告诉模型，它更容易主动查证相关旧对话（多用约 150 token，默认开启）。</string>
     <string name="settings_conversation_summaries_hint">对话结束后用轻量模型写一段摘要和关键词，跨会话查找时换个说法也能找到。会消耗少量 token。</string>
-    <string name="settings_about_title">关于 DSH po</string>
+    <string name="settings_about_title">关于 DSH po 公开版</string>
     <string name="settings_export_all">导出所有数据</string>
     <string name="settings_export_all_summary">导出会话、消息、全部版本与长期记忆（不含打卡照片）</string>
     <string name="settings_import_all">导入所有数据</string>
