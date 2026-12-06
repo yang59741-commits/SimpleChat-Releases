@@ -1,6 +1,13 @@
 package com.simplechat.app.ui.common
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,20 +26,35 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -52,13 +74,14 @@ internal fun JournalImageViewer(
     subtitle: String? = null,
     count: String? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
+    zoomState: MutableFloatState = rememberSaveable { mutableFloatStateOf(1f) },
     content: @Composable BoxScope.(Float) -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        var zoomed by rememberSaveable { mutableStateOf(false) }
+        val zoomed = zoomState.floatValue > 1.02f
         val view = LocalView.current
         SideEffect {
             val window = (view.parent as? DialogWindowProvider)?.window
@@ -117,7 +140,7 @@ internal fun JournalImageViewer(
                         contentDescription = stringResource(
                             if (zoomed) R.string.v3_viewer_fit else R.string.v3_viewer_zoom,
                         ),
-                        onClick = { zoomed = !zoomed },
+                        onClick = { zoomState.floatValue = if (zoomed) 1f else 2.2f },
                         size = 48.dp,
                         iconSize = 22.dp,
                         tint = ViewerInk,
@@ -127,7 +150,7 @@ internal fun JournalImageViewer(
                     modifier = Modifier.weight(1f).widthIn(max = Space.ContentMaxWidth).fillMaxWidth().clipToBounds(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    content(if (zoomed) 1.3f else 1f)
+                    content(zoomState.floatValue)
                 }
                 if (footer != null) {
                     CompositionLocalProvider(LocalContentColor provides ViewerFineInk) {
@@ -139,6 +162,134 @@ internal fun JournalImageViewer(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 共享可缩放看图画布：
+ * - 真双指捏合缩放（1x–4x）、放大后拖拽平移、双击 1x ⇄ 2.2x 切换；
+ * - 1x 态不吞单指水平滑移，与 `HorizontalPager` 翻页零手势冲突；
+ * - 传入 [originalBitmap] 时，**长按画面任意处瞬时透视修改前原图**（带「原图」小邮戳与轻震），松手立即恢复。
+ */
+@Composable
+internal fun ZoomableViewerSurface(
+    bitmap: ImageBitmap,
+    contentDescription: String,
+    zoomState: MutableFloatState,
+    originalBitmap: ImageBitmap? = null,
+    onSingleTap: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    var scale by zoomState
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var peekingOriginal by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scale <= 1.02f) {
+        if (scale <= 1.02f) pan = Offset.Zero
+    }
+
+    fun clampPan(candidate: Offset, targetScale: Float): Offset {
+        if (targetScale <= 1.02f || viewport.width <= 0 || viewport.height <= 0) return Offset.Zero
+        val fit = minOf(viewport.width.toFloat() / bitmap.width, viewport.height.toFloat() / bitmap.height)
+        val maxX = ((bitmap.width * fit * targetScale - viewport.width) / 2f).coerceAtLeast(0f)
+        val maxY = ((bitmap.height * fit * targetScale - viewport.height) / 2f).coerceAtLeast(0f)
+        return Offset(candidate.x.coerceIn(-maxX, maxX), candidate.y.coerceIn(-maxY, maxY))
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .onSizeChanged { viewport = it }
+            .pointerInput(originalBitmap, onSingleTap, zoomState) {
+                detectTapGestures(
+                    onTap = { if (scale <= 1.02f) onSingleTap?.invoke() },
+                    onDoubleTap = {
+                        if (scale > 1.15f) {
+                            scale = 1f
+                            pan = Offset.Zero
+                        } else {
+                            scale = 2.2f
+                            pan = Offset.Zero
+                        }
+                    },
+                    onLongPress = if (originalBitmap != null) {
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            peekingOriginal = true
+                        }
+                    } else null,
+                    onPress = {
+                        tryAwaitRelease()
+                        if (peekingOriginal) peekingOriginal = false
+                    },
+                )
+            }
+            .pointerInput(bitmap, zoomState) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) {
+                            if (peekingOriginal) peekingOriginal = false
+                            break
+                        }
+                        if (pressed.size >= 2) {
+                            if (peekingOriginal) peekingOriginal = false
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                            if (centroidSize > 0f || zoomChange != 1f || panChange != Offset.Zero) {
+                                val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
+                                scale = nextScale
+                                pan = clampPan(pan + panChange, nextScale)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        } else if (scale > 1.02f && !peekingOriginal) {
+                            val panChange = event.calculatePan()
+                            if (panChange != Offset.Zero) {
+                                pan = clampPan(pan + panChange, scale)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val shown = if (peekingOriginal && originalBitmap != null) originalBitmap else bitmap
+        Image(
+            bitmap = shown,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = pan.x
+                    translationY = pan.y
+                },
+        )
+        if (peekingOriginal && originalBitmap != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(16.dp)
+                    .background(Color(0xD8211B18), SketchShapes.Chip)
+                    .crayonBorder(SketchShapes.Chip, ViewerInk.copy(alpha = 0.7f), width = 1.dp, seed = 5)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.viewer_original_stamp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = ViewerInk,
+                )
             }
         }
     }

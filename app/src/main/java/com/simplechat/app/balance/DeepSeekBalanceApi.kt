@@ -1,5 +1,6 @@
 package com.simplechat.app.balance
 
+import androidx.compose.runtime.Immutable
 import com.simplechat.app.net.ChatApi
 import java.math.BigDecimal
 import kotlinx.serialization.SerializationException
@@ -9,8 +10,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 
+@Immutable
 data class DeepSeekBalance(val available: Boolean, val balances: List<DeepSeekCurrencyBalance>)
 
+@Immutable
 data class DeepSeekCurrencyBalance(
     val currency: String,
     val total: BigDecimal,

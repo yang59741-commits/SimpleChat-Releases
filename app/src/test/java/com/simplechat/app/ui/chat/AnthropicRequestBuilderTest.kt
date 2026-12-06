@@ -1,15 +1,19 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.net.ChatApi
+import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.anthropic.AnthropicMessageParam
 import com.simplechat.app.net.anthropic.AnthropicTool
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,9 +57,11 @@ class AnthropicRequestBuilderTest {
         prefix: UiMessage? = null,
         system: String = "",
         turnContext: TurnContext? = null,
+        recap: String? = null,
     ) = buildAnthropicRequest(
         model = "deepseek-flash",
         systemPrompt = system,
+        recap = recap,
         path = path,
         searchEnabled = search,
         thinkingEnabled = thinking,
@@ -66,7 +72,44 @@ class AnthropicRequestBuilderTest {
         turnContext = turnContext,
     )
 
+    @Test fun changingCompactionSummaryKeepsTheSameCacheableSystem() {
+        val a = build(listOf(user("hello")), system = "Persona", recap = "First summary")
+        val b = build(listOf(user("hello")), system = "Persona", recap = "Second summary")
+        assertEquals("Persona", a.cacheableSystem)
+        assertEquals(a.cacheableSystem, b.cacheableSystem)
+        assertEquals("Persona\n\nFirst summary", a.system)
+        assertEquals("Persona\n\nSecond summary", b.system)
+    }
+
     // ── 系统提示词与工具 ──────────────────────────────────
+
+    @Test
+    fun `receipt-only history and continuation both keep the original answer`() {
+        val source = LocalReference("memory", "abc", "偏好", "茶", alias = "M1")
+        val receipt = ReplyBlock.Text("", localReferences = listOf(source))
+        val reply = assistant("喜欢茶。[M1]", listOf(receipt))
+
+        val history = build(listOf(user("问"), reply, user("继续")))
+        assertEquals("喜欢茶。", history.messages[1].content.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
+        val prefix = build(listOf(user("问")), prefix = reply)
+        assertEquals(reply.content, prefix.messages.last().content.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
+
+        val accumulator = ReplyAccumulator()
+        accumulator.seed(reply.replyContentBlocks())
+        accumulator.consume(com.simplechat.app.net.StreamEvent.BlockStart(0, ReplyBlock.Text("新段落")), 0)
+        assertEquals(reply.content + "新段落", accumulator.answer)
+    }
+
+    @Test
+    fun `history joins adjacent text blocks before interpreting citation or code boundaries`() {
+        val source = LocalReference("memory", "abc", "偏好", "茶", alias = "M1")
+        val reply = assistant("", listOf(
+            ReplyBlock.Text("答[M"), ReplyBlock.Text("1]，例：`"),
+            ReplyBlock.Text("[M1]`。"), ReplyBlock.Text("", localReferences = listOf(source)),
+        ))
+        val blocks = build(listOf(user("问"), reply)).messages.last().content.jsonArray
+        assertEquals("答，例：`[M1]`。", blocks.single().jsonObject["text"]!!.jsonPrimitive.content)
+    }
 
     @Test
     fun `系统提示词为空时用身份说明兜底`() {
@@ -87,6 +130,47 @@ class AnthropicRequestBuilderTest {
             listOf(AnthropicTool.ReadUrl, AnthropicTool.WebSearch),
             build(listOf(user("你好")), search = true).tools,
         )
+    }
+
+    @Test
+    fun `原生 Claude 联网搜索序列化 max_uses 为 3 且 DeepSeek 与自定义工具省略 max_uses`() {
+        val json = ChatApi.defaultJson()
+
+        val nativeReq = buildAnthropicRequest(
+            model = "claude-sonnet-4-6",
+            systemPrompt = "system",
+            path = listOf(user("查一下")),
+            searchEnabled = true,
+            thinkingEnabled = false,
+            requestTitle = false,
+            latestReminder = null,
+            nativeClaude = true,
+        )
+        val nativeWire = json.parseToJsonElement(nativeReq.toWireJson(json)).jsonObject
+        val nativeTool = nativeWire.getValue("tools").jsonArray.single().jsonObject
+        assertEquals("web_search_20250305", nativeTool.getValue("type").jsonPrimitive.content)
+        assertEquals("web_search", nativeTool.getValue("name").jsonPrimitive.content)
+        assertEquals(3, nativeTool.getValue("max_uses").jsonPrimitive.int)
+
+        val deepSeekReq = build(listOf(user("查一下")), search = true).copy(
+            tools = listOf(
+                AnthropicTool.ReadUrl,
+                AnthropicTool.WebSearch,
+                AnthropicTool(name = "notes", inputSchema = json.parseToJsonElement("""{"type":"object"}""")),
+            ),
+        )
+        val deepSeekWire = json.parseToJsonElement(deepSeekReq.toWireJson(json)).jsonObject
+        val deepSeekTools = deepSeekWire.getValue("tools").jsonArray.map { it.jsonObject }
+        assertEquals(3, deepSeekTools.size)
+        deepSeekTools.forEach { tool ->
+            assertFalse("Non-native tools must omit max_uses: $tool", tool.containsKey("max_uses"))
+        }
+
+        val mappedNativeWire = json.parseToJsonElement(deepSeekReq.toWireJson(json, nativeClaude = true)).jsonObject
+        val mappedTools = mappedNativeWire.getValue("tools").jsonArray.map { it.jsonObject }
+        assertEquals(2, mappedTools.size)
+        assertEquals(3, mappedTools[0].getValue("max_uses").jsonPrimitive.int)
+        assertFalse(mappedTools[1].containsKey("max_uses"))
     }
 
     @Test
@@ -407,38 +491,92 @@ class AnthropicRequestBuilderTest {
 
     @Test
     fun `历史消息里的表情统一归一为末尾单张标准标记且不泄露中文方括号标签`() {
-        val path = listOf(
-            user("抱一下\n[[sticker:alie_hug]]"),
-            assistant("[表情：害羞]\n\n呜……被抓包了。\n\n[[sticker:alie_sweat]]"),
-            user("继续"),
+        val previousStickers = AlieStickers.customFlow.value
+        AlieStickers.setCustomStickers(
+            listOf(
+                AlieSticker(id = "custom_hug", label = "抱抱", englishLabel = "hug", customFile = "custom_hug.png"),
+                AlieSticker(id = "custom_shy", label = "害羞", englishLabel = "shy", customFile = "custom_shy.png"),
+                AlieSticker(id = "custom_sweat", label = "流汗", englishLabel = "sweat", customFile = "custom_sweat.png"),
+            ),
         )
-        val enabledReq = buildAnthropicRequest(
-            model = "deepseek-flash",
-            systemPrompt = "",
-            path = path,
-            searchEnabled = false,
-            thinkingEnabled = false,
-            requestTitle = false,
-            latestReminder = null,
-            assistantStickersEnabled = true,
-        )
-        assertEquals("抱一下\n[[sticker:alie_hug]]", enabledReq.messages[0].content.jsonPrimitive.content)
-        val assistantBlocks = enabledReq.messages[1].content.jsonArray
-        assertEquals(1, assistantBlocks.size)
-        assertEquals("呜……被抓包了。\n[[sticker:alie_sweat]]", assistantBlocks[0].asObject()["text"]!!.jsonPrimitive.content)
+        try {
+            val path = listOf(
+                user("抱一下\n[[sticker:custom_hug]]"),
+                assistant("[表情：害羞]\n\n呜……被抓包了。\n\n[[sticker:custom_sweat]]"),
+                user("继续"),
+            )
+            val enabledReq = buildAnthropicRequest(
+                model = "deepseek-flash",
+                systemPrompt = "",
+                path = path,
+                searchEnabled = false,
+                thinkingEnabled = false,
+                requestTitle = false,
+                latestReminder = null,
+                assistantStickersEnabled = true,
+            )
+            assertEquals("抱一下\n[[sticker:custom_hug]]", enabledReq.messages[0].content.jsonPrimitive.content)
+            val assistantBlocks = enabledReq.messages[1].content.jsonArray
+            assertEquals(1, assistantBlocks.size)
+            assertEquals("呜……被抓包了。\n[[sticker:custom_sweat]]", assistantBlocks[0].asObject()["text"]!!.jsonPrimitive.content)
 
-        val disabledReq = buildAnthropicRequest(
-            model = "deepseek-flash",
-            systemPrompt = "",
+            val disabledReq = buildAnthropicRequest(
+                model = "deepseek-flash",
+                systemPrompt = "",
+                path = path,
+                searchEnabled = false,
+                thinkingEnabled = false,
+                requestTitle = false,
+                latestReminder = null,
+                assistantStickersEnabled = false,
+            )
+            assertEquals("抱一下\n（发送了「抱抱」表情）", disabledReq.messages[0].content.jsonPrimitive.content)
+            assertEquals("呜……被抓包了。", disabledReq.messages[1].content.jsonArray[0].asObject()["text"]!!.jsonPrimitive.content)
+        } finally {
+            AlieStickers.setCustomStickers(previousStickers)
+        }
+    }
+
+    @Test
+    fun `原生 Claude 合并时间提醒到本轮用户消息且保留图片块与本轮背景`() {
+        val img = Attachment(Attachment.Kind.IMAGE, "photo.png", "image/png", "QUJD")
+        val lastUser = user("帮我看图", listOf(img))
+        val path = listOf(user("第一问"), assistant("第一答"), lastUser)
+        val request = buildAnthropicRequest(
+            model = "claude-sonnet-4-6",
+            systemPrompt = "system",
             path = path,
             searchEnabled = false,
             thinkingEnabled = false,
             requestTitle = false,
-            latestReminder = null,
-            assistantStickersEnabled = false,
+            latestReminder = "2026-12-04,星期五,杭州",
+            turnContext = TurnContext(lastUser.id, "当前背景"),
+            nativeClaude = true,
         )
-        assertEquals("抱一下\n（发送了「抱抱」表情）", disabledReq.messages[0].content.jsonPrimitive.content)
-        assertEquals("呜……被抓包了。", disabledReq.messages[1].content.jsonArray[0].asObject()["text"]!!.jsonPrimitive.content)
+        assertEquals(listOf("user", "assistant", "user"), request.messages.map { it.role })
+        val blocks = request.messages.last().content.jsonArray
+        assertEquals("text", blocks[0].asObject()["type"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-04,星期五,杭州", blocks[0].asObject()["text"]!!.jsonPrimitive.content)
+        assertEquals("image", blocks[1].asObject()["type"]!!.jsonPrimitive.content)
+        assertEquals("text", blocks[2].asObject()["type"]!!.jsonPrimitive.content)
+        assertEquals("帮我看图", blocks[2].asObject()["text"]!!.jsonPrimitive.content)
+        assertTrue(blocks.last().asObject()["text"]!!.jsonPrimitive.content.contains("当前背景"))
+    }
+
+    @Test
+    fun `原生 Claude 末条为助手消息时仍按原样前置提醒`() {
+        val request = buildAnthropicRequest(
+            model = "claude-sonnet-4-6",
+            systemPrompt = "system",
+            path = listOf(user("问"), assistant("答")),
+            searchEnabled = false,
+            thinkingEnabled = false,
+            requestTitle = false,
+            latestReminder = "2026-12-04",
+            nativeClaude = true,
+        )
+        assertEquals(listOf("user", "user", "assistant"), request.messages.map { it.role })
+        assertEquals("2026-12-04", request.messages[1].content.jsonPrimitive.content)
     }
 
     /** 手上这份 JSON 是对象还是数组，读错了会静默空转，所以显式断言一次类型。 */

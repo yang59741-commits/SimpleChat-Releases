@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v3_med_reward_seal">今日奖励封纸</string>
+    <string name="v3_med_reward_tear_hint">拍照打卡 · 撕开封纸揭晓</string>
+    <string name="v3_med_reward_tearing">正在撕开封纸…</string>
+    <string name="v3_med_photo_view">查看打卡照</string>
+    <string name="v3_med_photo_local">打卡照片只保存在本机。</string>
+    <string name="v3_med_permission_section">提醒权限</string>
+    <string name="v3_med_badge_unlocked">连续 %1$d 天，已解锁</string>
+    <string name="v3_med_badge_locked">连续 %1$d 天，未解锁</string>
+    <string name="v3_med_reference_slot_empty">参考图暂未添加</string>
+    <string name="v3_med_progress_title">连续打卡</string>
+
+    <!-- 每日事宜自定义与快捷建议 -->
+    <string name="checkin_default_title">每日事宜</string>
+    <string name="checkin_project_section">每日事宜</string>
+    <string name="checkin_project_label">打卡事项名称</string>
+    <string name="checkin_project_current">当前事宜：%1$s</string>
+    <string name="checkin_project_empty">未设置事项名称（默认：每日事宜）</string>
+    <string name="checkin_rename_project">修改名称</string>
+    <string name="checkin_project_dialog_title">设置每日事宜名称</string>
+    <string name="checkin_project_dialog_hint">输入你想每天坚持的事宜名称，留空则显示「每日事宜」，也可点下方标签一键填入：</string>
+    <string name="checkin_project_placeholder">例如：喝水、运动、阅读、早睡</string>
+    <string name="checkin_project_clear">恢复默认</string>
+    <string name="checkin_preset_water">喝水</string>
+    <string name="checkin_preset_workout">运动</string>
+    <string name="checkin_preset_read">阅读</string>
+    <string name="checkin_preset_sleep">早睡</string>
+    <string name="checkin_preset_vocab">背单词</string>
+    <string name="checkin_preset_journal">写手账</string>
+
+    <!-- 通用每日事宜打卡文案 -->
+    <string name="v3_med_today_pending">今天还没打卡</string>
+    <string name="v3_med_today_pending_named">今天还没完成「%1$s」</string>
+    <string name="v3_med_today_done">今天已打卡</string>
+    <string name="v3_med_today_done_named">今天已完成「%1$s」</string>
+    <string name="v3_med_today_waiting">还没到打卡时间</string>
+    <string name="v3_med_today_waiting_named">还没到「%1$s」的打卡时间</string>
+    <string name="v3_med_tap_to_check_in">完成今日事宜后，点圆圈拍一张照片打卡</string>
+    <string name="v3_med_tap_to_check_in_named">完成「%1$s」后，点圆圈拍一张照片打卡</string>
+    <string name="v3_med_check_in_hint">完成今日事宜后拍一张照片即可打卡</string>
+    <string name="v3_med_check_in_hint_named">完成「%1$s」后拍一张照片即可打卡</string>
+    <string name="v3_med_photo_cd">今天的打卡照片</string>
+    <string name="v3_med_window_note">到了设定的打卡时间才开放打卡；超过「最晚补打卡」时限后本次无法再补，算作漏打卡。打卡照片只保存在本机。</string>
+    <string name="v3_med_reminder_time">打卡时间</string>
+    <string name="v3_med_not_yet">还没到打卡时间，%1$s 起才能打卡</string>
+    <string name="v3_med_too_late">已超过 %1$d 小时的补打卡时限，这次不算打卡</string>
+    <string name="v3_med_gate_hint_off">聊天不受每日事宜打卡影响。</string>
+
+    <!-- 通知与聊天联动文案 -->
+    <string name="v3_med_channel_name">每日事宜提醒</string>
+    <string name="v3_med_notify_title">该完成今日打卡了</string>
+    <string name="v3_med_notify_title_named">该打卡了：%1$s</string>
+    <string name="v3_med_notify_title_again">今天还没打卡</string>
+    <string name="v3_med_notify_title_again_named">还没打卡：%1$s</string>
+    <string name="v3_med_notify_body">完成今天的每日事宜后，拍张照片即可打卡</string>
+    <string name="v3_med_notify_body_named">完成「%1$s」后，拍张照片完成今日打卡</string>
+    <string name="v3_med_notify_body_streak_named">「%1$s」已连续打卡 %2$d 天了，拍张照打卡，别让记录断掉</string>
+    <string name="v3_med_chat_banner">已过 %1$s，今日事宜还没打卡</string>
+    <string name="v3_med_chat_banner_named">已过 %1$s，「%2$s」还没打卡</string>
+    <string name="v3_med_chat_banner_streak_named">已过 %1$s，「%2$s」还没打卡 · 连续 %3$d 天别断了</string>
+    <string name="v3_med_gate_title">先打卡，再聊天</string>
+    <string name="v3_med_gate_title_named">先完成「%1$s」，再聊天</string>
+    <string name="v3_med_gate_message">已经过了 %1$s 的打卡时间，还没有完成今日打卡。拍张照打完卡，这条消息会自动发出。</string>
+    <string name="v3_med_gate_message_named">已经过了 %1$s 的提醒时间，「%2$s」还没有打卡。拍张照打完卡，这条消息会自动发出。</string>
+    <string name="v3_med_gate_message_streak">已经过了 %1$s 的打卡时间。你已经连续打卡 %2$d 天了，拍张照打完卡，这条消息会自动发出。</string>
+    <string name="v3_med_gate_message_streak_named">已经过了 %1$s 的提醒时间。「%2$s」已连续打卡 %3$d 天，拍张照打完卡，这条消息会自动发出。</string>
+    <string name="v3_med_gate_message_milestone">已经过了 %1$s 的打卡时间。已连续 %2$d 天，今天打卡就能解锁「连续 %3$d 天」！拍完照这条消息会自动发出。</string>
+    <string name="v3_med_gate_message_milestone_named">已经过了 %1$s 的提醒时间。「%2$s」已连续 %3$d 天，今天打卡就能解锁「连续 %4$d 天」！拍完照这条消息会自动发出。</string>
+
+    <!-- 奖励图与归档文案 -->
+    <string name="v3_med_reward_ready">今天的奖励已经准备好</string>
+    <string name="v3_med_reward_idle">今天的奖励还没准备</string>
+    <string name="v3_med_reward_cd">今天的奖励图</string>
+    <string name="v3_med_notify_reward">今天的奖励图已经画好了，打卡就能看清</string>
+    <string name="v3_med_photo_archived_title">已归档为默认打卡徽章</string>
+    <string name="v3_med_photo_archived_hint">超过 30 天的实拍证明图已自动释放空间，你的打卡记录与连续天数永久保留。</string>
+    <string name="v3_med_reward_storage_hint">打卡证明图超过 30 天会自动替换为默认打卡徽章释放空间；每年 1 月起清理往年 1–9 月普通奖励图（未全部保存前会先弹窗提醒）；里程碑纪念图与周刊引用图永久保留。</string>
+    <string name="v3_med_reward_character_note_placeholder">例如：戴着浅色围巾、温暖手账风格的角色</string>
+    <string name="v3_med_reward_weather_city_placeholder">输入城市名称（例如：上海 / 北京 / 东京）</string>
+</resources>

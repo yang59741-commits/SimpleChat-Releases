@@ -1,17 +1,20 @@
 package com.simplechat.app.ui.chat
 
-import org.intellij.markdown.MarkdownElementTypes
-import org.intellij.markdown.ast.ASTNode
-import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
-import org.intellij.markdown.parser.MarkdownParser
+import com.simplechat.app.ui.markdown.MarkdownScanCache
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 data class AlieSticker(
     val id: String,
     val label: String,
     val englishLabel: String,
-    val checkIn: Boolean = false,
-    val artId: String = id,
+    val medication: Boolean = false,
+    /** 非空表示用户自制的贴纸（位于 `filesDir/custom-stickers/$customFile`）。 */
+    val customFile: String? = null,
+    val sceneHint: String = "",
 ) {
+    val isCustom: Boolean get() = !customFile.isNullOrBlank()
     val token: String get() = "[[sticker:${id}]]"
 }
 
@@ -23,117 +26,124 @@ sealed interface StickerPart {
 data class StickerMessage(val parts: List<StickerPart>, val trailing: List<AlieSticker>, val pure: Boolean)
 
 object AlieStickers {
-    val all = listOf(
-        AlieSticker("alie_hug", "抱抱", "Hug"),
-        AlieSticker("alie_happy", "开心", "Happy"),
-        AlieSticker("alie_pat", "摸摸头", "Head pat"),
-        AlieSticker("alie_cheer", "加油", "Cheering"),
-        AlieSticker("alie_confused", "疑惑", "Puzzled"),
-        AlieSticker("alie_smug", "得意", "Smug"),
-        AlieSticker("alie_shy", "害羞", "Shy"),
-        AlieSticker("alie_sweat", "流汗", "Awkward"),
-        AlieSticker("alie_sad", "委屈", "Hurt"),
-        AlieSticker("alie_shock", "震惊", "Shocked"),
-        AlieSticker("alie_angry", "超凶", "Fierce"),
-        AlieSticker("alie_love", "喜欢", "Love"),
-        AlieSticker("alie_sleepy", "晚安", "Good night"),
-        AlieSticker("alie_thinking", "思考", "Thinking"),
-        AlieSticker("alie_ok", "收到", "Got it"),
-        AlieSticker("alie_eat", "干饭", "Mealtime"),
-        AlieSticker("alie_checkin_remind", "记得打卡", "Check-in reminder", checkIn = true, artId = "alie_thinking"),
-        AlieSticker("alie_checkin_watch", "盯——", "Watching", checkIn = true),
-        AlieSticker("alie_checkin_praise", "做得好", "Well done", checkIn = true),
-    )
-    // Existing conversations and recent stickers may still contain the original IDs.
-    val byId = buildMap {
-        for (sticker in all) {
-            put(sticker.id, sticker)
-            if (sticker.checkIn) put(sticker.id.replace("alie_checkin_", "alie_med_"), sticker)
-        }
-    }
-    private val byAlias: Map<String, AlieSticker> = buildMap {
-        for (sticker in all) {
-            put(sticker.id, sticker)
-            put(sticker.label, sticker)
-            put(sticker.englishLabel.lowercase(), sticker)
-        }
-        byId["alie_checkin_watch"]?.let {
-            put("盯", it)
-            put("盯—", it)
-        }
-    }
-    private const val doublePrefix = "[[sticker:"
-    private val singlePrefixes = listOf(
-        "[表情：", "[表情:", "[贴纸：", "[贴纸:", "[sticker:",
-        "【表情：", "【表情:", "【贴纸：", "【贴纸:", "【sticker:",
-    )
-    private val complete = Regex(
-        """\[\[\s*(?i:sticker)\s*[：:]\s*([^\[\]\n]{1,32}?)\s*]]|""" +
-            """(?<!\[)\[\s*(?:表情|贴纸|(?i:sticker))\s*[：:]\s*([^\[\]\n]{1,24}?)\s*](?![\[(])|""" +
-            """【\s*(?:表情|贴纸|(?i:sticker))\s*[：:]\s*([^【】\n]{1,24}?)\s*】""",
-    )
-    private val partialDouble = Regex("""\[\[\s*(?i:sticker)(?:\s*[：:][^\[\]\n]{0,32}]?)?""")
-    private val partialSingleBody = Regex("""(?:表情|贴纸|(?i:sticker))\s*[：:][^\[\]【】\n]{0,24}""")
-    private val leadingBlankLines = Regex("""^[ \t]*(?:\r?\n)+""")
+    val builtIn: List<AlieSticker> = emptyList()
+    val BUILTIN: List<AlieSticker> get() = builtIn
 
-    private fun resolve(rawKey: String): AlieSticker? {
-        val trimmed = rawKey.trim()
-        return byId[trimmed] ?: byAlias[trimmed] ?: byAlias[trimmed.lowercase()]
+    private val _customFlow = MutableStateFlow<List<AlieSticker>>(emptyList())
+    val customFlow: StateFlow<List<AlieSticker>> = _customFlow.asStateFlow()
+
+    @Volatile
+    private var snapshotAll: List<AlieSticker> = builtIn
+    @Volatile
+    private var snapshotById: Map<String, AlieSticker> = emptyMap()
+    @Volatile
+    private var snapshotByAlias: Map<String, AlieSticker> = emptyMap()
+
+    val all: List<AlieSticker> get() = snapshotAll
+    val byId: Map<String, AlieSticker> get() = snapshotById
+    val hasCatalog: Boolean get() = snapshotAll.isNotEmpty()
+    private val byAlias: Map<String, AlieSticker> get() = snapshotByAlias
+
+    fun setCustomStickers(custom: List<AlieSticker>) {
+        val valid = custom.filter { it.isCustom }
+        val merged = builtIn + valid
+        snapshotAll = merged
+        snapshotById = merged.associateBy { it.id }
+        snapshotByAlias = buildAliasMap(merged)
+        _customFlow.value = valid
+    }
+
+    private fun buildAliasMap(stickers: List<AlieSticker>): Map<String, AlieSticker> = buildMap {
+        for (sticker in stickers) {
+            val normalizedId = sticker.id.lowercase()
+            put(normalizedId, sticker)
+            put(normalizedId.replace('_', '-'), sticker)
+            putIfAbsent(sticker.label.lowercase(), sticker)
+            putIfAbsent(sticker.englishLabel.lowercase(), sticker)
+        }
+    }
+    private const val keyword = """(?:(?i:sticker)|表情|贴纸)"""
+    private const val keyChars = """[^\[\]【】\n]"""
+    private const val doubleHeader = """$keyword[ \t]*[：:=\- \t]+[ \t]*"""
+    private const val singleHeader = """(?:$keyword[ \t]*[：:=][ \t]*|(?i:sticker)[ \t]+)"""
+    private val complete = Regex(
+        """(?:\\?\[\\?\[|【【)[ \t]*($doubleHeader)?($keyChars{1,48}?)[ \t]*(?:\\?]\\?]|】】)|""" +
+            """(?<!\[)(?<!\[\\)\\?\[[ \t]*($singleHeader)($keyChars{1,48}?)[ \t]*(?:\\?]){1,2}(?![\[(:])|""" +
+            """(?<!【)【[ \t]*($singleHeader)($keyChars{1,48}?)[ \t]*】】?""",
+    )
+    private val keywords = listOf("sticker", "表情", "贴纸")
+    private val doublePunctuated = Regex("""$keyword[ \t]*[：:=\-]$keyChars{0,48}""")
+    private val singlePunctuated = Regex("""$keyword[ \t]*[：:=]$keyChars{0,48}""")
+    private val spacedBody = Regex("""($keyword)[ \t]+($keyChars{0,48})""")
+    private val bareId = Regex("""(?i)custom[_-][a-z0-9_-]+""")
+    private val leadingBlankLines = Regex("""^[ \t]*(?:\r?\n)+""")
+    private val unescapeKey = Regex("""\\([_\-\s])""")
+    private val keyWrapperTrim = charArrayOf(' ', '\t', '\u3000', '\u200B', '\uFEFF', '"', '\'', '「', '」', '`')
+
+    private fun normalizedKey(key: String): String =
+        unescapeKey.replace(key, "$1").trim { it in keyWrapperTrim }.lowercase()
+
+    private fun lookupExact(key: String): AlieSticker? =
+        byAlias[key] ?: byAlias[key.replace('-', '_').replace(' ', '_')]
+
+    private fun resolveAnnotated(key: String): AlieSticker? {
+        lookupExact(key)?.let { return it }
+        // Models sometimes copy an ID together with its display label from the catalog.
+        val sep = key.indexOfAny(charArrayOf('=', '（', '(', ' ', '\t', '/', '｜', '|'))
+        if (sep <= 0) return null
+        return lookupExact(key.substring(0, sep).trimEnd())
+            ?: lookupExact(key.substring(sep + 1).trim().trimEnd(')', '）'))
+    }
+
+    private fun knownKeyPrefix(key: String): Boolean {
+        val normalized = normalizedKey(key)
+        return byAlias.keys.any { it.startsWith(normalized) }
     }
 
     fun mayContainSticker(raw: String, streaming: Boolean = false): Boolean {
         if ('[' !in raw && '【' !in raw) return false
-        if ("[[" in raw || "表情" in raw || "贴纸" in raw || raw.contains("sticker", ignoreCase = true)) return true
+        if ("[[" in raw || "\\[" in raw || "【【" in raw || "表情" in raw || "贴纸" in raw ||
+            raw.contains("sticker", ignoreCase = true) ||
+            raw.contains("custom_", ignoreCase = true)
+        ) return true
         return streaming && partialStart(raw) < raw.length
     }
 
     private fun partialStart(raw: String): Int = unfinishedStart(raw, streaming = true)
 
     private fun unfinishedStart(raw: String, streaming: Boolean): Int {
-        val lineStart = raw.lastIndexOf('\n') + 1
-        val doubleAt = raw.lastIndexOf("[[")
-        if (doubleAt >= lineStart) {
-            val suffix = raw.substring(doubleAt)
-            if ("]]" !in suffix) {
-                val matchesDouble = doublePrefix.startsWith(suffix, ignoreCase = true) || partialDouble.matches(suffix)
-                if (matchesDouble && (streaming || suffix.length >= 3)) return doubleAt
-            }
+        val open = maxOf(raw.lastIndexOf('['), raw.lastIndexOf('【'))
+        if (open < 0 || open < raw.lastIndexOf('\n')) return raw.length
+        val bracket = raw[open]
+        fun openingStart(at: Int) =
+            if (bracket == '[' && raw.getOrNull(at - 1) == '\\') at - 1 else at
+        val lastStart = openingStart(open)
+        val double = raw.getOrNull(lastStart - 1) == bracket
+        val start = if (double) openingStart(lastStart - 1) else lastStart
+        var body = raw.substring(open + 1).trimStart(' ', '\t')
+        if (double) {
+            // One closing bracket (possibly escaped) still leaves a double tag unfinished.
+            body = body.replace("\\]", "]").removeSuffix("\\")
+            if (body.endsWith(']') || body.endsWith('】')) body = body.dropLast(1)
         }
-        var singleAt = -1
-        for (i in raw.lastIndex downTo lineStart) {
-            val ch = raw[i]
-            val singleAscii = ch == '[' && raw.getOrNull(i - 1) != '[' && raw.getOrNull(i + 1) != '['
-            if (singleAscii || ch == '【') {
-                singleAt = i
-                break
-            }
+        if (body.any { it in "[]【】" }) return raw.length
+        if (body.isEmpty()) return if (streaming) start else raw.length
+        if (keywords.any { it.startsWith(body, ignoreCase = true) }) {
+            val recognisable = double || body.startsWith("stick", ignoreCase = true) || body in keywords
+            return if (streaming || recognisable) start else raw.length
         }
-        if (singleAt < lineStart) return raw.length
-        val suffix = raw.substring(singleAt)
-        if (']' in suffix || '】' in suffix) return raw.length
-        if (suffix.length == 1) return if (streaming) singleAt else raw.length
-        val compact = suffix[0] + suffix.substring(1).trimStart(' ', '\t')
-        if (streaming && compact.length == 1 && suffix.length <= 3) return singleAt
-        if (singlePrefixes.any { it.startsWith(compact, ignoreCase = true) }) {
-            val body = compact.substring(1)
-            val recognisable = body.startsWith("表情") || body.startsWith("贴纸") || body.startsWith("stick", ignoreCase = true)
-            if (streaming || recognisable) return singleAt
+        if ((if (double) doublePunctuated else singlePunctuated).matches(body)) return start
+        val spaced = spacedBody.matchEntire(body)
+        if (spaced != null && (double || spaced.groupValues[1].equals("sticker", ignoreCase = true))) {
+            return if (knownKeyPrefix(spaced.groupValues[2])) start else raw.length
         }
-        return if (partialSingleBody.matches(compact.substring(1))) singleAt else raw.length
+        if (double && (bareId.matches(normalizedKey(body)) || knownKeyPrefix(body))) return start
+        return raw.length
     }
 
     internal fun codeRanges(raw: String): List<IntRange> {
         if ('`' !in raw && "~~~" !in raw && "    " !in raw && '\t' !in raw) return emptyList()
-        val ranges = mutableListOf<IntRange>()
-        fun visit(node: ASTNode) {
-            when (node.type) {
-                MarkdownElementTypes.CODE_SPAN, MarkdownElementTypes.CODE_BLOCK, MarkdownElementTypes.CODE_FENCE ->
-                    ranges.add(node.startOffset until node.endOffset)
-                else -> node.children.forEach(::visit)
-            }
-        }
-        visit(MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(raw))
-        return ranges
+        return MarkdownScanCache.get(raw).codeRanges()
     }
 
     private data class Mark(val from: Int, val until: Int, val sticker: AlieSticker?)
@@ -143,17 +153,27 @@ object AlieStickers {
         val partial = if (streaming) partialStart(raw) else raw.length
         val matches = complete.findAll(raw).iterator()
         if (!matches.hasNext() && partial == raw.length) return emptyList()
-        val protected = codeRanges(raw)
+        var protected: List<IntRange>? = null
+        fun isProtected(offset: Int): Boolean {
+            val ranges = protected ?: codeRanges(raw).also { protected = it }
+            return ranges.any { offset in it }
+        }
         return buildList {
             for (match in matches) {
                 val from = match.range.first
                 if (from >= partial) break
-                if (from >= preservePrefixLength && protected.none { from in it }) {
-                    val key = match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty()
-                    add(Mark(from, match.range.last + 1, resolve(key)))
+                if (from < preservePrefixLength) continue
+                val header = match.groups[1]?.value ?: match.groups[3]?.value ?: match.groups[5]?.value
+                val rawKey = match.groups[2]?.value ?: match.groups[4]?.value ?: match.groupValues[6]
+                val key = normalizedKey(rawKey)
+                // Unmarked links and space-delimited labels can also be ordinary prose.
+                val explicit = header != null && keywords.none { it.equals(header.trim(), ignoreCase = true) }
+                val sticker = if (explicit) resolveAnnotated(key) else lookupExact(key)
+                if ((sticker != null || explicit || (header == null && bareId.matches(key))) && !isProtected(from)) {
+                    add(Mark(from, match.range.last + 1, sticker))
                 }
             }
-            if (partial in preservePrefixLength until raw.length && protected.none { partial in it }) {
+            if (partial in preservePrefixLength until raw.length && !isProtected(partial)) {
                 add(Mark(partial, raw.length, null))
             }
         }
@@ -335,6 +355,11 @@ object AlieStickers {
         return marks.lastOrNull { it.sticker != null }?.sticker?.let { "（发送了「${it.label}」表情）" }.orEmpty()
     }
 
+    fun preambleText(raw: String, streaming: Boolean): String {
+        val marks = marks(raw, streaming)
+        return if (marks.isEmpty()) raw else cleanCollapsedBody(raw, marks)
+    }
+
     fun withoutStickers(raw: String, streaming: Boolean = false, preservePrefixLength: Int = 0): String =
         tokens(raw, streaming, preservePrefixLength)?.let { plain(it, false) } ?: raw
 
@@ -391,16 +416,28 @@ object AlieStickers {
         return plain(parts, true).trim()
     }
 
-    private val catalog = all.joinToString("、") { "${it.id}=${it.label}" }
-    fun systemInstruction(enabled: Boolean): String {
+    fun visibleText(raw: String, streaming: Boolean = false): String =
+        withoutStickers(raw, streaming)
+
+    private fun catalogText(): String = all.joinToString("、") { sticker ->
+        val hint = sticker.sceneHint.trim()
+        if (hint.isNotEmpty()) "${sticker.id}=${sticker.label}（$hint）" else "${sticker.id}=${sticker.label}"
+    }
+
+    fun promptBlock(enabled: Boolean = true): String? {
+        if (all.isEmpty()) return null
         return if (enabled) {
-            "消息中的 [[sticker:id]] 代表对应表情贴纸；打卡贴纸用来提醒或鼓励，不能据此推断用户已经打卡。" +
-                "只在轻松聊天且情绪合适时，可在回复末尾另起一行最多附一张表情，严格使用 [[sticker:id]] 格式；" +
+            val exampleId = all.first().id
+            "Assistant character stickers: 消息中的 [[sticker:id]] 代表对应角色表情贴纸。" +
+                "只在轻松聊天且情绪合适时，可在回复末尾另起一行最多附一张表情，严格使用 [[sticker:id]] 格式" +
+                "（如 [[sticker:$exampleId]]，只填 id，不要带=中文、反引号、星号或反斜杠转义）；" +
                 "禁止在回复开头或正文中间插入表情，严禁输出 [表情：名称] 之类的文字标记。" +
-                "严肃技术问答、健康建议和紧急话题只用文字。可用 id：$catalog。"
+                "严肃技术问答、健康建议和紧急话题只用文字。可用 id：${catalogText()}。"
         } else {
-            "用户消息中的（发送了「名称」表情）代表用户发来对应表情；打卡表情用来提醒或鼓励，不能据此推断用户已经打卡。" +
+            "Assistant character stickers: 用户消息中的（发送了「名称」表情）代表用户发来对应角色贴纸。" +
                 "请只用纯文字回复，不要发送任何表情，严禁输出 [[sticker:id]] 或 [表情：名称] 等标记。"
         }
     }
+
+    fun systemInstruction(enabled: Boolean): String = promptBlock(enabled).orEmpty()
 }

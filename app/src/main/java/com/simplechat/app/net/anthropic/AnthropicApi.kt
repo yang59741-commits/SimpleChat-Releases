@@ -8,6 +8,8 @@ import com.simplechat.app.net.MemoryTools
 import com.simplechat.app.net.httpErrorText
 import com.simplechat.app.net.networkText
 import java.io.IOException
+import com.simplechat.app.net.CrossOriginRedirect
+import com.simplechat.app.net.withChatRedirectPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -39,10 +41,25 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * 相同的是**取消语义**：独立挂起的观察协程在取消时调用 `call.cancel()`，
  * 点「停止」瞬间断开 socket，阻塞中的 `readUtf8Line()` 抛 IOException 退出（§5.5）。
  */
-class AnthropicApi(
+class AnthropicApi internal constructor(
     private val client: OkHttpClient,
     private val json: Json,
+    private val networkErrorText: (IOException) -> String = { error ->
+        runCatching { error.networkText() }.getOrElse { error.message ?: "network error" }
+    },
+    private val logWarn: (String, Throwable?) -> Unit = { msg, err ->
+        runCatching {
+            if (err != null) android.util.Log.w(ChatStreamLogTag, msg, err)
+            else android.util.Log.w(ChatStreamLogTag, msg)
+        }
+    },
+    private val retryDelayMs: Long = StreamRetryDelayMs,
 ) {
+    constructor(client: OkHttpClient, json: Json) : this(
+        client = client,
+        json = json,
+        retryDelayMs = StreamRetryDelayMs,
+    )
 
     fun streamMessage(
         url: String,
@@ -50,28 +67,47 @@ class AnthropicApi(
         request: AnthropicRequest,
         extraHeaders: Map<String, String> = emptyMap(),
         memoryTools: MemoryTools? = null,
-    ): Flow<StreamEvent> = if (memoryTools == null) streamOnce(url, apiKey, request, extraHeaders)
-        else AnthropicMemoryStream(memoryTools) { next, receive ->
+    ): Flow<StreamEvent> {
+        val resumeServerSearch = isNativeClaudeEndpoint(url) && request.tools.any {
+            it == AnthropicTool.NativeWebSearch || it == AnthropicTool.WebSearch
+        }
+        if (memoryTools == null && !resumeServerSearch) return streamOnce(url, apiKey, request, extraHeaders)
+        return AnthropicMemoryStream(memoryTools, resumeServerSearch) { next, receive ->
             streamOnce(url, apiKey, next, extraHeaders, receive)
         }.stream(request)
+    }
 
     private fun streamOnce(
         url: String,
         apiKey: String,
         request: AnthropicRequest,
         extraHeaders: Map<String, String>,
-        receive: ((String) -> Unit)? = null,
+        receive: ((String) -> Boolean)? = null,
     ): Flow<StreamEvent> = flow {
-        val payload = json.encodeToString(AnthropicRequest.serializer(), request)
+        val native = isNativeClaudeEndpoint(url)
+        val deepSeek = isDeepSeekAnthropicEndpoint(url)
+        val payload = request.toWireJson(json, nativeClaude = native)
         val body = payload.toRequestBody(JSON_MEDIA_TYPE)
 
+        val extraHeaderNames = extraHeaders.keys.map { it.lowercase() }.toSet()
         val builder = Request.Builder()
             .url(url)
             .post(body)
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
-        if (apiKey.isNotBlank()) {
-            builder.header("Authorization", "Bearer $apiKey")
+        if ((native || !deepSeek || request.promptCaching) && "anthropic-version" !in extraHeaderNames) {
+            builder.header("anthropic-version", "2023-06-01")
+        }
+        if (apiKey.isNotBlank() && "authorization" !in extraHeaderNames && "x-api-key" !in extraHeaderNames) {
+            when {
+                native -> builder.header("x-api-key", apiKey)
+                deepSeek || "x-opencode-session" in extraHeaderNames -> builder.header("Authorization", "Bearer $apiKey")
+                else -> {
+                    // 第三方 Anthropic 兼容网关/中转：同时兼容 Bearer 与 x-api-key 两种鉴权头
+                    builder.header("Authorization", "Bearer $apiKey")
+                    builder.header("x-api-key", apiKey)
+                }
+            }
         }
         extraHeaders.forEach { (name, value) -> builder.header(name, value) }
 
@@ -82,7 +118,12 @@ class AnthropicApi(
         while (true) {
             attempt++
             val parser = AnthropicStreamParser(json)
-            val call = com.simplechat.app.net.NetworkRouting.client(client, "chat").newCall(httpRequest)
+            val routed = com.simplechat.app.net.NetworkRouting.client(client, "chat")
+            val transport = when {
+                native -> routed.newBuilder().followRedirects(false).build()
+                else -> routed.withChatRedirectPolicy(httpRequest, protectAll = true)
+            }
+            val call = transport.newCall(httpRequest)
             val cancellationWatcher = CoroutineScope(currentCoroutineContext()).launch(
                 Dispatchers.IO, start = CoroutineStart.UNDISPATCHED,
             ) {
@@ -94,7 +135,7 @@ class AnthropicApi(
                     if (!response.isSuccessful || source == null) {
                         val raw = runCatching { response.body?.string() }.getOrNull()
                         val serverMessage = parser.parseErrorMessage(raw)
-                        android.util.Log.w(ChatStreamLogTag, "HTTP ${response.code}: $raw")
+                        logWarn("HTTP ${response.code}: $raw", null)
                         emit(parser.requestCacheUsage)
                         emit(
                             StreamEvent.Error(
@@ -106,30 +147,21 @@ class AnthropicApi(
                         return@use
                     }
 
-                    var finished = false
-                    while (!finished) {
+                    while (true) {
                         currentCoroutineContext().ensureActive()
-
-                        val line = source.readUtf8Line()
-                        if (line == null) {
-                            finished = true
-                        } else {
-                            if (receive != null) {
-                                receive(line)
-                                // Client tool frames are deliberately absent from UI events,
-                                // but replaying them after a retry would corrupt the turn receipt.
-                                if (line.startsWith("data:")) emittedAny = true
+                        val line = source.readUtf8Line() ?: throw IOException("Anthropic SSE ended before message_stop")
+                        // Local tool arguments may have been received before anything was displayed.
+                        if (receive?.invoke(line) == true) emittedAny = true
+                        when (val result = parser.parse(line)) {
+                            is AnthropicStreamParser.Result.Events -> {
+                                result.events.forEach {
+                                    emit(it)
+                                    emittedAny = true
+                                }
+                                if (result.events.any { it is StreamEvent.Error }) break
                             }
-                            when (val result = parser.parse(line)) {
-                                is AnthropicStreamParser.Result.Events ->
-                                    result.events.forEach {
-                                        emit(it)
-                                        emittedAny = true
-                                    }
-
-                                AnthropicStreamParser.Result.Done -> finished = true
-                                AnthropicStreamParser.Result.Ignore -> Unit
-                            }
+                            AnthropicStreamParser.Result.Done -> break
+                            AnthropicStreamParser.Result.Ignore -> Unit
                         }
                     }
 
@@ -143,13 +175,13 @@ class AnthropicApi(
                 if (!currentCoroutineContext().isActive) return@flow
                 emit(parser.requestCacheUsage)
                 // 一个字都还没发出去 → 重发是安全的（与 SseClient 同一条规则，见那里的说明）
-                if (!emittedAny && attempt < StreamMaxAttempts) {
-                    android.util.Log.w(ChatStreamLogTag, "stream reset before any event; retrying", e)
-                    delay(StreamRetryDelayMs)
+                if (!emittedAny && e !is CrossOriginRedirect && attempt < StreamMaxAttempts) {
+                    logWarn("stream reset before any event; retrying", e)
+                    delay(retryDelayMs)
                     continue
                 }
-                android.util.Log.w(ChatStreamLogTag, "stream interrupted", e)
-                emit(StreamEvent.Error(e.networkText(), retryable = true))
+                logWarn("stream interrupted", e)
+                emit(StreamEvent.Error(networkErrorText(e), retryable = e !is CrossOriginRedirect))
                 return@flow
             } finally {
                 cancellationWatcher.cancel()
@@ -180,6 +212,8 @@ fun anthropicMessagesUrl(baseUrl: String): String {
     val base = baseUrl.trim().trimEnd('/')
     val url = base.toHttpUrlOrNull()
     return when {
+        url != null && isNativeClaudeEndpoint(base) ->
+            url.newBuilder().encodedPath("/v1/messages").build().toString()
         url?.host == "api.deepseek.com" && url.encodedPath.trimEnd('/') == "/v1" ->
             url.newBuilder().encodedPath("/anthropic/v1/messages").build().toString()
         base.endsWith("/messages") -> base
@@ -187,4 +221,16 @@ fun anthropicMessagesUrl(baseUrl: String): String {
         base.endsWith("/anthropic") -> "$base/v1/messages"
         else -> "$base/anthropic/v1/messages"
     }
+}
+
+/** Official Claude Messages endpoints, including the two supported base URL forms. */
+fun isNativeClaudeEndpoint(url: String): Boolean {
+    val parsed = url.trim().toHttpUrlOrNull() ?: return false
+    return parsed.isHttps && parsed.host == "api.anthropic.com" && parsed.port == 443 &&
+        parsed.encodedPath.trimEnd('/') in setOf("", "/v1", "/v1/messages")
+}
+
+internal fun isDeepSeekAnthropicEndpoint(url: String): Boolean {
+    val host = url.trim().toHttpUrlOrNull()?.host?.lowercase().orEmpty()
+    return host == "api.deepseek.com" || host.endsWith(".deepseek.com")
 }

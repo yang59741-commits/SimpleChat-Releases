@@ -20,6 +20,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,19 +33,26 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppSwitch
+import com.simplechat.app.ui.common.HelpInfoButton
 import com.simplechat.app.ui.common.JournalDialogAction
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.Space
@@ -120,9 +132,13 @@ fun SettingsTopBar(title: String, onBack: (() -> Unit)? = null, action: (@Compos
 }
 
 @Composable
-fun SettingsSectionLabel(text: String) {
+fun SettingsSectionLabel(text: String, help: String? = null) {
     Row(
-        modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 10.dp),
+        modifier = Modifier.padding(
+            start = 4.dp,
+            top = 24.dp,
+            bottom = if (help.isNullOrBlank()) 10.dp else 6.dp,
+        ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -133,6 +149,9 @@ fun SettingsSectionLabel(text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics { heading() },
         )
+        if (!help.isNullOrBlank()) {
+            HelpInfoButton(title = text, message = help)
+        }
     }
 }
 
@@ -245,6 +264,94 @@ fun SettingsNavRow(
     }
 }
 
+/**
+ * 标题 + 说明：说明超过两行时自动收拢到标题旁的圆圈「?」按钮中，减少卡片内视觉密度。
+ */
+@Composable
+internal fun SettingsRowTitleAndHint(
+    label: String,
+    labelColor: Color,
+    hint: String?,
+    help: String? = null,
+    collapseLongHint: Boolean = true,
+    modifier: Modifier = Modifier,
+    estimatedReservedWidth: Dp = 64.dp,
+) {
+    val hintStyle = MaterialTheme.typography.labelSmall
+    val nonBlankHint = hint?.takeIf { it.isNotBlank() }
+    val needsFoldCheck = collapseLongHint && nonBlankHint != null
+    var measuredWidthPx by remember { mutableIntStateOf(0) }
+    val foldHintToHelp = if (collapseLongHint && nonBlankHint != null) {
+        val textMeasurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
+        val estimatedWidthPx = with(density) {
+            (screenWidthDp.coerceAtMost(Space.ContentMaxWidth) - estimatedReservedWidth)
+                .coerceAtLeast(1.dp)
+                .roundToPx()
+        }
+        val shouldFold by remember(nonBlankHint, hintStyle, textMeasurer, estimatedWidthPx) {
+            derivedStateOf {
+                val maxWidth = if (measuredWidthPx > 0) measuredWidthPx else estimatedWidthPx
+                maxWidth > 0 && textMeasurer.measure(
+                    text = nonBlankHint,
+                    style = hintStyle,
+                    maxLines = 3,
+                    constraints = Constraints(maxWidth = maxWidth),
+                ).lineCount > 2
+            }
+        }
+        shouldFold
+    } else {
+        false
+    }
+    val effectiveHelp = when {
+        !help.isNullOrBlank() && foldHintToHelp && nonBlankHint != null -> "$nonBlankHint\n\n$help"
+        !help.isNullOrBlank() -> help
+        foldHintToHelp -> nonBlankHint
+        else -> null
+    }
+    val inlineHint = if (foldHintToHelp) null else hint
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (needsFoldCheck) {
+                    Modifier.onSizeChanged { size ->
+                        if (size.width > 0 && size.width != measuredWidthPx) {
+                            measuredWidthPx = size.width
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = labelColor,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (!effectiveHelp.isNullOrBlank()) {
+                HelpInfoButton(title = label, message = effectiveHelp)
+            }
+        }
+        if (!inlineHint.isNullOrBlank()) {
+            Text(
+                text = inlineHint,
+                style = hintStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 /** 二级页面的动作行：标题 +（可选）说明，无图标。 */
 @Composable
 internal fun SettingsActionRow(
@@ -255,6 +362,8 @@ internal fun SettingsActionRow(
     /** 导入进行中之类的"暂时不能点"。 */
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    help: String? = null,
+    collapseLongHint: Boolean = true,
 ) {
     val colors = LocalChatColors.current
     Row(
@@ -278,35 +387,27 @@ internal fun SettingsActionRow(
                 modifier = Modifier.size(20.dp),
             )
         }
-        Column(
+        SettingsRowTitleAndHint(
+            label = label,
+            // 不能点时标题一起变灰 —— 只靠"点了没反应"来表达禁用，用户会以为是卡住了
+            labelColor = when {
+                !enabled -> colors.placeholder
+                destructive -> colors.danger
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+            hint = hint,
+            help = help,
+            collapseLongHint = collapseLongHint,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                // 不能点时标题一起变灰 —— 只靠"点了没反应"来表达禁用，用户会以为是卡住了
-                color = when {
-                    !enabled -> colors.placeholder
-                    destructive -> colors.danger
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-            )
-            if (hint != null) {
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+            estimatedReservedWidth = if (icon != null) 96.dp else 64.dp,
+        )
     }
 }
 
 /**
  * 开关行。整行都是点击区（不只是右边那颗开关），无障碍上整行读作一个开关。
  *
- * [hint] 用来写「打开之后会怎样」—— 只有标题的开关，用户往往不敢动。
+ * [hint] 超过两行时会自动收拢到标题旁的「?」说明按钮，避免开关卡片变成大段说明墙。
  */
 @Composable
 internal fun SettingsSwitchRow(
@@ -316,6 +417,8 @@ internal fun SettingsSwitchRow(
     icon: ImageVector? = null,
     hint: String? = null,
     enabled: Boolean = true,
+    help: String? = null,
+    collapseLongHint: Boolean = true,
 ) {
     val colors = LocalChatColors.current
     val haptic = LocalHapticFeedback.current
@@ -332,7 +435,7 @@ internal fun SettingsSwitchRow(
                     onCheckedChange(on)
                 },
             )
-            .padding(horizontal = 16.dp, vertical = if (hint == null) 10.dp else 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -344,23 +447,15 @@ internal fun SettingsSwitchRow(
                 modifier = Modifier.size(21.dp),
             )
         }
-        Column(
+        SettingsRowTitleAndHint(
+            label = label,
+            labelColor = if (enabled) MaterialTheme.colorScheme.onSurface else colors.placeholder,
+            hint = hint,
+            help = help,
+            collapseLongHint = collapseLongHint,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else colors.placeholder,
-            )
-            if (hint != null) {
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+            estimatedReservedWidth = if (icon != null) 154.dp else 118.dp,
+        )
         /*
          * 开关本身不再单独接点击：整行已经是 toggleable，
          * 再让 AppSwitch 也吃点击，读屏会把同一个开关念两遍。

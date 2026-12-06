@@ -1,0 +1,5 @@
+<resources>
+    <string name="share_stream_denied">Skipped an attachment without permission to read it. Share the file again from the source app.</string>
+    <string name="share_send_busy">Another message is being submitted. Please retry shortly.</string>
+    <string name="share_send_interrupted">Sending was interrupted. You can retry.</string>
+</resources>

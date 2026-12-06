@@ -527,16 +527,13 @@ internal fun normalizeSpeechProsody(line: String): String {
 }
 
 // 引用标题是不可见的元数据。先整体移除，避免标题内未配对的括号影响后面的可读文字。
-private val SpeechMetadata = Regex("""`+[^`\n]*`+|【(?:记忆|会话)[：:][^】\n]*】""")
-internal fun stripSpeechMetadata(text: String): String = SpeechMetadata.replace(text) { match ->
-    if (match.value.startsWith('`')) match.value else ""
-}
+internal fun stripSpeechMetadata(text: String): String = withoutLocalCitationMarkers(text)
 
 private val SpeechCitation = Regex(
     "`+[^`]*`+|" +
-        "!?\\[[\\s\\p{Zs}]*[0-9⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉]+[\\s\\p{Zs}]*\\]\\([^)]*\\)|" +
-        "\\[(?:[0-9]+|citation:[0-9]+)\\](?!\\()|" +
-        "【[0-9]+(?:[\\s,，、]+[0-9]+)*】",
+        "!?\\[(?:[\\s\\p{Zs}]*[0-9⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉]+[\\s\\p{Zs}]*|\\u202F[MC][0-9]+\\u202F)\\]\\([^)]*\\)|" +
+        "(?:" + NumericWebCitation.pattern + ")(?!\\()",
+    RegexOption.IGNORE_CASE,
 )
 
 internal fun stripSpeechCitations(text: String): String = SpeechCitation.replace(text) { match ->

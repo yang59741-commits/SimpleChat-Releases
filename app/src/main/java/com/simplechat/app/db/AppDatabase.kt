@@ -33,7 +33,7 @@ import com.simplechat.app.data.Attachments
     // v10：侧边栏按首条消息的来源分类
     // v11：落盘图片按文件和会话共同登记，补回旧分叉的引用。
     // v12：后台完成的回复保持未读，直到重新打开该会话。
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -184,7 +184,28 @@ abstract class AppDatabase : RoomDatabase() {
                 "INSERT OR IGNORE INTO search_dirty(dirtyKey) VALUES ('s:' || old.conversationId); END",
         )
 
+        private val SEARCH_TRIGGER_NAMES_SQL = listOf(
+            "search_messages_ai",
+            "search_messages_au",
+            "search_messages_ad",
+            "search_conversations_ai",
+            "search_conversations_au",
+            "search_conversations_ad",
+            "search_summaries_ai",
+            "search_summaries_au",
+            "search_summaries_ad",
+        ).joinToString(",") { "'$it'" }
+
         private fun createSearchTriggers(db: SupportSQLiteDatabase) = SEARCH_TRIGGERS.forEach(db::execSQL)
+
+        private fun hasAllSearchTriggers(db: SupportSQLiteDatabase): Boolean =
+            runCatching {
+                db.query(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ($SEARCH_TRIGGER_NAMES_SQL)",
+                ).use { cursor ->
+                    cursor.moveToFirst() && cursor.getInt(0) == SEARCH_TRIGGERS.size
+                }
+            }.getOrDefault(false)
 
         /**
          * v8 → v9：跨会话检索的全文索引与会话摘要，纯增量。
@@ -288,10 +309,12 @@ abstract class AppDatabase : RoomDatabase() {
                 "PRIMARY KEY(`conversationId`))",
         )
 
-        /** 新装（onCreate）与每次打开（onOpen）都补一遍触发器：Room 自己建表时不会建它们。 */
+        /** 新装（onCreate）建全部触发器；打开（onOpen）先只读检查 sqlite_master，全齐时跳过 9 条 DDL。 */
         private val SEARCH_CALLBACK = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) = createSearchTriggers(db)
-            override fun onOpen(db: SupportSQLiteDatabase) = createSearchTriggers(db)
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                if (!hasAllSearchTriggers(db)) createSearchTriggers(db)
+            }
         }
 
         fun build(context: Context, name: String = "simplechat.db"): AppDatabase =
@@ -313,6 +336,11 @@ abstract class AppDatabase : RoomDatabase() {
                     object : Migration(11, 12) {
                         override fun migrate(db: SupportSQLiteDatabase) {
                             db.execSQL("ALTER TABLE conversations ADD COLUMN unseenReply INTEGER NOT NULL DEFAULT 0")
+                        }
+                    },
+                    object : Migration(12, 13) {
+                        override fun migrate(db: SupportSQLiteDatabase) {
+                            db.execSQL("ALTER TABLE compactions ADD COLUMN scopeMessageId TEXT")
                         }
                     },
                 )

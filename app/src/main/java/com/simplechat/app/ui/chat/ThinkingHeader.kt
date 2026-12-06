@@ -13,11 +13,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
@@ -57,21 +61,29 @@ internal fun ThinkingHeader(
     enabled: Boolean,
     onToggle: () -> Unit,
     running: Boolean = !enabled,
+    settled: Boolean = !running,
     modifier: Modifier = Modifier,
+    reasoningTimerStartedAt: Long? = null,
 ) {
     val colors = LocalChatColors.current
     val motion = rememberMotionEnabled()
 
-    // demo `.proc.sum.fresh`：思考刚结束、收成摘要行的那一下淡入 0.4s。
-    // 只在「看着它从进行中变成结束」时播；历史消息一出来就是摘要，不播。
+    // demo `.proc.sum.fresh`：只在最终收口（非中间搜索切换）时轻柔淡入一次，避免反复 0→1 闪烁。
     val fade = remember { Animatable(1f) }
-    val wasRunning = remember { booleanArrayOf(running) }
-    LaunchedEffect(running) {
-        val finishedNow = wasRunning[0] && !running
-        wasRunning[0] = running
-        if (finishedNow && motion) {
-            fade.snapTo(0f)
-            fade.animateTo(1f, tween(400))
+    var sawRunning by remember { mutableStateOf(running) }
+    var fadedOnSettle by remember { mutableStateOf(false) }
+    LaunchedEffect(running, settled, motion) {
+        if (running) {
+            sawRunning = true
+            if (fade.value != 1f) fade.snapTo(1f)
+        } else if (sawRunning && settled && !fadedOnSettle) {
+            fadedOnSettle = true
+            if (motion) {
+                fade.snapTo(0.35f)
+                fade.animateTo(1f, tween(320))
+            } else {
+                fade.snapTo(1f)
+            }
         }
     }
 
@@ -100,17 +112,13 @@ internal fun ThinkingHeader(
                 color = colors.processText,
                 modifier = Modifier.textShimmer(color = MaterialTheme.colorScheme.primary, active = true),
             )
-            // demo `.thk .sec`：「· 3s」跟着走秒
-            val seconds = rememberElapsedSeconds()
-            Text(
-                text = "· ${seconds}s",
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp, fontFeatureSettings = "tnum"),
-                color = colors.placeholder,
-            )
+            if (reasoningTimerStartedAt != null) {
+                ThinkingElapsedText(startedAt = reasoningTimerStartedAt, color = colors.placeholder)
+            }
         } else {
             val quiet = colors.placeholder
             Icon(
-                imageVector = AppIcons.Sparkles,
+                imageVector = AppIcons.Brain,
                 contentDescription = null,
                 tint = quiet,
                 modifier = Modifier.size(13.dp),
@@ -145,6 +153,17 @@ internal fun ThinkingHeader(
             )
         }
     }
+}
+
+/** 独立秒表重组作用域：仅在整秒递增时重绘这一小段文字，不触发整行与流光/涂鸦重组。 */
+@Composable
+private fun ThinkingElapsedText(startedAt: Long, color: Color) {
+    val seconds = rememberElapsedSeconds(startedAt = startedAt)
+    Text(
+        text = "· ${seconds}s",
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp, fontFeatureSettings = "tnum"),
+        color = color,
+    )
 }
 
 /**

@@ -14,10 +14,19 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "simplechat_settings",
@@ -28,13 +37,19 @@ private val LANGUAGE_KEY = stringPreferencesKey("language_id")
 
 /**
  * 同步读语言档位 —— 只为 `attachBaseContext`：那时一切异步入口都还没起来。
- * 值就一行，阻塞读在毫秒级；读不出来（IO 异常）按 [AppLanguage.SYSTEM] 处理，不拦启动。
+ * 优先读极小单键 SharedPreferences 镜像，避免每次冷启阻塞解析整份大 protobuf；
+ * 镜像尚不存在时回退 DataStore `runBlocking` 并回填镜像。
  */
-internal fun readStoredLanguageSync(context: Context): AppLanguage = runCatching {
-    runBlocking {
-        AppLanguage.fromId(context.settingsDataStore.data.first()[LANGUAGE_KEY])
+internal fun readStoredLanguageSync(context: Context): AppLanguage {
+    LocaleHelper.readMirroredLanguage(context)?.let { return it }
+    return runCatching {
+        runBlocking {
+            AppLanguage.fromId(context.settingsDataStore.data.first()[LANGUAGE_KEY])
+        }
+    }.getOrDefault(AppLanguage.SYSTEM).also { resolved ->
+        LocaleHelper.mirrorLanguage(context, resolved.name)
     }
-}.getOrDefault(AppLanguage.SYSTEM)
+}
 
 /** 持久化的全局配置。 */
 data class StoredSettings(
@@ -62,10 +77,18 @@ data class StoredSettings(
     val conversationSummaries: Boolean = true,
     /** 每轮把最近几个其他会话的标题与日期交给模型（默认开启精简 8 条）：让它知道有哪些背景，更常主动查证。 */
     val recentDirectory: Boolean = true,
-    /** 展示给用户的最大上下文（token）；自动压缩线是它的 2/3，见 [ContextBudget]。 */
-    val contextCapTokens: Int = ContextBudget.DEFAULT_CAP,
+    /** 上下文工作窗口档位：0 = 自动，-1 = 模型上限，>0 = 手动预设（见 [ContextBudget]）。 */
+    val contextCapTokens: Int = ContextBudget.AUTO_CAP,
     /** 估算占用到压缩线后，回复结束时是否自动压缩。 */
     val autoCompact: Boolean = true,
+    /** 持久化的 token 估算校准系数（key -> factor，见 [TokenCalibration]）。 */
+    val tokenCalibrations: Map<String, Float> = emptyMap(),
+    /** 可选的专用压缩模型所属连接 ID（空串 = 使用当前会话模型）。 */
+    val compactModelProfileId: String = "",
+    /** 可选的专用压缩模型 ID（空串 = 使用当前会话模型）。 */
+    val compactModelId: String = "",
+    /** 全局压缩摘要风格：`AUTO` / `GENERAL` / `LITERARY`。 */
+    val compactionModeId: String = "AUTO",
     /** 新对话默认模式：CREATIVE / ROLEPLAY。 */
     val defaultModeId: String = "CREATIVE",
     /** 界面语言：AppLanguage 的枚举名，见 data/LocaleHelper.kt。 */
@@ -118,6 +141,10 @@ data class StoredSettings(
     val globalSystemPrompt: String = "",
     val assistantStickersEnabled: Boolean = true,
     val recentStickerIds: List<String> = emptyList(),
+    /** Android 16 实时活动（超级岛）与流式/生图后台保活。 */
+    val liveUpdatesEnabled: Boolean = true,
+    /** 豆包实时语音通话在熄屏 / 切应用后保持后台通话。 */
+    val backgroundVoiceCallEnabled: Boolean = true,
 ) {
     val activeProfile: ProviderProfile? get() = providerProfiles.firstOrNull { it.id == activeProfileId }
     val hasKey: Boolean get() = apiKey.isNotBlank()
@@ -143,49 +170,105 @@ data class StoredSettings(
  * 不可导出 AES-256 密钥 + AES-GCM），DataStore 里只存密文。
  * 密钥失效时显示未设置；未编辑的密文保留，重新填写密钥可恢复该连接。
  */
-class SettingsStore(private val context: Context) {
+class SettingsStore(context: Context) {
 
-    val flow: Flow<StoredSettings> = context.settingsDataStore.data.map { prefs ->
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val publishMutex = Mutex()
+
+    @Volatile
+    private var lastDecodedPrefs: Preferences? = null
+
+    @Volatile
+    private var latest: StoredSettings? = null
+
+    private val state = MutableStateFlow<StoredSettings?>(null)
+
+    init {
+        scope.launch {
+            appContext.settingsDataStore.data.conflate().collect {
+                publishMutex.withLock {
+                    publishLocked(appContext.settingsDataStore.data.first())
+                }
+            }
+        }
+    }
+
+    val flow: Flow<StoredSettings> = state.filterNotNull()
+
+    fun currentOrNull(): StoredSettings? = latest
+
+    fun currentOrDefault(): StoredSettings = latest ?: Defaults
+
+    private fun publishLocked(prefs: Preferences): StoredSettings {
+        val cachedPrefs = lastDecodedPrefs
+        val cachedSettings = latest
+        if (cachedPrefs != null && cachedSettings != null && cachedPrefs == prefs) {
+            return cachedSettings
+        }
+        val decoded = mapPrefs(prefs)
+        lastDecodedPrefs = prefs
+        latest = decoded
+        state.value = decoded
+        return decoded
+    }
+
+    private suspend fun editPrefs(transform: (MutablePreferences) -> Unit): Preferences =
+        withContext(Dispatchers.IO) {
+            publishMutex.withLock {
+                val updated = appContext.settingsDataStore.edit(transform)
+                publishLocked(updated)
+                updated
+            }
+        }
+
+    private fun mapPrefs(prefs: Preferences): StoredSettings {
         val profiles = readProfiles(prefs)
         val active = profiles.active
-        StoredSettings(
+        return StoredSettings(
             providerProfiles = profiles.profiles,
             activeProfileId = profiles.activeId,
             providerId = active.providerId,
             baseUrl = active.baseUrl,
             modelId = active.modelId,
             apiKey = active.apiKey,
-            reasoningLevelId = prefs[Keys.REASONING] ?: StoredSettings().reasoningLevelId,
-            temperature = prefs[Keys.TEMPERATURE] ?: StoredSettings().temperature,
-            topP = prefs[Keys.TOP_P] ?: StoredSettings().topP,
-            maxTokens = prefs[Keys.MAX_TOKENS] ?: StoredSettings().maxTokens,
-            themeModeId = prefs[Keys.THEME_MODE] ?: StoredSettings().themeModeId,
-            accentColorId = prefs[Keys.ACCENT_COLOR] ?: StoredSettings().accentColorId,
-            fontScale = prefs[Keys.FONT_SCALE] ?: StoredSettings().fontScale,
-            followSystemFont = prefs[Keys.FOLLOW_SYSTEM_FONT]
-                ?: StoredSettings().followSystemFont,
-            autoCollapseThinking = prefs[Keys.AUTO_COLLAPSE_THINKING]
-                ?: StoredSettings().autoCollapseThinking,
-            conversationSummaries = prefs[Keys.CONVERSATION_SUMMARIES]
-                ?: StoredSettings().conversationSummaries,
-            recentDirectory = prefs[Keys.RECENT_DIRECTORY] ?: StoredSettings().recentDirectory,
-            contextCapTokens = prefs[Keys.CONTEXT_CAP]?.let(ContextBudget::snapToPreset)
-                ?: StoredSettings().contextCapTokens,
-            autoCompact = prefs[Keys.AUTO_COMPACT] ?: StoredSettings().autoCompact,
-            defaultModeId = prefs[Keys.DEFAULT_MODE] ?: StoredSettings().defaultModeId,
-            languageId = prefs[LANGUAGE_KEY] ?: StoredSettings().languageId,
-            deepSeekCurrencyId = prefs[Keys.DEEPSEEK_CURRENCY] ?: StoredSettings().deepSeekCurrencyId,
+            reasoningLevelId = prefs[Keys.REASONING] ?: Defaults.reasoningLevelId,
+            temperature = prefs[Keys.TEMPERATURE] ?: Defaults.temperature,
+            topP = prefs[Keys.TOP_P] ?: Defaults.topP,
+            maxTokens = prefs[Keys.MAX_TOKENS] ?: Defaults.maxTokens,
+            themeModeId = prefs[Keys.THEME_MODE] ?: Defaults.themeModeId,
+            accentColorId = prefs[Keys.ACCENT_COLOR] ?: Defaults.accentColorId,
+            fontScale = prefs[Keys.FONT_SCALE] ?: Defaults.fontScale,
+            followSystemFont = prefs[Keys.FOLLOW_SYSTEM_FONT] ?: Defaults.followSystemFont,
+            autoCollapseThinking = prefs[Keys.AUTO_COLLAPSE_THINKING] ?: Defaults.autoCollapseThinking,
+            conversationSummaries = prefs[Keys.CONVERSATION_SUMMARIES] ?: Defaults.conversationSummaries,
+            recentDirectory = prefs[Keys.RECENT_DIRECTORY] ?: Defaults.recentDirectory,
+            contextCapTokens = prefs[Keys.CONTEXT_CAP_V2]?.let(ContextBudget::snapCap)
+                ?: prefs[Keys.CONTEXT_CAP]?.let(ContextBudget::migrateLegacyCap)
+                ?: Defaults.contextCapTokens,
+            autoCompact = prefs[Keys.AUTO_COMPACT] ?: Defaults.autoCompact,
+            tokenCalibrations = TokenCalibration.decodeMap(prefs[Keys.TOKEN_CALIBRATIONS]),
+            compactModelProfileId = prefs[Keys.COMPACT_MODEL_PROFILE_ID].orEmpty(),
+            compactModelId = prefs[Keys.COMPACT_MODEL_ID].orEmpty(),
+            compactionModeId = prefs[Keys.COMPACTION_MODE]
+                ?.takeIf { it in BranchLabelStore.VALID_COMPACTION_MODES }
+                ?: Defaults.compactionModeId,
+            defaultModeId = prefs[Keys.DEFAULT_MODE] ?: Defaults.defaultModeId,
+            languageId = prefs[LANGUAGE_KEY] ?: Defaults.languageId,
+            deepSeekCurrencyId = prefs[Keys.DEEPSEEK_CURRENCY] ?: Defaults.deepSeekCurrencyId,
             apiStyleId = active.apiStyleId,
-            webSearch = prefs[Keys.WEB_SEARCH] ?: StoredSettings().webSearch,
-            locationRegion = prefs[Keys.LOCATION] ?: StoredSettings().locationRegion,
-            ttsVoiceName = prefs[Keys.TTS_VOICE] ?: StoredSettings().ttsVoiceName,
-            ttsVoiceLabel = prefs[Keys.TTS_VOICE_LABEL] ?: StoredSettings().ttsVoiceLabel,
+            webSearch = prefs[Keys.WEB_SEARCH] ?: Defaults.webSearch,
+            locationRegion = prefs[Keys.LOCATION] ?: Defaults.locationRegion,
+            ttsVoiceName = prefs[Keys.TTS_VOICE] ?: Defaults.ttsVoiceName,
+            ttsVoiceLabel = prefs[Keys.TTS_VOICE_LABEL] ?: Defaults.ttsVoiceLabel,
             defaultPreferences = prefs[Keys.DEFAULT_PREFERENCES].orEmpty(),
             assistantName = prefs[Keys.ASSISTANT_NAME].orEmpty(),
             assistantAvatarVersion = prefs[Keys.ASSISTANT_AVATAR_VERSION] ?: 0L,
             globalSystemPrompt = prefs[Keys.GLOBAL_SYSTEM_PROMPT].orEmpty(),
-            assistantStickersEnabled = prefs[Keys.ASSISTANT_STICKERS] ?: true,
+            assistantStickersEnabled = prefs[Keys.ASSISTANT_STICKERS] ?: Defaults.assistantStickersEnabled,
             recentStickerIds = prefs[Keys.RECENT_STICKERS]?.split(',').orEmpty(),
+            liveUpdatesEnabled = prefs[Keys.LIVE_UPDATES] ?: Defaults.liveUpdatesEnabled,
+            backgroundVoiceCallEnabled = prefs[Keys.BACKGROUND_VOICE_CALL] ?: Defaults.backgroundVoiceCallEnabled,
         )
     }
 
@@ -216,9 +299,30 @@ class SettingsStore(private val context: Context) {
         editProfiles { it.remove(id) }
     }
 
-    suspend fun setProfileModels(id: String, modelIds: List<String>) {
+    suspend fun setProfileModels(
+        id: String,
+        modelIds: List<String>,
+        fetchedWindows: Map<String, Int> = emptyMap(),
+        fetchedMaxOutputs: Map<String, Int> = emptyMap(),
+    ) {
+        val cleanIds = modelIds.filter(String::isNotBlank).distinct()
+        val cleanWindows = fetchedWindows.filter { (k, v) -> k.isNotBlank() && v > 0 }
+        val cleanMaxOutputs = fetchedMaxOutputs.filter { (k, v) -> k.isNotBlank() && v > 0 }
         editProfiles { state -> state.copy(profiles = state.profiles.map {
-            if (it.id == id) it.copy(modelIds = modelIds.filter(String::isNotBlank).distinct()) else it
+            if (it.id != id) it
+            else it.copy(
+                modelIds = cleanIds,
+                fetchedContextWindows = if (cleanWindows.isNotEmpty()) {
+                    it.fetchedContextWindows.filterKeys { k -> k in cleanIds } + cleanWindows
+                } else {
+                    it.fetchedContextWindows
+                },
+                fetchedMaxOutputs = if (cleanMaxOutputs.isNotEmpty()) {
+                    it.fetchedMaxOutputs.filterKeys { k -> k in cleanIds } + cleanMaxOutputs
+                } else {
+                    it.fetchedMaxOutputs
+                },
+            )
         }) }
     }
 
@@ -231,6 +335,26 @@ class SettingsStore(private val context: Context) {
         }) }
     }
 
+    /** 手动覆盖某个模型的上下文窗口；[window] 为 null 或 ≤ 0 即清除覆盖。 */
+    suspend fun setModelContextWindow(profileId: String, modelId: String, window: Int?) {
+        val cleanWindow = window?.takeIf { it > 0 }
+        editProfiles { state -> state.copy(profiles = state.profiles.map {
+            if (it.id != profileId) it
+            else it.copy(contextWindowOverrides = if (cleanWindow == null) it.contextWindowOverrides - modelId
+                else it.contextWindowOverrides + (modelId to cleanWindow))
+        }) }
+    }
+
+    /** 手动覆盖某个模型的最大输出 token；[maxOutput] 为 null 或 ≤ 0 即清除覆盖。 */
+    suspend fun setModelMaxOutput(profileId: String, modelId: String, maxOutput: Int?) {
+        val cleanMaxOutput = maxOutput?.takeIf { it > 0 }
+        editProfiles { state -> state.copy(profiles = state.profiles.map {
+            if (it.id != profileId) it
+            else it.copy(maxOutputOverrides = if (cleanMaxOutput == null) it.maxOutputOverrides - modelId
+                else it.maxOutputOverrides + (modelId to cleanMaxOutput))
+        }) }
+    }
+
     /** 设置某个服务商在关闭思考时是否统一改发 `reasoning_effort = "low"`。 */
     suspend fun setProfileOffThinkingAsLow(profileId: String, enabled: Boolean) {
         editProfiles { state -> state.copy(profiles = state.profiles.map {
@@ -239,7 +363,7 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setProvider(providerId: String, baseUrl: String, modelId: String) {
-        context.settingsDataStore.edit { prefs ->
+        editPrefs { prefs ->
             val state = readProfiles(prefs)
             val changed = state.active.providerId != providerId
             val next = state.updateActive {
@@ -248,14 +372,27 @@ class SettingsStore(private val context: Context) {
                     apiStyleId = if (changed) "AUTO" else it.apiStyleId,
                     modelIds = if (changed) emptyList() else it.modelIds,
                     thinkingOverrides = if (changed) emptyMap() else it.thinkingOverrides,
-                    offThinkingAsLow = if (changed) null else it.offThinkingAsLow)
+                    offThinkingAsLow = if (changed) null else it.offThinkingAsLow,
+                    fetchedContextWindows = if (changed) emptyMap() else it.fetchedContextWindows,
+                    fetchedMaxOutputs = if (changed) emptyMap() else it.fetchedMaxOutputs,
+                    contextWindowOverrides = if (changed) emptyMap() else it.contextWindowOverrides,
+                    maxOutputOverrides = if (changed) emptyMap() else it.maxOutputOverrides)
             }
             writeProfiles(prefs, next, if (changed) setOf(state.activeId) else emptySet())
         }
     }
 
     suspend fun setBaseUrl(baseUrl: String) {
-        editProfiles { state -> state.updateActive { it.copy(baseUrl = baseUrl.trim(), modelIds = emptyList()) } }
+        editProfiles { state ->
+            state.updateActive {
+                it.copy(
+                    baseUrl = baseUrl.trim(),
+                    modelIds = emptyList(),
+                    fetchedContextWindows = emptyMap(),
+                    fetchedMaxOutputs = emptyMap(),
+                )
+            }
+        }
     }
 
     suspend fun setModel(modelId: String) {
@@ -264,22 +401,38 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setApiKey(apiKey: String) {
         editProfiles(replaceActiveKey = true) { state -> state.updateActive {
-            if (it.apiKey == apiKey.trim()) it else it.copy(apiKey = apiKey.trim(), modelIds = emptyList())
+            if (it.apiKey == apiKey.trim()) it
+            else it.copy(
+                apiKey = apiKey.trim(),
+                modelIds = emptyList(),
+                fetchedContextWindows = emptyMap(),
+                fetchedMaxOutputs = emptyMap(),
+            )
         } }
     }
 
     suspend fun saveProfileConnection(profileId: String, baseUrl: String, apiKey: String, modelId: String) {
         editProfiles(replacedKeyIds = setOf(profileId)) { state ->
             state.copy(profiles = state.profiles.map {
-                if (it.id == profileId) it.copy(baseUrl = baseUrl.trim(), apiKey = apiKey.trim(),
-                    modelId = modelId.trim(), modelIds = emptyList()) else it
+                if (it.id == profileId) it.copy(
+                    baseUrl = baseUrl.trim(),
+                    apiKey = apiKey.trim(),
+                    modelId = modelId.trim(),
+                    modelIds = emptyList(),
+                    fetchedContextWindows = emptyMap(),
+                    fetchedMaxOutputs = emptyMap(),
+                ) else it
             })
         }
     }
 
     /** Converts legacy connection settings atomically; encryption failure leaves old values intact. */
     suspend fun migrateLegacyApiKey() {
-        context.settingsDataStore.edit { prefs ->
+        val alreadyMigrated = withContext(Dispatchers.IO) {
+            appContext.settingsDataStore.data.first()[Keys.PROFILES] != null
+        }
+        if (alreadyMigrated) return
+        editPrefs { prefs ->
             if (prefs[Keys.PROFILES] == null) writeProfiles(prefs, readProfiles(prefs, requireKeys = true))
         }
     }
@@ -289,7 +442,7 @@ class SettingsStore(private val context: Context) {
         replacedKeyIds: Set<String> = emptySet(),
         transform: (ProviderProfiles) -> ProviderProfiles,
     ) {
-        context.settingsDataStore.edit { prefs ->
+        editPrefs { prefs ->
             val state = readProfiles(prefs)
             writeProfiles(prefs, transform(state),
                 replacedKeyIds + if (replaceActiveKey) setOf(state.activeId) else emptySet())
@@ -321,7 +474,7 @@ class SettingsStore(private val context: Context) {
                 ?: profiles.first().id
             return ProviderProfiles(profiles, activeId)
         }
-        val defaults = StoredSettings()
+        val defaults = Defaults
         val key = readApiKey(prefs)
         check(!requireKeys || prefs[Keys.API_KEY_ENC].isNullOrEmpty() || key.isNotEmpty()) {
             "Unable to decrypt existing API key; saved settings were not changed"
@@ -336,64 +489,98 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setReasoningLevel(levelId: String) {
-        context.settingsDataStore.edit { it[Keys.REASONING] = levelId }
+        editPrefs { it[Keys.REASONING] = levelId }
     }
 
     suspend fun setTemperature(value: Float) {
-        context.settingsDataStore.edit { it[Keys.TEMPERATURE] = value }
+        editPrefs { it[Keys.TEMPERATURE] = value }
     }
 
     suspend fun setTopP(value: Float) {
-        context.settingsDataStore.edit { it[Keys.TOP_P] = value }
+        editPrefs { it[Keys.TOP_P] = value }
     }
 
     suspend fun setMaxTokens(value: Int) {
-        context.settingsDataStore.edit { it[Keys.MAX_TOKENS] = value }
+        editPrefs { it[Keys.MAX_TOKENS] = value }
     }
 
     suspend fun setThemeMode(modeId: String) {
-        context.settingsDataStore.edit { it[Keys.THEME_MODE] = modeId }
+        editPrefs { it[Keys.THEME_MODE] = modeId }
     }
 
     suspend fun setAccentColor(colorId: String) {
-        context.settingsDataStore.edit { it[Keys.ACCENT_COLOR] = colorId }
+        editPrefs { it[Keys.ACCENT_COLOR] = colorId }
     }
 
     suspend fun setFontScale(scale: Float) {
-        context.settingsDataStore.edit { it[Keys.FONT_SCALE] = scale }
+        editPrefs { it[Keys.FONT_SCALE] = scale }
     }
 
     suspend fun setFollowSystemFont(follow: Boolean) {
-        context.settingsDataStore.edit { it[Keys.FOLLOW_SYSTEM_FONT] = follow }
+        editPrefs { it[Keys.FOLLOW_SYSTEM_FONT] = follow }
     }
 
     suspend fun setAutoCollapseThinking(enabled: Boolean) {
-        context.settingsDataStore.edit { it[Keys.AUTO_COLLAPSE_THINKING] = enabled }
+        editPrefs { it[Keys.AUTO_COLLAPSE_THINKING] = enabled }
     }
 
     suspend fun setConversationSummaries(enabled: Boolean) {
-        context.settingsDataStore.edit { it[Keys.CONVERSATION_SUMMARIES] = enabled }
+        editPrefs { it[Keys.CONVERSATION_SUMMARIES] = enabled }
     }
 
     suspend fun setContextCap(tokens: Int) {
-        context.settingsDataStore.edit { it[Keys.CONTEXT_CAP] = ContextBudget.snapToPreset(tokens) }
+        editPrefs { it[Keys.CONTEXT_CAP_V2] = ContextBudget.snapCap(tokens) }
+    }
+
+    /** 持久化单个模型（或连接+模型键）的 token 估算校准系数。 */
+    suspend fun setTokenCalibration(key: String, factor: Float) {
+        val cleanKey = key.trim()
+        if (cleanKey.isEmpty() || !factor.isFinite() || factor <= 0f) return
+        editPrefs { prefs ->
+            val next = LinkedHashMap(TokenCalibration.decodeMap(prefs[Keys.TOKEN_CALIBRATIONS]))
+            next.remove(cleanKey)
+            next[cleanKey] = factor.coerceIn(TokenCalibration.MIN_FACTOR, TokenCalibration.MAX_FACTOR)
+            prefs[Keys.TOKEN_CALIBRATIONS] = TokenCalibration.encodeMap(next)
+        }
+    }
+
+    /** 设置专用压缩模型；任一参数为空白则清除、回到跟随当前会话模型。 */
+    suspend fun setCompactModel(profileId: String, modelId: String) {
+        val cleanProfile = profileId.trim()
+        val cleanModel = modelId.trim()
+        editPrefs { prefs ->
+            if (cleanProfile.isEmpty() || cleanModel.isEmpty()) {
+                prefs.remove(Keys.COMPACT_MODEL_PROFILE_ID)
+                prefs.remove(Keys.COMPACT_MODEL_ID)
+            } else {
+                prefs[Keys.COMPACT_MODEL_PROFILE_ID] = cleanProfile
+                prefs[Keys.COMPACT_MODEL_ID] = cleanModel
+            }
+        }
+    }
+
+    /** 设置全局压缩摘要风格（`AUTO` / `GENERAL` / `LITERARY`）。 */
+    suspend fun setCompactionMode(modeId: String) {
+        val normalized = modeId.trim().uppercase()
+            .takeIf { it in BranchLabelStore.VALID_COMPACTION_MODES } ?: "AUTO"
+        editPrefs { it[Keys.COMPACTION_MODE] = normalized }
     }
 
     suspend fun setRecentDirectory(enabled: Boolean) {
-        context.settingsDataStore.edit { it[Keys.RECENT_DIRECTORY] = enabled }
+        editPrefs { it[Keys.RECENT_DIRECTORY] = enabled }
     }
 
     suspend fun setAutoCompact(enabled: Boolean) {
-        context.settingsDataStore.edit { it[Keys.AUTO_COMPACT] = enabled }
+        editPrefs { it[Keys.AUTO_COMPACT] = enabled }
     }
 
     suspend fun setDefaultMode(modeId: String) {
-        context.settingsDataStore.edit { it[Keys.DEFAULT_MODE] = modeId }
+        editPrefs { it[Keys.DEFAULT_MODE] = modeId }
     }
 
     suspend fun setDefaultPreferences(value: String) {
         val trimmed = value.trim()
-        context.settingsDataStore.edit { prefs ->
+        editPrefs { prefs ->
             if (trimmed.isEmpty()) {
                 prefs.remove(Keys.DEFAULT_PREFERENCES)
             } else {
@@ -403,11 +590,12 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setLanguage(languageId: String) {
-        context.settingsDataStore.edit { it[LANGUAGE_KEY] = languageId }
+        editPrefs { it[LANGUAGE_KEY] = languageId }
+        LocaleHelper.mirrorLanguage(appContext, languageId)
     }
 
     suspend fun setDeepSeekCurrency(modeId: String) {
-        context.settingsDataStore.edit { it[Keys.DEEPSEEK_CURRENCY] = modeId }
+        editPrefs { it[Keys.DEEPSEEK_CURRENCY] = modeId }
     }
 
     suspend fun setApiStyle(styleId: String) {
@@ -415,23 +603,23 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setWebSearch(enabled: Boolean) {
-        context.settingsDataStore.edit { it[Keys.WEB_SEARCH] = enabled }
+        editPrefs { it[Keys.WEB_SEARCH] = enabled }
     }
 
     /** 助手名字；空白即恢复默认名。 */
     suspend fun setAssistantName(name: String) {
         val trimmed = name.trim().take(24)
-        context.settingsDataStore.edit { prefs ->
+        editPrefs { prefs ->
             if (trimmed.isEmpty()) prefs.remove(Keys.ASSISTANT_NAME) else prefs[Keys.ASSISTANT_NAME] = trimmed
         }
     }
 
     suspend fun setAssistantStickersEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { it[Keys.ASSISTANT_STICKERS] = enabled }
+        editPrefs { it[Keys.ASSISTANT_STICKERS] = enabled }
     }
 
     suspend fun rememberSticker(id: String) {
-        context.settingsDataStore.edit { prefs ->
+        editPrefs { prefs ->
             val previous = prefs[Keys.RECENT_STICKERS]?.split(',').orEmpty()
             prefs[Keys.RECENT_STICKERS] = (listOf(id) + previous.filterNot { it == id }).take(12).joinToString(",")
         }
@@ -439,26 +627,26 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setGlobalSystemPrompt(value: String) {
         val prompt = value.trim()
-        context.settingsDataStore.edit { prefs ->
+        editPrefs { prefs ->
             if (prompt.isEmpty()) prefs.remove(Keys.GLOBAL_SYSTEM_PROMPT) else prefs[Keys.GLOBAL_SYSTEM_PROMPT] = prompt
         }
     }
 
     /** 助手头像版本：0 = 内置默认；自选头像写好文件后传一个新的正数。 */
     suspend fun setAssistantAvatarVersion(version: Long) {
-        context.settingsDataStore.edit { prefs ->
+        editPrefs { prefs ->
             if (version <= 0L) prefs.remove(Keys.ASSISTANT_AVATAR_VERSION) else prefs[Keys.ASSISTANT_AVATAR_VERSION] = version
         }
     }
 
     suspend fun setLocationRegion(region: String) {
         // 存**洗过**的值：逗号会把时间地点提醒的五个字段挤成六段（见 normalizeRegion）
-        context.settingsDataStore.edit { it[Keys.LOCATION] = normalizeRegion(region) }
+        editPrefs { it[Keys.LOCATION] = normalizeRegion(region) }
     }
 
     /** 朗读音色：名字用来精确选中，标签用来在设置页显示（见 [StoredSettings.ttsVoiceName]）。 */
     suspend fun setTtsVoice(name: String, label: String) {
-        context.settingsDataStore.edit { prefs ->
+        editPrefs { prefs ->
             if (name.isBlank()) {
                 prefs.remove(Keys.TTS_VOICE)
                 prefs.remove(Keys.TTS_VOICE_LABEL)
@@ -469,17 +657,28 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    suspend fun setLiveUpdatesEnabled(enabled: Boolean) {
+        editPrefs { it[Keys.LIVE_UPDATES] = enabled }
+    }
 
+    suspend fun setBackgroundVoiceCallEnabled(enabled: Boolean) {
+        editPrefs { it[Keys.BACKGROUND_VOICE_CALL] = enabled }
+    }
 
     /** 清空全部配置（「删除所有数据」时一并调用）。 */
     suspend fun clear() {
-        context.settingsDataStore.edit { it.clear() }
+        editPrefs { it.clear() }
+        LocaleHelper.clearMirroredLanguage(appContext)
     }
 
     /** 读 API Key：优先密文，其次兼容老版本的明文。 */
     private fun readApiKey(prefs: Preferences): String {
         prefs[Keys.API_KEY_ENC]?.takeIf { it.isNotBlank() }?.let { return SecretBox.decrypt(it) }
         return prefs[Keys.API_KEY].orEmpty()
+    }
+
+    private companion object {
+        val Defaults = StoredSettings()
     }
 
     private object Keys {
@@ -506,7 +705,12 @@ class SettingsStore(private val context: Context) {
         val CONVERSATION_SUMMARIES = booleanPreferencesKey("conversation_summaries")
         val RECENT_DIRECTORY = booleanPreferencesKey("recent_directory")
         val CONTEXT_CAP = intPreferencesKey("context_cap_tokens")
+        val CONTEXT_CAP_V2 = intPreferencesKey("context_cap_tokens_v2")
         val AUTO_COMPACT = booleanPreferencesKey("auto_compact")
+        val TOKEN_CALIBRATIONS = stringPreferencesKey("token_calibrations_v1")
+        val COMPACT_MODEL_PROFILE_ID = stringPreferencesKey("compact_model_profile_id")
+        val COMPACT_MODEL_ID = stringPreferencesKey("compact_model_id")
+        val COMPACTION_MODE = stringPreferencesKey("compaction_mode")
         val DEFAULT_MODE = stringPreferencesKey("default_mode")
         val DEFAULT_PREFERENCES = stringPreferencesKey("default_preferences")
         val ASSISTANT_NAME = stringPreferencesKey("assistant_name")
@@ -524,6 +728,8 @@ class SettingsStore(private val context: Context) {
 
         /** 朗读音色的人类可读名字（仅用于显示）。 */
         val TTS_VOICE_LABEL = stringPreferencesKey("tts_voice_label")
+        val LIVE_UPDATES = booleanPreferencesKey("live_updates_enabled")
+        val BACKGROUND_VOICE_CALL = booleanPreferencesKey("background_voice_call_enabled")
 
     }
 }

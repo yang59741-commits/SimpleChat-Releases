@@ -92,7 +92,10 @@ fun NetworkPage() {
     val directLabel = stringResource(R.string.network_direct)
     val systemLabel = stringResource(R.string.network_system)
 
-    SettingsSectionLabel(stringResource(R.string.network_group_services))
+    SettingsSectionLabel(
+        text = stringResource(R.string.network_group_services),
+        help = stringResource(R.string.network_intro),
+    )
 
     SettingsCard {
         RouteRows.forEachIndexed { index, row ->
@@ -128,21 +131,24 @@ fun NetworkPage() {
         }
     }
 
-    SettingsFootnote(
-        text = stringResource(if (failed) R.string.network_save_failed else R.string.network_intro),
-        color = if (failed) colors.danger else null,
-    )
+    if (failed) {
+        SettingsFootnote(
+            text = stringResource(R.string.network_save_failed),
+            color = colors.danger,
+        )
+    }
 
     // ── 两种方式各是什么意思：图例，不可点 ──
-    SettingsSectionLabel(stringResource(R.string.network_group_modes))
+    SettingsSectionLabel(
+        text = stringResource(R.string.network_group_modes),
+        help = stringResource(R.string.network_footer),
+    )
 
     SettingsCard {
         ModeLegend(title = directLabel, body = stringResource(R.string.network_direct_desc))
         RowDivider(inset = 16.dp)
         ModeLegend(title = systemLabel, body = stringResource(R.string.network_system_desc))
     }
-
-    SettingsFootnote(stringResource(R.string.network_footer))
 }
 
 @Composable

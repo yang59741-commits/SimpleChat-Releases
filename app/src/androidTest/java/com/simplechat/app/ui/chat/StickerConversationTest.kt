@@ -48,12 +48,19 @@ class StickerConversationTest {
         val settings = container.settingsStore
         val previous = settings.flow.first()
         val previousRoute = NetworkRouting.flow.first()
+        val previousCustomStickers = AlieStickers.customFlow.value
         val dbName = "test-stickers-${UUID.randomUUID()}.db"
         val db = AppDatabase.build(app, dbName)
         val repo = ChatRepository(db, app)
         val profile = settings.addProfile("Offline sticker test", ProviderKind.DEEPSEEK)
         val history = mutableMapOf<String, String>()
         try {
+            AlieStickers.setCustomStickers(
+                listOf(
+                    AlieSticker(id = "custom_hug", label = "抱抱", englishLabel = "hug", customFile = "custom_hug.png"),
+                    AlieSticker(id = "custom_ok", label = "点赞", englishLabel = "ok", customFile = "custom_ok.png"),
+                ),
+            )
             NetworkRouting.save(previousRoute.copy(chat = "SYSTEM"))
             settings.saveProfileConnection(profile, "https://stickers.invalid", "synthetic-key", "deepseek-flash")
             settings.setConversationSummaries(false)
@@ -70,13 +77,13 @@ class StickerConversationTest {
                         title = "Sticker test ${style.name} $enabled")
                     withContext(Dispatchers.Main) {
                         val vm = ChatViewModel(api, settings, repo, "test", container.mediaConfigStore,
-                            container.memoryEngine, container.imageGenerationController, container.checkInStore)
+                            container.memoryEngine, container.imageGenerationController, container.medicationStore)
                         try {
                             await { vm.activeProfileId == profile && vm.apiStyle == style && vm.assistantStickersEnabled == enabled }
                             vm.setChatVisible(true)
                             vm.openConversation(id)
                             await { !vm.switching && vm.currentConversationId == id }
-                            vm.send("[[sticker:alie_hug]]")
+                            vm.send("[[sticker:custom_hug]]")
                             await {
                                 assertNull(vm.banner)
                                 val reply = vm.messages.lastOrNull()
@@ -91,12 +98,12 @@ class StickerConversationTest {
                             await { !vm.isStreaming && vm.messages.lastOrNull()?.status == MessageStatus.DONE }
                             val path = repo.loadActivePath(id)
                             val user = path.single { it.role == MessageRole.USER }
-                            assertEquals("[[sticker:alie_hug]]", user.content)
+                            assertEquals("[[sticker:custom_hug]]", user.content)
                             assertTrue(user.attachments.isEmpty())
-                            val expected = if (enabled) "Hi[[sticker:alie_ok]]" else "Hi"
+                            val expected = if (enabled) "Hi[[sticker:custom_ok]]" else "Hi"
                             assertEquals(expected, path.last().content)
                             val trailing = AlieStickers.parse(vm.messages.last().content).trailing.map { it.id }
-                            assertEquals(if (enabled) listOf("alie_ok") else emptyList<String>(), trailing)
+                            assertEquals(if (enabled) listOf("custom_ok") else emptyList<String>(), trailing)
                             history[id] = expected
                             // Reopen previous turns under the current preference. Old replies retain their original stickers.
                             for ((oldId, oldReply) in history.filterKeys { it != id }) {
@@ -112,6 +119,7 @@ class StickerConversationTest {
                 }
             }
         } finally {
+            AlieStickers.setCustomStickers(previousCustomStickers)
             db.close()
             app.deleteDatabase(dbName)
             settings.setAssistantStickersEnabled(previous.assistantStickersEnabled)
@@ -141,7 +149,7 @@ class StickerConversationTest {
             // Both wire formats use plain text for a sticker. There are no uploaded image blocks or attachments.
             val userText = user.getValue("content").jsonPrimitive.content
             if (stickersEnabled) {
-                assertTrue(userText.startsWith("[[sticker:alie_hug]]"))
+                assertTrue(userText.startsWith("[[sticker:custom_hug]]"))
                 assertFalse(userText.contains("[表情："))
             } else {
                 assertTrue(userText.startsWith("（发送了「抱抱」表情）"))
@@ -153,7 +161,7 @@ class StickerConversationTest {
                     .joinToString("\n") { it.getValue("content").jsonPrimitive.content }
             } else body.getValue("system").jsonPrimitive.content
             assertTrue(AlieStickers.systemInstruction(stickersEnabled) in system)
-            assertEquals(stickersEnabled, "alie_hug" in system)
+            assertEquals(stickersEnabled, "custom_hug" in system)
         }
 
         override fun intercept(chain: Interceptor.Chain): Response {
@@ -172,7 +180,7 @@ class StickerConversationTest {
                 frame(delta("Hi[[sti"))
             }
             val rest = Buffer().apply {
-                frame(delta("cker:alie_ok]]"))
+                frame(delta("cker:custom_ok]]"))
                 if (anthropic) {
                     frame("""{"type":"content_block_stop","index":0}""")
                     frame("""{"type":"message_delta","delta":{"stop_reason":"end_turn"}}""")

@@ -163,4 +163,46 @@ class ContinuePolicyTest {
             canContinueReply(reply(role = MessageRole.USER), isLastOnPath = true),
         )
     }
+
+    @Test
+    fun `仅有回执载体块或空白块的中断回复不可续`() {
+        val ref = com.simplechat.app.net.LocalReference("memory", "m1", "偏好", "喜欢冰美式")
+        val mutation = com.simplechat.app.net.MemoryMutation("saved", "m1", "偏好", "喜欢冰美式", operationId = "op-1")
+        val receiptOnly = listOf(
+            ReplyBlock.Text("", localReferences = listOf(ref), memoryMutations = listOf(mutation)),
+        )
+        assertFalse(
+            canContinueReply(
+                reply(status = MessageStatus.STOPPED, timeline = receiptOnly).copy(content = ""),
+                isLastOnPath = true,
+                openAiPrefix = false,
+            ),
+        )
+
+        val blankThinkingAndCarrier = listOf(
+            ReplyBlock.Thinking("   "),
+            ReplyBlock.Text("   "),
+            ReplyBlock.Text("", memoryMutations = listOf(mutation)),
+        )
+        assertFalse(
+            canContinueReply(
+                reply(status = MessageStatus.STOPPED, timeline = blankThinkingAndCarrier).copy(content = ""),
+                isLastOnPath = true,
+                openAiPrefix = false,
+            ),
+        )
+
+        // When actual visible text exists alongside the receipt carrier, continuation remains allowed.
+        val withRealText = listOf(
+            ReplyBlock.Text("写到一半"),
+            ReplyBlock.Text("", memoryMutations = listOf(mutation)),
+        )
+        assertTrue(
+            canContinueReply(
+                reply(status = MessageStatus.STOPPED, timeline = withRealText),
+                isLastOnPath = true,
+                openAiPrefix = false,
+            ),
+        )
+    }
 }

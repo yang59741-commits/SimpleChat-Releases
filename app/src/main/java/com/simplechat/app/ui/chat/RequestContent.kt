@@ -1,12 +1,19 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.TokenCalibration
+import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.net.ImageInput
 import com.simplechat.app.net.MessageContent
+import com.simplechat.app.net.OutMessageDto
+import com.simplechat.app.net.TokenizerFamily
+import com.simplechat.app.net.anthropic.AnthropicRequest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
@@ -94,13 +101,101 @@ const val ImageDetail = "high"
  * - 图片：按官方给的**上限 1024/张** 记。实际通常低于这个数，
  *   但占用圆环宁可高估 —— 它要提示的是"快满了"，低估会让人措手不及。
  */
-fun attachmentTokenEstimate(attachments: List<Attachment>): Int {
+fun attachmentTokenEstimate(
+    attachments: List<Attachment>,
+    family: com.simplechat.app.net.TokenizerFamily = com.simplechat.app.net.TokenizerFamily.DEEPSEEK,
+): Int {
     if (attachments.isEmpty()) return 0
     return attachments.sumOf { attachment ->
         if (attachment.isImage) ImageTokenUpperBound
-        else com.simplechat.app.data.TokenEstimate.of(attachment.data)
+        else com.simplechat.app.data.TokenEstimate.of(attachment.data, family)
     }
 }
 
 /** 官方 Vision 指南给出的单图 token 上限。 */
 const val ImageTokenUpperBound = 1024
+
+/** Count the message blocks that the provider will receive, with image cost independent of Base64 size. */
+private fun JsonElement.inputTokens(family: TokenizerFamily): Int = when (this) {
+    is JsonPrimitive -> TokenEstimate.of(contentOrNull.orEmpty(), family)
+    is JsonArray -> sumOf { it.inputTokens(family) }
+    is JsonObject -> when ((this["type"] as? JsonPrimitive)?.contentOrNull) {
+        "image", "image_url" -> ImageTokenUpperBound
+        "text" -> this["text"]?.inputTokens(family) ?: 0
+        "thinking" -> this["thinking"]?.inputTokens(family) ?: 0
+        "web_fetch_tool_result" -> (this["content"]?.inputTokens(family) ?: 0) + TokenEstimate.MESSAGE_FRAMING_TOKENS
+        "server_tool_use" -> TokenEstimate.of(
+            listOfNotNull(
+                (this["name"] as? JsonPrimitive)?.contentOrNull,
+                this["input"]?.toString(),
+            ).joinToString(" "),
+            family,
+        )
+        else -> {
+            val cleaned = if ("signature" in this) JsonObject(this - "signature") else this
+            TokenEstimate.of(cleaned.toString(), family)
+        }
+    }
+}
+
+internal fun List<OutMessageDto>.estimatedInputTokens(family: TokenizerFamily): Int = sumOf { message ->
+    TokenEstimate.MESSAGE_FRAMING_TOKENS + message.content.inputTokens(family) +
+        TokenEstimate.of(message.reasoningContent.orEmpty(), family)
+}
+
+internal fun AnthropicRequest.estimatedInputTokens(family: TokenizerFamily): Int =
+    TokenEstimate.of(system, family) + messages.sumOf { message ->
+        TokenEstimate.MESSAGE_FRAMING_TOKENS + message.content.inputTokens(family)
+    }
+
+/**
+ * 检查请求历史中是否包含带加密签名的 `web_fetch_tool_result` 块。
+ *
+ * 这类块的真实网页正文由服务端解密回注，本地看不到原文，因此该轮 `prompt_tokens`
+ * 与本地估算存在不可观测差值，不应作为 `TokenCalibration` 校准样本。
+ */
+internal fun AnthropicRequest.hasOpaqueSignedFetch(): Boolean = messages.any { message ->
+    val blocks = message.content as? JsonArray ?: return@any false
+    blocks.any { element ->
+        val obj = element as? JsonObject ?: return@any false
+        (obj["type"] as? JsonPrimitive)?.contentOrNull == "web_fetch_tool_result" &&
+            !(obj["signature"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()
+    }
+}
+
+internal data class SizedChatRequest<T>(val request: T, val rawTokens: Int, val droppedMessages: Int)
+
+/** Trim at real user turns, keeping each generated image with its original assistant message. */
+internal fun <T> fitPreparedHistory(
+    history: List<UiMessage>,
+    inputCeiling: Int,
+    calibration: Float?,
+    build: (List<UiMessage>) -> T,
+    estimate: (T) -> Int,
+): SizedChatRequest<T> {
+    fun from(start: Int): SizedChatRequest<T> {
+        val request = build(generatedImageContext(history.subList(start, history.size)))
+        return SizedChatRequest(request, estimate(request), start)
+    }
+    fun fits(request: SizedChatRequest<T>) = TokenCalibration.apply(request.rawTokens, calibration) <= inputCeiling
+
+    val full = from(0)
+    if (fits(full)) return full
+    val starts = history.indices.filter { it > 0 && history[it].role == MessageRole.USER }
+    var low = 0
+    var high = starts.lastIndex
+    var smallest = full
+    var best: SizedChatRequest<T>? = null
+    while (low <= high) {
+        val mid = low + (high - low) / 2
+        val candidate = from(starts[mid])
+        if (fits(candidate)) {
+            best = candidate
+            high = mid - 1
+        } else {
+            smallest = candidate
+            low = mid + 1
+        }
+    }
+    return best ?: smallest
+}

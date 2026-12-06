@@ -1,5 +1,6 @@
 package com.simplechat.app.balance
 
+import androidx.compose.runtime.Immutable
 import java.time.Duration
 import java.time.Instant
 
@@ -7,6 +8,7 @@ import java.time.Instant
  * 余额只有「当前值」，没有总额 / 已用 / 重置日；已用比例与可用天数只能由本地快照推出。
  * 这里是纯函数（无 Android 依赖），移植自 design/quota-demo 的 analyze()，阈值与现有 UsageBar 一致。
  */
+@Immutable
 data class BalanceSample(val at: Instant, val value: Double)
 
 enum class QuotaStatus { OK, WARN, DANGER, EMPTY, STALE, BASE }
@@ -20,6 +22,7 @@ val QuotaStatus.alertRank: Int
         QuotaStatus.OK, QuotaStatus.STALE, QuotaStatus.BASE -> 0
     }
 
+@Immutable
 data class QuotaAnalysis(
     val status: QuotaStatus,
     /** 当前余额（最近一次快照）。 */

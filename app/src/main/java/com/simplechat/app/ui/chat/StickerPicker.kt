@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,8 +64,9 @@ internal fun withDraftSticker(text: String, sticker: AlieSticker?): String = whe
     else -> text + "\n" + sticker.token
 }
 
-private enum class StickerGroup(val title: Int) {
-    Recent(R.string.sticker_group_recent), Daily(R.string.sticker_group_daily), CheckIn(R.string.sticker_group_checkin),
+private enum class StickerGroup {
+    Recent,
+    MyStickers,
 }
 
 @Composable
@@ -88,26 +91,34 @@ internal fun StickerPicker(
     canPick: Boolean,
     hasDraft: Boolean,
     onPick: (AlieSticker) -> Unit,
+    onOpenCharacterStudio: (() -> Unit)? = null,
 ) {
-    var group by rememberSaveable { mutableStateOf(StickerGroup.Daily) }
+    var group by rememberSaveable { mutableStateOf(StickerGroup.MyStickers) }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
+    val customStickers by AlieStickers.customFlow.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val colors = LocalChatColors.current
-    val items = remember(group, recent) {
+    val items = remember(group, recent, customStickers) {
         when (group) {
-            StickerGroup.Recent -> recent.mapNotNull(AlieStickers.byId::get).distinct()
-            StickerGroup.Daily -> AlieStickers.all.filterNot { it.checkIn }
-            StickerGroup.CheckIn -> AlieStickers.all.filter { it.checkIn }
+            StickerGroup.Recent -> recent.mapNotNull(AlieStickers.byId::get)
+            StickerGroup.MyStickers -> customStickers
         }
     }
-    val titles = StickerGroup.entries.associateWith { stringResource(it.title) }
     val wide = LocalConfiguration.current.screenWidthDp >= 560
     val chinese = LocalConfiguration.current.locales[0].language == "zh"
+    val recentTitle = stringResource(R.string.sticker_group_recent)
+    val myStickersTitle = if (chinese) "我的角色贴纸" else "My stickers"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         SegmentedSwitch(
             options = StickerGroup.entries,
             selected = group,
             onSelect = { group = it },
-            label = { titles.getValue(it) },
+            label = { option ->
+                when (option) {
+                    StickerGroup.Recent -> recentTitle
+                    StickerGroup.MyStickers -> myStickersTitle
+                }
+            },
             height = 34.dp,
             modifier = Modifier.weight(1f),
         )
@@ -121,7 +132,48 @@ internal fun StickerPicker(
             color = if (assistantEnabled) colors.sayText else colors.processText,
         )
     }
-    if (items.isEmpty()) {
+    if (customStickers.isEmpty()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp)
+                .background(colors.fieldBackground, SketchShapes.Card)
+                .crayonBorder(SketchShapes.Card, width = 1.2.dp, seed = 9)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = if (chinese) "还没有角色贴纸" else "No character stickers yet",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = if (chinese) {
+                    "前往「设置 → 角色形象与画风工坊」用参考图一键绘制或上传你的专属角色贴纸，也可以在聊天图片里点「做成贴纸」收入这里。"
+                } else {
+                    "Open Settings → Character & Style Studio to generate or upload character stickers from a reference image, or tap \"Make sticker\" on any chat image."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.processText,
+                textAlign = TextAlign.Center,
+            )
+            if (onOpenCharacterStudio != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (chinese) "前往角色工坊" else "Open Character Studio",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.sayText,
+                    modifier = Modifier
+                        .clip(SketchShapes.Small)
+                        .background(colors.capsuleSelected)
+                        .clickable(role = Role.Button, onClick = onOpenCharacterStudio)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    } else if (items.isEmpty()) {
         Box(Modifier.fillMaxWidth().padding(vertical = 26.dp), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.sticker_empty), color = colors.processText, style = MaterialTheme.typography.bodySmall)
         }
@@ -143,7 +195,7 @@ internal fun StickerPicker(
                     ).padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    StickerArt(sticker, Modifier.size(58.dp))
+                    StickerArt(sticker, Modifier.size(58.dp), sizeHint = 58.dp)
                     Text(if (chinese) sticker.label else sticker.englishLabel,
                         style = MaterialTheme.typography.labelSmall, color = colors.processText,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -151,11 +203,20 @@ internal fun StickerPicker(
             }
         }
     }
-    DashedDivider()
-    Text(stringResource(if (hasDraft) R.string.sticker_hint_draft else R.string.sticker_hint_pick),
-        modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = colors.processText)
+    if (customStickers.isNotEmpty()) {
+        DashedDivider()
+        Text(stringResource(if (hasDraft) R.string.sticker_hint_draft else R.string.sticker_hint_pick),
+            modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = colors.processText)
+    }
     preview?.let { id -> AlieStickers.byId[id]?.let { sticker ->
-        StickerPreview(sticker, onDismiss = { preview = null }, onSend = if (canPick) ({ onPick(sticker) }) else null)
+        StickerPreview(
+            sticker = sticker,
+            onDismiss = { preview = null },
+            onSend = if (canPick) ({ onPick(sticker) }) else null,
+            onDelete = if (sticker.isCustom) ({
+                (context.applicationContext as? com.simplechat.app.App)?.container?.customStickerStore?.delete(sticker.id)
+            }) else null,
+        )
     } }
 }
 
@@ -169,7 +230,7 @@ internal fun PendingSticker(sticker: AlieSticker, onRemove: () -> Unit) {
             .padding(start = 7.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        StickerArt(sticker, Modifier.size(34.dp))
+        StickerArt(sticker, Modifier.size(34.dp), sizeHint = 34.dp)
         Text(label, fontSize = 13.sp)
         IconCircleButton(icon = AppIcons.Close, contentDescription = stringResource(R.string.sticker_remove),
             onClick = onRemove, size = 30.dp, iconSize = 15.dp)

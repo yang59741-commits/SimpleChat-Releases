@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v3_med_reward_seal">Today\'s reward wrap</string>
+    <string name="v3_med_reward_tear_hint">Check in with a photo to open the wrap</string>
+    <string name="v3_med_reward_tearing">Opening the wrap…</string>
+    <string name="v3_med_photo_view">View check-in photo</string>
+    <string name="v3_med_photo_local">Check-in photos stay on this device.</string>
+    <string name="v3_med_permission_section">Reminder permissions</string>
+    <string name="v3_med_badge_unlocked">%1$d-day streak, unlocked</string>
+    <string name="v3_med_badge_locked">%1$d-day streak, locked</string>
+    <string name="v3_med_reference_slot_empty">No reference image added</string>
+    <string name="v3_med_progress_title">Current streak</string>
+
+    <!-- Daily task customization & quick presets -->
+    <string name="checkin_default_title">Daily check-in</string>
+    <string name="checkin_project_section">Daily task</string>
+    <string name="checkin_project_label">Task name</string>
+    <string name="checkin_project_current">Task: %1$s</string>
+    <string name="checkin_project_empty">No task name set (default: Daily check-in)</string>
+    <string name="checkin_rename_project">Rename</string>
+    <string name="checkin_project_dialog_title">Set daily task name</string>
+    <string name="checkin_project_dialog_hint">Name your daily habit, leave blank to use “Daily check-in”, or pick a quick preset below:</string>
+    <string name="checkin_project_placeholder">e.g. Drink water, Workout, Reading, Early sleep</string>
+    <string name="checkin_project_clear">Reset</string>
+    <string name="checkin_preset_water">Drink water</string>
+    <string name="checkin_preset_workout">Workout</string>
+    <string name="checkin_preset_read">Reading</string>
+    <string name="checkin_preset_sleep">Early sleep</string>
+    <string name="checkin_preset_vocab">Study</string>
+    <string name="checkin_preset_journal">Journal</string>
+
+    <!-- Daily check-in copy -->
+    <string name="v3_med_today_pending">Not checked in yet today</string>
+    <string name="v3_med_today_pending_named">Not checked in for “%1$s” yet</string>
+    <string name="v3_med_today_done">Checked in today</string>
+    <string name="v3_med_today_done_named">Checked in for “%1$s” today</string>
+    <string name="v3_med_today_waiting">Not check-in time yet</string>
+    <string name="v3_med_today_waiting_named">Not time for “%1$s” yet</string>
+    <string name="v3_med_tap_to_check_in">Tap the circle and take a photo after finishing today\'s task</string>
+    <string name="v3_med_tap_to_check_in_named">Tap the circle and take a photo after finishing “%1$s”</string>
+    <string name="v3_med_check_in_hint">Take a photo after finishing your daily task to check in</string>
+    <string name="v3_med_check_in_hint_named">Take a photo after finishing “%1$s” to check in</string>
+    <string name="v3_med_photo_cd">Today\'s check-in photo</string>
+    <string name="v3_med_window_note">Check-in opens at your scheduled time. Once the makeup window closes, that day can no longer be logged and counts as missed. Check-in photos stay on this device.</string>
+    <string name="v3_med_reminder_time">Check-in time</string>
+    <string name="v3_med_not_yet">It isn\'t check-in time yet. Check-in opens at %1$s.</string>
+    <string name="v3_med_too_late">The %1$d-hour makeup limit has passed, so this doesn\'t count as a check-in</string>
+    <string name="v3_med_gate_hint_off">Chat isn\'t affected by daily check-ins.</string>
+
+    <!-- Notifications & chat link copy -->
+    <string name="v3_med_channel_name">Daily check-in reminders</string>
+    <string name="v3_med_notify_title">Time for your daily check-in</string>
+    <string name="v3_med_notify_title_named">Time for %1$s</string>
+    <string name="v3_med_notify_title_again">Your daily check-in is still open</string>
+    <string name="v3_med_notify_title_again_named">Still not checked in: %1$s</string>
+    <string name="v3_med_notify_body">Take a photo after finishing today\'s task to check in</string>
+    <string name="v3_med_notify_body_named">Take a photo after finishing “%1$s” to check in</string>
+    <string name="v3_med_notify_body_streak_named">You\'re on a %2$d-day streak for “%1$s”. Snap a photo so it doesn\'t break.</string>
+    <string name="v3_med_chat_banner">Past %1$s · today\'s check-in is still open</string>
+    <string name="v3_med_chat_banner_named">Past %1$s · “%2$s” not checked in yet</string>
+    <string name="v3_med_chat_banner_streak_named">Past %1$s · “%2$s” not checked in · keep your %3$d-day streak</string>
+    <string name="v3_med_gate_title">Check in first, then chat</string>
+    <string name="v3_med_gate_title_named">Finish “%1$s” first, then chat</string>
+    <string name="v3_med_gate_message">It\'s past your %1$s check-in time and you haven\'t checked in yet. Take a photo to check in and this message will be sent automatically.</string>
+    <string name="v3_med_gate_message_named">It\'s past your %1$s reminder time for “%2$s”. Take a photo to check in and this message will be sent automatically.</string>
+    <string name="v3_med_gate_message_streak">It\'s past your %1$s check-in time. You\'re on a %2$d-day streak; take a photo to check in and this message will be sent automatically.</string>
+    <string name="v3_med_gate_message_streak_named">It\'s past your %1$s reminder time for “%2$s”. You\'re on a %3$d-day streak; take a photo to check in and this message will be sent automatically.</string>
+    <string name="v3_med_gate_message_milestone">It\'s past your %1$s check-in time. You\'re at %2$d days; check in today to unlock the %3$d-day badge! This message will be sent right after.</string>
+    <string name="v3_med_gate_message_milestone_named">It\'s past your %1$s reminder time for “%2$s”. You\'re at %3$d days; check in today to unlock the %4$d-day badge! This message will be sent right after.</string>
+
+    <!-- Reward & archive copy -->
+    <string name="v3_med_reward_ready">Today\'s reward is ready</string>
+    <string name="v3_med_reward_idle">Today\'s reward isn\'t ready yet</string>
+    <string name="v3_med_reward_cd">Today\'s reward picture</string>
+    <string name="v3_med_notify_reward">Today\'s reward picture is ready. Check in to see it clearly.</string>
+    <string name="v3_med_photo_archived_title">Archived as default check-in badge</string>
+    <string name="v3_med_photo_archived_hint">Check-in photos older than 30 days are replaced with this badge to save space; your record and streak stay forever.</string>
+    <string name="v3_med_reward_storage_hint">Check-in proof photos older than 30 days are replaced with a default check-in badge. Starting each January, regular reward pictures from Jan–Sep of earlier years are cleaned up (you\'ll be warned first if any aren\'t saved). Milestone editions and zine-referenced images are kept forever.</string>
+    <string name="v3_med_reward_character_note_placeholder">For example: a cozy journal-style character wearing a light scarf</string>
+    <string name="v3_med_reward_weather_city_placeholder">Enter a city name (e.g. London, Tokyo)</string>
+</resources>

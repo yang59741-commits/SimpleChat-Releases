@@ -1,6 +1,8 @@
 package com.simplechat.app.ui.markdown
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -241,5 +243,35 @@ class HtmlNormalizeTest {
         val input = "```\n[ref]: a\n[x][ref]\n```"
 
         assertEquals(input, normalize(input))
+    }
+
+    @Test
+    fun `emphasis flanking fix does not corrupt double underscores inside link destinations`() {
+        val input = "结论[\u202F1\u202F](https://example.com/wiki/Foo__bar__baz)与**重点[\u202F2\u202F](https://example.com/a__b__c)**正文"
+        val normalized = normalize(input)
+        assertTrue(normalized.contains("https://example.com/wiki/Foo__bar__baz"))
+        assertTrue(normalized.contains("https://example.com/a__b__c"))
+        assertFalse(normalized.contains("Foo__\u200B"))
+    }
+
+    @Test fun `nested and escaped parentheses in destinations preserve URL punctuation and adjacent emphasis`() {
+        val url = "https://example.org/a(b)left__（tag）__right/c\\)x"
+        assertEquals("[来源]($url)甲**\u200B「结论」\u200B**乙", normalize("[来源]($url)甲**「结论」**乙"))
+    }
+
+    @Test fun `delimiters inside a citation target cannot absorb the closing emphasis`() {
+        val input = "甲**「备注」[\u202F1\u202F](https://example.org/a**b)**乙"
+        assertEquals("甲**\u200B「备注」[\u202F1\u202F](https://example.org/a**b)\u200B**乙", normalize(input))
+    }
+
+    @Test fun `surrogate-pair punctuation and literal code adjacent to citations survive normalization`() {
+        val code = "``甲**「源码」**乙 ` [1] <b>\uD83D\uDE00</b>``"
+        assertEquals("$code 和甲**\u200B😀引用😀\u200B**乙", normalize("$code 和甲**😀引用😀**乙"))
+    }
+
+    @Test fun `definitions displayed in fenced examples cannot redirect real references`() {
+        val example = "```md\n[x]: https://example.com/code\n```"
+        val md = "[x]: https://example.com/real\n$example\n查阅[文档][x]"
+        assertEquals("$example\n查阅[文档](https://example.com/real)", normalize(md))
     }
 }

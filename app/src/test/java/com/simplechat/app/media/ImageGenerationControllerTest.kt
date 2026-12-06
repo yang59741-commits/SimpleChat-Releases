@@ -27,6 +27,33 @@ class ImageGenerationControllerTest {
         data = Base64.getEncoder().encodeToString(File(root, "attachments/${image.path}").readBytes()), path = null,
     )
 
+    @Test fun `deleting pending messages and conversations prevents generation after config resumes`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val calls = AtomicInteger()
+            val release = CompletableDeferred<MediaConfig>()
+            val entered = AtomicInteger()
+            val ready = CompletableDeferred<Unit>()
+            val controller = ImageGenerationController(ImageHistoryStore(root), scope, {
+                if (entered.incrementAndGet() == 2) ready.complete(Unit)
+                release.await()
+            }, ::materialize, { _, _, _ -> calls.incrementAndGet(); image("result") })
+            controller.submit("one", sourceConversationId = "conversation", id = "one")
+            controller.submit("two", resultMessageId = "message", id = "two")
+            withTimeout(5000) {
+                ready.await()
+                controller.deleteByConversationIds(setOf("conversation"))
+                controller.deleteByMessageIds(setOf("message"))
+            }
+            release.complete(MediaConfig())
+            for (id in listOf("one", "two")) assertTrue(runCatching { controller.await(id) }.isFailure)
+            assertEquals(0, calls.get())
+            assertTrue(controller.state.value.pendingRequests.isEmpty())
+            assertTrue(controller.state.value.records.isEmpty())
+            assertTrue(ImageHistoryStore(root).load().isEmpty())
+        } finally { scope.cancel() }
+    }
+
     @Test fun `shared task survives observers leaving and duplicate submission executes once`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val started = CompletableDeferred<Unit>()

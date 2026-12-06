@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,14 +28,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -60,7 +70,7 @@ private val stickerBitmaps = object : LruCache<String, ImageBitmap>(12 * 1024 * 
 }
 
 internal fun clearStickerBitmapCache() {
-    stickerBitmaps.evictAll()
+    runCatching { stickerBitmaps.evictAll() }
 }
 
 private val nightInk = ColorFilter.colorMatrix(
@@ -76,76 +86,131 @@ private val nightInk = ColorFilter.colorMatrix(
 internal fun stickerArtLabel(sticker: AlieSticker): String =
     if (LocalConfiguration.current.locales[0].language == "zh") sticker.label else sticker.englishLabel
 
+private fun stickerSampleForEdge(edgePx: Int): Int = when {
+    edgePx <= 0 -> 0
+    edgePx <= 128 -> 4
+    edgePx <= 256 -> 2
+    else -> 1
+}
+
 @Composable
-fun StickerArt(sticker: AlieSticker, modifier: Modifier = Modifier) {
-    val assets = LocalContext.current.assets
-    var sample by remember { mutableIntStateOf(0) }
+fun StickerArt(sticker: AlieSticker, modifier: Modifier = Modifier, sizeHint: Dp? = null) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val hintedSample = remember(sizeHint, density) {
+        sizeHint?.let { stickerSampleForEdge(with(density) { it.roundToPx() }) } ?: 0
+    }
+    var sample by remember(hintedSample) { mutableIntStateOf(hintedSample) }
     val sampleSize = sample
-    val key = "${sticker.artId}/$sampleSize"
-    var bitmap by remember(key) { mutableStateOf(stickerBitmaps.get(key)) }
-    LaunchedEffect(key, assets) {
+    val custom = sticker.customFile
+    val key = "${sticker.id}/${custom.orEmpty()}/$sampleSize"
+    val cached = if (sampleSize > 0) stickerBitmaps.get(key) else null
+    var bitmap by remember(key) { mutableStateOf(cached) }
+    var loadAttempted by remember(key) {
+        mutableStateOf(cached != null || custom.isNullOrBlank() || !CustomStickerStore.isImageName(custom))
+    }
+    LaunchedEffect(key) {
         if (bitmap == null && sampleSize > 0) {
+            if (custom.isNullOrBlank() || !CustomStickerStore.isImageName(custom)) {
+                loadAttempted = true
+                return@LaunchedEffect
+            }
             val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
             bitmap = withContext(Dispatchers.IO) {
-                assets.open("stickers/alie/${sticker.artId}.webp").use { stream ->
-                    requireNotNull(BitmapFactory.decodeStream(stream, null, options)).asImageBitmap().also { stickerBitmaps.put(key, it) }
-                }
+                runCatching {
+                    val file = java.io.File(
+                        java.io.File(context.applicationContext.filesDir, CustomStickerStore.DIR_NAME),
+                        custom,
+                    )
+                    if (file.isFile) {
+                        BitmapFactory.decodeFile(file.absolutePath, options)
+                            ?.asImageBitmap()
+                            ?.also { stickerBitmaps.put(key, it) }
+                    } else {
+                        null
+                    }
+                }.getOrNull()
             }
+            loadAttempted = true
         }
     }
     val night = LocalIsDarkTheme.current
-    val shadow = LocalChatColors.current.hardShadow
+    val colors = LocalChatColors.current
+    val shadow = colors.hardShadow
     val shadowFilter = remember(shadow) { ColorFilter.tint(shadow) }
+    val dashEffect = remember(density) {
+        with(density) { PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f) }
+    }
+    val sparklePath = remember { Path() }
     val label = stickerArtLabel(sticker)
+    val activeBitmap = cached ?: bitmap
     Canvas(
         modifier = modifier
             .semantics { contentDescription = label }
             .onSizeChanged {
-                val edge = minOf(it.width, it.height)
-                sample = when {
-                    edge <= 0 -> 0
-                    edge <= 128 -> 4
-                    edge <= 256 -> 2
-                    else -> 1
-                }
+                val measured = stickerSampleForEdge(minOf(it.width, it.height))
+                if (measured > 0 && measured != sample) sample = measured
             },
     ) {
-        bitmap?.let { art ->
+        if (activeBitmap != null) {
             val edge = size.minDimension.roundToInt()
             val destination = IntSize(edge, edge)
             val offset = IntOffset((size.width.roundToInt() - edge) / 2, (size.height.roundToInt() - edge) / 2)
-            drawImage(art, dstOffset = offset + IntOffset(2.dp.roundToPx(), 3.dp.roundToPx()),
+            drawImage(activeBitmap, dstOffset = offset + IntOffset(2.dp.roundToPx(), 3.dp.roundToPx()),
                 dstSize = destination, colorFilter = shadowFilter, filterQuality = FilterQuality.Medium)
-            drawImage(art, dstOffset = offset, dstSize = destination,
+            drawImage(activeBitmap, dstOffset = offset, dstSize = destination,
                 colorFilter = if (night) nightInk else null, filterQuality = FilterQuality.Medium)
+        } else if (loadAttempted) {
+            val edge = size.minDimension
+            if (edge > 0f) {
+                val cardSize = edge * 0.74f
+                val left = (size.width - cardSize) / 2f
+                val top = (size.height - cardSize) / 2f
+                val radius = cardSize * 0.24f
+                drawRoundRect(
+                    color = colors.fieldBackground,
+                    topLeft = Offset(left, top),
+                    size = Size(cardSize, cardSize),
+                    cornerRadius = CornerRadius(radius, radius),
+                )
+                drawRoundRect(
+                    color = colors.outline,
+                    topLeft = Offset(left, top),
+                    size = Size(cardSize, cardSize),
+                    cornerRadius = CornerRadius(radius, radius),
+                    style = Stroke(width = 1.4.dp.toPx(), pathEffect = dashEffect),
+                )
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val rOuter = cardSize * 0.24f
+                val rInner = rOuter * 0.36f
+                sparklePath.reset()
+                sparklePath.moveTo(cx, cy - rOuter)
+                sparklePath.lineTo(cx + rInner, cy - rInner)
+                sparklePath.lineTo(cx + rOuter, cy)
+                sparklePath.lineTo(cx + rInner, cy + rInner)
+                sparklePath.lineTo(cx, cy + rOuter)
+                sparklePath.lineTo(cx - rInner, cy + rInner)
+                sparklePath.lineTo(cx - rOuter, cy)
+                sparklePath.lineTo(cx - rInner, cy - rInner)
+                sparklePath.close()
+                drawPath(
+                    path = sparklePath,
+                    color = colors.processText.copy(alpha = 0.72f),
+                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
         }
     }
 }
 
-private fun descriptionResource(id: String): Int? = when (id) {
-    "alie_hug" -> R.string.sticker_art_alie_hug
-    "alie_happy" -> R.string.sticker_art_alie_happy
-    "alie_pat" -> R.string.sticker_art_alie_pat
-    "alie_cheer" -> R.string.sticker_art_alie_cheer
-    "alie_confused" -> R.string.sticker_art_alie_confused
-    "alie_smug" -> R.string.sticker_art_alie_smug
-    "alie_shy" -> R.string.sticker_art_alie_shy
-    "alie_sweat" -> R.string.sticker_art_alie_sweat
-    "alie_sad" -> R.string.sticker_art_alie_sad
-    "alie_shock" -> R.string.sticker_art_alie_shock
-    "alie_angry" -> R.string.sticker_art_alie_angry
-    "alie_love" -> R.string.sticker_art_alie_love
-    "alie_sleepy" -> R.string.sticker_art_alie_sleepy
-    "alie_thinking" -> R.string.sticker_art_alie_thinking
-    "alie_ok" -> R.string.sticker_art_alie_ok
-    "alie_eat" -> R.string.sticker_art_alie_eat
-    "alie_checkin_watch" -> R.string.sticker_art_alie_checkin_watch
-    "alie_checkin_praise" -> R.string.sticker_art_alie_checkin_praise
-    else -> null
-}
-
 @Composable
-fun StickerPreview(sticker: AlieSticker, onDismiss: () -> Unit, onSend: (() -> Unit)? = null) {
+fun StickerPreview(
+    sticker: AlieSticker,
+    onDismiss: () -> Unit,
+    onSend: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+) {
     val colors = LocalChatColors.current
     CrayonSheet(onDismiss) {
         Column(
@@ -154,8 +219,10 @@ fun StickerPreview(sticker: AlieSticker, onDismiss: () -> Unit, onSend: (() -> U
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             StickerArt(
-                sticker, Modifier.size(176.dp).background(colors.pageBackground, SketchShapes.Card)
+                sticker = sticker,
+                modifier = Modifier.size(176.dp).background(colors.pageBackground, SketchShapes.Card)
                     .crayonBorder(SketchShapes.Card, width = 1.6.dp, seed = 6).padding(10.dp),
+                sizeHint = 156.dp,
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
@@ -164,22 +231,31 @@ fun StickerPreview(sticker: AlieSticker, onDismiss: () -> Unit, onSend: (() -> U
                 Text(stickerArtLabel(sticker), style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    stringResource(if (sticker.checkIn) R.string.sticker_art_checkin else R.string.sticker_art_core),
+                    stringResource(R.string.sticker_custom_badge),
                     modifier = Modifier.background(colors.capsuleSelected, SketchShapes.Small)
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.sayText,
                 )
             }
-            descriptionResource(sticker.artId)?.let {
-                Text(stringResource(it), style = MaterialTheme.typography.bodyMedium,
+            sticker.sceneHint.trim().takeIf { it.isNotEmpty() }?.let { hint ->
+                Text(hint, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(sticker.token, modifier = Modifier.background(colors.fieldBackground, SketchShapes.Small)
                 .padding(horizontal = 9.dp, vertical = 3.dp), color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SheetButton(stringResource(R.string.action_close), onDismiss, Modifier.weight(1f))
+                if (onDelete != null) {
+                    SheetButton(
+                        text = stringResource(R.string.sticker_custom_delete),
+                        onClick = { onDismiss(); onDelete() },
+                        modifier = Modifier.weight(1f),
+                        destructive = true,
+                    )
+                } else {
+                    SheetButton(stringResource(R.string.action_close), onDismiss, Modifier.weight(1f))
+                }
                 if (onSend != null) {
                     SheetButton(stringResource(R.string.sticker_art_send), {
                         onDismiss()
@@ -197,17 +273,24 @@ internal fun UiMessage.visibleStickerText(raw: String = content): String {
     return if (role == MessageRole.ASSISTANT && interrupted) AlieStickers.interruptedText(raw) else raw
 }
 
+private val standaloneStickerToken = Regex("""\[\[sticker:[a-zA-Z0-9_-]{2,40}]]""")
+
 @Composable
 internal fun rememberStickerMessage(
     raw: String,
     streaming: Boolean = false,
     singleTrailing: Boolean = false,
-): StickerMessage? =
-    remember(raw, streaming, singleTrailing) {
-        if (AlieStickers.mayContainSticker(raw, streaming)) {
-            AlieStickers.parse(raw, streaming, singleTrailing = singleTrailing)
-        } else null
+): StickerMessage? {
+    if (!AlieStickers.mayContainSticker(raw, streaming)) return null
+    val custom by AlieStickers.customFlow.collectAsState()
+    val parsed = remember(raw, streaming, singleTrailing, custom) {
+        AlieStickers.parse(raw, streaming, singleTrailing = singleTrailing)
     }
+    if (!streaming && parsed.parts.isEmpty() && parsed.trailing.isEmpty() && standaloneStickerToken.matches(raw.trim())) {
+        return StickerMessage(listOf(StickerPart.Text(stringResource(R.string.sticker_custom_unavailable))), emptyList(), false)
+    }
+    return parsed
+}
 
 @Composable
 internal fun MessageStickerBody(
@@ -271,10 +354,14 @@ private fun MessageSticker(
     val tilt = remember(seed, sticker.id) { (Math.floorMod((seed + sticker.id).hashCode(), 9) - 4) * .55f }
     var localPreview by remember(sticker.id) { mutableStateOf(false) }
     val preview = { if (onPreview != null) onPreview(sticker) else localPreview = true }
-    StickerArt(sticker, modifier.size(edge).combinedClickable(
-        enabled = interactive, role = Role.Button,
-        onLongClickLabel = stringResource(R.string.sticker_art_preview),
-        onClick = { if (onActions != null) onActions(sticker) else preview() }, onLongClick = preview,
-    ).rotate(tilt))
+    StickerArt(
+        sticker = sticker,
+        modifier = modifier.size(edge).combinedClickable(
+            enabled = interactive, role = Role.Button,
+            onLongClickLabel = stringResource(R.string.sticker_art_preview),
+            onClick = { if (onActions != null) onActions(sticker) else preview() }, onLongClick = preview,
+        ).rotate(tilt),
+        sizeHint = edge,
+    )
     if (localPreview) StickerPreview(sticker, onDismiss = { localPreview = false })
 }

@@ -68,7 +68,7 @@ class SseClient(
         while (true) {
             attempt++
             val parser = SseLineParser(json)
-            val call = NetworkRouting.client(client, "chat").newCall(httpRequest)
+            val call = NetworkRouting.client(client, "chat").withChatRedirectPolicy(httpRequest).newCall(httpRequest)
             // A completion callback waits for the blocked reader to finish. This child is
             // suspended independently, so cancellation closes the socket while read is blocked.
             val cancellationWatcher = CoroutineScope(currentCoroutineContext()).launch(
@@ -134,7 +134,7 @@ class SseClient(
                 // 用户主动取消造成的 IOException 不应报告为错误
                 if (!currentCoroutineContext().isActive) return@flow
                 emit(parser.requestCacheUsage)
-                if (!emittedAny && attempt < StreamMaxAttempts) {
+                if (!emittedAny && e !is CrossOriginRedirect && attempt < StreamMaxAttempts) {
                     // 一个字都还没发出去 → 重发是安全的（不会出现两份内容）
                     android.util.Log.w(ChatStreamLogTag, "stream reset before any event; retrying", e)
                     delay(StreamRetryDelayMs)
@@ -142,7 +142,7 @@ class SseClient(
                 }
                 // 原始异常进日志（排查要用），界面拿到的是"连接被中断、请重试"这类人话
                 android.util.Log.w(ChatStreamLogTag, "stream interrupted", e)
-                emit(StreamEvent.Error(e.networkText(), retryable = true))
+                emit(StreamEvent.Error(e.networkText(), retryable = e !is CrossOriginRedirect))
                 return@flow
             } finally {
                 cancellationWatcher.cancel()

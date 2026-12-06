@@ -19,14 +19,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -185,32 +185,41 @@ fun Modifier.highlightRing(shape: Shape, active: Boolean): Modifier {
         }
     }
     if (!running) return this
-    return drawBehind {
-        val a = if (motion) keyframeValue(progress.value, HighlightTimes, HighlightAlpha) else 1f
-        if (a <= 0.01f) return@drawBehind
+    return drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
-        drawOutline(outline, HighlightColor.copy(alpha = HighlightColor.alpha * a), style = Stroke(8.dp.toPx()))
+        val stroke = Stroke(8.dp.toPx())
+        onDrawBehind {
+            val a = if (motion) keyframeValue(progress.value, HighlightTimes, HighlightAlpha) else 1f
+            if (a <= 0.01f) return@onDrawBehind
+            drawOutline(outline, HighlightColor.copy(alpha = HighlightColor.alpha * a), style = stroke)
+        }
     }
 }
 
 // ───────────────────────── 计时小字 ─────────────────────────
 
 /**
- * 从第一次组合起已经过了几秒，按 [tickMs] 刷新。
+ * 从第一次组合起已经过了几秒，仅在整秒变化时刷新。
  *
  * 起点用 rememberSaveable：消息滚出屏幕再滚回来（LazyColumn 会存档条目状态）不会从 0 重数。
  */
 @Composable
 fun rememberElapsedSeconds(tickMs: Long = 250L, startedAt: Long? = null): Int {
     val start = startedAt ?: rememberSaveable { System.currentTimeMillis() }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var seconds by remember(start) {
+        mutableIntStateOf(((System.currentTimeMillis() - start).coerceAtLeast(0L) / 1000L).toInt())
+    }
     LaunchedEffect(start, tickMs) {
         while (true) {
-            now = System.currentTimeMillis()
-            delay(tickMs)
+            val elapsedMs = (System.currentTimeMillis() - start).coerceAtLeast(0L)
+            val wholeSec = (elapsedMs / 1000L).toInt()
+            if (seconds != wholeSec) seconds = wholeSec
+            val toNextSecondMs = 1000L - (elapsedMs % 1000L)
+            val waitMs = if (tickMs > 1000L) maxOf(toNextSecondMs, tickMs - (elapsedMs % tickMs)) else toNextSecondMs
+            delay(waitMs.coerceAtLeast(16L))
         }
     }
-    return ((now - start).coerceAtLeast(0L) / 1000L).toInt()
+    return seconds
 }
 
 // ───────────────────────── hatch：生图中的蜡笔排线 ─────────────────────────
@@ -231,7 +240,7 @@ fun CrayonHatch(modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val sx = size.width / 100f
         val sy = size.height / 100f
-        val stroke = Stroke(width = 4.2f * min(sx, sy), cap = StrokeCap.Round)
+        val strokeWidth = 4.2f * min(sx, sy)
         for (k in 0 until HatchLines) {
             val x1 = -40f + k * 11f
             val y1 = 108f
@@ -251,7 +260,7 @@ fun CrayonHatch(modifier: Modifier = Modifier) {
                 color = HatchColors[k % HatchColors.size].copy(alpha = 0.55f * alpha),
                 start = Offset(x1 * sx, y1 * sy),
                 end = Offset((x1 + (x2 - x1) * drawn) * sx, (y1 + (y2 - y1) * drawn) * sy),
-                strokeWidth = stroke.width,
+                strokeWidth = strokeWidth,
                 cap = StrokeCap.Round,
             )
         }
@@ -387,16 +396,15 @@ private const val CreasePathData =
 private val CreasePath: Path by lazy { PathParser().parsePathString(CreasePathData).toPath() }
 
 /** demo `.img.fail` 上的折痕（100×100 坐标拉伸到整块）。 */
-fun Modifier.paperCreases(color: Color): Modifier = drawBehind {
+fun Modifier.paperCreases(color: Color): Modifier = drawWithCache {
     val path = Path().apply {
         addPath(CreasePath)
         transform(Matrix().apply { scale(size.width / 100f, size.height / 100f) })
     }
-    drawPath(
-        path = path,
-        color = color,
-        style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-    )
+    val stroke = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    onDrawBehind {
+        drawPath(path = path, color = color, style = stroke)
+    }
 }
 
 private val CrumpleEasing = CubicBezierEasing(0.3f, 1.5f, 0.5f, 1f)

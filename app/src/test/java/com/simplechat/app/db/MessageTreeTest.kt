@@ -1,6 +1,8 @@
 package com.simplechat.app.db
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -299,5 +301,137 @@ class MessageTreeTest {
     @Test
     fun `forking an empty path yields nothing`() {
         assertTrue(MessageTree.forkMessages(emptyList(), "new") { "x" }.isEmpty())
+    }
+
+    // ── P1-2: 分支共享检测与最深摘要选择 ──────────────────
+
+    @Test
+    fun `isAnchorSharedWithOtherBranch returns true when branches diverge after anchor and false on linear path`() {
+        // Common prefix: m1 -> m2 -> m3, then Branch A (m4A -> m5A) and Branch B (m4B -> m5B)
+        val branched = listOf(
+            MessagePathRow("m1", MessageEntity.ROOT_PARENT, active = true),
+            MessagePathRow("m2", "m1", active = true),
+            MessagePathRow("m3", "m2", active = true),
+            MessagePathRow("m4A", "m3", active = true),
+            MessagePathRow("m5A", "m4A", active = true),
+            MessagePathRow("m4B", "m3", active = false),
+            MessagePathRow("m5B", "m4B", active = true),
+        )
+        val branchAActive = setOf("m1", "m2", "m3", "m4A", "m5A")
+
+        // m3 (and ancestors m1, m2) are shared with Branch B
+        assertTrue(MessageTree.isAnchorSharedWithOtherBranch(branched, "m3", branchAActive))
+        assertTrue(MessageTree.isAnchorSharedWithOtherBranch(branched, "m1", branchAActive))
+        // m4A is exclusive to Branch A (no descendants outside active path)
+        assertFalse(MessageTree.isAnchorSharedWithOtherBranch(branched, "m4A", branchAActive))
+
+        // Linear path has no other branch
+        val linear = listOf(
+            MessagePathRow("m1", MessageEntity.ROOT_PARENT, active = true),
+            MessagePathRow("m2", "m1", active = true),
+            MessagePathRow("m3", "m2", active = true),
+            MessagePathRow("m4", "m3", active = true),
+        )
+        val linearActive = setOf("m1", "m2", "m3", "m4")
+        assertFalse(MessageTree.isAnchorSharedWithOtherBranch(linear, "m3", linearActive))
+        assertFalse(MessageTree.isAnchorSharedWithOtherBranch(linear, "m1", linearActive))
+
+        // Corrupted cycle under anchor does not loop forever
+        val cyclic = listOf(
+            MessagePathRow("m1", MessageEntity.ROOT_PARENT, active = true),
+            MessagePathRow("m2", "m1", active = true),
+            MessagePathRow("m1", "m2", active = true),
+        )
+        assertFalse(MessageTree.isAnchorSharedWithOtherBranch(cyclic, "m1", setOf("m1", "m2")))
+    }
+
+    @Test
+    fun `selectActiveCompaction picks deepest throughMessageId on active path even when earlier common summary is newer`() {
+        val pathA = listOf("m1", "m2", "m3", "m4A", "m5A", "m6A", "m7A")
+        val pathB = listOf("m1", "m2", "m3", "m4B", "m5B")
+
+        val commonCompaction = CompactionEntity(
+            id = "cmp-common",
+            conversationId = "c1",
+            throughMessageId = "m3",
+            summary = "公共前缀摘要（较晚更新）",
+            createdAt = 100L,
+            updatedAt = 9_999L,
+        )
+        val branchACompaction = CompactionEntity(
+            id = "cmp-branch-a",
+            conversationId = "c1",
+            throughMessageId = "m7A",
+            summary = "分支 A 更深层摘要",
+            createdAt = 200L,
+            updatedAt = 2_000L,
+        )
+        val blankCompaction = CompactionEntity(
+            id = "cmp-blank",
+            conversationId = "c1",
+            throughMessageId = "m7A",
+            summary = "   ",
+            createdAt = 300L,
+            updatedAt = 99_999L,
+        )
+        val foreignCompaction = CompactionEntity(
+            id = "cmp-other-conv",
+            conversationId = "c2",
+            throughMessageId = "m7A",
+            summary = "别的会话摘要",
+            createdAt = 300L,
+            updatedAt = 99_999L,
+        )
+        val allCompactions = listOf(commonCompaction, branchACompaction, blankCompaction, foreignCompaction)
+
+        // Branch A selects deeper m7A despite C_common having a newer updatedAt
+        assertEquals(
+            branchACompaction,
+            MessageTree.selectActiveCompaction(allCompactions, "c1", pathA),
+        )
+        // Branch B does not contain m7A, so it falls back cleanly to C_common (m3)
+        assertEquals(
+            commonCompaction,
+            MessageTree.selectActiveCompaction(allCompactions, "c1", pathB),
+        )
+        // Null conversation or empty path yields null
+        assertNull(MessageTree.selectActiveCompaction(allCompactions, null, pathA))
+        assertNull(MessageTree.selectActiveCompaction(allCompactions, "c1", emptyList()))
+    }
+
+    @Test
+    fun `editing clearing and recompacting a shared summary are local to the chosen subtree`() {
+        val rows = listOf(
+            MessagePathRow("root", "", true),
+            MessagePathRow("a", "root", true),
+            MessagePathRow("b", "root", false),
+            MessagePathRow("a1", "a", true),
+        )
+        val pathA = listOf("root", "a", "a1")
+        val pathB = listOf("root", "b")
+        val prefix = listOf("root")
+        val scope = MessageTree.compactionScopeFor(rows, pathA)
+        assertEquals("a", scope)
+        val shared = CompactionEntity("common", "c", "root", "original", 1L, 1L)
+        val olderLocal = shared.copy(id = "old", throughMessageId = "a1", summary = "older")
+        val edited = shared.copy(id = "local", scopeMessageId = scope, summary = "edited", updatedAt = 2L)
+        fun active(record: CompactionEntity, path: List<String>) =
+            MessageTree.selectActiveCompaction(listOf(shared, olderLocal, record), "c", path)
+
+        assertEquals(edited, active(edited, pathA))
+        assertEquals(shared, active(edited, pathB))
+        assertEquals(shared, active(edited, prefix))
+        val clear = edited.copy(summary = "", throughMessageId = scope, updatedAt = 3L)
+        assertNull(active(clear, pathA))
+        assertNull(active(clear, listOf("root", "a", "future-child")))
+        assertEquals(shared, active(clear, pathB))
+        assertEquals(clear, MessageTree.selectCompactionRecord(listOf(shared, olderLocal, clear), "c", pathA))
+        val regenerated = clear.copy(id = "new", summary = "new summary", throughMessageId = "a1", updatedAt = 4L)
+        val afterRecompaction = listOf(shared, olderLocal, clear, regenerated)
+        assertEquals(regenerated, MessageTree.selectActiveCompaction(afterRecompaction, "c", pathA))
+        assertEquals(shared, MessageTree.selectActiveCompaction(afterRecompaction, "c", pathB))
+        assertNull(MessageTree.selectActiveCompaction(afterRecompaction, "c", listOf("root", "a", "future-child")))
+        // An independent conversation fork copies this path without its siblings.
+        assertEquals(scope, MessageTree.compactionScopeFor(rows.filterNot { it.id == "b" }, pathA, scope))
     }
 }

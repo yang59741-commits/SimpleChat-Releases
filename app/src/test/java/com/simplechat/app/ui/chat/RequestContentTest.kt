@@ -2,13 +2,22 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.Attachments
+import com.simplechat.app.data.TokenEstimate
+import com.simplechat.app.net.TokenizerFamily
+import com.simplechat.app.net.anthropic.AnthropicMessageParam
+import com.simplechat.app.net.anthropic.AnthropicRequest
+import com.simplechat.app.net.anthropic.AnthropicThinking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -164,6 +173,219 @@ class RequestContentTest {
     @Test
     fun `no attachments cost nothing`() {
         assertEquals(0, attachmentTokenEstimate(emptyList()))
+    }
+
+    // ── Anthropic 加密签名块估算与检测 ────────────────────
+
+    private fun anthropicRequest(messages: List<AnthropicMessageParam>) = AnthropicRequest(
+        model = "claude-sonnet-4-6",
+        system = "",
+        messages = messages,
+        thinking = AnthropicThinking.Enabled,
+    )
+
+    @Test
+    fun `thinking and web_fetch_tool_result ignore long encrypted signatures in token estimate`() {
+        val hugeSignature = "S".repeat(24_000)
+        val thinkingText = "简短思考"
+        val fetchContent = buildJsonObject {
+            put("type", "web_fetch_result")
+            put("url", "https://example.com/doc")
+            put("title", "Doc")
+        }
+        val toolUseInput = buildJsonObject {
+            put("action", "read_link")
+            put("url", "https://example.com/doc")
+        }
+
+        val withHugeSignature = anthropicRequest(
+            listOf(
+                AnthropicMessageParam(
+                    role = AnthropicMessageParam.RoleAssistant,
+                    content = buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("type", "thinking")
+                                put("thinking", thinkingText)
+                                put("signature", hugeSignature)
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("type", "server_tool_use")
+                                put("id", "toolu_1")
+                                put("name", "deepseek_read_url")
+                                put("input", toolUseInput)
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("type", "web_fetch_tool_result")
+                                put("tool_use_id", "toolu_1")
+                                put("signature", hugeSignature)
+                                put("content", fetchContent)
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("type", "custom_signed_block")
+                                put("body", "ok")
+                                put("signature", hugeSignature)
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("type", "text")
+                                put("text", "最终回复")
+                            },
+                        )
+                    },
+                ),
+            ),
+        )
+
+        val withShortSignature = anthropicRequest(
+            listOf(
+                AnthropicMessageParam(
+                    role = AnthropicMessageParam.RoleAssistant,
+                    content = buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("type", "thinking")
+                                put("thinking", thinkingText)
+                                put("signature", "x")
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("type", "server_tool_use")
+                                put("id", "toolu_1")
+                                put("name", "deepseek_read_url")
+                                put("input", toolUseInput)
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("type", "web_fetch_tool_result")
+                                put("tool_use_id", "toolu_1")
+                                put("signature", "x")
+                                put("content", fetchContent)
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("type", "custom_signed_block")
+                                put("body", "ok")
+                                put("signature", "x")
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("type", "text")
+                                put("text", "最终回复")
+                            },
+                        )
+                    },
+                ),
+            ),
+        )
+
+        val hugeEstimate = withHugeSignature.estimatedInputTokens(TokenizerFamily.CLAUDE)
+        val shortEstimate = withShortSignature.estimatedInputTokens(TokenizerFamily.CLAUDE)
+        assertEquals(shortEstimate, hugeEstimate)
+        assertTrue("Expected compact estimate (< 200), got $hugeEstimate", hugeEstimate < 200)
+
+        val expectedThinkingOnly = TokenEstimate.MESSAGE_FRAMING_TOKENS +
+            TokenEstimate.of(thinkingText, TokenizerFamily.CLAUDE)
+        val thinkingOnlyReq = anthropicRequest(
+            listOf(
+                AnthropicMessageParam(
+                    role = AnthropicMessageParam.RoleAssistant,
+                    content = buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("type", "thinking")
+                                put("thinking", thinkingText)
+                                put("signature", hugeSignature)
+                            },
+                        )
+                    },
+                ),
+            ),
+        )
+        assertEquals(expectedThinkingOnly, thinkingOnlyReq.estimatedInputTokens(TokenizerFamily.CLAUDE))
+    }
+
+    @Test
+    fun `hasOpaqueSignedFetch detects only signed web_fetch_tool_result blocks`() {
+        val plain = anthropicRequest(
+            listOf(AnthropicMessageParam(AnthropicMessageParam.RoleUser, JsonPrimitive("hello"))),
+        )
+        assertFalse(plain.hasOpaqueSignedFetch())
+
+        val signedThinkingOnly = anthropicRequest(
+            listOf(
+                AnthropicMessageParam(
+                    role = AnthropicMessageParam.RoleAssistant,
+                    content = buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("type", "thinking")
+                                put("thinking", "step")
+                                put("signature", "opaque-thinking-sig")
+                            },
+                        )
+                    },
+                ),
+            ),
+        )
+        assertFalse(signedThinkingOnly.hasOpaqueSignedFetch())
+
+        val unsignedFetch = anthropicRequest(
+            listOf(
+                AnthropicMessageParam(
+                    role = AnthropicMessageParam.RoleAssistant,
+                    content = buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("type", "web_fetch_tool_result")
+                                put("tool_use_id", "u1")
+                                put("content", buildJsonObject { put("type", "web_fetch_tool_result_error") })
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("type", "web_fetch_tool_result")
+                                put("tool_use_id", "u2")
+                                put("signature", "   ")
+                                put("content", buildJsonObject { put("type", "web_fetch_tool_result_error") })
+                            },
+                        )
+                    },
+                ),
+            ),
+        )
+        assertFalse(unsignedFetch.hasOpaqueSignedFetch())
+
+        val signedFetch = anthropicRequest(
+            listOf(
+                AnthropicMessageParam(AnthropicMessageParam.RoleUser, JsonPrimitive("读这个链接")),
+                AnthropicMessageParam(
+                    role = AnthropicMessageParam.RoleAssistant,
+                    content = buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("type", "web_fetch_tool_result")
+                                put("tool_use_id", "u3")
+                                put("signature", "encrypted-page-payload-sig")
+                                put("content", buildJsonObject { put("type", "web_fetch_result") })
+                            },
+                        )
+                    },
+                ),
+            ),
+        )
+        assertTrue(signedFetch.hasOpaqueSignedFetch())
     }
 }
 

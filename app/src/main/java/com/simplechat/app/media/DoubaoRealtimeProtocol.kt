@@ -9,6 +9,7 @@ import com.simplechat.app.ui.chat.UiMessage
 import java.util.Base64
 import java.util.UUID
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
@@ -53,6 +54,7 @@ internal sealed interface RealtimeAction {
     data class UserSpeakingChanged(val speaking: Boolean) : RealtimeAction
     data class UserPartial(val text: String) : RealtimeAction
     data class UserTurnDone(val providerId: String, val text: String) : CompletedTurn
+    data class ImageAccepted(val itemId: String) : RealtimeAction
     data class AssistantPartial(val providerId: String, val text: String) : RealtimeAction
     data class AssistantTurnDone(
         val providerId: String,
@@ -64,7 +66,11 @@ internal sealed interface RealtimeAction {
     data class PlayAudio(val pcm24k: ByteArray, val epoch: Int) : RealtimeAction
     data class AssistantSpeakingChanged(val speaking: Boolean) : RealtimeAction
     data class UsageUpdated(val usage: RealtimeUsage) : RealtimeAction
-    data class ProtocolError(@StringRes val messageRes: Int) : RealtimeAction
+    data class ProtocolError(
+        @StringRes val messageRes: Int,
+        val sourceEventId: String? = null,
+        val namesVisualEvent: Boolean = false,
+    ) : RealtimeAction
 }
 
 internal object DoubaoRealtimeProtocol {
@@ -210,6 +216,55 @@ internal object DoubaoRealtimeProtocol {
         return encodeBounded(payload)
     }
 
+    /** 实时通话中「拍给 TA 看」视觉桥接：把视觉模型的画面转译拼成口语化用户上下文。 */
+    fun formatVoiceVisionPrompt(description: String): String {
+        val cleaned = description.trim().replace(Regex("\\s+"), " ").take(600)
+        return "【用户刚刚在语音通话中拍了一张照片给你看，你看到的画面内容如下】$cleaned。请结合你看到的画面，用自然、简短的口语立刻回应用户。"
+    }
+
+    /** 若上游会话不支持运行时文本事件而需要无缝重连，把画面描述并入 instructions，保持 dialog_context 严格成对。 */
+    fun appendVisualContext(baseInstructions: String, description: String): String {
+        val cleaned = description.trim().replace(Regex("\\s+"), " ").take(500)
+        if (cleaned.isEmpty()) return baseInstructions.take(MAX_INSTRUCTIONS_CHARS)
+        val block = "\n\n【刚刚看到的画面】用户刚刚在语音通话中拍了一张照片给你看：$cleaned。请自然地结合你看到的画面与用户聊一聊。"
+        val budget = (MAX_INSTRUCTIONS_CHARS - block.length).coerceAtLeast(200)
+        return (baseInstructions.trim().take(budget) + block).take(MAX_INSTRUCTIONS_CHARS)
+    }
+
+    /** 构造 OpenAI-Realtime 风格的运行时用户文本注入帧（用于通话中注入视觉观察结果）。 */
+    fun buildUserTextItemJson(
+        text: String,
+        itemId: String,
+        eventId: String = UUID.randomUUID().toString(),
+    ): String {
+        val cleaned = text.trim().take(1_200)
+        mediaRequire(cleaned.isNotEmpty(), R.string.voicechat_err_protocol)
+        val payload = buildJsonObject {
+            put("event_id", eventId)
+            put("type", "conversation.item.create")
+            putJsonObject("item") {
+                put("id", itemId)
+                put("type", "message")
+                put("role", "user")
+                putJsonArray("content") {
+                    addJsonObject {
+                        put("type", "input_text")
+                        put("text", cleaned)
+                    }
+                }
+            }
+        }
+        return encodeBounded(payload)
+    }
+
+    fun buildResponseCreateJson(eventId: String = UUID.randomUUID().toString()): String {
+        val payload = buildJsonObject {
+            put("event_id", eventId)
+            put("type", "response.create")
+        }
+        return encodeBounded(payload)
+    }
+
     private fun encodeBounded(payload: JsonObject): String {
         val text = payload.toString()
         mediaRequire(text.toByteArray(Charsets.UTF_8).size <= MAX_MESSAGE_BYTES, R.string.voicechat_err_message_too_large)
@@ -257,7 +312,37 @@ internal class DoubaoRealtimeReducer {
     private val completedTextResponses = HashSet<String>()
     private val blockedResponses = HashSet<String>()
     private val blockedQuestions = HashSet<String>()
+    private val visualAliases = mutableMapOf<String, String>()
+    private var pendingVisualPrompt: String? = null
     private var usage = RealtimeUsage()
+
+    fun onLocalImage(itemId: String, prompt: String): List<RealtimeAction> {
+        val actions = mutableListOf<RealtimeAction>()
+        if (currentQuestion.isNotEmpty() || activeAudio != null || activeResponse.isNotEmpty()) interruptInto(actions)
+        currentQuestion = itemId
+        pendingVisualPrompt = prompt
+        return actions
+    }
+
+    private fun questionId(event: JsonObject): String {
+        val id = event.stringOrEmpty("question_id")
+        return visualAliases[id] ?: id
+    }
+
+    private fun responseQuestion(event: JsonObject, responseId: String): String {
+        val raw = event.stringOrEmpty("question_id")
+        val known = questionId(event)
+        // Some gateways omit item.created and first expose their item id on the response.
+        if (pendingVisualPrompt != null && raw.isNotEmpty() && known == raw && known != currentQuestion &&
+            known !in blockedQuestions && responseId.isNotEmpty() && responseId !in blockedResponses &&
+            (responseQuestions[responseId] == null || responseQuestions[responseId] == currentQuestion)
+        ) {
+            visualAliases[raw] = currentQuestion
+            pendingVisualPrompt = null
+            return currentQuestion
+        }
+        return known
+    }
 
     fun onLocalPause(): List<RealtimeAction> {
         isPaused = true
@@ -300,7 +385,29 @@ internal class DoubaoRealtimeReducer {
 
         val actions = mutableListOf<RealtimeAction>()
         when (kind) {
-            "error" -> actions += RealtimeAction.ProtocolError(R.string.voicechat_err_server)
+            "error" -> {
+                val error = event["error"] as? JsonObject
+                val message = error?.stringOrNull("message") ?: event.stringOrEmpty("message")
+                actions += RealtimeAction.ProtocolError(
+                    R.string.voicechat_err_server,
+                    error?.stringOrNull("event_id"),
+                    "conversation.item.create" in message || "response.create" in message,
+                )
+            }
+            "conversation.item.created" -> {
+                val item = event["item"] as? JsonObject
+                if (item != null && item.stringOrEmpty("role") == "user" && pendingVisualPrompt != null) {
+                    val id = item.stringOrEmpty("id")
+                    val parts = item["content"] as? JsonArray
+                    if (id.isNotEmpty() && (id == currentQuestion || parts?.any {
+                            (it as? JsonObject)?.stringOrNull("text") == pendingVisualPrompt
+                        } == true)) {
+                        visualAliases[id] = currentQuestion
+                        pendingVisualPrompt = null
+                        actions += RealtimeAction.ImageAccepted(currentQuestion)
+                    }
+                }
+            }
             "session.created" -> {
                 isReady = true
                 actions += RealtimeAction.SessionReady
@@ -313,6 +420,7 @@ internal class DoubaoRealtimeReducer {
                 actions += RealtimeAction.SessionClosed
             }
             "conversation.item.input_audio_transcription.started" -> {
+                pendingVisualPrompt = null
                 interruptInto(actions)
                 actions += RealtimeAction.UserSpeakingChanged(true)
             }
@@ -331,19 +439,22 @@ internal class DoubaoRealtimeReducer {
                 actions += RealtimeAction.UserSpeakingChanged(false)
                 actions += RealtimeAction.UserPartial("")
                 if (text.isNotEmpty()) {
+                    pendingVisualPrompt = null
                     currentQuestion = identifier
                     actions += RealtimeAction.UserTurnDone(identifier, text)
                 }
             }
             "response.output_text.delta", "response.output_text.done" -> {
                 val responseId = event.stringOrEmpty("response_id")
-                val questionId = event.stringOrEmpty("question_id")
+                val questionId = responseQuestion(event, responseId)
                 if (responseId.isEmpty() || responseId in blockedResponses || questionId in blockedQuestions) {
                     return actions
                 }
                 activeResponse = responseId
                 if (questionId.isNotEmpty()) {
                     responseQuestions[responseId] = questionId
+                } else if (currentQuestion.isNotEmpty()) {
+                    responseQuestions.putIfAbsent(responseId, currentQuestion)
                 }
                 if (kind == "response.output_text.delta") {
                     val combined = (partials[responseId].orEmpty() + event.stringOrEmpty("delta"))
@@ -371,7 +482,7 @@ internal class DoubaoRealtimeReducer {
             }
             "response.output_audio.started" -> {
                 val responseId = event.stringOrEmpty("response_id")
-                val questionId = event.stringOrEmpty("question_id")
+                val questionId = responseQuestion(event, responseId).ifEmpty { responseQuestions[responseId].orEmpty() }
                 val allowed = !isEnding &&
                     !isPaused &&
                     responseId !in blockedResponses &&
@@ -481,7 +592,7 @@ internal class DoubaoRealtimeReducer {
 
     private fun JsonObject.stringOrEmpty(key: String): String = stringOrNull(key).orEmpty()
 
-    private fun JsonObject.audioTurn() = AudioTurn(stringOrEmpty("response_id"), stringOrEmpty("question_id"))
+    private fun JsonObject.audioTurn() = AudioTurn(stringOrEmpty("response_id"), questionId(this))
 
     private fun JsonObject.nonNegativeInt(key: String): Int {
         val primitive = this[key] as? JsonPrimitive ?: return 0

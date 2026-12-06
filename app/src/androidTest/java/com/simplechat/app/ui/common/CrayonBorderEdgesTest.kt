@@ -47,6 +47,22 @@ class CrayonBorderEdgesTest {
         }
     }
 
+    @Test fun fillMaskReusesGeometryAndKeepsTintInsideTranslatedBounds() {
+        val size = Size(80f, 40f)
+        val outline = RoundRect(0f, 0f, size.width, size.height, CornerRadius(8f))
+        val mask = requireNotNull(CrayonBorderMasks.fill(outline, size) { Path().apply { addRoundRect(outline) } })
+        assertSame(mask, CrayonBorderMasks.fill(outline, size) { error("unexpected rasterization") })
+        val image = Bitmap.createBitmap(100, 60, Bitmap.Config.ARGB_8888)
+        image.density = 480
+        mask.draw(Canvas(image), 8f, 6f, CrayonInk(0x807700FF.toInt()))
+        assertEquals(128, Color.alpha(image.getPixel(48, 26)))
+        assertEquals(255, Color.blue(image.getPixel(48, 26)))
+        assertEquals(0, image.getPixel(8, 6))
+        assertEquals(0, image.getPixel(88, 26))
+        assertEquals(0, image.getPixel(48, 46))
+        assertTrue(CrayonBorderMasks.fill(outline, Size(2048f, 2048f)) { error("oversized mask") } == null)
+    }
+
     @Test fun shortMaskIsReusableAcrossThemeColorsAndKeepsTransparentCenter() {
         val size = Size(80f, 40f)
         val stroke = CrayonStroke(2f, 3f, 1.1f, 1f / 22f, 456)

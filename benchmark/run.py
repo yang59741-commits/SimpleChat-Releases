@@ -26,17 +26,17 @@ WORK_DEFINITION = ("Same paired application frames as AndroidX FrameTimingQuery 
                    "with a reported jank type. Percentiles pool frames across iterations; indices are zero-based.")
 
 
-def check_frame_budget(report):
+def check_frame_budget(report, cases=FRAME_CASES):
     results = {}
     for row in report["benchmarks"]:
         name = row["name"]
-        if name in FRAME_CASES and row["className"].endswith(".ChatFrameBenchmark"):
+        if name in cases and row["className"].endswith(".ChatFrameBenchmark"):
             metric = row["sampledMetrics"]["frameDurationCpuMs"]
             if len(metric["runs"]) != 5 or not all(metric["runs"]):
                 raise ValueError(f"Incomplete frame samples for {name}")
             results[name] = metric["P95"]
-    if results.keys() != set(FRAME_CASES):
-        raise ValueError(f"Missing benchmark cases: {set(FRAME_CASES) - results.keys()}")
+    if results.keys() != set(cases):
+        raise ValueError(f"Missing benchmark cases: {set(cases) - results.keys()}")
     for name, p95 in sorted(results.items()):
         comparison = "below" if p95 < 16.7 else "at or above"
         suffix = " (observed only)" if name == "open" else ""
@@ -241,9 +241,9 @@ def measure_host_frames(adb, remote, output, emulator, processor, api_level, req
     return combined
 
 
-def measure_frames(adb, remote, output, emulator):
+def measure_frames(adb, remote, output, emulator, cases=FRAME_CASES):
     combined = {"benchmarks": []}
-    for case in FRAME_CASES:
+    for case in cases:
         # AndroidX 1.4.1's on-device trace processor can crash after several long emulator traces.
         batches = 5 if emulator and case == "streamText" else 1
         rows = []
@@ -269,8 +269,8 @@ def measure_frames(adb, remote, output, emulator):
     return combined
 
 
-def report_frame_budget(report, serial, emulator):
-    passed = check_frame_budget(report)
+def report_frame_budget(report, serial, emulator, cases=FRAME_CASES):
+    passed = check_frame_budget(report, cases=cases)
     work_results = []
     for row in report["benchmarks"]:
         if work := row.get("applicationWorkMs"):
@@ -281,9 +281,9 @@ def report_frame_budget(report, serial, emulator):
                   f"{work['bufferStuffingCount']}/{work['classifiedFrameCount']}")
     device_kind = "emulator" if emulator else "physical device"
     print(f"{device_kind} ({serial}): scroll/stream P95 < 16.7 ms: {passed}")
-    work_passed = len(work_results) == len(FRAME_CASES) and all(work_results)
+    work_passed = len(work_results) == len(cases) and all(work_results)
     print("All measured application work < 16.7 ms: " +
-          (str(work_passed) if len(work_results) == len(FRAME_CASES) else "unverified"))
+          (str(work_passed) if len(work_results) == len(cases) else "unverified"))
     return passed and work_passed
 
 
@@ -297,6 +297,8 @@ def main():
     parser.add_argument("--require-native", action="store_true",
                         help="Require AndroidX/host agreement for every iteration; retry isolated on-device "
                              "trace processor failures up to three times, preserving each attempt")
+    parser.add_argument("--cases", nargs="+", default=list(FRAME_CASES),
+                        help="Benchmark cases to run (default: streamCode streamText scroll open)")
     args = parser.parse_args()
     if args.require_native and not args.trace_processor:
         parser.error("--require-native requires --trace-processor PATH")
@@ -338,21 +340,40 @@ def main():
     remote = "/sdcard/Android/media/com.simplechat.benchmark/" + stamp
     print(f"Output: {output}", flush=True)
     if profile:
-        instrument(adb, "com.simplechat.benchmark.ChatProfile", remote, output, emulator)
-        [rules] = list(output.glob("*-baseline-prof.txt"))
+        baseline_out = output / "baseline"
+        instrument(adb, "com.simplechat.benchmark.ChatProfile#generate", remote + "-baseline", baseline_out, emulator)
+        [rules] = list(baseline_out.glob("*-baseline-prof.txt"))
         text = rules.read_text(encoding="utf-8")
         if "Lcom/simplechat/app/ui/chat/" not in text:
             raise ValueError("The profile does not contain the measured chat path")
         target = ROOT / "app" / "src" / "main" / "baseline-prof.txt"
         target.write_bytes(rules.read_bytes())
-        print(f"Recorded {len(text.splitlines())} rules in {target}")
+        print(f"Recorded {len(text.splitlines())} baseline rules in {target}")
+
+        startup_methods = []
+        startup_classes = set()
+        cls_re = re.compile(r"^[HSP]+(L[^;]+;)->")
+        for line in text.splitlines():
+            s = line.strip()
+            if not s or "Lcom/simplechat/app/benchmark/" in s:
+                continue
+            m = cls_re.match(s)
+            if m and "S" in s[:s.index("L")]:
+                startup_methods.append(s)
+                startup_classes.add(m.group(1))
+        startup_lines = sorted(startup_classes) + startup_methods
+        startup_target = ROOT / "app" / "src" / "main" / "baselineProfiles" / "startup-prof.txt"
+        startup_target.parent.mkdir(parents=True, exist_ok=True)
+        startup_target.write_text("\n".join(startup_lines) + "\n", encoding="utf-8")
+        print(f"Recorded {len(startup_lines)} startup rules in {startup_target}")
     else:
+        cases = tuple(args.cases)
         if args.trace_processor:
             api_level = int(adb("shell", "getprop", "ro.build.version.sdk", stdout=subprocess.PIPE).stdout.strip())
             report = measure_host_frames(adb, remote, output, emulator, args.trace_processor.resolve(),
-                                         api_level, require_native=args.require_native)
+                                         api_level, require_native=args.require_native, cases=cases)
         else:
-            report = measure_frames(adb, remote, output, emulator)
+            report = measure_frames(adb, remote, output, emulator, cases=cases)
             processor = find_processor()
             if processor:
                 api_level = int(adb("shell", "getprop", "ro.build.version.sdk", stdout=subprocess.PIPE).stdout.strip())
@@ -363,7 +384,7 @@ def main():
                     "or pass --trace-processor PATH to collect application work metrics.")
                 print(report["applicationWorkUnavailable"], file=sys.stderr)
         (output / REPORT_NAME).write_text(json.dumps(report, indent=2), encoding="utf-8")
-        passed = report_frame_budget(report, args.serial, emulator)
+        passed = report_frame_budget(report, args.serial, emulator, cases=cases)
         if args.action == "check" and not passed:
             return 1
     return 0

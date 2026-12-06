@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_reply_connection_missing">The original connection was removed. Choose another connection and rewrite the reply.</string>
+</resources>

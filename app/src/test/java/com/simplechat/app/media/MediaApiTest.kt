@@ -33,7 +33,85 @@ class MediaApiTest {
     @Test fun `no reference means no image field`() {
         val body = MediaApi.imageBody(MediaConfig(), "reward", emptyList(), ImageOptions())
         assertNull(body["image"])
+        assertNull(body["background"])
         assertEquals("2K", body["size"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun `transparent generation respects model and gateway capability`() {
+        val pro = MediaConfig(imageModel = "doubao-seedream-5-0-pro-260628")
+        val options = ImageOptions(transparent = true)
+        val png = Attachment(Attachment.Kind.IMAGE, "alpha.png", "image/png", "AQID")
+        assertFalse(MediaApi.validateTransparentInput(MediaConfig(), options, emptyList()))
+        assertTrue(MediaApi.validateTransparentInput(pro, options, listOf(png)))
+        assertFalse(MediaApi.validateTransparentInput(pro.copy(imageBaseUrl = "https://other.test"), options, emptyList()))
+        for (refs in listOf(emptyList(), listOf(png, png), listOf(png.copy(mime = "image/jpeg")))) {
+            val error = runCatching { MediaApi.validateTransparentInput(pro, options, refs) }.exceptionOrNull()
+            assertEquals(R.string.media_err_transparent_reference, (error as AppTextException).text.resId)
+        }
+        assertEquals(18, ImageOptions.estimatedCostFen(1, output = png.copy(width = 1024, height = 1024)))
+    }
+
+    @Test fun `transparent option sends background transparent and aspect presets meet seedream 2k floor`() {
+        val body = MediaApi.imageBody(
+            MediaConfig(),
+            "透明贴纸小猫",
+            emptyList(),
+            ImageOptions.fromPreset(ImageAspectPreset.PORTRAIT_3_4, watermark = false, transparent = true),
+        )
+        assertEquals("1728x2304", body["size"]?.jsonPrimitive?.content)
+        assertEquals("png", body["output_format"]?.jsonPrimitive?.content)
+        assertEquals(false, body["watermark"]?.jsonPrimitive?.boolean)
+        assertEquals("transparent", body["background"]?.jsonPrimitive?.content)
+        assertNull(body["stream"])
+        assertNull(body["sequential_image_generation"])
+
+        ImageAspectPreset.entries.filter { it != ImageAspectPreset.AUTO }.forEach { preset ->
+            val parts = preset.seedreamSize.split("x").map { it.toInt() }
+            assertEquals(2, parts.size)
+            assertEquals("${preset.apiLabel} width multiple of 32", 0, parts[0] % 32)
+            assertEquals("${preset.apiLabel} height multiple of 32", 0, parts[1] % 32)
+            assertTrue("${preset.apiLabel} total pixels >= 3,686,400", parts[0].toLong() * parts[1] >= 3_686_400L)
+            assertEquals(preset, ImageAspectPreset.fromLabel(preset.apiLabel))
+        }
+        assertEquals(23, ImageOptions.estimatedCostFen(0))
+        assertEquals(13, ImageOptions.estimatedCostFen(0, ImageOptions(size = "1.5K")))
+        assertEquals(57, ImageOptions.estimatedCostFen(1, ImageOptions(size = "3840x2160")))
+        assertEquals(62, ImageOptions.estimatedCostFen(2, model = "doubao-seedream-5-0-pro-260628"))
+        assertEquals(-1, ImageOptions.estimatedCostFen(2, model = "unknown"))
+        assertEquals("", ImageOptions.pricingModel(MediaConfig(imageBaseUrl = "https://other.test/v3")))
+        assertEquals(38, ImageOptions.estimatedCostFen(3))
+        assertEquals(73, ImageOptions.estimatedCostFen(99))
+    }
+
+    @Test fun `whitelisted provider error codes map cleanly without leaking raw payloads`() {
+        assertEquals(
+            AppText.of(R.string.media_err_safety),
+            MediaApi.httpErrorMessage(400, """{"error":{"code":"SensitiveContentDetected","message":"secret-token"}}"""),
+        )
+        assertEquals(
+            AppText.of(R.string.media_err_quota),
+            MediaApi.httpErrorMessage(403, """{"error":{"code":"AccountOverdue","message":"secret-token"}}"""),
+        )
+        assertEquals(
+            AppText.of(R.string.media_err_rate_limit),
+            MediaApi.httpErrorMessage(429, """{"error":{"message":"secret-token"}}"""),
+        )
+        assertEquals(
+            AppText.of(R.string.media_err_payload_too_big),
+            MediaApi.httpErrorMessage(413, "secret-token"),
+        )
+    }
+
+    @Test fun `total reference payload guard blocks oversized batches`() {
+        val bigChunk = ByteArray(3 * 1024 * 1024) { 1 }
+        val encoded = java.util.Base64.getEncoder().encodeToString(bigChunk)
+        val refs = List(6) { idx -> Attachment(Attachment.Kind.IMAGE, "r$idx.jpg", "image/jpeg", encoded) }
+        try {
+            MediaApi.imageBody(MediaConfig(), "draw", refs, ImageOptions())
+            fail("Expected payload guard failure")
+        } catch (expected: AppTextException) {
+            assertEquals(AppText.of(R.string.media_err_payload_too_big), expected.text)
+        }
     }
 
     @Test fun `qwen asr uses correct protocol for each model family`() {
@@ -155,6 +233,86 @@ class MediaApiTest {
         } catch (expected: AppTextException) {
             assertEquals(AppText.of(R.string.media_err_tts_failed), expected.text)
             assertFalse(expected.message.orEmpty().contains("private-api-key"))
+        }
+    }
+
+    @Test fun `image api keys respect active slot and backward-compatible json`() {
+        val legacy = Json.decodeFromString<MediaConfig>("""{"imageApiKey":"key-1"}""")
+        assertEquals(listOf("key-1"), legacy.imageApiKeys())
+        assertEquals("key-1", legacy.effectiveImageApiKey)
+        assertTrue(legacy.hasImageApiKey)
+
+        val bothSlot1 = MediaConfig(imageApiKey = " key-1 ", imageApiKey2 = " key-2 ", imageActiveKeySlot = 0)
+        assertEquals(listOf("key-1", "key-2"), bothSlot1.imageApiKeys())
+        assertEquals("key-1", bothSlot1.effectiveImageApiKey)
+
+        val bothSlot2 = bothSlot1.copy(imageActiveKeySlot = 1)
+        assertEquals(listOf("key-2", "key-1"), bothSlot2.imageApiKeys())
+        assertEquals("key-2", bothSlot2.effectiveImageApiKey)
+
+        val onlySecond = MediaConfig(imageApiKey = "", imageApiKey2 = "key-2", imageActiveKeySlot = 0)
+        assertEquals(listOf("key-2"), onlySecond.imageApiKeys())
+        assertTrue(onlySecond.hasImageApiKey)
+
+        val duplicate = MediaConfig(imageApiKey = "same", imageApiKey2 = " same ", imageActiveKeySlot = 1)
+        assertEquals(listOf("same"), duplicate.imageApiKeys())
+
+        val restored = Json.decodeFromString<MediaConfig>(Json.encodeToString(MediaConfig.serializer(), bothSlot2))
+        assertEquals(bothSlot2, restored)
+        assertEquals(0, MediaConfig(imageActiveKeySlot = 99).normalizedImageConfig().imageActiveKeySlot)
+        assertEquals(1, MediaConfig(imageActiveKeySlot = 1).normalizedImageConfig().imageActiveKeySlot)
+        try {
+            MediaConfig(imageApiKey2 = "bad\nkey").validateImageKeys()
+            fail("Expected invalid second key rejection")
+        } catch (expected: AppTextException) {
+            assertEquals(R.string.media_err_key_format, expected.text.resId)
+        }
+    }
+
+    @Test fun `volcano ark limit and model errors map cleanly without misclassifying rate limit`() {
+        assertEquals(
+            AppText.of(R.string.media_err_quota),
+            MediaApi.httpErrorMessage(403, """{"error":{"code":"SetLimitExceeded","message":"secret-token"}}"""),
+        )
+        assertEquals(
+            AppText.of(R.string.media_err_quota),
+            MediaApi.httpErrorMessage(400, """{"error":{"code":"FreeQuotaExhausted","message":"secret-token"}}"""),
+        )
+        assertEquals(
+            AppText.of(R.string.media_err_rate_limit),
+            MediaApi.httpErrorMessage(429, """{"error":{"code":"RateLimitExceeded","message":"secret-token"}}"""),
+        )
+        assertEquals(
+            AppText.of(R.string.media_err_model_not_open),
+            MediaApi.httpErrorMessage(404, """{"error":{"code":"InvalidEndpointOrModel.NotFound","message":"secret-token"}}"""),
+        )
+    }
+
+    @Test fun `image requests fall back to backup key on quota or rate limit but not safety`() = kotlinx.coroutines.runBlocking {
+        val api = MediaApi()
+        val body = buildJsonObject { put("prompt", "cat") }
+        val ok = buildJsonObject { put("ok", true) }
+        val config = MediaConfig(imageApiKey = "key-1", imageApiKey2 = "key-2", imageActiveKeySlot = 1)
+
+        val fallbackAttempts = mutableListOf<String>()
+        val result = api.requestImageJson(config, body) { key, _ ->
+            fallbackAttempts += key
+            if (fallbackAttempts.size == 1) throw AppTextException(R.string.media_err_quota)
+            ok
+        }
+        assertEquals(listOf("key-2", "key-1"), fallbackAttempts)
+        assertEquals(ok, result)
+
+        val safetyAttempts = mutableListOf<String>()
+        try {
+            api.requestImageJson(config, body) { key, _ ->
+                safetyAttempts += key
+                throw AppTextException(R.string.media_err_safety)
+            }
+            fail("Expected safety error without fallback")
+        } catch (expected: AppTextException) {
+            assertEquals(AppText.of(R.string.media_err_safety), expected.text)
+            assertEquals(listOf("key-2"), safetyAttempts)
         }
     }
 

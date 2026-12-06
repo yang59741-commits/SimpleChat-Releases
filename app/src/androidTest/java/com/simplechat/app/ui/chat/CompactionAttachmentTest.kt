@@ -14,6 +14,7 @@ import com.simplechat.app.data.ImportMode
 import com.simplechat.app.data.Res
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.net.ChatApi
+import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.NetworkRouting
 import com.simplechat.app.net.SseClient
 import com.simplechat.app.net.anthropic.AnthropicApi
@@ -76,14 +77,22 @@ class CompactionAttachmentTest {
         val json = ChatApi.defaultJson()
         val api = ChatApi(client, SseClient(client, json), AnthropicApi(client, json), json)
         val routing = NetworkRouting.flow.first()
+        val settings = container.settingsStore
+        val previous = settings.flow.first()
+        val profile = settings.addProfile("Attachment fixture", ProviderKind.CUSTOM)
+        val model = "attachment-fixture"
         var active: ChatViewModel? = null
         try {
             NetworkRouting.save(routing.copy(chat = "SYSTEM"))
+            settings.saveProfileConnection(profile, "https://compaction.invalid/v1", "fixture", model)
+            settings.setApiStyle("OPENAI")
+            settings.setCompactModel(profile, model)
             val conversation = BackupConversation("c", "Fixture", "CREATIVE", createdAt = 0, updatedAt = 11, messages = messages)
             repo.importParsed(BackupFile(exportedAt = 12, conversations = listOf(conversation)), ImportMode.MERGE)
             withContext(Dispatchers.Main) {
                 val vm = ChatViewModel(api, container.settingsStore, repo, "test", container.mediaConfigStore,
-                    container.memoryEngine, container.imageGenerationController, container.checkInStore).also { active = it }
+                    container.memoryEngine, container.imageGenerationController, container.medicationStore).also { active = it }
+                withTimeout(8_000) { while (vm.activeProfileId != profile || vm.settings.model.id != model) delay(16) }
                 vm.openConversation("c")
                 withTimeout(8_000) { while (vm.switching || vm.messages.size != messages.size) delay(16) }
                 vm.compactContext()
@@ -96,13 +105,18 @@ class CompactionAttachmentTest {
                 assertNull(vm.banner)
                 assertEquals("saved summary", vm.compaction?.summary)
             }
-            assertEquals("m5", repo.getCompactions("c").single().throughMessageId)
+            // 新策略按动态预算最多保留最后 8 条（m4..m11），因此 12 条消息实际摘要终点为 m3。
+            assertEquals("m3", repo.getCompactions("c").single().throughMessageId)
             assertEquals(messages.size, repo.loadActivePath("c").size)
             val restored = json.decodeFromString<BackupFile>(requireNotNull(repo.exportConversation("c")))
             assertEquals(imageData, restored.conversations.single().messages.first().attachments.single().data)
         } finally {
             withContext(Dispatchers.Main) { active?.viewModelScope?.coroutineContext?.job?.cancelAndJoin() }
+            settings.selectProfile(previous.activeProfileId)
+            settings.setCompactModel(previous.compactModelProfileId, previous.compactModelId)
+            settings.removeProfile(profile)
             NetworkRouting.save(routing)
+            repo.searchIndexer.awaitPendingRequests()
             db.close()
             app.deleteDatabase(name)
             sandbox.deleteRecursively()

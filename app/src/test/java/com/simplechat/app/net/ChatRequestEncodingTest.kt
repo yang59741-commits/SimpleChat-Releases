@@ -1,5 +1,7 @@
 package com.simplechat.app.net
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -133,7 +135,7 @@ class ChatRequestEncodingTest {
         assertTrue(body.contains("\"image_url\""))
     }
 
-    // ── 关闭思考改发 low（猫猫站等无关闭思考模式的端点） ────────
+    // ── 关闭思考改发 low（Monetwl 等无关闭思考模式的端点） ────────
 
     @Test
     fun `关闭思考改发 low 时：普通模型关闭思考发 low 且不带 thinking`() {
@@ -211,4 +213,194 @@ class ChatRequestEncodingTest {
         assertTrue(body.contains("\"thinking\":{\"type\":\"disabled\"}"))
         assertFalse(body.contains("reasoning_effort"))
     }
+
+    // ── OpenAI 推理模型与官方端点协议适配（P1-3 + P2-1） ────
+
+    @Test
+    fun `OpenAI 方言判定准确识别推理模型与官方端点且不误伤 gpt-6_1-sol`() {
+        assertTrue(ChatApi.isOpenAiReasoningModel("o1"))
+        assertTrue(ChatApi.isOpenAiReasoningModel("o3"))
+        assertTrue(ChatApi.isOpenAiReasoningModel("o3-mini"))
+        assertTrue(ChatApi.isOpenAiReasoningModel("o4-mini"))
+        assertTrue(ChatApi.isOpenAiReasoningModel("openai/o3-2025-04-16"))
+        assertTrue(ChatApi.isOpenAiReasoningModel("gpt-5"))
+        assertTrue(ChatApi.isOpenAiReasoningModel("gpt-5-mini"))
+        assertTrue(ChatApi.isOpenAiReasoningModel("gpt-5-nano"))
+        assertTrue(ChatApi.isOpenAiReasoningModel("openai/GPT-5.1"))
+
+        assertFalse(ChatApi.isOpenAiReasoningModel("gpt-6.1-sol"))
+        assertFalse(ChatApi.isOpenAiReasoningModel("gpt-4o"))
+        assertFalse(ChatApi.isOpenAiReasoningModel("gpt-4.1"))
+        assertFalse(ChatApi.isOpenAiReasoningModel("deepseek-flash"))
+        assertFalse(ChatApi.isOpenAiReasoningModel("o2"))
+        assertFalse(ChatApi.isOpenAiReasoningModel("o300"))
+        assertFalse(ChatApi.isOpenAiReasoningModel("gpt-50"))
+
+        assertTrue(ChatApi.isNativeOpenAiEndpoint("https://api.openai.com/v1"))
+        assertTrue(ChatApi.isNativeOpenAiEndpoint("https://us.api.openai.com/v1"))
+        assertTrue(ChatApi.isNativeOpenAiEndpoint("https://my-res.openai.azure.com/openai/v1"))
+        assertFalse(ChatApi.isNativeOpenAiEndpoint("https://notopenai.com/v1"))
+        assertFalse(ChatApi.isNativeOpenAiEndpoint("https://api.deepseek.com"))
+        assertFalse(ChatApi.isNativeOpenAiEndpoint(""))
+    }
+
+    @Test
+    fun `o3 关闭思考时不发送 thinking、reasoning_effort、temperature 与 top_p，并改用 max_completion_tokens`() {
+        val o3 = ModelCatalog.find(ProviderKind.CUSTOM, "o3")
+        val dto = ChatApi.buildChatRequest(
+            model = o3,
+            messages = listOf(OutMessageDto("user", MessageContent.text("hi"))),
+            thinkingEnabled = false,
+            reasoningEffort = "high",
+            maxTokens = 4_096,
+            temperature = 0.7,
+            topP = 0.95,
+            baseUrl = "https://relay.example.com/v1",
+        )
+        val body = encode(dto)
+        assertFalse("o3 不应携带 DeepSeek thinking 字段：$body", body.contains("\"thinking\""))
+        assertFalse("关闭思考不应携带 reasoning_effort：$body", body.contains("\"reasoning_effort\""))
+        assertFalse("o3 不应携带 temperature：$body", body.contains("\"temperature\""))
+        assertFalse("o3 不应携带 top_p：$body", body.contains("\"top_p\""))
+        assertFalse("o3 不应携带 max_tokens：$body", body.contains("\"max_tokens\""))
+        assertTrue("o3 应携带 max_completion_tokens：$body", body.contains("\"max_completion_tokens\":4096"))
+    }
+
+    @Test
+    fun `o3 开启 high 或 max 思考时归一化为 high、省略 thinking 与采样参数并使用 max_completion_tokens`() {
+        val o3 = ModelCatalog.find(ProviderKind.CUSTOM, "o3")
+        for (effort in listOf("high", "max", "MAX")) {
+            val dto = ChatApi.buildChatRequest(
+                model = o3,
+                messages = listOf(OutMessageDto("user", MessageContent.text("hi"))),
+                thinkingEnabled = true,
+                reasoningEffort = effort,
+                maxTokens = 16_384,
+                temperature = 0.9,
+                topP = 0.92,
+                baseUrl = "https://api.openai.com/v1",
+            )
+            val body = encode(dto)
+            assertTrue("effort=$effort 应发送 reasoning_effort=high：$body", body.contains("\"reasoning_effort\":\"high\""))
+            assertFalse("不应携带 thinking：$body", body.contains("\"thinking\""))
+            assertFalse("不应携带 temperature：$body", body.contains("\"temperature\""))
+            assertFalse("不应携带 top_p：$body", body.contains("\"top_p\""))
+            assertFalse("不应携带 max_tokens：$body", body.contains("\"max_tokens\""))
+            assertTrue("应携带 max_completion_tokens：$body", body.contains("\"max_completion_tokens\":16384"))
+        }
+    }
+
+    @Test
+    fun `gpt-5 用户 maxTokens 超出模型上限时钳位并写入 max_completion_tokens`() {
+        val gpt5 = ModelCatalog.find(ProviderKind.CUSTOM, "gpt-5")
+        val dto = ChatApi.buildChatRequest(
+            model = gpt5,
+            messages = listOf(OutMessageDto("user", MessageContent.text("hi"))),
+            thinkingEnabled = true,
+            reasoningEffort = "max",
+            maxTokens = 128_000,
+            temperature = 1.0,
+            topP = 0.9,
+            baseUrl = "https://relay.example.com/v1",
+        )
+        val body = encode(dto)
+        assertTrue("gpt-5 应钳位到 64000 并写入 max_completion_tokens：$body", body.contains("\"max_completion_tokens\":64000"))
+        assertFalse("gpt-5 不应发送 max_tokens：$body", body.contains("\"max_tokens\""))
+        assertFalse("gpt-5 不应发送 thinking：$body", body.contains("\"thinking\""))
+        assertTrue("gpt-5 的 max 档位应归一化为 high：$body", body.contains("\"reasoning_effort\":\"high\""))
+        assertFalse("gpt-5 不应发送 temperature：$body", body.contains("\"temperature\""))
+        assertFalse("gpt-5 不应发送 top_p：$body", body.contains("\"top_p\""))
+    }
+
+    @Test
+    fun `gpt-4o 用户 maxTokens 65536 钳位到 16384 并写入 max_tokens`() {
+        val gpt4o = ModelCatalog.find(ProviderKind.CUSTOM, "gpt-4o")
+        val dto = ChatApi.buildChatRequest(
+            model = gpt4o,
+            messages = listOf(OutMessageDto("user", MessageContent.text("hi"))),
+            thinkingEnabled = false,
+            maxTokens = 65_536,
+            temperature = 0.7,
+            topP = 0.95,
+            baseUrl = "https://relay.example.com/v1",
+        )
+        val body = encode(dto)
+        assertTrue("gpt-4o 应钳位为 max_tokens=16384：$body", body.contains("\"max_tokens\":16384"))
+        assertFalse("gpt-4o 不应发送 max_completion_tokens：$body", body.contains("\"max_completion_tokens\""))
+        assertFalse("gpt-4o 不支持思考不应发送 thinking：$body", body.contains("\"thinking\""))
+        assertTrue("gpt-4o 保留 temperature：$body", body.contains("\"temperature\":0.7"))
+    }
+
+    @Test
+    fun `原生 OpenAI 端点省略 DeepSeek thinking 字段并归一化 max 思考档位`() {
+        val customThinkingOnOpenAi = ModelInfo(
+            id = "gpt-4o",
+            supportsThinking = true,
+            contextWindow = 128_000,
+            maxOutputTokens = 16_384,
+            isKnownWindow = true,
+        )
+        val offDto = ChatApi.buildChatRequest(
+            model = customThinkingOnOpenAi,
+            messages = listOf(OutMessageDto("user", MessageContent.text("hi"))),
+            thinkingEnabled = false,
+            temperature = 0.6,
+            baseUrl = "https://api.openai.com/v1",
+        )
+        val offBody = encode(offDto)
+        assertFalse("api.openai.com 不应发送 DeepSeek thinking 字段：$offBody", offBody.contains("\"thinking\""))
+        assertTrue(offBody.contains("\"temperature\":0.6"))
+
+        val onDto = ChatApi.buildChatRequest(
+            model = customThinkingOnOpenAi,
+            messages = listOf(OutMessageDto("user", MessageContent.text("hi"))),
+            thinkingEnabled = true,
+            reasoningEffort = "max",
+            baseUrl = "https://api.openai.com/v1",
+        )
+        val onBody = encode(onDto)
+        assertFalse("api.openai.com 不应发送 DeepSeek thinking 字段：$onBody", onBody.contains("\"thinking\""))
+        assertTrue("api.openai.com 应把 max 归一化为 high：$onBody", onBody.contains("\"reasoning_effort\":\"high\""))
+    }
+
+    @Test
+    fun `native GPT 6 parameters follow the endpoint while same-name relays retain their dialect`() {
+        val official = "https://api.openai.com/v1"
+        for (id in listOf("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol")) {
+            val baseModel = ModelCatalog.find(ProviderKind.CUSTOM, id)
+            val model = ModelCatalog.forEndpoint(baseModel, official)
+            assertTrue(model.supportsThinking)
+            assertEquals(128_000, model.maxOutputTokens)
+            fun body(thinking: Boolean) = ChatApi.buildChatRequest(
+                model, emptyList(), thinking, reasoningEffort = "max", maxTokens = 32_768,
+                temperature = 0.3, topP = 0.95, baseUrl = official,
+            )
+            for (on in listOf(false, true)) {
+                val dto = body(on)
+                assertEquals(if (on) "max" else "low", dto.reasoningEffort)
+                assertEquals(32_768, dto.maxCompletionTokens)
+                assertNull(dto.maxTokens)
+                assertNull(dto.thinking)
+                assertNull(dto.topP)
+                assertNull(dto.temperature)
+            }
+
+            val relay = "https://relay.example/v1"
+            assertEquals(baseModel, ModelCatalog.forEndpoint(baseModel, relay))
+            val proxyRequest = ChatApi.buildChatRequest(
+                baseModel.copy(supportsThinking = true), emptyList(), true, reasoningEffort = "max",
+                maxTokens = 4_096, topP = 0.95, baseUrl = relay,
+            )
+            assertEquals("max", proxyRequest.reasoningEffort)
+            assertEquals(ThinkingDto.Enabled, proxyRequest.thinking)
+            assertEquals(4_096, proxyRequest.maxTokens)
+            assertNull(proxyRequest.maxCompletionTokens)
+            assertEquals(0.95, proxyRequest.topP!!, 0.0)
+        }
+        val terra = ChatApi.buildChatRequest(
+            ModelInfo("gpt-6.1-terra"), emptyList(), false, baseUrl = official,
+        )
+        assertEquals("none", terra.reasoningEffort)
+    }
+
 }

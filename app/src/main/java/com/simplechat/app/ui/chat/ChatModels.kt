@@ -7,6 +7,7 @@ import com.simplechat.app.data.Res
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.media.directVisionAttachments
 import com.simplechat.app.net.ModelInfo
+import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.StreamEvent
 
 /**
@@ -149,17 +150,17 @@ data class ConversationSettings(
  */
 @Immutable
 data class ContextStats(
-    /** 下一次请求实际会占用的 token（含系统提示词、摘要、未被排除的消息），已按服务端回报校准。 */
+    /** 下一次请求实际会占用的输入 token（含系统、工具、记忆、摘要、附件与消息），已按服务端回报校准。 */
     val usedTokens: Int,
     /** 同上，但是**未校准**的原始估算；校准系数就是拿它和服务端的真实值相除得到的。 */
     val rawTokens: Int,
-    /** 展示给用户的最大上下文：`min(模型窗口, 用户设定上限)`，见 `ContextBudget`。 */
+    /** 可用输入上限（已扣除输出/思考预留与安全余量），作为进度条分母。 */
     val windowTokens: Int,
-    /** 自动压缩线（展示上限的 2/3）；自动压缩关闭时为 0。 */
+    /** 自动压缩线（可用输入上限的 78%）；自动压缩关闭时为 0。 */
     val compactThresholdTokens: Int,
     /** 本地消息条数。 */
     val messageCount: Int,
-    /** 本地全部内容的 token（含被排除、被压缩掉的）。 */
+    /** 本地全部内容的 token（含被排除、被压缩掉的与附件）。 */
     val totalTokens: Int,
     /** 压缩省下的 token 估算；未压缩为 0。 */
     val compactedTokenSaving: Int,
@@ -171,6 +172,30 @@ data class ContextStats(
     val totalThinkingSeconds: Long?,
     val hasCompaction: Boolean,
     val cacheUsage: TurnCacheUsage? = null,
+    /** 分项：系统提示词、工具政策与工具/MCP Schema。 */
+    val systemAndToolsTokens: Int = 0,
+    /** 分项：长期记忆、近期目录与本轮应用背景。 */
+    val memoryAndContextTokens: Int = 0,
+    /** 分项：文本附件、当前/保留原图与草稿附件。 */
+    val attachmentTokens: Int = 0,
+    /** 分项：前情摘要与活跃历史对话正文（含消息封装开销）。 */
+    val historyTokens: Int = 0,
+    /** 为模型输出与思考链预留的 token。 */
+    val outputReserveTokens: Int = 0,
+    /** 工作窗口总大小（含输入与输出预留）。 */
+    val effectiveWindowTokens: Int = windowTokens,
+    /** 模型标称/覆写窗口大小。 */
+    val modelWindowTokens: Int = windowTokens,
+    /** 当前模型窗口是否已确认（目录 / 元数据 / 手动覆写）。 */
+    val isKnownModelWindow: Boolean = true,
+    /** 有效窗口是否超过 200K 阶梯高价区。 */
+    val pricingCliffWarning: Boolean = false,
+    /** 触发 Tier-1 历史大附件自动收缩的附件数量。 */
+    val maskedAttachmentCount: Int = 0,
+    /** 当前模型是否已命中服务端 usage 校准。 */
+    val isCalibrated: Boolean = false,
+    /** 已被压缩摘要覆盖的历史消息条数（用于内联分割线文案）。 */
+    val compactedMessageCount: Int = 0,
 ) {
     /** 占用比例，0f..1f。 */
     val ratio: Float
@@ -254,12 +279,43 @@ data class UiMessage(
     val collapseSearchThinking: Boolean = false,
     /** UI association; the generation record owns its request and progress. */
     val imageGeneration: com.simplechat.app.media.ImageGeneration? = null,
+    /** 非阻塞手账确认便签（未点击「落笔开画」前不调付费生图接口）。 */
+    val pendingImageProposal: com.simplechat.app.media.PendingImageProposal? = null,
+    /** 模糊意图时主 LLM 提供的 2–3 张可点选构图方向便签。 */
+    val imageDirectionProposal: com.simplechat.app.media.ImageDirectionProposal? = null,
+    /** Effective start of live reasoning, including earlier reasoning spans and excluding tool waits. */
+    val reasoningTimerStartedAt: Long? = null,
+    /** Live memory tool progress only; cleared when the tool finishes or stream settles. */
+    val memoryToolStatus: String? = null,
 ) {
     val streaming: Boolean get() = status == MessageStatus.STREAMING
 
     internal val contentTokenCounts by lazy { TokenEstimate.countCharacters(content) }
-    internal val attachmentTokens by lazy { attachmentTokenEstimate(directVisionAttachments(attachments)) }
-    internal val historyAttachmentTokens by lazy { attachmentTokenEstimate(attachments.filterNot { it.isImage }) }
+    private val allImageCount by lazy { attachments.count { it.isImage } }
+    private val allTextAttachmentCounts by lazy {
+        TokenEstimate.sumCounts(attachments.filterNot { it.isImage }) {
+            TokenEstimate.countCharacters(it.data)
+        }
+    }
+    private val directImageCount by lazy { directVisionAttachments(attachments).count { it.isImage } }
+    private val directTextAttachmentCounts by lazy {
+        TokenEstimate.sumCounts(directVisionAttachments(attachments).filterNot { it.isImage }) {
+            TokenEstimate.countCharacters(it.data)
+        }
+    }
+    internal val attachmentTokens by lazy { attachmentTokensFor(com.simplechat.app.net.TokenizerFamily.DEEPSEEK) }
+    internal val historyAttachmentTokens by lazy { historyAttachmentTokensFor(com.simplechat.app.net.TokenizerFamily.DEEPSEEK) }
+
+    internal fun attachmentTokensFor(family: com.simplechat.app.net.TokenizerFamily): Int =
+        directImageCount * ImageTokenUpperBound + directTextAttachmentCounts.estimate(family)
+
+    internal fun historyAttachmentTokensFor(family: com.simplechat.app.net.TokenizerFamily): Int =
+        allTextAttachmentCounts.estimate(family)
+
+    internal fun allAttachmentTokensFor(family: com.simplechat.app.net.TokenizerFamily): Int =
+        allImageCount * ImageTokenUpperBound + allTextAttachmentCounts.estimate(family)
+
+    internal fun directImageAttachmentTokens(): Int = directImageCount * ImageTokenUpperBound
 
     /**
      * 思维链是否**还在**生成。
@@ -270,3 +326,15 @@ data class UiMessage(
      */
     val reasoningStreaming: Boolean get() = streaming && !reasoningDone
 }
+
+/** 只有来源记录的旧回复仍将正文保存在 content 中。 */
+internal fun UiMessage.replyContentBlocks(): List<ReplyBlock> =
+    timeline.filterNot(::isReceiptCarrierBlock).ifEmpty { listOf(ReplyBlock.Text(content)) }
+
+internal fun UiMessage.withoutAssistantCitations(text: String = content): String =
+    if (role == MessageRole.ASSISTANT) withoutLocalCitationMarkers(text, available = localReferences(timeline)) else text
+
+internal fun UiMessage.copyableText(): String = AlieStickers.copyText(
+    withoutAssistantCitations(visibleStickerText()),
+    singleTrailing = role == MessageRole.ASSISTANT,
+)

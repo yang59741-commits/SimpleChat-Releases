@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,16 +50,22 @@ fun CrayonSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalChatColors.current
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            // 等 Dialog 窗口完成首帧 attach 再启动入场动画，避免与窗口创建/测量撞车掉帧
+            withFrameNanos { }
+            shown = true
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(interactionSource = null, indication = null, onClick = onDismiss),
+                .clickable(interactionSource = null, indication = null, onClick = onDismiss)
+                .navigationBarsPadding()
+                .imePadding(),
             contentAlignment = Alignment.BottomCenter,
         ) {
             AnimatedVisibility(
@@ -68,10 +75,8 @@ fun CrayonSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .imePadding()
                         .padding(start = 8.dp, end = 8.dp + 3.dp, bottom = 8.dp + 4.dp)
-                        .hardShadow(SheetShape)
+                        .hardShadow(SheetShape, cacheMask = false)
                         .background(colors.card, SheetShape)
                         // 吃掉卡片内的点击，免得点到空白处也关掉
                         .clickable(interactionSource = null, indication = null, onClick = {})

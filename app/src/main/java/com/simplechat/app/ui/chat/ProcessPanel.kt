@@ -67,14 +67,16 @@ fun ProcessPanel(
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     modifier: Modifier = Modifier,
+    reasoningTimerStartedAt: Long? = null,
 ) {
+    val hasReasoningText = reasoning.isNotBlank()
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            // 流式期间只有一行窥视，高度固定，不需要尺寸动画；
+            .then(if (hasReasoningText) Modifier.fillMaxWidth() else Modifier)
+            // 流式期间只有一行窥视（或无正文的闭源思考标题行），高度固定，不需要尺寸动画；
             // 折叠 / 展开 / 思维链结束时的收缩走动画 —— 时长与气泡同一档。
             .then(
-                if (reasoningStreaming) {
+                if (reasoningStreaming || !hasReasoningText) {
                     Modifier
                 } else {
                     Modifier.animateContentSize(tween(FoldAnimMs, easing = MotionEasing))
@@ -83,18 +85,23 @@ fun ProcessPanel(
     ) {
         // 与扩展通道**同一个**组件、同一套措辞（见 ThinkingHeader）
         ThinkingHeader(
-            label = thinkingLabel(running = reasoningStreaming, seconds = reasoningSeconds),
-            expanded = expanded,
-            enabled = !reasoningStreaming,
+            label = thinkingLabel(
+                running = reasoningStreaming,
+                seconds = reasoningSeconds?.coerceAtLeast(1),
+            ),
+            expanded = expanded && hasReasoningText,
+            enabled = !reasoningStreaming && hasReasoningText,
             onToggle = onToggleExpand,
+            running = reasoningStreaming,
+            reasoningTimerStartedAt = reasoningTimerStartedAt,
         )
 
         when {
-            reasoningStreaming -> {
+            reasoningStreaming && hasReasoningText -> {
                 Spacer(Modifier.size(6.dp))
                 PeekLine(reasoning)
             }
-            expanded -> {
+            expanded && hasReasoningText -> {
                 Spacer(Modifier.size(8.dp))
                 FullContent(reasoning)
             }

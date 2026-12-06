@@ -1,23 +1,22 @@
-# DSH po Public
+# Fu chat
 
-> A lightweight, natively fast AI chat client for Android. Built with Jetpack Compose.
+> A crayon-journal style, natively fast 120Hz Android AI chat client built with Jetpack Compose.
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.0.0-public/DSH-po-1.0.0-public.apk) · [v1.0.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.0.0-public)
+[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.1.0-public/Fu-chat-1.1.0-public.apk) · [v1.1.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.1.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
 
-You can install the public and personal editions side by side. Each edition stores its own chats and settings.
-
-An Android AI chat client aimed at long-form, continuous creative writing. It talks to any OpenAI-compatible endpoint, stores everything locally, and has no accounts and no cloud sync.
+**Fu chat** is a native Android AI chat client designed for long-form creative writing, everyday companionship, and deep thinking. Crafted with a warm crayon-journal visual aesthetic, it connects directly to any OpenAI- or Anthropic-compatible endpoint (BYOK) with zero bundled keys, no accounts, and no cloud sync — all data and credentials stay on your device.
 
 Good for:
 
-- long-form writing, world building, role-play
-- long multi-turn conversations that need context usage tracking and compaction
-- self-hosted or local OpenAI-compatible services
+- Long-form writing, world building, role-play, and everyday conversation
+- Multi-turn long sessions that benefit from context budgets, compaction, cross-chat search, and long-term memory
+- Users who want to personalize their assistant's look, stickers, weekly zine, and daily check-ins with their own models
+- Self-hosted or third-party OpenAI / Anthropic compatible APIs (BYOK)
 
 ## Contents
 
@@ -36,33 +35,26 @@ Good for:
 
 ## Features
 
-- Multiple providers: any OpenAI-compatible endpoint, with built-in presets for DeepSeek and OpenCode Go.
-- **Two protocol channels**: the official DeepSeek endpoint can use the **Anthropic-compatible** extended channel (web search / link reading / citations / server-side titles / time-and-place reminder), while every other endpoint stays on OpenAI-compatible. Both coexist and can be pinned manually.
-- **Smart search**: `deepseek_web_search`. The process renders as a timeline (search / browse pages / find in page / read links), the answer carries `[ⁿ]` citation marks, and the source strip and source sheet share one numbering.
-- Streaming output: SSE token by token, live Markdown rendering, pixel-identical before and after finalisation.
-- Thinking panel: `reasoning_content` shown collapsed, timing counts real thinking time only, folds as soon as the answer starts (can be turned off).
-- **Continue generating**: a reply you stopped, or one cut off by the output limit, can be continued in place (trailing-assistant prefix).
-- **Math**: `$…$` / `$$…$$` / `\[…\]` rendered natively by Compose (no WebView + KaTeX).
-- **Mermaid diagrams**: ```mermaid fences render as diagrams with a switch back to source; the script ships in the APK, so it works offline.
-- **Read aloud**: replies are spoken by the system TTS engine — no backend, no permission. Pick a voice (with preview) in Settings; code blocks and tables are stripped before reading.
-- Message tree organised by `parentId`. Regenerating creates an in-conversation branch; switching versions carries the downstream along instead of deleting history; long-press forks into a new conversation.
-- Context management: CJK-weighted token estimate, usage ring on the input bar, incremental compaction (keeps the last 6 messages in full).
-- Attachments: camera / gallery / files, none of which need runtime permission; images, plain text, docx and PDF. Imported images are stored as files in app-private storage with only the file name kept in the database, so imports have no quota and a row can never grow too large to read. Tapping an image opens a full-screen viewer with swipe between images.
-- **Images are validated before sending**: the real format is detected from the file header, formats the server does not accept are transcoded to JPEG locally, and unreadable images are skipped with a notice instead of breaking the conversation forever.
-- Model capability aware: when the selected model does not accept images, they are skipped with a notice instead of being rejected by the server.
-- Data out: JSON backup, **ZIP archive** (backup plus a Markdown document per conversation) and Markdown export; imports this app's backups, ZIP archives, Chatbox backups and DeepSeek official exports (deepseek_data-*.zip), with three import modes: add new only, overwrite same name, or keep both. Import results are reconciled item by item (how many in the archive, how many imported, which ones failed and why), so nothing disappears silently.
-- Daily check-in: name a daily activity, such as reading or practising an instrument, and set a reminder time. Take a photo when you finish, then review past check-ins and streaks in the calendar.
-- Search: full-text over titles and bodies, with hit snippets in the results.
-- Long messages: collapsed past 10 lines, whole message stays tappable once expanded.
-- Appearance: dark mode, accent colours, font scale, follow the system.
-- Languages: interface, prompts and export templates in Chinese and English, switchable in settings (follow system / Simplified Chinese / English); typography is tiered per language (justified for Chinese, left-aligned for Western text).
+- **Crayon-journal UI & deep 120Hz performance tuning**: Hand-drawn crayon borders, paper grain textures, and light/dark themes built natively in Jetpack Compose, tuned end to end for high-refresh screens — zero-lag IME transitions, instant tab switching with preserved state, uncompressed `mmap` TTF font loading, Startup DEX optimization, and tiered bitmap/AST caches.
+- **Character Studio (Art Style & Avatar Workshop)**: Includes built-in crayon-journal master style prompts and per-category prompts. Supply a reference image and generate with your own image model in one tap — or upload your own images directly — for **day/night main avatars**, **6 opening splash expressions**, **history drawer avatars**, and **chat character stickers**.
+- **Weekly Zine & Badge Customization**: Automatically or manually binds each week's chat topics, new memories, daily check-in stamps, and voice highlights into a time-capsule zine with 2x long-poster export and one-tap privacy redaction. Ships with crisp vector journal placeholder badges and built-in stamp style prompts in Zine settings so you can upload or generate custom seasonal and full-week attendance badges with your own image model.
+- **General Daily Check-In & Reward Cards**: Name any daily habit or task (hydration, exercise, reading, early sleep, etc.), set a reminder schedule and optional chat link, check in with a photo, track streaks and milestones in the calendar, and optionally reveal daily weather-aware reward wallpapers drawn by your own image model.
+- **Multi-Provider BYOK (Zero Bundled Keys)**: Save and switch freely among multiple OpenAI-compatible endpoints plus DeepSeek and OpenCode Go presets; the official DeepSeek endpoint also supports the **Anthropic-compatible extended channel** (smart web search, link reading, and inline `[ⁿ]` citations). Balance monitoring and the local Token Ledger use only user-provided read-only credentials or pure on-device accounting.
+- **MCP Tool Support**: Connect custom Streamable HTTP Model Context Protocol (MCP) servers and call external tools directly inside chat.
+- **Proactive Memory & Hybrid Cross-Chat Search**: Local long-term memory with hybrid confirmation, auto-save, or read-only modes, gentle reminder check-ins, and stale-goal review; FTS4 full-text search combined with optional semantic vector retrieval lets the model look up past conversations.
+- **Visual Vault & Red-Crayon Circle Editing**: Conversational and standalone image generation, multi-reference citations, character & style vault cards, red-crayon circle-to-edit markup directly on images, and one-tap sticker minting with white journal borders.
+- **Offline Speech-to-Text & Realtime Voice**: On-demand offline SenseVoice transcription via ONNX Runtime (with optional tone cues), system TTS read-aloud with voice preview, and user-configured realtime voice calls with camera/gallery vision bridging.
+- **Live Streaming, Native Math & Offline Mermaid**: Token-by-token SSE Markdown streaming, collapsible thinking timer, in-place continue generating, native Compose LaTeX math (`$…$` / `$$…$$` / `\[…\]`), and offline Mermaid diagrams with fullscreen zoom.
+- **Message Tree & Smart Context Management**: Tree-structured replies via `parentId` with branch switching and conversation forking; CJK-weighted token estimation, input usage ring, dedicated compaction model support, and incremental rolling compaction.
+- **Full Backup & Reconciled Import**: JSON backup and full ZIP archive export (including attachments, per-chat Markdown, long-term memory, check-ins, zines, visual vault, and custom stickers); imports Fu chat / SimpleChat backups, Chatbox backups, and DeepSeek official exports (`deepseek_data-*.zip`) with item-by-item reconciliation.
+- **Bilingual UI & Verified In-App Updates**: Full Simplified Chinese and English UI, prompts, and export templates; built-in updater checks `-public` GitHub releases with strict repository, asset name, SHA-256 digest, and APK signature verification.
 
 ## Not included
 
-- Client-side rewriting of content. Requests go to your configured endpoint as-is.
-- Voice cloning.
-- Automatic backup, cloud sync, accounts.
-- Navigation, Hilt, Koin, Retrofit, Markwon, material-icons-extended.
+- Any bundled API keys, proxy backends, or user accounts.
+- Client-side rewriting of prompts or replies. Requests go straight to your configured endpoints.
+- Cloud sync, telemetry, or analytics.
+- Heavy framework dependencies such as Navigation, Hilt, Koin, Retrofit, Markwon, or material-icons-extended.
 
 ## Getting started
 
@@ -70,7 +62,7 @@ Good for:
 
 - JDK 17 (Android Studio's bundled JBR 21 works)
 - Android SDK platform 37, build-tools 37.0.0
-- Gradle comes from the wrapper
+- Gradle is downloaded automatically by the wrapper
 
 ### Build
 
@@ -91,20 +83,20 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 ## Usage
 
-1. Install and launch.
-2. Open Settings → API, pick a provider, fill in the API key, tap Test connection.
-3. Go back to a chat and send a message.
+1. Install and launch **Fu chat**.
+2. Open **Settings → API**, choose or add a provider, enter your own API key, and tap **Test connection**.
+3. Return to chat and start talking. To personalize day/night avatars, the 6 splash expressions, drawer avatars, or stickers, configure your image model key under **Settings → Models & keys → Image generation**, then open **Settings → Character Studio** to generate or upload your own images.
 
 ## Configuration
 
-### API
+### API (BYOK)
 
 | Item | Description | Default | Required |
 |---|---|---|---|
-| Provider | DeepSeek / OpenCode Go / custom | DeepSeek | yes |
-| Base URL | OpenAI-compatible endpoint | per provider | yes |
-| Model | Chat model | `deepseek-flash` | yes |
-| API Key | Server-side key, stored encrypted locally | none | yes |
+| Provider | DeepSeek / OpenCode Go / any OpenAI- or Anthropic-compatible endpoint | DeepSeek | yes |
+| Base URL | Endpoint base URL | per provider | yes |
+| Model | Chat model (supports model list fetching & manual capability overrides) | `deepseek-flash` | yes |
+| API Key | Server key, stored encrypted locally via Android Keystore | empty | yes |
 
 ### Building releases
 
@@ -117,17 +109,17 @@ keyAlias=...
 keyPassword=...
 ```
 
-When the file is missing, `assembleRelease` falls back to the **debug signature** (not an unsigned APK) so that a fresh clone can still run the whole release flow.
+When the file is missing, `assembleRelease` falls back to the debug signing config (not an unsigned APK) so a fresh clone can validate the release flow end to end.
 
 ## Development
 
 ```bash
 sh gradlew :app:testDebugUnitTest    # unit tests
 sh gradlew :app:assembleDebug        # debug build, package suffix .debug
-sh gradlew :app:assembleRelease      # release build (see signing configuration above)
+sh gradlew :app:assembleRelease      # release build (com.simplechat.app.publicedition)
 ```
 
-Unit tests cover the pure functions and the protocol layer; no emulator needed.
+Unit tests cover pure logic, protocol parsing, update verification, backup/import, and state machines with no emulator required.
 
 ## Tech stack
 
@@ -145,6 +137,7 @@ Unit tests cover the pure functions and the protocol layer; no emulator needed.
 | OkHttp | 5.5.0 |
 | kotlinx.serialization | 1.11.0 |
 | DataStore | 1.2.1 |
+| ONNX Runtime Android | 1.22.0 |
 
 Full dependency list: [`gradle/libs.versions.toml`](gradle/libs.versions.toml).
 
@@ -152,30 +145,41 @@ Full dependency list: [`gradle/libs.versions.toml`](gradle/libs.versions.toml).
 
 ```text
 app/src/main/java/com/simplechat/app/
-├─ data/          repository layer: conversations, backup import/export, attachments, Keystore crypto, token estimate
-│  └─ import/     Chatbox / DeepSeek backups, docx text extraction, image size
-├─ db/            Room: entities, DAOs, explicit migrations, message-tree pure functions
-├─ net/           DTOs, SSE client and line parser, providers and model capability table
+├─ balance/       balance monitoring, quota trend analysis, and local token ledger
+├─ data/          repository layer: conversations, backup/import, attachments, Keystore crypto, token estimation
+│  ├─ archive/    ZIP archive and Markdown bundling
+│  └─ import/     Chatbox / DeepSeek archive parsers, docx / PDF extractors
+├─ db/            Room entities, DAOs, explicit migrations, FTS4 search index, message-tree pure functions
+├─ embedding/     optional semantic vector index and hybrid search
+├─ mcp/           Streamable HTTP MCP client and server registry
+├─ media/         image chats, visual vault, red-crayon circle markup, realtime voice, offline SenseVoice ASR
+├─ medication/    general daily check-ins, reminder scheduling, retention, and daily reward cards
+├─ memory/        long-term memory store, extraction, and proactive check-in reminders
+├─ net/           OpenAI / Anthropic dual-channel transport, SSE parser, web search, model catalog
+├─ system/        background keep-alive, Live Updates notifications, external share / text-selection intake
+├─ update/        verified GitHub `-public` release checker and installer
+├─ zine/          Weekly Zine, vector placeholder badges, badge customization studio, and 2x poster export
 └─ ui/
-   ├─ chat/       chat page: message list, input bar, panels, edit dialog, plus pure functions (text chunks / request building / ordering)
-   ├─ history/    conversation drawer and full-text search
-   ├─ settings/   settings (API, data management, appearance, about)
-   ├─ markdown/   Markdown rendering and soft-break fixes
-   ├─ common/     the one and only widget/visual-token layer (buttons, menus, dialogs, icons, transitions)
-   └─ theme/      colours, type, shapes
+   ├─ chat/       chat screen, message list, input bar, character stickers, streaming timeline
+   ├─ history/    history drawer and fullscreen hybrid search
+   ├─ settings/   settings screens (API, models & keys, balance, data management, about)
+   ├─ markdown/   Markdown, native LaTeX math, incremental syntax highlighting, offline Mermaid diagrams
+   ├─ common/     crayon-journal design tokens/widgets, Character Studio, and opening splash animation
+   └─ theme/      colors, typography, and shapes
 ```
 
 ## Privacy & security
 
-- The API key is stored as AES-256-GCM ciphertext under Android Keystore, with keys isolated per UID. The repository contains no keys.
-- Requests go straight from the device to your endpoint; no third party in between.
-- Database migrations are explicit; `fallbackToDestructiveMigration` is not used.
+- **Zero bundled secrets**: Neither the repository nor release APKs contain any API keys, tokens, cookies, or personal defaults.
+- **Hardware-backed local encryption**: All API keys, search keys, and balance query tokens are stored as AES-256-GCM ciphertext in Android Keystore (isolated per UID) and are never exported into chat backups.
+- **Direct connections**: Network traffic goes straight from your device to the endpoints you configure, with no relay servers or telemetry.
+- **Verified updates**: In-app updates check only `-public` stable releases and enforce exact asset naming (`Fu-chat-<version>.apk`), repository origin, file size, SHA-256 digest, and APK signing identity.
+- **Explicit migrations**: Room database upgrades always use explicit `Migration` paths rather than `fallbackToDestructiveMigration`.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep the change focused and run `sh gradlew :app:testDebugUnitTest` before sending.
+Issues and pull requests are welcome. Keep changes focused, run `sh gradlew :app:testDebugUnitTest` before submitting, and never commit personal credentials or private data.
 
 ## License
 
-This branch is based on [Pokanshuu/Simple-Chat](https://github.com/Pokanshuu/Simple-Chat) and uses the original project’s [MIT license](LICENSE).
-
+This project builds on [Pokanshuu/Simple-Chat](https://github.com/Pokanshuu/Simple-Chat) under the [MIT license](LICENSE).

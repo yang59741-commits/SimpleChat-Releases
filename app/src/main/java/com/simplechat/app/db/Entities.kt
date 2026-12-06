@@ -71,14 +71,6 @@ data class DraftEntity(
     companion object {
         /** 「新对话」的 key —— 会话尚未创建，没有 id 可用。 */
         const val NewConversation = ""
-
-        /**
-         * 单条草稿的长度上限。
-         *
-         * 不是为了省空间（Room 的 TEXT 不在乎），是为了**别让一次异常粘贴把落库拖慢**：
-         * 落库是 400ms 防抖的，一份几 MB 的文本会被反复写。到不了的长度，真到就截尾。
-         */
-        const val MaxChars = 100_000
     }
 }
 
@@ -254,6 +246,8 @@ data class CompactionEntity(
     val summary: String,
     val createdAt: Long,
     val updatedAt: Long,
+    /** 摘要或清除标记仅对经过此消息的分支生效。旧记录按覆盖锚点匹配。 */
+    val scopeMessageId: String? = null,
 )
 /**
  * 落盘图片的**引用登记**。

@@ -1,23 +1,22 @@
-# DSH po 公开版
+# Fu chat
 
-> 轻量、原生性能的 Android AI 对话客户端，使用 Jetpack Compose 构建。
+> 蜡笔手账风格、原生 120Hz 流畅体验的 Android AI 对话客户端，使用 Jetpack Compose 构建。
 
 **中文 | [English](README.en.md)**
 
-[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.0.0-public/DSH-po-1.0.0-public.apk) · [v1.0.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.0.0-public)
+[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.1.0-public/Fu-chat-1.1.0-public.apk) · [v1.1.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.1.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## 简介
 
-安装后，公开版和个人版可以同时保留在同一台设备上。两者各自保存对话和设置。
-
-面向长文本连续创作的 Android 端 AI 对话客户端。接入任意 OpenAI 兼容端点，数据完全本地存储，无账号体系与云同步。
+**Fu chat** 是一款面向长文本连续创作、日常陪伴与深度思考的原生 Android AI 客户端。它采用温暖的蜡笔手账视觉语言，接入任意 OpenAI / Anthropic 兼容端点（BYOK），零内置密钥、无账号体系与云同步，所有数据与凭据均保存在本机。
 
 适用场景：
 
-- 长文本续写、设定推演、角色扮演
-- 多轮长会话，需要上下文占用管理与压缩
-- 自建或本地 OpenAI 兼容服务
+- 长文本续写、世界观推演、角色扮演与日常对话
+- 需要精细上下文管理、压缩、跨会话检索与长期记忆的多轮长会话
+- 希望完全定制专属助手形象、贴纸、手账周刊与每日打卡体验的用户
+- 自建或第三方 OpenAI / Anthropic 兼容模型服务（BYOK）
 
 ## 目录
 
@@ -36,39 +35,26 @@
 
 ## 特性
 
-- 多服务端：任意 OpenAI 兼容端点，内置 DeepSeek 与 OpenCode Go 配置。
-- **双协议通道**：DeepSeek 官方端点可走 **Anthropic 兼容**扩展通道（联网搜索 / 链接阅读 /
-  正文引用 / 服务端标题 / 时间地点提醒），其余端点走 OpenAI 兼容。两条并存，可手动锁定。
-- **智能搜索**：`deepseek_web_search`。过程以时间线呈现（搜索 / 浏览网页 / 页内查找 /
-  阅读链接），正文带 `[ⁿ]` 引用角标，下方来源条与来源弹窗用同一套编号。
-- 流式输出：SSE 逐字渲染，Markdown 实时渲染，定稿前后像素级一致。
-- 思考区：`reasoning_content` 折叠展示，仅计真实思考时长，正文出现即收起（可关闭）。
-- **继续生成**：被用户停止、或被输出上限截断的回复可以接着写（末尾 assistant 前缀续写）。
-- **数学公式**：`$…$` / `$$…$$` / `\[…\]` 由 Compose 原生渲染（不引 WebView + KaTeX）。
-- **Mermaid 图表**：` ```mermaid ` 渲染成图，可切回源码；脚本随包发布，离线可用。
-- **朗读**：系统 TTS 逐条朗读回复，无需服务端与权限；设置里可切换音色（含试听），朗读前会剥掉代码块与表格。
-- 消息树：以 `parentId` 组织。重新生成为会话内分支，切换版本时下游整段跟随，不删除历史；长按支持会话间分叉。
-- 上下文管理：CJK 加权 token 估算、输入栏占用圆环、增量滚动压缩（保留最近 6 条完整消息）。
-- 附件：拍照 / 相册 / 文件三个入口，均无需申请权限；支持图片、纯文本、docx、PDF。
-  导入的图片字节落在应用私有目录，数据库只存文件名 —— 零配额导入，也不会有
-  「一行太大读不出来」的问题；点图进入整屏查看，多图左右翻。
-- **图片发送前校验**：按文件头判断真实格式，服务端不认的格式本地转码为 JPEG；坏图跳过并提示，不会让整个会话永远发不出去。
-- 模型能力适配：所选模型不支持图片时，发请求会跳过图片并提示，而不是被服务端拒绝。
-- 数据出口：JSON 备份、**ZIP 归档**（备份 + 每个会话的 Markdown 文稿）与 Markdown 文稿导出；
-  支持导入本应用备份、ZIP 归档、Chatbox 备份与 DeepSeek 官方导出
-（`deepseek_data-*.zip`）；导入方式可选增量 / 覆盖同名 / 同名新命名。导入结果**逐项对账**（归档几条 / 进来几条 / 哪条因为什么没进来），失败条目不会静默消失。
-- 每日打卡：为阅读、练习等项目命名，设定提醒时间。完成后拍照打卡，在日历里回看记录和连续天数。
-- 搜索：标题与正文全文搜索，结果行显示命中片段。
-- 长消息：超 10 行自动收起，展开后整条可点。
-- 外观：深色模式、主题色、字号倍率、跟随系统。
-- 多语言：界面、提示词与导出模板中英双语，设置内切换（跟随系统 / 简体中文 / English）；排版按语种分档（中文两端对齐，西文左对齐）。
+- **蜡笔手账视觉 + 120Hz 深度性能优化**：原生 Jetpack Compose 打造手绘蜡笔描边、纸纹质感与日夜主题，针对高刷屏做了全链路调优——IME 键盘升降零滞后、主 Tab 瞬切保活、字体资源 `mmap` 零压缩直读、Startup DEX 启动优化与多级位图/AST 缓存。
+- **角色形象与画风工坊（Character Studio）**：内置当前手账蜡笔画风总纲与各类场景提示词，传入参考图并用你自己的生图模型一键绘制，或直接本地上传应用到**主头像（日/夜）**、**开屏 6 表情动画**、**侧边历史栏头像**与**聊天角色贴纸**，也可一键复制提示词自由微调。
+- **每周手账周刊 & 徽章定制**：每周自动或手动将聊天主题、新增记忆、每日打卡印章与语音碎片装订成时间胶囊周刊，支持导出高清长图（带一键分享脱敏模式）。内置清爽的手账蜡笔矢量占位徽章，周报设置中内置印章画风提示词，支持上传图片或用自己的生图模型定制四季徽章与满勤主徽章。
+- **通用每日事宜打卡 & 奖励卡**：自由为每天想坚持的事项命名（如喝水、运动、阅读、早睡等）并设置提醒时间与聊天联动；完成后拍照打卡，在日历里回看连续天数与里程碑，还可选配由自己的生图模型绘制的每日天气奖励壁纸。
+- **多服务商 BYOK（零内置密钥）**：支持保存并随时切换多套 OpenAI 兼容端点与 DeepSeek / OpenCode Go 预设；DeepSeek 官方端点支持 **Anthropic 兼容扩展通道**（联网搜索 / 链接阅读 / 正文 `[ⁿ]` 引用角标）。余额与本地 Token 账本均由用户自配只读凭据或在纯本机统计，仓库零硬编码密钥。
+- **MCP 工具接入**：支持配置自定义 Streamable HTTP MCP 服务端，在对话中直接调用外部工具。
+- **主动记忆与跨会话检索**：长期记忆支持混合确认、自动存入或只读模式，支持记忆轻触达提醒与过时目标自检；结合 FTS4 全文索引与可选语义向量检索，模型可主动回查历史对话。
+- **生图素材库 & 红蜡笔圈改涂鸦**：支持对话内与独立生图、多参考图引用、角色卡/画风卡素材库、红蜡笔在画面上直接画圈局部修改，以及一键将成品做成透明白边聊天贴纸。
+- **离线语音转写 & 实时语音**：支持按需下载离线 SenseVoice 模型（ONNX Runtime）实现本地隐私语音输入与情绪提示，同时支持系统 TTS 朗读与用户自配的实时语音通话（含拍照视觉桥接）。
+- **流式排版、数学公式 & Mermaid 图表**：SSE 逐字流式渲染、思考链折叠计时、中断续写；Compose 原生渲染 LaTeX 数学公式（`$…$` / `$$…$$` / `\[…\]`）与离线 Mermaid 图表（支持全屏缩放）。
+- **消息树与精细上下文管理**：以 `parentId` 组织消息树，重新生成保留历史分支、长按任意节点分叉新会话；内置 CJK 加权 Token 估算、占用圆环、可配置专用压缩模型与增量滚动压缩。
+- **完整数据导入导出**：支持 JSON 备份、ZIP 归档（含附件、Markdown 文稿、长期记忆、打卡、周刊、素材库与贴纸），以及 Chatbox 备份与 DeepSeek 官方导出（`deepseek_data-*.zip`）逐项对账导入。
+- **中英双语 & 应用内更新**：界面、提示词与导出模板完整支持简体中文与 English；内置面向公开版 `-public` 标签的安全更新检查（校验仓库来源与 SHA-256 摘要）。
 
 ## 不包含
 
-- 客户端内容改写。请求原样送达所配置的服务端。
-- TTS 语音克隆。
-- 自动备份、云同步、账号体系。
-- 依赖 Navigation、Hilt、Koin、Retrofit、Markwon、material-icons-extended。
+- 任何内置 API Key、默认中转代理或云端账号体系。
+- 客户端内容改写。请求由设备直连你所配置的服务端。
+- 自动云同步与遥测埋点。
+- Navigation、Hilt、Koin、Retrofit、Markwon、material-icons-extended 等重型框架依赖。
 
 ## 快速开始
 
@@ -97,24 +83,24 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 ## 使用示例
 
-1. 安装并启动。
-2. 进入「设置 → API 配置」，选择服务商、填入 API Key，点击「测试连接」。
-3. 返回对话页，输入消息发送。
+1. 安装并启动 **Fu chat**。
+2. 进入「设置 → API 配置」，选择或新增服务商、填入你自己的 API Key，点击「测试连接」。
+3. 返回聊天页即可开始对话；如需体验自定义头像、开屏 6 表情、侧边栏头像或贴纸，在「设置 → 模型与密钥 → 图像生成」填入你的生图模型密钥后，前往「设置 → 角色形象与画风工坊」一键绘制或直接本地上传图片。
 
 ## 配置
 
-### API
+### API（BYOK）
 
 | 项 | 说明 | 默认值 | 必填 |
 |---|---|---|---|
-| 服务商 | DeepSeek / OpenCode Go / 自定义 | DeepSeek | 是 |
-| Base URL | OpenAI 兼容端点地址 | 随服务商 | 是 |
-| 模型 | 对话模型 | `deepseek-flash` | 是 |
-| API Key | 服务端密钥，本地加密保存 | 无 | 是 |
+| 服务商 | DeepSeek / OpenCode Go / 任意 OpenAI 或 Anthropic 兼容端点 | DeepSeek | 是 |
+| Base URL | 服务端端点地址 | 随服务商 | 是 |
+| 模型 | 对话模型（支持拉取列表与手动覆盖能力） | `deepseek-flash` | 是 |
+| API Key | 服务端密钥，使用 Android Keystore 本地加密保存 | 空 | 是 |
 
-### 构建
+### 构建签名
 
-发布签名读取 `keystore.properties`（不入库）：
+发布签名读取根目录 `keystore.properties`（不入库）：
 
 ```properties
 storeFile=keystore/xxx.jks
@@ -123,17 +109,17 @@ keyAlias=...
 keyPassword=...
 ```
 
-文件缺失时 `assembleRelease` **回退 debug 签名**（不是未签名包）—— 保证 clone 下来的人也能把发版流程跑通。
+文件缺失时 `assembleRelease` 回退 debug 签名（非未签名包），便于本地完整验证发版流程。
 
 ## 开发
 
 ```bash
 sh gradlew :app:testDebugUnitTest    # 单元测试
 sh gradlew :app:assembleDebug        # debug 包，包名后缀 .debug
-sh gradlew :app:assembleRelease      # release 包，签名见上文
+sh gradlew :app:assembleRelease      # release 包（com.simplechat.app.publicedition）
 ```
 
-单元测试覆盖纯函数与协议层，无需模拟器。
+单元测试覆盖纯函数、协议解析、更新校验、数据备份与各业务状态机，无需模拟器即可运行。
 
 ## 技术选型
 
@@ -151,6 +137,7 @@ sh gradlew :app:assembleRelease      # release 包，签名见上文
 | OkHttp | 5.5.0 |
 | kotlinx.serialization | 1.11.0 |
 | DataStore | 1.2.1 |
+| ONNX Runtime Android | 1.22.0 |
 
 完整依赖清单见 [`gradle/libs.versions.toml`](gradle/libs.versions.toml)。
 
@@ -158,30 +145,41 @@ sh gradlew :app:assembleRelease      # release 包，签名见上文
 
 ```text
 app/src/main/java/com/simplechat/app/
-├─ data/          仓库层：会话粘合、备份导入导出、附件处理、Keystore 加解密、token 估算
-│  └─ import/     Chatbox / DeepSeek 备份、docx 抽文本、图片尺寸
-├─ db/            Room：实体、DAO、显式迁移、消息树纯函数
-├─ net/           DTO、SSE 客户端与行解析、Provider 与模型能力表
+├─ balance/       余额监控、额度趋势分析与本地 Token 消费账本
+├─ data/          仓库层：会话管理、备份导入导出、附件存储、Keystore 加密、Token 估算
+│  ├─ archive/    ZIP 归档与 Markdown 打包
+│  └─ import/     Chatbox / DeepSeek 导出解析、docx / PDF 文本提取
+├─ db/            Room：实体、DAO、显式迁移、FTS4 索引与消息树纯函数
+├─ embedding/     可选语义向量索引与混合检索
+├─ mcp/           Streamable HTTP MCP 客户端与服务管理
+├─ media/         生图会话、素材库、红蜡笔圈改涂鸦、实时语音与离线 SenseVoice 转写
+├─ medication/    通用每日事宜打卡、日程提醒、相册归档与每日奖励卡
+├─ memory/        长期记忆存储、自动提取与主动记忆轻触达
+├─ net/           OpenAI / Anthropic 双通道协议、SSE 解析、联网搜索与模型能力目录
+├─ system/        后台保活、实时活动通知与系统分享 / 划词接入
+├─ update/        面向公开版 -public 标签的 GitHub Release 校验与下载安装
+├─ zine/          每周手账周刊、矢量占位徽章、徽章定制工坊与高清长图导出
 └─ ui/
-   ├─ chat/       对话页：消息列表、输入栏、各面板、编辑弹窗，以及纯函数（文本分块 / 请求组装 / 排序）
-   ├─ history/    会话抽屉与全文搜索
-   ├─ settings/   设置页（API 配置、数据管理、外观、关于）
-   ├─ markdown/   Markdown 渲染与软换行修复
-   ├─ common/     全应用唯一的控件与视觉 token（按钮、菜单、弹窗、图标、转场）
-   └─ theme/      颜色、字体、形状
+   ├─ chat/       聊天主界面、消息列表、输入栏、角色贴纸与流式时间线
+   ├─ history/    侧边历史抽屉与全屏混合搜索
+   ├─ settings/   设置页（API、模型与密钥、余额、数据管理、关于等）
+   ├─ markdown/   Markdown、原生 LaTeX 数学公式、代码增量高亮与 Mermaid 图表
+   ├─ common/     蜡笔手账组件库、角色形象与画风工坊（Character Studio）与开屏动画
+   └─ theme/      色彩、排版与形状系统
 ```
 
 ## 隐私与安全
 
-- API Key 以 Android Keystore 的 AES-256-GCM 保存密文，密钥按 UID 隔离。仓库不含任何 Key。
-- 请求从设备直连所配置端点，无第三方中转。
-- 数据库迁移使用显式 Migration，不使用 `fallbackToDestructiveMigration`。
+- **零内置密钥**：公开版仓库与安装包不含任何 API Key、Token、Cookie 或私人默认配置。
+- **本机硬件级加密**：所有 API Key、搜索密钥与余额查询令牌均通过 Android Keystore 的 AES-256-GCM 加密存储，密钥按 UID 隔离，绝不写入聊天备份文件。
+- **直连服务端**：网络请求由设备直接发往你配置的端点，无第三方中转与遥测收集。
+- **安全更新校验**：应用内更新仅检索 `-public` 正式标签，并强制校验资产名称（`Fu-chat-<version>.apk`）、下载源、文件大小、SHA-256 摘要与 APK 签名一致性。
+- **安全存储迁移**：数据库迁移全部采用显式 `Migration`，不使用 `fallbackToDestructiveMigration`。
 
 ## 贡献
 
-欢迎提 Issue 与 PR。请保持改动聚焦，提交前跑一遍 `sh gradlew :app:testDebugUnitTest`。
+欢迎提 Issue 与 PR。请保持改动聚焦，并确保提交前运行 `sh gradlew :app:testDebugUnitTest` 且不包含任何个人密钥或隐私数据。
 
 ## 许可证
 
-本分支基于 [Pokanshuu/Simple-Chat](https://github.com/Pokanshuu/Simple-Chat)，沿用原项目的 [MIT 许可证](LICENSE)。
-
+本项目基于 [Pokanshuu/Simple-Chat](https://github.com/Pokanshuu/Simple-Chat) 演进，沿用 [MIT 许可证](LICENSE)。

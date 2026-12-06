@@ -28,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -41,10 +40,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
@@ -217,25 +217,6 @@ private fun Path.setWhalePath(unit: Float, bend: Float) {
     }
 }
 
-private fun DrawScope.drawWhaleTail(path: Path, color: Color, bend: Float) {
-    val unit = min(size.width, size.height) / 16f
-    path.setWhalePath(unit, bend)
-    drawPath(
-        path = path,
-        color = color,
-        style = Stroke(
-            width = 1.1f * unit,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        ),
-    )
-}
-
-/**
- * 鲸鱼尾巴：思考中会轻轻颤动，[animated] 为 false（或系统关了动画）时是静止的轮廓线。
- *
- * 颜色跟着 [color] 走（官方也是 `currentColor`）。尺寸默认 16dp，对应官方 14px 的实际显示。
- */
 @Composable
 fun WhaleTail(
     color: Color,
@@ -243,14 +224,23 @@ fun WhaleTail(
     animated: Boolean = true,
     size: Dp = 16.dp,
 ) {
-    val path = remember { Path() }
     val motion = rememberMotionEnabled()
-    if (animated && motion) {
-        val phase = rememberLoopPhase(WhaleLoopMs)
-        Canvas(modifier.size(size)) { drawWhaleTail(path, color, whaleFlutter(phase.value)) }
-    } else {
-        Canvas(modifier.size(size)) { drawWhaleTail(path, color, 0f) }
-    }
+    val phase = if (animated && motion) rememberLoopPhase(WhaleLoopMs) else null
+    Spacer(
+        modifier.size(size).drawWithCache {
+            val path = Path()
+            val unit = min(this.size.width, this.size.height) / 16f
+            val stroke = Stroke(
+                width = 1.1f * unit,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            )
+            onDrawBehind {
+                path.setWhalePath(unit, if (phase != null) whaleFlutter(phase.value) else 0f)
+                drawPath(path = path, color = color, style = stroke)
+            }
+        },
+    )
 }
 
 // ───────────────────────── 蜡笔涂鸦线（demo `.scribble`）─────────────────────────
@@ -335,26 +325,36 @@ fun Modifier.textShimmer(color: Color, active: Boolean = true): Modifier {
     return this
         // 离屏合成：SrcAtop 只认"这一层里已经有字的地方"
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
+        .drawWithCache {
             val w = size.width
             val h = size.height
-            if (w <= 0f || h <= 0f) return@drawWithContent
-            val cx = shimmerCenter(phase.value) * w
             // CSS 的 105°：朝右、略微朝下（与水平夹 15°）
             val dx = 0.9659f
             val dy = 0.2588f
             val half = (w * dx + h * dy) / 2f
-            val mid = Offset(cx, h / 2f)
-            val brush = Brush.linearGradient(
-                0f to Color.Transparent,
-                0.4f to color,
-                0.6f to color,
-                1f to Color.Transparent,
-                start = Offset(mid.x - dx * half, mid.y - dy * half),
-                end = Offset(mid.x + dx * half, mid.y + dy * half),
-            )
-            drawRect(brush = brush, blendMode = BlendMode.SrcAtop)
+            val brush = if (w > 0f && h > 0f) {
+                Brush.linearGradient(
+                    0f to Color.Transparent,
+                    0.4f to color,
+                    0.6f to color,
+                    1f to Color.Transparent,
+                    start = Offset(-dx * half, h / 2f - dy * half),
+                    end = Offset(dx * half, h / 2f + dy * half),
+                )
+            } else null
+            onDrawWithContent {
+                drawContent()
+                if (brush == null) return@onDrawWithContent
+                val cx = shimmerCenter(phase.value) * w
+                translate(left = cx, top = 0f) {
+                    drawRect(
+                        brush = brush,
+                        topLeft = Offset(-cx, 0f),
+                        size = size,
+                        blendMode = BlendMode.SrcAtop,
+                    )
+                }
+            }
         }
 }
 
@@ -486,6 +486,149 @@ fun DotGridBreath(
     }
 }
 
+// ───────────────────────── C5. 泡咖啡（茶托 + 矮茶杯 + 热气线条）─────────────────────────
+
+internal const val CoffeeSteamCount = 3
+private const val CoffeeSteamLoopMs = 2200
+
+/** 单缕热气在当前循环进度下的状态（纯数学，便于单测验证无缝循环与范围）。 */
+internal data class CoffeeSteamFrame(
+    val alpha: Float,
+    val rise: Float,
+    val segStart: Float,
+    val segEnd: Float,
+)
+
+private fun smoothstep01(value: Float): Float {
+    val t = value.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/**
+ * 第 [index] 缕热气在周期进度 [phase]（0..1）时的显隐、上升进度与起止段。
+ * 三缕热气按 1/3 周期错峰：每缕从杯口淡入上浮并随 S 弯舒展，顶端柔和消散，首尾无缝衔接。
+ */
+internal fun coffeeSteamFrame(index: Int, phase: Float): CoffeeSteamFrame {
+    val stagger = 1f / CoffeeSteamCount
+    var t = (phase - index * stagger) % 1f
+    if (t < 0f) t += 1f
+    val fadeIn = smoothstep01(t / 0.28f)
+    val fadeOut = 1f - smoothstep01((t - 0.62f) / 0.38f)
+    val segEnd = 0.30f + 0.70f * smoothstep01(t / 0.45f)
+    val segStart = 0.55f * smoothstep01((t - 0.40f) / 0.60f)
+    return CoffeeSteamFrame(
+        alpha = fadeIn * fadeOut,
+        rise = t,
+        segStart = segStart,
+        segEnd = segEnd,
+    )
+}
+
+private val CoffeeWispX = floatArrayOf(11.6f, 16.5f, 21.4f)
+private val CoffeeWispBaseY = floatArrayOf(12.8f, 12.5f, 12.8f)
+private val CoffeeWispHeight = floatArrayOf(7.4f, 8.4f, 7.4f)
+private val CoffeeWispAmp = floatArrayOf(1.35f, 1.45f, 1.35f)
+private val CoffeeWispSeed = floatArrayOf(0f, 2.1f, 4.2f)
+private const val CoffeeSteamSteps = 16
+
+private fun buildCoffeeCupPath(ox: Float, oy: Float, unit: Float): Path {
+    fun x(vx: Float) = ox + vx * unit
+    fun y(vy: Float) = oy + vy * unit
+    return Path().apply {
+        // 1. 茶托（一道轻盈的浅弧线）
+        moveTo(x(4.5f), y(27.6f))
+        cubicTo(x(10.5f), y(29.9f), x(22.5f), y(29.9f), x(28.5f), y(27.6f))
+        // 2. 矮茶杯（平口、矮圆杯身、右侧小杯耳）
+        moveTo(x(7.8f), y(15.4f))
+        lineTo(x(25.2f), y(15.4f))
+        moveTo(x(7.8f), y(15.4f))
+        cubicTo(x(7.8f), y(22.0f), x(11.0f), y(24.8f), x(16.5f), y(24.8f))
+        cubicTo(x(22.0f), y(24.8f), x(25.2f), y(22.0f), x(25.2f), y(15.4f))
+        moveTo(x(25.2f), y(17.0f))
+        cubicTo(x(30.8f), y(16.8f), x(30.6f), y(22.2f), x(24.3f), y(22.1f))
+    }
+}
+
+private fun DrawScope.drawCoffeeBrewing(
+    cupPath: Path,
+    steamPath: Path,
+    cupStroke: Stroke,
+    steamStroke: Stroke,
+    ox: Float,
+    oy: Float,
+    unit: Float,
+    cupColor: Color,
+    steamColor: Color,
+    phase: Float,
+) {
+    drawPath(cupPath, cupColor, style = cupStroke)
+
+    // 3. 三缕热气（纯线条 S 弯缓缓上升并淡出）
+    for (idx in 0 until CoffeeSteamCount) {
+        val frame = coffeeSteamFrame(idx, phase)
+        if (frame.alpha <= 0.02f || frame.segEnd <= frame.segStart + 0.02f) continue
+        steamPath.reset()
+        val yShift = -2.8f * frame.rise
+        for (k in 0..CoffeeSteamSteps) {
+            val u = frame.segStart + (frame.segEnd - frame.segStart) * (k / CoffeeSteamSteps.toFloat())
+            val py = CoffeeWispBaseY[idx] + yShift - u * CoffeeWispHeight[idx]
+            val px = CoffeeWispX[idx] +
+                CoffeeWispAmp[idx] * (0.60f + 0.40f * u) *
+                sin(TwoPi * (u * 1.05f - frame.rise * 0.65f) + CoffeeWispSeed[idx])
+            if (k == 0) steamPath.moveTo(ox + px * unit, oy + py * unit)
+            else steamPath.lineTo(ox + px * unit, oy + py * unit)
+        }
+        drawPath(
+            path = steamPath,
+            color = steamColor.copy(alpha = steamColor.alpha * frame.alpha * 0.88f),
+            style = steamStroke,
+        )
+    }
+}
+
+/**
+ * 等首字时的极简线条泡咖啡动画：茶托 + 矮茶杯 + 三缕缓缓升腾的热气。
+ * 系统关了动画时停在一帧热气舒展的静态线条。
+ */
+@Composable
+fun CoffeeBrewing(
+    cupColor: Color,
+    steamColor: Color = cupColor,
+    modifier: Modifier = Modifier,
+    width: Dp = 34.dp,
+    height: Dp = 32.dp,
+    animated: Boolean = true,
+) {
+    val motion = rememberMotionEnabled()
+    val phase = if (animated && motion) rememberLoopPhase(CoffeeSteamLoopMs) else null
+    Spacer(
+        modifier.size(width = width, height = height).drawWithCache {
+            // 34×32 虚拟坐标系，横向居中，留出描边余量不裁边
+            val unit = min(size.width / 34f, size.height / 32f)
+            val ox = (size.width - 34f * unit) / 2f
+            val oy = (size.height - 32f * unit) / 2f
+            val cupPath = buildCoffeeCupPath(ox, oy, unit)
+            val steamPath = Path()
+            val cupStroke = Stroke(width = 1.95f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val steamStroke = Stroke(width = 1.55f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            onDrawBehind {
+                drawCoffeeBrewing(
+                    cupPath = cupPath,
+                    steamPath = steamPath,
+                    cupStroke = cupStroke,
+                    steamStroke = steamStroke,
+                    ox = ox,
+                    oy = oy,
+                    unit = unit,
+                    cupColor = cupColor,
+                    steamColor = steamColor,
+                    phase = phase?.value ?: 0.18f,
+                )
+            }
+        },
+    )
+}
+
 // ───────────────────────── D1. 生图占位：极光 + 扫光 ─────────────────────────
 
 private val AuroraPurple = Color(0xFFC04DFE)
@@ -506,9 +649,12 @@ fun AuroraPlaceholder(
 ) {
     val sweepAlpha = if (LocalIsDarkTheme.current) 0.22f else 0.5f
     val motion = rememberMotionEnabled()
-    if (animated && motion) {
+    val animatedActive = animated && motion
+    val driftState: State<Float>?
+    val sweepState: State<Float>?
+    if (animatedActive) {
         val transition = rememberInfiniteTransition(label = "aurora")
-        val drift = transition.animateFloat(
+        driftState = transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -517,70 +663,74 @@ fun AuroraPlaceholder(
             ),
             label = "drift",
         )
-        val sweep = transition.animateFloat(
+        sweepState = transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(AuroraSweepMs, easing = FastOutSlowInEasing)),
             label = "sweep",
         )
-        Spacer(
-            modifier
-                .clip(shape)
-                .drawBehind { drawAurora(brand, base, drift.value, sweep.value, sweepAlpha) },
-        )
     } else {
-        Spacer(
-            modifier
-                .clip(shape)
-                .drawBehind { drawAurora(brand, base, 0.5f, null, sweepAlpha) },
-        )
+        driftState = null
+        sweepState = null
     }
-}
-
-private fun DrawScope.drawAurora(brand: Color, base: Color, drift: Float, sweep: Float?, sweepAlpha: Float) {
-    val w = size.width
-    val h = size.height
-    drawRect(base)
-    // CSS：background-size 200%，两团光在 (20%,30%) 与 (80%,70%)，随位置往左上漂
-    val bigW = w * 2f
-    val bigH = h * 2f
-    fun glow(fx: Float, fy: Float, color: Color) {
-        val cx = fx * bigW - drift * w
-        val cy = fy * bigH - drift * h
-        // farthest-corner 的圆（按未位移的 200% 背景图算），取到 55% 处渐隐
-        val fx0 = fx * bigW
-        val fy0 = fy * bigH
-        val far = hypot(max(fx0, bigW - fx0), max(fy0, bigH - fy0))
-        drawRect(
-            brush = Brush.radialGradient(
-                0f to color,
-                1f to Color.Transparent,
-                center = Offset(cx, cy),
-                radius = max(1f, far * 0.55f),
-            ),
-        )
-    }
-    glow(0.2f, 0.3f, brand.copy(alpha = 0.55f))
-    glow(0.8f, 0.7f, AuroraPurple.copy(alpha = 0.45f))
-
-    if (sweep != null) {
-        // 105° 的白带，整块从 −100% 平移到 +100%：带心从 −0.5w 走到 1.5w
-        val cx = (-0.5f + 2f * sweep) * w
-        val dx = 0.9659f
-        val dy = 0.2588f
-        val half = (w * dx + h * dy) / 2f
-        drawRect(
-            brush = Brush.linearGradient(
-                0f to Color.Transparent,
-                0.4f to Color.Transparent,
-                0.5f to Color.White.copy(alpha = sweepAlpha),
-                0.6f to Color.Transparent,
-                1f to Color.Transparent,
-                start = Offset(cx - dx * half, h / 2f - dy * half),
-                end = Offset(cx + dx * half, h / 2f + dy * half),
-            ),
-        )
-    }
+    Spacer(
+        modifier
+            .clip(shape)
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val bigW = w * 2f
+                val bigH = h * 2f
+                fun glowBrush(fx: Float, fy: Float, color: Color): Brush {
+                    val fx0 = fx * bigW
+                    val fy0 = fy * bigH
+                    val far = hypot(max(fx0, bigW - fx0), max(fy0, bigH - fy0))
+                    return Brush.radialGradient(
+                        0f to color,
+                        1f to Color.Transparent,
+                        center = Offset.Zero,
+                        radius = max(1f, far * 0.55f),
+                    )
+                }
+                val glow1 = glowBrush(0.2f, 0.3f, brand.copy(alpha = 0.55f))
+                val glow2 = glowBrush(0.8f, 0.7f, AuroraPurple.copy(alpha = 0.45f))
+                val dx = 0.9659f
+                val dy = 0.2588f
+                val half = (w * dx + h * dy) / 2f
+                val sweepBrush = if (animatedActive && w > 0f && h > 0f) {
+                    Brush.linearGradient(
+                        0f to Color.Transparent,
+                        0.4f to Color.Transparent,
+                        0.5f to Color.White.copy(alpha = sweepAlpha),
+                        0.6f to Color.Transparent,
+                        1f to Color.Transparent,
+                        start = Offset(-dx * half, h / 2f - dy * half),
+                        end = Offset(dx * half, h / 2f + dy * half),
+                    )
+                } else null
+                onDrawBehind {
+                    drawRect(base)
+                    val drift = driftState?.value ?: 0.5f
+                    val cx1 = 0.2f * bigW - drift * w
+                    val cy1 = 0.3f * bigH - drift * h
+                    translate(left = cx1, top = cy1) {
+                        drawRect(brush = glow1, topLeft = Offset(-cx1, -cy1), size = size)
+                    }
+                    val cx2 = 0.8f * bigW - drift * w
+                    val cy2 = 0.7f * bigH - drift * h
+                    translate(left = cx2, top = cy2) {
+                        drawRect(brush = glow2, topLeft = Offset(-cx2, -cy2), size = size)
+                    }
+                    val sweep = sweepState?.value
+                    if (sweep != null && sweepBrush != null) {
+                        val cx = (-0.5f + 2f * sweep) * w
+                        translate(left = cx, top = 0f) {
+                            drawRect(brush = sweepBrush, topLeft = Offset(-cx, 0f), size = size)
+                        }
+                    }
+                }
+            },
+    )
 }
 
 // ───────────────────────── D2. 声波条 ─────────────────────────
@@ -646,4 +796,148 @@ internal fun VoiceBarsRow(
         Spacer(Modifier.width(8.dp))
         content()
     }
+}
+
+// ───────────────────────── E. 流式羽毛笔写字光标 ─────────────────────────
+
+internal const val QuillLoopMs = 1050
+
+/** 羽毛笔在当前循环进度下的姿态（纯数学，便于单测验证无缝循环与范围）。 */
+internal data class QuillWritingFrame(
+    val angleDeg: Float,
+    val dx: Float,
+    val dy: Float,
+    val inkAlpha: Float,
+)
+
+private val QuillStaticFrame = QuillWritingFrame(
+    angleDeg = 0f,
+    dx = 0f,
+    dy = 0f,
+    inkAlpha = 0.85f,
+)
+
+/**
+ * 羽毛笔在周期进度 [phase]（0..1）下的手腕轻摆、落笔微移与笔尖墨点脉冲。
+ * 用一倍频 + 二倍频正弦叠出自然的书写节奏，首尾无缝衔接。
+ */
+internal fun quillWritingFrame(phase: Float): QuillWritingFrame {
+    val theta = TwoPi * phase
+    val angleDeg = 7.5f * sin(theta) + 2.5f * sin(2f * theta + 0.6f)
+    val dx = 1.15f * sin(theta - 0.35f) + 0.35f * cos(2f * theta)
+    val dy = -0.85f * sin(2f * theta) - 0.25f * cos(theta)
+    val inkAlpha = (0.58f + 0.42f * (0.5f - 0.5f * sin(2f * theta))).coerceIn(0f, 1f)
+    return QuillWritingFrame(
+        angleDeg = angleDeg,
+        dx = dx,
+        dy = dy,
+        inkAlpha = inkAlpha,
+    )
+}
+
+private fun buildQuillVanePath(ox: Float, oy: Float, unit: Float): Path {
+    fun x(vx: Float) = ox + vx * unit
+    fun y(vy: Float) = oy + vy * unit
+    return Path().apply {
+        // 从羽领（笔杆中下部）出发，沿左上方轮廓扫向右上羽尖，保留一道经典羽裂缺口
+        moveTo(x(6.9f), y(13.1f))
+        cubicTo(x(6.1f), y(10.8f), x(6.4f), y(8.9f), x(7.0f), y(7.6f))
+        cubicTo(x(7.4f), y(6.9f), x(7.9f), y(6.6f), x(8.3f), y(6.3f))
+        lineTo(x(9.7f), y(8.0f))
+        lineTo(x(9.2f), y(5.3f))
+        cubicTo(x(10.4f), y(3.6f), x(12.2f), y(2.1f), x(14.5f), y(1.1f))
+        cubicTo(x(15.8f), y(0.5f), x(16.9f), y(0.2f), x(17.6f), y(0.2f))
+        // 从羽尖沿右下方轮廓折返，保留对称的小缺口后收拢回羽领
+        cubicTo(x(17.5f), y(2.2f), x(16.8f), y(4.8f), x(15.7f), y(6.8f))
+        cubicTo(x(15.1f), y(8.0f), x(14.5f), y(9.1f), x(13.8f), y(10.0f))
+        lineTo(x(11.6f), y(9.4f))
+        lineTo(x(12.3f), y(11.3f))
+        cubicTo(x(11.4f), y(12.2f), x(10.4f), y(12.8f), x(9.3f), y(13.1f))
+        cubicTo(x(8.4f), y(13.3f), x(7.5f), y(13.3f), x(6.9f), y(13.1f))
+        close()
+    }
+}
+
+private fun buildQuillShaftPath(ox: Float, oy: Float, unit: Float): Path {
+    fun x(vx: Float) = ox + vx * unit
+    fun y(vy: Float) = oy + vy * unit
+    return Path().apply {
+        // 笔尖到羽轴主干，微弧向上伸入羽片内部
+        moveTo(x(3.2f), y(17.6f))
+        cubicTo(x(6.2f), y(14.0f), x(10.6f), y(8.8f), x(15.6f), y(2.7f))
+    }
+}
+
+/**
+ * 流式逐字输出时的手绘羽毛笔写字光标：纯矢量缓存路径 + 绘制阶段驱动，零重组。
+ *
+ * 笔尖落在左下基线附近，羽尖向右上轻摆；支持由外层传入共享 [phaseState] 以在跨段落时保持连贯笔势。
+ * 系统关闭动画或 [animated] 为 false 时停在静止执笔姿态。
+ */
+@Composable
+fun QuillWritingCursor(
+    nibColor: Color,
+    featherColor: Color = nibColor,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+    animated: Boolean = true,
+    phaseState: State<Float>? = null,
+) {
+    val motion = rememberMotionEnabled()
+    val phase = when {
+        !animated || !motion -> null
+        phaseState != null -> phaseState
+        else -> rememberLoopPhase(QuillLoopMs)
+    }
+    Spacer(
+        modifier
+            .size(size)
+            .graphicsLayer { clip = false }
+            .drawWithCache {
+                val unit = min(this.size.width, this.size.height) / 20f
+                val ox = ((this.size.width - 20f * unit) * 0.25f).coerceAtLeast(0f)
+                val oy = (this.size.height - 20f * unit) / 2f
+                val vanePath = buildQuillVanePath(ox, oy, unit)
+                val shaftPath = buildQuillShaftPath(ox, oy, unit)
+                val vaneStroke = Stroke(
+                    width = 1.35f * unit,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val shaftStroke = Stroke(
+                    width = 1.60f * unit,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val nibPivot = Offset(ox + 3.2f * unit, oy + 17.6f * unit)
+                val inkBase = Offset(ox + 2.4f * unit, oy + 18.2f * unit)
+                val inkRadius = 0.85f * unit
+                onDrawBehind {
+                    val frame = if (phase != null) quillWritingFrame(phase.value) else QuillStaticFrame
+                    drawCircle(
+                        color = nibColor.copy(alpha = nibColor.alpha * frame.inkAlpha),
+                        radius = inkRadius,
+                        center = Offset(inkBase.x + frame.dx * unit * 0.45f, inkBase.y),
+                    )
+                    translate(left = frame.dx * unit, top = frame.dy * unit) {
+                        rotate(degrees = frame.angleDeg, pivot = nibPivot) {
+                            drawPath(
+                                path = vanePath,
+                                color = featherColor.copy(alpha = featherColor.alpha * 0.22f),
+                            )
+                            drawPath(
+                                path = vanePath,
+                                color = featherColor.copy(alpha = featherColor.alpha * 0.90f),
+                                style = vaneStroke,
+                            )
+                            drawPath(
+                                path = shaftPath,
+                                color = nibColor,
+                                style = shaftStroke,
+                            )
+                        }
+                    }
+                }
+            },
+    )
 }

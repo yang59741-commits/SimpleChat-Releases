@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.settings
 
+import androidx.compose.runtime.Immutable
 import com.simplechat.app.balance.BalanceSample
 import com.simplechat.app.balance.QuotaAnalysis
 import com.simplechat.app.balance.QuotaThresholds
@@ -17,10 +18,13 @@ import kotlin.math.pow
 internal const val DAY_MILLIS = 86_400_000L
 
 /** [topUp] > 0 表示这个点比上一个点高（视为充值），折线在这里断开，不画斜着的「回血」线。 */
+@Immutable
 internal data class ChartPoint(val atMillis: Long, val value: Double, val topUp: Double)
 
+@Immutable
 internal data class ChartColumn(val date: LocalDate, val centerMillis: Long, val spend: Double)
 
+@Immutable
 internal data class ChartProjection(
     val fromMillis: Long,
     val fromValue: Double,
@@ -30,6 +34,7 @@ internal data class ChartProjection(
     val runsOut: Boolean,
 )
 
+@Immutable
 internal data class QuotaChartModel(
     val startMillis: Long,
     val endMillis: Long,
@@ -43,6 +48,7 @@ internal data class QuotaChartModel(
     val dangerLine: Double?,
 )
 
+@Immutable
 internal data class DailyRow(val date: LocalDate, val closing: Double, val spend: Double, val topUp: Double)
 
 /** 预测只在数据新鲜、且近 7 天确有消耗时给出；其余情况只画历史。 */

@@ -1,6 +1,7 @@
 package com.simplechat.app.net
 
 import com.simplechat.app.BuildConfig
+import com.simplechat.app.data.ContextBudget
 import com.simplechat.app.net.anthropic.AnthropicApi
 import com.simplechat.app.net.anthropic.AnthropicRequest
 import com.simplechat.app.net.anthropic.anthropicMessagesUrl
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -55,7 +57,7 @@ class ChatApi(
      * 发起流式对话。
      *
      * 参数条件化规则：
-     * - 指定了 [offReasoningEffort]（如猫猫站统一在关闭思考时发 `low`）且当前未开启思考
+     * - 指定了 [offReasoningEffort]（例如某些中转网关要求关闭思考时传 `low`）且当前未开启思考
      *   → 不发 `thinking`，改发 `reasoning_effort = offReasoningEffort`
      * - 模型不支持思考且无 [offReasoningEffort] → 完全不带 `thinking` / `reasoning_effort` 字段
      * - 思考开启 → **省略 `temperature`**（思考模式下它会被静默忽略）
@@ -88,6 +90,7 @@ class ChatApi(
             maxTokens = maxTokens,
             temperature = temperature,
             topP = topP,
+            baseUrl = baseUrl,
         )
 
         if (search != null || historySearch != null || memoryTools != null) return SearchChatStream(search, { next ->
@@ -103,29 +106,71 @@ class ChatApi(
     }
 
     /**
-     * 拉取模型列表。OpenCode Go 的 `/models` 无需鉴权（设计文档 §5.2）。
+     * 拉取模型列表及其元数据（如 `context_length` / `context_window` / `max_output_tokens`）。
      * 失败不抛异常，由调用方决定提示方式。
      */
-    suspend fun fetchModels(baseUrl: String, apiKey: String): Result<List<String>> =
+    suspend fun fetchModelMetadata(baseUrl: String, apiKey: String): Result<List<RemoteModelInfo>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val builder = Request.Builder().url(modelsUrl(baseUrl)).get()
-                if (apiKey.isNotBlank()) {
+                if (com.simplechat.app.net.anthropic.isNativeClaudeEndpoint(baseUrl)) {
+                    builder.header("anthropic-version", "2023-06-01")
+                    if (apiKey.isNotBlank()) builder.header("x-api-key", apiKey)
+                } else if (apiKey.isNotBlank()) {
                     builder.header("Authorization", "Bearer $apiKey")
                 }
-                NetworkRouting.client(client, "chat").newCall(builder.build()).execute().use { response ->
+                val request = builder.build()
+                NetworkRouting.client(client, "chat").withChatRedirectPolicy(request).newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         error("HTTP ${response.code}")
                     }
                     val text = response.body?.string().orEmpty()
                     json.decodeFromString(ModelListDto.serializer(), text)
                         .data
-                        .map { it.id }
+                        .map {
+                            RemoteModelInfo(
+                                id = it.id,
+                                contextWindow = it.resolvedContextWindow,
+                                maxOutputTokens = it.resolvedMaxOutputTokens,
+                            )
+                        }
                 }
             }
         }
 
+    /**
+     * 拉取模型列表。OpenCode Go 的 `/models` 无需鉴权（设计文档 §5.2）。
+     * 失败不抛异常，由调用方决定提示方式。
+     */
+    suspend fun fetchModels(baseUrl: String, apiKey: String): Result<List<String>> =
+        fetchModelMetadata(baseUrl, apiKey).map { list -> list.map { it.id } }
+
     companion object {
+
+        private val OPENAI_REASONING_MODEL_REGEX = Regex("""^(?:o[134]|gpt-5)(?:$|[-_.])""")
+
+        internal fun isNativeOpenAiEndpoint(baseUrl: String): Boolean {
+            val host = baseUrl.trim().toHttpUrlOrNull()?.host?.lowercase() ?: return false
+            return host == "api.openai.com" ||
+                host.endsWith(".openai.com") ||
+                host.endsWith(".openai.azure.com")
+        }
+
+        internal fun isOpenAiReasoningModel(modelId: String): Boolean {
+            val normalized = modelId.substringAfterLast('/').trim().lowercase()
+            return OPENAI_REASONING_MODEL_REGEX.containsMatchIn(normalized)
+        }
+
+        internal fun isGeminiEndpoint(baseUrl: String): Boolean {
+            val host = baseUrl.trim().toHttpUrlOrNull()?.host?.lowercase() ?: return false
+            return host == "generativelanguage.googleapis.com" ||
+                host.endsWith(".generativelanguage.googleapis.com")
+        }
+
+        internal fun isGeminiModel(modelId: String): Boolean {
+            val normalized = modelId.substringAfterLast('/').trim().lowercase()
+            return normalized.startsWith("gemini")
+        }
 
         internal fun buildChatRequest(
             model: ModelInfo,
@@ -136,6 +181,7 @@ class ChatApi(
             maxTokens: Int? = null,
             temperature: Double? = null,
             topP: Double? = null,
+            baseUrl: String = "",
         ): ChatRequestDto {
             val thinkingActive = model.supportsThinking && thinkingEnabled
             val fallbackOffEffort = if (!thinkingActive) {
@@ -143,25 +189,39 @@ class ChatApi(
             } else {
                 null
             }
+            val minimumEffort = ModelCatalog.nativeMinimumReasoningEffort(model.id, baseUrl)
+            val openAiReasoning = minimumEffort != null || isOpenAiReasoningModel(model.id)
+            val nativeOpenAi = isNativeOpenAiEndpoint(baseUrl)
+            val isGemini = !nativeOpenAi && (isGeminiEndpoint(baseUrl) || isGeminiModel(model.id))
+            val effectiveOutputCap = ContextBudget.effectiveMaxOutputTokens(model, maxTokens)
+            val normalizedReasoningEffort = if (minimumEffort == null && (openAiReasoning || nativeOpenAi || isGemini)) {
+                reasoningEffort?.let { effort ->
+                    if (effort.trim().equals("max", ignoreCase = true)) "high" else effort
+                }
+            } else {
+                reasoningEffort
+            }
             return ChatRequestDto(
                 model = model.id,
                 messages = messages,
                 stream = true,
                 streamOptions = StreamOptionsDto(includeUsage = true),
                 thinking = when {
+                    openAiReasoning || nativeOpenAi || isGemini -> null
                     thinkingActive -> ThinkingDto.Enabled
                     fallbackOffEffort != null -> null
                     !model.supportsThinking -> null
                     else -> ThinkingDto.Disabled
                 },
                 reasoningEffort = when {
-                    thinkingActive -> reasoningEffort
+                    thinkingActive -> normalizedReasoningEffort
                     fallbackOffEffort != null -> fallbackOffEffort
-                    else -> null
+                    else -> minimumEffort
                 },
-                maxTokens = maxTokens,
-                temperature = if (thinkingActive) null else temperature,
-                topP = if (thinkingActive) topP else null,
+                maxTokens = if (openAiReasoning) null else effectiveOutputCap,
+                maxCompletionTokens = if (openAiReasoning) effectiveOutputCap else null,
+                temperature = if (openAiReasoning || thinkingActive) null else temperature,
+                topP = if (openAiReasoning || !thinkingActive) null else topP,
             )
         }
 
@@ -203,6 +263,13 @@ class ChatApi(
         }
     }
 }
+
+/** 远端 `/models` 返回的单条模型元数据。 */
+data class RemoteModelInfo(
+    val id: String,
+    val contextWindow: Int? = null,
+    val maxOutputTokens: Int? = null,
+)
 
 /** 构造消息 `content`。文本 → 字符串；带图 → content block 数组。 */
 object MessageContent {

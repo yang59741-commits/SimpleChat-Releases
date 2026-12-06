@@ -2,9 +2,24 @@ package com.simplechat.app.media
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.simplechat.app.data.AttachmentImport
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -30,7 +45,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,18 +69,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.simplechat.app.App
 import com.simplechat.app.R
-import com.simplechat.app.checkin.CheckInBanner
-import com.simplechat.app.checkin.CheckInNudge
-import com.simplechat.app.checkin.message
-import com.simplechat.app.checkin.rememberCheckInCapture
+import com.simplechat.app.medication.MedicationBanner
+import com.simplechat.app.medication.MedicationNudge
+import com.simplechat.app.medication.message
+import com.simplechat.app.medication.rememberMedicationCapture
 import com.simplechat.app.ui.chat.ChatViewModel
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AssistantAvatar
 import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
@@ -75,20 +89,22 @@ import com.simplechat.app.ui.common.performToggle
 import com.simplechat.app.ui.common.rememberAssistantProfile
 import com.simplechat.app.ui.theme.LocalChatColors
 import java.util.Locale
-import kotlinx.coroutines.flow.first
 
 /**
  * 豆包端到端实时语音通话页（Seeduplex `1.2.6.1`）。
  *
  * - 直接复用普通聊天朗读的火山密钥与音色（`MediaConfig.speechApiKey` + `MediaConfig.speakerId`）；
- * - 进入页面即尝试接通全双工通话，支持自然开口打断、实时字幕、同步写入当前会话历史；
+ * - 支持发起全双工通话或回到已有通话，实时字幕写入拨号时的会话历史；
  * - 延续手账通话页（demo `.call`）造型：纸纹底、双圈蜡笔波纹头像、计时与状态行、居中字幕、
  *   以及底部三颗圆钮（左：静音/开麦或重连；中：红色挂断；右：扬声器/听筒切换）。
  */
 @Composable
 fun VoiceChatScreen(
     vm: ChatViewModel,
+    startNewCallOnEntry: Boolean,
+    onEntryDialHandled: () -> Unit,
     onClose: () -> Unit,
+    onMinimize: () -> Unit = onClose,
     onNewConversation: () -> Unit = vm::newConversation,
 ) {
     val context = LocalContext.current
@@ -97,27 +113,69 @@ fun VoiceChatScreen(
     val colors = LocalChatColors.current
     val profile = rememberAssistantProfile()
     val latestProfileName by rememberUpdatedState(profile.name)
-    val store = remember { (context.applicationContext as App).container.mediaConfigStore }
+    val latestOnClose by rememberUpdatedState(onClose)
+    val session = remember { (context.applicationContext as App).container.voiceCallSession }
+    val controller = session.controller
 
     var permissionDenied by remember { mutableStateOf(false) }
-    var checkInNotice by remember { mutableStateOf<String?>(null) }
-    val checkInCapture = rememberCheckInCapture { result -> checkInNotice = result.message(context) }
+    var medicationNotice by remember { mutableStateOf<String?>(null) }
+    val medicationCapture = rememberMedicationCapture { result -> medicationNotice = result.message(context) }
+    var pendingCaptureUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var pendingCallId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val controller = remember(vm) {
-        DoubaoVoiceCallController(
-            context = context.applicationContext,
-            loadConfig = { store.flow.first() },
-            buildInstructions = { vm.buildRealtimeInstructions(latestProfileName) },
-            buildHistory = vm::buildRealtimeHistory,
-            onTurnCommitted = vm::recordRealtimeTurn,
+    fun handlePickedImage(uri: Uri?) {
+        val callId = pendingCallId
+        pendingCallId = null
+        if (uri == null || callId == null) return
+        val app = context.applicationContext
+        session.sharePhotoDuringCall(
+            callId = callId,
+            importImage = { AttachmentImport.image(app, uri).getOrThrow() },
+            assistantDisplayName = latestProfileName,
+            describe = vm::describeImageForVoiceCall,
         )
     }
 
-    fun startCall(resetConversationState: Boolean = false) {
+    val takePhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = pendingCaptureUri
+        pendingCaptureUri = null
+        handlePickedImage(uri.takeIf { ok })
+    }
+
+    val galleryPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        handlePickedImage(uri)
+    }
+
+    fun launchVoiceCamera() {
+        val callId = session.photoCallId ?: return
+        if (controller.visionBusy || pendingCallId != null) return
+        val uri = runCatching { AttachmentImport.newCaptureUri(context) }.getOrNull() ?: return
+        pendingCaptureUri = uri
+        pendingCallId = callId
+        runCatching { takePhotoLauncher.launch(uri) }.onFailure {
+            pendingCallId = null
+            pendingCaptureUri = null
+        }
+    }
+
+    fun launchVoiceGallery() {
+        val callId = session.photoCallId ?: return
+        if (controller.visionBusy || pendingCallId != null) return
+        pendingCallId = callId
+        runCatching {
+            galleryPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }.onFailure {
+            pendingCallId = null
+        }
+    }
+
+    fun startCall() {
+        if (session.isLiveCall) return
         permissionDenied = false
-        checkInNotice = null
+        medicationNotice = null
         if (vm.isStreaming) vm.stop()
-        controller.start(resetConversationState = resetConversationState)
+        val name = latestProfileName
+        session.start(name) { vm.prepareRealtimeSession(name) }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -128,48 +186,44 @@ fun VoiceChatScreen(
         }
     }
 
-    fun ensurePermissionAndStart(resetConversationState: Boolean = false) {
+    fun ensurePermissionAndStart() {
         if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            startCall(resetConversationState = resetConversationState)
+            startCall()
         } else {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
-    fun close() {
-        controller.hangUp()
-        onClose()
+    fun hangUpAndClose() {
+        session.hangUp()
+        latestOnClose()
+    }
+
+    fun backOrMinimize() {
+        if (session.isLiveCall) {
+            onMinimize()
+        } else {
+            latestOnClose()
+        }
     }
 
     fun startNewConversation() {
-        controller.resetForNewConversation()
+        session.hangUp()
         onNewConversation()
-        vm.beginNewRealtimeSession()
-        ensurePermissionAndStart(resetConversationState = true)
-    }
-
-    // 进入通话页立即发起连接（如同拨通电话）
-    LaunchedEffect(controller) {
         ensurePermissionAndStart()
     }
 
-    DisposableEffect(owner, controller) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> controller.onForegrounded()
-                Lifecycle.Event.ON_STOP -> controller.onBackgrounded()
-                else -> Unit
-            }
-        }
-        owner.lifecycle.addObserver(observer)
-        onDispose {
-            owner.lifecycle.removeObserver(observer)
-            controller.release()
+    LaunchedEffect(Unit) {
+        if (startNewCallOnEntry) {
+            onEntryDialHandled()
+            if (!session.isLiveCall) ensurePermissionAndStart()
+        } else if (!session.isLiveCall) {
+            latestOnClose()
         }
     }
 
-    BackHandler { close() }
+    BackHandler { backOrMinimize() }
 
     val status = controller.status
     val timerText = remember(controller.elapsedSeconds) { formatCallDuration(controller.elapsedSeconds) }
@@ -213,8 +267,10 @@ fun VoiceChatScreen(
             ) {
                 ConversationHeaderAction(
                     icon = AppIcons.ChevronLeft,
-                    contentDescription = stringResource(R.string.action_back),
-                    onClick = ::close,
+                    contentDescription = stringResource(
+                        if (session.isLiveCall) R.string.voicechat_minimize else R.string.action_back,
+                    ),
+                    onClick = ::backOrMinimize,
                 )
                 Text(
                     text = stringResource(R.string.voice_chat) + " · " + stringResource(R.string.voicechat_doubao_model),
@@ -283,7 +339,7 @@ fun VoiceChatScreen(
                 status == RealtimeCallStatus.ACTIVE -> ConversationStatus(
                     text = stringResource(R.string.voicechat_connected_status, timerText),
                 )
-                checkInNotice != null -> ConversationStatus(text = checkInNotice.orEmpty())
+                medicationNotice != null -> ConversationStatus(text = medicationNotice.orEmpty())
                 else -> ConversationStatus(
                     text = controller.statusNotice ?: stringResource(R.string.voicechat_idle),
                 )
@@ -337,20 +393,85 @@ fun VoiceChatScreen(
                 }
             }
 
-            vm.checkIn?.takeIf { CheckInNudge.showBanner(it) }?.let { checkInStatus ->
-                CheckInBanner(
-                    status = checkInStatus,
-                    saving = checkInCapture.saving,
-                    onCheckIn = { checkInCapture.launch() },
+            vm.medication?.takeIf { MedicationNudge.showBanner(it) }?.let { medStatus ->
+                MedicationBanner(
+                    status = medStatus,
+                    saving = medicationCapture.saving,
+                    onCheckIn = { medicationCapture.launch() },
                 )
             }
 
-            // ── 快捷操作胶囊：说话时「我说完了」、AI 说话时「打断」、断开时「继续通话」──
-            Box(
+            // ── 「拍给 TA 看」缩略图与识别状态芯片 ────────────────────
+            val sharedImg = controller.lastSharedImage
+            val visionNotice = controller.visionNotice
+            if (sharedImg != null || visionNotice != null) {
+                val thumbBmp = remember(sharedImg?.data) {
+                    sharedImg?.data?.takeIf { it.isNotBlank() }?.let { b64 ->
+                        runCatching {
+                            val bytes = Base64.decode(b64, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp, vertical = 6.dp)
+                        .widthIn(max = 316.dp)
+                        .hardShadow(SketchShapes.Card, offsetX = 2.dp, offsetY = 3.dp)
+                        .background(colors.card, SketchShapes.Card)
+                        .crayonBorder(SketchShapes.Card, width = 1.4.dp, seed = 67)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (thumbBmp != null) {
+                        Image(
+                            bitmap = thumbBmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .border(1.dp, colors.outline, RoundedCornerShape(9.dp)),
+                        )
+                    }
+                    Text(
+                        text = visionNotice.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (controller.visionError) colors.dangerText else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (controller.visionBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .clickable { if (!controller.visionBusy) controller.clearVisionPreview() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Close,
+                                contentDescription = stringResource(R.string.action_close),
+                                tint = colors.processText,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── 快捷操作胶囊：说话时「我说完了」、AI 说话时「打断」、接通时「拍给 TA 看 / 相册」、断开时「继续通话」──
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp),
-                contentAlignment = Alignment.Center,
+                    .height(46.dp)
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 when {
                     status == RealtimeCallStatus.ACTIVE && controller.assistantSpeaking -> CapsuleButton(
@@ -382,6 +503,28 @@ fun VoiceChatScreen(
                         onClick = {
                             haptic.performToggle(on = true)
                             ensurePermissionAndStart()
+                        },
+                    )
+                }
+                if (controller.isConnected) {
+                    CapsuleButton(
+                        text = stringResource(R.string.voicechat_show_camera),
+                        selected = false,
+                        enabled = !controller.visionBusy,
+                        leadingIcon = AppIcons.Camera,
+                        onClick = {
+                            haptic.performToggle(on = true)
+                            launchVoiceCamera()
+                        },
+                    )
+                    CapsuleButton(
+                        text = stringResource(R.string.voicechat_show_gallery),
+                        selected = false,
+                        enabled = !controller.visionBusy,
+                        leadingIcon = AppIcons.Image,
+                        onClick = {
+                            haptic.performToggle(on = true)
+                            launchVoiceGallery()
                         },
                     )
                 }
@@ -425,7 +568,7 @@ fun VoiceChatScreen(
                 CallButton(
                     icon = AppIcons.Phone,
                     label = stringResource(R.string.voicechat_hang_up),
-                    onClick = ::close,
+                    onClick = ::hangUpAndClose,
                     size = 70.dp,
                     iconSize = 28.dp,
                     background = HangUpRed,
@@ -559,3 +702,84 @@ private fun CallRing(
 }
 
 private const val RingMs = 2200
+
+/**
+ * 通话最小化后悬在聊天页上方的蜡笔手账迷你通话条：随时点回全屏通话页，或直接静音 / 挂断。
+ */
+@Composable
+fun ActiveVoiceCallBar(
+    onOpenCall: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val session = remember { (context.applicationContext as App).container.voiceCallSession }
+    if (!session.isLiveCall) return
+    val controller = session.controller
+    val colors = LocalChatColors.current
+    val haptic = LocalHapticFeedback.current
+    val timer = remember(controller.elapsedSeconds) { formatCallDuration(controller.elapsedSeconds) }
+    val muted = controller.status == RealtimeCallStatus.MUTED
+    val label = when {
+        controller.status == RealtimeCallStatus.CONNECTING -> stringResource(R.string.voicechat_connecting)
+        muted -> stringResource(R.string.voicechat_muted_status, timer)
+        controller.userSpeaking -> stringResource(R.string.voicechat_listening_status, timer)
+        controller.assistantSpeaking -> stringResource(R.string.voicechat_speaking_status, timer)
+        else -> stringResource(R.string.voicechat_connected_status, timer)
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .crayonPressable(
+                shape = SketchShapes.Pill,
+                background = colors.card,
+                borderColor = MaterialTheme.colorScheme.primary,
+                borderWidth = 1.8.dp,
+                onClick = onOpenCall,
+            )
+            .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = AppIcons.Phone,
+            contentDescription = null,
+            tint = if (muted) colors.danger else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        CallButton(
+            icon = if (muted) AppIcons.MicOff else AppIcons.Mic,
+            label = stringResource(if (muted) R.string.voicechat_unmute else R.string.voicechat_mute),
+            size = 34.dp,
+            iconSize = 16.dp,
+            background = colors.fieldBackground,
+            tint = if (muted) colors.danger else MaterialTheme.colorScheme.onSurface,
+            onClick = {
+                haptic.performToggle(on = muted)
+                controller.toggleMute()
+            },
+        )
+        CallButton(
+            icon = AppIcons.Phone,
+            label = stringResource(R.string.voicechat_hang_up),
+            size = 34.dp,
+            iconSize = 16.dp,
+            background = HangUpRed,
+            tint = Color.White,
+            iconRotation = 135f,
+            onClick = {
+                haptic.performToggle(on = false)
+                session.hangUp()
+            },
+        )
+    }
+}

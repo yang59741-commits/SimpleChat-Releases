@@ -4,7 +4,7 @@ import com.simplechat.app.media.findSentenceBreak
 import com.simplechat.app.media.hasSpeakableContent
 import com.simplechat.app.ui.markdown.ContentSegment
 import com.simplechat.app.ui.markdown.nextFence
-import com.simplechat.app.ui.markdown.splitMath
+import com.simplechat.app.ui.markdown.splitMathForSpeech
 
 /**
  * 解析后的 GFM 表格。保留原始 Markdown（给 Flash 摘要模型）与结构化行列（给本地规则直读/兜底）。
@@ -281,7 +281,7 @@ private val GenericValueHeaders = setOf(
 )
 
 private fun containsFormula(cell: String): Boolean =
-    splitMath(cell).any { it is ContentSegment.Formula } ||
+    splitMathForSpeech(cell).any { it is ContentSegment.Formula } ||
         LatexCommandSignal.containsMatchIn(cell) ||
         ArithmeticSignal.containsMatchIn(cell)
 
@@ -436,7 +436,7 @@ private val LatexCommand = Regex("""\\[A-Za-z]+""")
 private val DigitMultiplication = Regex("""(?<=\d)(?:\*|[ \t]+\*[ \t]+)(?=\d)""")
 
 private fun verbalizeBasicMath(input: String, cjk: Boolean): String {
-    val segments = splitMath(input)
+    val segments = splitMathForSpeech(input)
     val assembled = buildString(input.length) {
         for (segment in segments) {
             when (segment) {

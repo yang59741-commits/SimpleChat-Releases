@@ -26,6 +26,7 @@ data class ChatRequestDto(
     val thinking: ThinkingDto? = null,
     @SerialName("reasoning_effort") val reasoningEffort: String? = null,
     @SerialName("max_tokens") val maxTokens: Int? = null,
+    @SerialName("max_completion_tokens") val maxCompletionTokens: Int? = null,
     val temperature: Double? = null,
     @SerialName("top_p") val topP: Double? = null,
     /** 仅用于 KVCache 隔离与内容安全标识，可选。 */
@@ -68,16 +69,22 @@ data class OutMessageDto(
 data class ToolDto(val type: String = "function", val function: kotlinx.serialization.json.JsonObject)
 
 @Serializable
-data class ToolCallDto(val id: String, val type: String = "function", val function: FunctionCallDto)
+data class ToolCallDto(
+    val id: String,
+    val type: String = "function",
+    val function: FunctionCallDto,
+    @SerialName("extra_content") val extraContent: kotlinx.serialization.json.JsonObject? = null,
+)
 
 @Serializable
 data class FunctionCallDto(val name: String, val arguments: String)
 
 @Serializable
 data class ToolCallDeltaDto(
-    val index: Int,
+    val index: Int? = null,
     val id: String? = null,
     val function: FunctionDeltaDto? = null,
+    @SerialName("extra_content") val extraContent: kotlinx.serialization.json.JsonObject? = null,
 )
 
 @Serializable
@@ -139,4 +146,18 @@ data class ModelListDto(val data: List<ModelEntryDto> = emptyList())
 data class ModelEntryDto(
     val id: String,
     @SerialName("owned_by") val ownedBy: String? = null,
-)
+    @SerialName("context_length") val contextLength: Int? = null,
+    @SerialName("max_context_length") val maxContextLength: Int? = null,
+    @SerialName("context_window") val contextWindow: Int? = null,
+    @SerialName("max_input_tokens") val maxInputTokens: Int? = null,
+    @SerialName("max_output_tokens") val maxOutputTokens: Int? = null,
+    @SerialName("max_tokens") val maxTokens: Int? = null,
+) {
+    /** 依次取第一个为正数的上下文窗口声明。 */
+    val resolvedContextWindow: Int?
+        get() = listOfNotNull(contextLength, maxContextLength, contextWindow, maxInputTokens).firstOrNull { it > 0 }
+
+    /** 依次取第一个为正数的最大输出 token 声明。 */
+    val resolvedMaxOutputTokens: Int?
+        get() = listOfNotNull(maxOutputTokens, maxTokens).firstOrNull { it > 0 }
+}

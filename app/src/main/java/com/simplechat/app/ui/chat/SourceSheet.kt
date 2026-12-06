@@ -10,9 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -94,17 +94,15 @@ fun SourceSheet(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
             )
         } else {
-            Column(
+            LazyColumn(
                 modifier = Modifier
+                    .fillMaxWidth()
                     // 再多也别把整屏占满：给「关闭」留一条退路
-                    .heightIn(max = 430.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .heightIn(max = 430.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                sources.forEach { source ->
-                    SourceRow(source) {
-                        if (source.url.isNotBlank()) runCatching { uri.openUri(source.url) }
-                    }
+                itemsIndexed(sources, key = { idx, source -> "${source.index}:${source.url}#$idx" }) { _, source ->
+                    SourceRow(source, uri::openUri)
                 }
             }
         }
@@ -120,8 +118,9 @@ fun SourceSheet(
 }
 
 @Composable
-private fun SourceRow(source: SourceRef, onClick: () -> Unit) {
+private fun SourceRow(source: SourceRef, onOpenUrl: (String) -> Unit) {
     val colors = LocalChatColors.current
+    val openUrl = normalizeWebSourceUrl(source.url)
     val site = source.siteName.ifBlank { source.url.substringAfter("://").substringBefore('/') }
     Column(
         modifier = Modifier
@@ -129,7 +128,8 @@ private fun SourceRow(source: SourceRef, onClick: () -> Unit) {
             .crayonPressable(
                 shape = SourceItemShape,
                 background = colors.fieldBackground,
-                onClick = onClick,
+                enabled = openUrl != null,
+                onClick = { if (openUrl != null) runCatching { onOpenUrl(openUrl) } },
                 shadow = false,
                 borderWidth = 0.dp,
             )

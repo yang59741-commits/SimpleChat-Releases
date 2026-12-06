@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 3.1 文档抽取：原生 PDF 文本 + EPUB / PPTX / XLSX -->
+    <string name="note_pdf_text_extracted">已提取 PDF 全文（共 %1$d 页）</string>
+    <string name="warn_pdf_text_truncated">PDF 共 %1$d 页，已提取前 %2$d 页（约 %3$d 字）</string>
+    <string name="warn_document_text_truncated">文档共 %1$d 字，已截取前 %2$d 字</string>
+
+    <!-- 3.2 「手账画板」HTML / SVG 离线交互沙盒 -->
+    <string name="artifact_preview_button">预览画板</string>
+    <string name="artifact_sandbox_title">手账画板 · %1$s</string>
+    <string name="artifact_sandbox_offline_badge">离线沙盒 · 已禁止外网访问</string>
+    <string name="artifact_tab_preview">画板</string>
+    <string name="artifact_tab_source">源码</string>
+    <string name="artifact_reload">重新运行</string>
+
+    <!-- 3.3 迷你分支树、分支命名、换模型重写与单会话模型锁定 -->
+    <string name="msg_index_tab_index">索引</string>
+    <string name="msg_index_tab_tree">分支树</string>
+    <string name="branch_role_user">我 · #%1$d</string>
+    <string name="branch_role_assistant">回复</string>
+    <string name="branch_empty_preview">（含附件或无正文）</string>
+    <string name="branch_rename_title">命名此分支</string>
+    <string name="branch_rename_hint">给这条消息分支贴个小标签（如「反转线」「温柔版」），留空清除。</string>
+    <string name="branch_rename_placeholder">输入分支标签…</string>
+    <string name="msg_rewrite_with_model">换模型重写</string>
+    <string name="rewrite_model_title">换个模型重写</string>
+    <string name="rewrite_model_hint">不修改全局当前模型，直接在原提问下生成新版本，可用 ‹ 1/2 › 对比。</string>
+    <string name="rewrite_model_original_badge">原模型</string>
+    <string name="model_lock_on">已锁定本会话</string>
+    <string name="model_lock_off">记住本会话模型</string>
+
+    <!-- 3.4 轻量级 Remote MCP（Streamable HTTP） -->
+    <string name="settings_mcp">Remote MCP 工具</string>
+    <string name="mcp_section_title">Streamable HTTP 工具服务</string>
+    <string name="mcp_intro_hint">通过标准 MCP Streamable HTTP 协议连接远端或局域网工具服务。配置并同步后，可在输入框上方按需点亮「MCP」开关启用。 请使用 HTTPS。仅本机 localhost 或 127.0.0.1 可使用 HTTP。 最多同步 40 个工具。</string>
+    <string name="mcp_add_server">添加 MCP 服务</string>
+    <string name="mcp_add_server_hint">填入 Streamable HTTP 端点地址与可选 Bearer Token</string>
+    <string name="mcp_edit_server">编辑 MCP 服务</string>
+    <string name="mcp_configured_servers">已配置服务</string>
+    <string name="mcp_test_and_sync">测试并同步工具</string>
+    <string name="mcp_tools_count">%1$d 个工具</string>
+    <string name="mcp_sync_ok">连接成功，已同步 %1$d 个工具</string>
+    <string name="mcp_sync_failed">同步失败：%1$s</string>
+    <string name="mcp_delete_title">删除此 MCP 服务？</string>
+    <string name="mcp_delete_body">将移除「%1$s」及其加密保存的令牌和工具缓存。</string>
+    <string name="mcp_field_name">服务名称</string>
+    <string name="mcp_field_name_placeholder">例如：个人知识库 / 笔记服务</string>
+    <string name="mcp_field_url">端点 URL</string>
+    <string name="mcp_field_token">Bearer Token（可选）</string>
+    <string name="mcp_field_token_placeholder">不需要鉴权可留空</string>
+    <string name="mcp_invalid_url">请使用 HTTPS。仅本机 localhost 或 127.0.0.1 可使用 HTTP。</string>
+    <string name="mcp_lan_denied">访问局域网服务需要附近设备权限。</string>
+    <string name="mcp_lan_retry">允许访问局域网并重新同步</string>
+    <string name="mcp_save_failed">令牌未能安全保存，请解锁设备后重试。</string>
+    <string name="mcp_chip_label">MCP</string>
+
+    <!-- 3.5 端侧离线 SenseVoice INT8 语音输入 -->
+    <string name="offline_asr_section_title">离线语音输入（SenseVoice INT8）</string>
+    <string name="offline_asr_model_name">SenseVoice 多语种量化模型</string>
+    <string name="offline_asr_status_not_downloaded">未下载 · 约 228 MB（支持中/英/粤/日/韩与情绪识别）</string>
+    <string name="offline_asr_status_downloading">正在下载 %1$d%%（%2$d / %3$d MB）</string>
+    <string name="offline_asr_status_ready">已就绪 · 占用 %1$d MB · 100%% 离线识别</string>
+    <string name="offline_asr_status_error">下载失败：%1$s</string>
+    <string name="offline_asr_download">下载模型</string>
+    <string name="offline_asr_enable_chat">在对话页显示「离线说」入口</string>
+    <string name="offline_asr_enable_chat_hint">飞行模式或弱网下点击即可本机转写，不上传音频</string>
+    <string name="offline_asr_emotion_hint">附带语音情绪线索</string>
+    <string name="offline_asr_emotion_hint_desc">检测到明显情绪（如开心/低落/生气）时在草稿末尾附带可编辑的语气提示</string>
+    <string name="offline_asr_footer_hint">模型按需下载至应用私有目录，不增加安装包体积，可随时删除释放空间。</string>
+    <string name="offline_asr_chip_idle">离线说</string>
+    <string name="offline_asr_chip_recording">点此结束</string>
+    <string name="offline_asr_chip_transcribing">识别中…</string>
+    <string name="offline_asr_mic_denied">未授予麦克风权限，无法使用离线语音输入</string>
+    <string name="offline_asr_mic_failed">麦克风启动失败，请确认未被其他应用占用</string>
+    <string name="offline_asr_emotion_cue">（语气：%1$s）</string>
+    <string name="offline_asr_emo_happy">开心</string>
+    <string name="offline_asr_emo_sad">低落</string>
+    <string name="offline_asr_emo_angry">生气</string>
+    <string name="offline_asr_emo_fearful">紧张</string>
+    <string name="offline_asr_emo_surprised">惊讶</string>
+    <string name="offline_asr_emo_disgusted">反感</string>
+
+    <!-- 3.6 粘贴网页链接即抓取正文 -->
+    <string name="webpage_fetch_prompt">抓取网页正文并附带</string>
+    <string name="webpage_fetching">正在提取网页正文…</string>
+    <string name="err_webpage_invalid_url">仅支持抓取公开的 HTTP/HTTPS 网页链接</string>
+    <string name="err_webpage_http">网页抓取失败（HTTP %1$d）</string>
+    <string name="err_webpage_empty">未能从该网页提取到可读正文</string>
+    <string name="err_webpage_unsupported_type">暂不支持直接抓取该类型内容：%1$s</string>
+
+    <!-- 3.7 本地 Token 消费账本 -->
+    <string name="ledger_section_title">本地 Token 消费账本</string>
+    <string name="ledger_window_7d">近 7 天</string>
+    <string name="ledger_window_30d">近 30 天</string>
+    <string name="ledger_window_all">全部</string>
+    <string name="ledger_loading">正在统计本地用量…</string>
+    <string name="ledger_empty">该时间段暂无已完成的回复记录。</string>
+    <string name="ledger_metric_input">总输入</string>
+    <string name="ledger_metric_output">总输出</string>
+    <string name="ledger_metric_cache">缓存命中</string>
+    <string name="ledger_cache_saved_hint">缓存命中 %1$s token，估算节省约 %2$s 等效输入成本</string>
+    <string name="ledger_by_model">按模型分布</string>
+    <string name="ledger_model_row_stat">%1$s（%2$d%%）</string>
+    <string name="ledger_top_conversations">高消耗会话</string>
+    <string name="ledger_conv_row_stat">%1$s · %2$d 轮</string>
+    <string name="ledger_footnote">统计完全基于本机记录，新回复记录服务端精确输入/输出与缓存命中，早期历史回复按正文长度估算。</string>
+
+    <!-- 4.5 记忆库时效自洁（过时目标复查） -->
+    <string name="memory_category_stale">可能过时</string>
+    <string name="memory_stale_banner_title">%1$d 条目标已至少 30 天未更新</string>
+    <string name="memory_stale_banner_hint">查看这些目标，保留仍在推进的条目，或删除已完成的目标。</string>
+    <string name="memory_stale_action_review">只看这些</string>
+    <string name="memory_stale_action_archive_all">删除这些目标</string>
+    <string name="memory_stale_archive_all_title">删除选中的目标（%1$d 条）？</string>
+    <string name="memory_stale_archive_all_body">这些目标将从记忆库永久删除。确认期间发生变化的条目会保留。</string>
+    <string name="memory_stale_badge">%1$d 天未更新</string>
+    <string name="memory_stale_action_archive">删除目标</string>
+    <string name="memory_stale_action_keep">仍在推进</string>
+    <string name="memory_stale_archived_all_notice">已删除 %1$d 条目标</string>
+    <string name="memory_stale_changed">目标已发生变化，请重新查看。</string>
+    <string name="memory_stale_delete_one_body">将从记忆库永久删除「%1$s」。</string>
+    <string name="memory_stale_kept_notice">已标记仍在推进，30 天后再次复查</string>
+</resources>

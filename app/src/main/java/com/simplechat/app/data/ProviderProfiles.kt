@@ -1,11 +1,21 @@
 package com.simplechat.app.data
 
+import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.ProviderKind
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+internal fun StoredSettings.withConnection(profile: ProviderProfile, modelId: String): StoredSettings = copy(
+    activeProfileId = profile.id,
+    providerId = profile.providerId,
+    baseUrl = profile.baseUrl,
+    modelId = modelId,
+    apiKey = profile.apiKey,
+    apiStyleId = profile.apiStyleId,
+)
 
 @Serializable
 data class ProviderProfile(
@@ -27,10 +37,18 @@ data class ProviderProfile(
     /**
      * 关闭思考时是否统一改发 `reasoning_effort = "low"`（且不发送 `thinking.type = "disabled"`）。
      *
-     * 适用于猫猫站（Monetwl）等包含无「彻底关闭思考」模式模型的聚合端点。
-     * null = 自动判断（猫猫站默认开启，其余服务商默认关闭）。
+     * 适用于 Monetwl 等包含无「彻底关闭思考」模式模型的聚合端点。
+     * null = 自动判断（Monetwl 默认开启，其余服务商默认关闭）。
      */
     val offThinkingAsLow: Boolean? = null,
+    /** 拉取 `/models` 时服务端返回的模型上下文窗口元数据（`modelId -> contextWindow`）。 */
+    val fetchedContextWindows: Map<String, Int> = emptyMap(),
+    /** 拉取 `/models` 时服务端返回的模型最大输出 token 元数据（`modelId -> maxOutputTokens`）。 */
+    val fetchedMaxOutputs: Map<String, Int> = emptyMap(),
+    /** 用户手动覆盖的模型上下文窗口（`modelId -> contextWindow`），优先级高于拉取元数据与内置目录。 */
+    val contextWindowOverrides: Map<String, Int> = emptyMap(),
+    /** 用户手动覆盖的模型最大输出 token（`modelId -> maxOutputTokens`）。 */
+    val maxOutputOverrides: Map<String, Int> = emptyMap(),
 ) {
     val kind: ProviderKind
         get() = runCatching { ProviderKind.valueOf(providerId) }.getOrDefault(ProviderKind.CUSTOM)
@@ -42,9 +60,33 @@ data class ProviderProfile(
     val offReasoningEffort: String?
         get() = if (effectiveOffThinkingAsLow) OFF_THINKING_LOW_EFFORT else null
 
-    /** 把用户的手动覆盖叠加到能力表给出的 [model] 上。 */
-    fun applyOverrides(model: ModelInfo): ModelInfo =
-        thinkingOverrides[model.id]?.let { model.copy(supportsThinking = it) } ?: model
+    /** 把拉取到的元数据与用户的手动覆盖叠加到能力表给出的 [baseModel] 上。 */
+    fun applyOverrides(baseModel: ModelInfo): ModelInfo {
+        val model = ModelCatalog.forEndpoint(baseModel, effectiveBaseUrl)
+        val thinking = thinkingOverrides[model.id] ?: model.supportsThinking
+        val manualWindow = contextWindowOverrides[model.id]?.takeIf { it > 0 }
+        val fetchedWindow = fetchedContextWindows[model.id]?.takeIf { it > 0 }
+        val resolvedWindow = manualWindow ?: fetchedWindow ?: model.contextWindow
+        val resolvedKnown = manualWindow != null || fetchedWindow != null || model.isKnownWindow
+        val resolvedMaxOutput = maxOutputOverrides[model.id]?.takeIf { it > 0 }
+            ?: fetchedMaxOutputs[model.id]?.takeIf { it > 0 }
+            ?: model.maxOutputTokens
+        return if (
+            thinking == model.supportsThinking &&
+            resolvedWindow == model.contextWindow &&
+            resolvedKnown == model.isKnownWindow &&
+            resolvedMaxOutput == model.maxOutputTokens
+        ) {
+            model
+        } else {
+            model.copy(
+                supportsThinking = thinking,
+                contextWindow = resolvedWindow,
+                maxOutputTokens = resolvedMaxOutput,
+                isKnownWindow = resolvedKnown,
+            )
+        }
+    }
 
     companion object {
         const val OFF_THINKING_LOW_EFFORT = "low"

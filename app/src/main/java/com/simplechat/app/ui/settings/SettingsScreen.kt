@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +47,6 @@ import com.simplechat.app.data.AppLanguage
 import com.simplechat.app.data.ImportFailure
 import com.simplechat.app.data.ImportMode
 import com.simplechat.app.data.Res
-import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.labelRes
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.media.ServicesPage
@@ -60,6 +60,7 @@ import com.simplechat.app.ui.chat.SpeechVoice
 import com.simplechat.app.ui.chat.loadSpeechVoices
 import com.simplechat.app.ui.chat.rememberSpeechOutput
 import com.simplechat.app.ui.common.AppConfirmDialog
+import com.simplechat.app.ui.common.CharacterStudioScreen
 import com.simplechat.app.ui.common.CrayonSheet
 import com.simplechat.app.ui.common.SheetButton
 import com.simplechat.app.ui.common.Space
@@ -95,12 +96,16 @@ internal enum class SettingsPage(val depth: Int) {
     SERVICES(1),
     /** 网络连接：每项服务走直连还是跟随系统。 */
     NETWORK(1),
+    /** Remote MCP（Streamable HTTP）工具服务。 */
+    MCP(1),
     PRESETS(1),
     /** Bundle compatibility for restored state. The root tab owns this page. */
     MEMORY(1),
     FONT(1),
     /** 朗读音色（系统 TTS）。 */
     VOICE(1),
+    /** 角色形象与画风工坊（主头像日/夜、开屏 6 表情、侧边栏形象、聊天贴纸）。 */
+    CHARACTER_STUDIO(1),
     ABOUT(1),
 }
 
@@ -168,6 +173,8 @@ fun SettingsScreen(
     // The root tab owns its own navigation. Keep the existing call shape for callers.
     @Suppress("UNUSED_PARAMETER") onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onPreviewSplash: () -> Unit = {},
+    openCharacterStudioSignal: Int = 0,
 ) {
     val context = LocalContext.current
     val container = (context.applicationContext as App).container
@@ -175,10 +182,20 @@ fun SettingsScreen(
     val store = container.settingsStore
     val repository = container.chatRepository
 
-    var stored by remember { mutableStateOf(StoredSettings()) }
+    val stored by store.flow.collectAsState(initial = remember(store) { store.currentOrDefault() })
     // rememberSaveable：换语言会 recreate()（见 MainActivity），二级页要停在原地
     var page by rememberSaveable(stateSaver = SettingsPageSaver) { mutableStateOf(SettingsPage.ROOT) }
     var apiOpenedFromBalance by rememberSaveable { mutableStateOf(false) }
+    var servicesOpenedFromStudio by rememberSaveable { mutableStateOf(false) }
+    var lastStudioSignal by rememberSaveable { mutableIntStateOf(openCharacterStudioSignal) }
+    LaunchedEffect(openCharacterStudioSignal) {
+        if (openCharacterStudioSignal > lastStudioSignal) {
+            lastStudioSignal = openCharacterStudioSignal
+            apiOpenedFromBalance = false
+            servicesOpenedFromStudio = false
+            page = SettingsPage.CHARACTER_STUDIO
+        }
+    }
     var importServiceConfig by rememberSaveable { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -238,7 +255,6 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(Unit) { store.flow.collect { stored = it } }
     LaunchedEffect(Unit) { repository.observePresets().collect { presets = it } }
     LaunchedEffect(stored.activeProfileId, stored.baseUrl, stored.apiKey) { testResult = null }
 
@@ -247,8 +263,13 @@ fun SettingsScreen(
 
     // 二级页面按返回键先回一级，而不是直接退出设置
     fun leavePage() {
-        page = if (page == SettingsPage.API && apiOpenedFromBalance) SettingsPage.BALANCE else SettingsPage.ROOT
+        page = when {
+            page == SettingsPage.API && apiOpenedFromBalance -> SettingsPage.BALANCE
+            page == SettingsPage.SERVICES && servicesOpenedFromStudio -> SettingsPage.CHARACTER_STUDIO
+            else -> SettingsPage.ROOT
+        }
         apiOpenedFromBalance = false
+        servicesOpenedFromStudio = false
     }
     BackHandler(enabled = page != SettingsPage.ROOT) { leavePage() }
 
@@ -457,9 +478,11 @@ fun SettingsScreen(
                 SettingsPage.BALANCE -> stringResource(R.string.balance_title)
                 SettingsPage.SERVICES -> stringResource(R.string.settings_services)
                 SettingsPage.NETWORK -> stringResource(R.string.settings_network)
+                SettingsPage.MCP -> stringResource(R.string.settings_mcp)
                 SettingsPage.PRESETS -> stringResource(R.string.settings_presets)
                 SettingsPage.FONT -> stringResource(R.string.settings_font_size)
                 SettingsPage.VOICE -> stringResource(R.string.tts_voice)
+                SettingsPage.CHARACTER_STUDIO -> stringResource(R.string.fu_studio_title)
                 SettingsPage.ABOUT -> stringResource(R.string.settings_about)
             },
             onBack = if (page == SettingsPage.ROOT) null else {
@@ -534,6 +557,18 @@ fun SettingsScreen(
                                 onContextCapChange = {
                                     scope.launch { store.setContextCap(it) }
                                 },
+                                onCompactModelChange = { profileId, modelId ->
+                                    scope.launch { store.setCompactModel(profileId, modelId) }
+                                },
+                                onCompactionModeChange = {
+                                    scope.launch { store.setCompactionMode(it) }
+                                },
+                                onToggleLiveUpdates = {
+                                    scope.launch { store.setLiveUpdatesEnabled(it) }
+                                },
+                                onToggleBackgroundVoiceCall = {
+                                    scope.launch { store.setBackgroundVoiceCallEnabled(it) }
+                                },
                             )
 
                             SettingsPage.DATA -> DataPage(
@@ -562,6 +597,8 @@ fun SettingsScreen(
                                     apiOpenedFromBalance = true
                                     page = SettingsPage.API
                                 },
+                                database = container.database,
+                                tokenLedgerStore = container.tokenLedgerStore,
                             )
 
                             SettingsPage.API -> ApiPage(
@@ -589,7 +626,7 @@ fun SettingsScreen(
                                     val apiKey = stored.apiKey
                                     editConnection {
                                         try {
-                                            val result = container.chatApi.fetchModels(
+                                            val result = container.chatApi.fetchModelMetadata(
                                                 baseUrl = baseUrl,
                                                 apiKey = apiKey,
                                             )
@@ -597,7 +634,16 @@ fun SettingsScreen(
                                                 stored.baseUrl.ifBlank { provider.defaultBaseUrl } == baseUrl &&
                                                 stored.apiKey == apiKey
                                             ) {
-                                                result.onSuccess { store.setProfileModels(profileId, it) }
+                                                result.onSuccess { remoteModels ->
+                                                    val ids = remoteModels.map { it.id }
+                                                    val fetchedWindows = remoteModels.mapNotNull { info ->
+                                                        info.contextWindow?.takeIf { it > 0 }?.let { info.id to it }
+                                                    }.toMap()
+                                                    val fetchedMaxOutputs = remoteModels.mapNotNull { info ->
+                                                        info.maxOutputTokens?.takeIf { it > 0 }?.let { info.id to it }
+                                                    }.toMap()
+                                                    store.setProfileModels(profileId, ids, fetchedWindows, fetchedMaxOutputs)
+                                                }
                                                 testResult = result.fold(
                                                     onSuccess = { Res.get(R.string.api_test_ok, it.size) },
                                                     onFailure = { Res.get(R.string.api_test_failed, it.userMessage()) },
@@ -611,12 +657,17 @@ fun SettingsScreen(
                             )
 
                             SettingsPage.SERVICES -> ServicesPage(
-                                onLeave = { page = SettingsPage.ROOT },
+                                onLeave = { leavePage() },
                                 openImport = importServiceConfig,
                                 onImportOpened = { importServiceConfig = false },
                             )
 
                             SettingsPage.NETWORK -> NetworkPage()
+
+                            SettingsPage.MCP -> com.simplechat.app.mcp.McpSettingsPage(
+                                store = container.mcpStore,
+                                client = container.mcpClient,
+                            )
 
                             SettingsPage.PRESETS -> PresetsPage(
                                 presets = presets,
@@ -628,6 +679,14 @@ fun SettingsScreen(
                                 stored = stored,
                                 onFollowSystem = { scope.launch { store.setFollowSystemFont(it) } },
                                 onScaleCommit = { scope.launch { store.setFontScale(it) } },
+                            )
+
+                            SettingsPage.CHARACTER_STUDIO -> CharacterStudioScreen(
+                                onOpenImageModelSettings = {
+                                    servicesOpenedFromStudio = true
+                                    page = SettingsPage.SERVICES
+                                },
+                                onPreviewSplash = onPreviewSplash,
                             )
 
                             SettingsPage.ABOUT -> AboutPage()
@@ -645,6 +704,8 @@ fun SettingsScreen(
                                 onPreview = { voice ->
                                     speaker?.preview(Res.get(R.string.tts_voice_preview_text), voice?.name.orEmpty())
                                 },
+                                offlineAsrManager = container.offlineAsrModelManager,
+                                onOfflineModelDeleted = { container.offlineSenseVoice.release() },
                             )
                         }
 

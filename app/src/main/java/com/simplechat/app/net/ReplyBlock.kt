@@ -1,5 +1,6 @@
 package com.simplechat.app.net
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -27,10 +28,12 @@ import kotlinx.serialization.json.Json
  *
  * 序列化用 kotlinx 的 sealed 多态，`type` 字段即判别器。
  */
+@Immutable
 @Serializable
 sealed interface ReplyBlock {
 
     /** 正文块。挂过引用的块之后，后续正文另起新块；同一块内引用按 url 去重。 */
+    @Immutable
     @Serializable
     @SerialName("text")
     data class Text(
@@ -49,6 +52,7 @@ sealed interface ReplyBlock {
      * [startedAt] / [endedAt] 是本地时刻，只为算「已思考（用时 N 秒）」——
      * 服务端不提供思考计时。
      */
+    @Immutable
     @Serializable
     @SerialName("thinking")
     data class Thinking(
@@ -65,6 +69,7 @@ sealed interface ReplyBlock {
      * [action] 决定 input 的形状，因此把三种动作的字段拍平成一个类
      * （[queries] / [url] / [pattern]），比三种子类少一层分支。
      */
+    @Immutable
     @Serializable
     @SerialName("tool_use")
     data class ToolUse(
@@ -78,6 +83,7 @@ sealed interface ReplyBlock {
     ) : ReplyBlock
 
     /** 搜索结果块。失败时 [failed] = true，[results] 为空。 */
+    @Immutable
     @Serializable
     @SerialName("search_result")
     data class SearchResult(
@@ -85,6 +91,7 @@ sealed interface ReplyBlock {
         val kind: String,
         val results: List<WebSource> = emptyList(),
         val failed: Boolean = false,
+        val gatewayOrder: GatewaySourceOrder? = null,
     ) : ReplyBlock
 
     /**
@@ -93,6 +100,7 @@ sealed interface ReplyBlock {
      * [signature] 仅读链接成功时下发，多轮请求要原样回传 —— 服务端靠它解密恢复网页正文。
      * 因此这一块**不能因为界面上不展示就丢掉**。
      */
+    @Immutable
     @Serializable
     @SerialName("fetch_result")
     data class FetchResult(
@@ -106,6 +114,7 @@ sealed interface ReplyBlock {
     ) : ReplyBlock
 }
 
+@Immutable
 @Serializable
 data class LocalReference(
     val kind: String,
@@ -119,6 +128,7 @@ data class LocalReference(
     val alias: String = "",
 )
 
+@Immutable
 @Serializable
 data class MemoryMutation(
     /** "saved", "updated", or "deleted". */
@@ -135,6 +145,9 @@ data class MemoryMutation(
     val pinned: Boolean = false,
     val operationId: String = "",
     val previousEntry: com.simplechat.app.memory.MemoryEntry? = null,
+    val remindAt: Long? = null,
+    val previousRemindAt: Long? = null,
+    val evidence: String = "",
 ) {
     val canUndo: Boolean get() = operationId.isNotEmpty() && when (action) {
         "saved" -> true
@@ -148,6 +161,7 @@ data class MemoryMutation(
  *
  * [citedText] 是「截至该引用处的全部正文」，界面不用它渲染，但备份里留着才完整。
  */
+@Immutable
 @Serializable
 data class Citation(
     val url: String,
@@ -155,7 +169,13 @@ data class Citation(
     val citedText: String = "",
 )
 
+/** Local receipt order for a gateway request, retained when search blocks are saved by tool. */
+@Immutable
+@Serializable
+data class GatewaySourceOrder(val requestId: String, val indexes: List<Int>)
+
 /** 一条网页来源。搜索结果的元数据比"打开过的网页"全，缺的字段一律可空。 */
+@Immutable
 @Serializable
 data class WebSource(
     val url: String,

@@ -15,11 +15,9 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.core.content.FileProvider
 import com.simplechat.app.R
-import com.simplechat.app.data.import.docxXmlToText
-import java.io.ByteArrayInputStream
+import com.simplechat.app.data.import.DocumentTextExtractors
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.zip.ZipInputStream
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,20 +79,27 @@ object AttachmentImport {
                 val declared = declaredSize(context, uri)
                 if (declared > IMAGE_MAX_BYTES) throw AppTextException(R.string.err_image_too_big)
 
-                val decoded = decode(context, uri)
-                val flattened = flatten(decoded)
+                val decoded = decodeImage(context, uri)
+                val keepTransparency = com.simplechat.app.media.MediaApi.hasTransparentPixels(decoded)
+                val output = if (keepTransparency) decoded else flatten(decoded)
                 val bytes = ByteArrayOutputStream().use { out ->
-                    flattened.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                    if (keepTransparency) {
+                        output.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    } else {
+                        output.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                    }
                     out.toByteArray()
                 }
+                val defaultName = if (keepTransparency) "image.png" else "image.jpg"
+                val mime = if (keepTransparency) "image/png" else "image/jpeg"
 
                 Attachment(
                     kind = Attachment.Kind.IMAGE,
-                    name = displayName(context, uri) ?: "image.jpg",
-                    mime = "image/jpeg",
+                    name = displayName(context, uri) ?: defaultName,
+                    mime = mime,
                     data = Base64.encodeToString(bytes, Base64.NO_WRAP),
-                    width = flattened.width,
-                    height = flattened.height,
+                    width = output.width,
+                    height = output.height,
                 )
             }
         }
@@ -107,7 +112,7 @@ object AttachmentImport {
      * API 26–27 回落到 `BitmapFactory`，方向要自己读 EXIF 补。
      */
     @Suppress("DEPRECATION")
-    private fun decode(context: Context, uri: Uri): Bitmap {
+    internal fun decodeImage(context: Context, uri: Uri, maxSide: Int = IMAGE_MAX_SIDE): Bitmap {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
             return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -115,7 +120,7 @@ object AttachmentImport {
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val w = info.size.width
                 val h = info.size.height
-                val scale = IMAGE_MAX_SIDE.toFloat() / max(w, h).coerceAtLeast(1)
+                val scale = maxSide.toFloat() / max(w, h).coerceAtLeast(1)
                 if (scale < 1f) {
                     decoder.setTargetSize(
                         (w * scale).toInt().coerceAtLeast(1),
@@ -127,7 +132,7 @@ object AttachmentImport {
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        val sample = sampleSize(bounds.outWidth, bounds.outHeight)
+        val sample = sampleSize(bounds.outWidth, bounds.outHeight, maxSide)
 
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val raw = context.contentResolver.openInputStream(uri)?.use {
@@ -151,10 +156,10 @@ object AttachmentImport {
         return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
     }
 
-    private fun sampleSize(width: Int, height: Int): Int {
+    private fun sampleSize(width: Int, height: Int, maxSide: Int): Int {
         var sample = 1
         var longest = max(width, height)
-        while (longest / 2 >= IMAGE_MAX_SIDE) {
+        while (longest / 2 >= maxSide) {
             sample *= 2
             longest /= 2
         }
@@ -207,14 +212,20 @@ object AttachmentImport {
             }
         }
 
-    // ── 文档：docx 出文本，pdf 出图片 ─────────────────────
+    // ── 文档：docx/epub/pptx/xlsx 出文本，pdf 优先抽文本（API 35+）否则转图片 ──
 
-    /** PDF 最多渲染几页。每页 ≈ 1024 token（服务端上限），再多会一口吃掉上下文。 */
+    /** 扫描件 / API 34 及以下回落为图片时，最多渲染几页。每页 ≈ 1024 token，再多会一口吃掉上下文。 */
     private const val PDF_MAX_PAGES = 12
+
+    /** Android 15+ 原生文本抽取最多扫描的页数。 */
+    private const val PDF_TEXT_MAX_PAGES = 200
+
+    /** 判定为「文本型 PDF」所需的最低有效非空白字符数，低于此值视为扫描件回落图片渲染。 */
+    private const val PDF_MIN_TEXT_NON_WHITESPACE = 40
 
     private const val PDF_MAX_BYTES = 40L * 1024 * 1024
 
-    /** 导入文档的结果：可能产出多个附件（PDF 一页一张图）。 */
+    /** 导入文档的结果：可能产出多个附件（扫描版 PDF 一页一张图）。 */
     data class DocumentImport(
         val attachments: List<Attachment>,
         /** 有损的地方，如实告诉用户。null 表示无损。 */
@@ -224,15 +235,10 @@ object AttachmentImport {
     /**
      * 导入一份「文档」附件。
      *
-     * 两种格式走**两条完全不同的路**，因为它们的本质就不一样：
-     *
-     * | 格式 | 做法 | 为什么 |
-     * |---|---|---|
-     * | `.docx` | 从 ZIP 里抽 `word/document.xml` 的文本 | 它本来就是 XML，零依赖就能抽干净，任何模型都能读 |
-     * | `.pdf` | 用系统 `PdfRenderer` **把每页渲染成图** | ⚠️ Android 自带的 PDF 库**只能渲染、不能抽文本**。要抽文本得引 PDFBox（+10MB），和一个"轻量优先"的应用不划算 |
-     *
-     * 所以 **PDF 需要支持识图的模型** —— 它是当成图片发出去的。
-     * 这一点要么在 UI 上说清楚，要么等请求 400 才让人莫名其妙。
+     * | 格式 | 做法 |
+     * |---|---|
+     * | `.docx` / `.epub` / `.pptx` / `.xlsx` | 零依赖 ZIP + XML 抽取正文，任何模型都能读 |
+     * | `.pdf` | Android 15+ 优先用 `PdfRenderer.Page.getTextContents()` 零依赖抽全文（突破 12 页限制且不依赖视觉模型）；扫描件或低版本系统自动回落为最多 12 页 JPEG 图片 |
      *
      * 识别格式看**文件头**，不看扩展名：用户手里的文件叫什么名字都有可能。
      */
@@ -274,38 +280,17 @@ object AttachmentImport {
         descriptor.use { pfd ->
             PdfRenderer(pfd).use { renderer ->
                 val total = renderer.pageCount
-                val pages = minOf(total, PDF_MAX_PAGES)
-                if (pages <= 0) throw AppTextException(R.string.err_pdf_no_pages)
+                if (total <= 0) throw AppTextException(R.string.err_pdf_no_pages)
 
-                val out = ArrayList<Attachment>(pages)
-                for (index in 0 until pages) {
-                    renderer.openPage(index).use { page ->
-                        // 渲染到约 1600px 长边，和图片附件同一套规格
-                        val scale = IMAGE_MAX_SIDE.toFloat() / max(page.width, page.height).coerceAtLeast(1)
-                        val w = (page.width * scale).toInt().coerceAtLeast(1)
-                        val h = (page.height * scale).toInt().coerceAtLeast(1)
-
-                        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        // PDF 页面本身是透明的，不铺白底会压出黑块（和图片附件同一个坑）
-                        Canvas(bitmap).drawColor(Color.WHITE)
-                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-
-                        val bytes = ByteArrayOutputStream().use { buffer ->
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, buffer)
-                            buffer.toByteArray()
-                        }
-                        bitmap.recycle()
-
-                        out += Attachment(
-                            kind = Attachment.Kind.IMAGE,
-                            name = Res.get(R.string.pdf_page_name, name, index + 1),
-                            mime = "image/jpeg",
-                            data = Base64.encodeToString(bytes, Base64.NO_WRAP),
-                            width = w,
-                            height = h,
-                        )
-                    }
+                // Android 15+ (API 35+) 优先原生零依赖抽文本，彻底突破 12 页与视觉模型限制
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    tryExtractPdfTextApi35(renderer, name, total)?.let { return it }
                 }
+
+                // 扫描件或 API < 35：自动回落为逐页渲染图片（最多 12 页）
+                val pages = minOf(total, PDF_MAX_PAGES)
+                val out = ArrayList<Attachment>(pages)
+                for (index in 0 until pages) out += renderPdfPage(renderer, name, index)
 
                 val note = if (total > pages) {
                     Res.get(R.string.warn_pdf_truncated, total, pages)
@@ -317,54 +302,153 @@ object AttachmentImport {
         }
     }
 
+    private fun renderPdfPage(renderer: PdfRenderer, name: String, index: Int): Attachment =
+        renderer.openPage(index).use { page ->
+            // 渲染到约 1600px 长边，和图片附件同一套规格
+            val scale = IMAGE_MAX_SIDE.toFloat() / max(page.width, page.height).coerceAtLeast(1)
+            val w = (page.width * scale).toInt().coerceAtLeast(1)
+            val h = (page.height * scale).toInt().coerceAtLeast(1)
+
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            // PDF 页面本身是透明的，不铺白底会压出黑块（和图片附件同一个坑）
+            Canvas(bitmap).drawColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+            val bytes = ByteArrayOutputStream().use { buffer ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, buffer)
+                buffer.toByteArray()
+            }
+            bitmap.recycle()
+
+            Attachment(
+                kind = Attachment.Kind.IMAGE,
+                name = Res.get(R.string.pdf_page_name, name, index + 1),
+                mime = "image/jpeg",
+                data = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                width = w,
+                height = h,
+            )
+        }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun tryExtractPdfTextApi35(
+        renderer: PdfRenderer,
+        name: String,
+        totalPages: Int,
+    ): DocumentImport? {
+        val scanPages = minOf(totalPages, PDF_TEXT_MAX_PAGES)
+        val maxChars = DocumentTextExtractors.DOCUMENT_TEXT_MAX_CHARS
+        val out = StringBuilder()
+        var nonWhitespace = 0
+        val imagePages = mutableListOf<Int>()
+        var pagesExtracted = 0
+        var truncatedByChars = false
+
+        val ok = runCatching {
+            for (index in 0 until scanPages) {
+                renderer.openPage(index).use { page ->
+                    val pageText = page.textContents
+                        .asSequence()
+                        .map { it.text.trim() }
+                        .filter { it.isNotEmpty() }
+                        .joinToString("\n")
+                    val visibleChars = pageText.count { !it.isWhitespace() }
+                    if (pdfPageNeedsImage(visibleChars)) imagePages += index
+                    if (truncatedByChars) return@use
+                    if (pageText.isNotEmpty()) {
+                        nonWhitespace += visibleChars
+                        val header = if (totalPages > 1) "--- Page ${index + 1} ---\n" else ""
+                        val sep = if (out.isNotEmpty()) "\n\n" else ""
+                        val remaining = maxChars - out.length
+                        if (remaining <= sep.length + header.length) {
+                            truncatedByChars = true
+                            return@use
+                        }
+                        out.append(sep).append(header)
+                        val bodyBudget = maxChars - out.length
+                        if (pageText.length > bodyBudget) {
+                            out.append(pageText, 0, bodyBudget)
+                            truncatedByChars = true
+                            pagesExtracted = index + 1
+                            return@use
+                        } else {
+                            out.append(pageText)
+                        }
+                    }
+                    pagesExtracted = index + 1
+                }
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!ok) return null
+        val threshold = if (totalPages > PDF_MAX_PAGES) 10 else PDF_MIN_TEXT_NON_WHITESPACE
+        if (nonWhitespace < threshold) return null
+
+        val extracted = out.toString().trim()
+        if (extracted.isEmpty()) return null
+
+        val attachments = mutableListOf(
+            Attachment(kind = Attachment.Kind.TEXT, name = name, mime = "text/plain", data = extracted),
+        )
+        val renderedPages = imagePages.take(PDF_MAX_PAGES)
+        for (index in renderedPages) attachments += renderPdfPage(renderer, name, index)
+        val notes = mutableListOf<String>()
+        if (truncatedByChars || totalPages > scanPages) {
+            notes += Res.get(R.string.warn_pdf_text_truncated, totalPages, pagesExtracted, extracted.length)
+        }
+        if (imagePages.isNotEmpty()) {
+            notes += Res.get(R.string.note_pdf_mixed_pages, imagePages.size, renderedPages.size)
+        }
+        if (notes.isEmpty()) notes += Res.get(R.string.note_pdf_text_extracted, totalPages)
+        return DocumentImport(attachments, notes.joinToString(" "))
+    }
+
+    // A printed page number or a short label alone does not represent a scanned page.
+    internal fun pdfPageNeedsImage(nonWhitespace: Int): Boolean = nonWhitespace < 10
+
     private fun importZipDocument(context: Context, uri: Uri): DocumentImport {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        if (declaredSize(context, uri) > PDF_MAX_BYTES) throw AppTextException(R.string.err_docx_too_big)
+        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            val buffer = ByteArray(8192)
+            val out = ByteArrayOutputStream()
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (out.size().toLong() + count > PDF_MAX_BYTES) throw AppTextException(R.string.err_docx_too_big)
+                out.write(buffer, 0, count)
+            }
+            out.toByteArray()
+        }
             ?: throw AppTextException(R.string.err_file_read)
-        if (bytes.size > PDF_MAX_BYTES) throw AppTextException(R.string.err_docx_too_big)
 
-        val xml = zipEntry(bytes, "word/document.xml")
-            ?: throw AppTextException(R.string.err_docx_not_zip)
+        val extracted = try {
+            DocumentTextExtractors.extractZip(bytes)
+        } catch (_: DocumentTextExtractors.ArchiveLimitExceeded) {
+            throw AppTextException(R.string.err_document_archive_limit)
+        } ?: throw AppTextException(R.string.err_docx_not_zip)
 
-        val name = displayName(context, uri) ?: "document.docx"
-        val text = docxText(xml)
-        if (text.isBlank()) throw AppTextException(R.string.err_docx_empty)
-        if (text.length > TEXT_MAX_CHARS) {
-            throw AppTextException(R.string.err_docx_too_long, text.length, TEXT_MAX_CHARS)
+        val name = displayName(context, uri) ?: "document.${extracted.format.defaultExtension}"
+        if (extracted.text.isBlank()) throw AppTextException(R.string.err_docx_empty)
+
+        val note = if (extracted.truncated) {
+            Res.get(R.string.warn_document_text_truncated, extracted.totalChars, extracted.text.length)
+        } else {
+            null
         }
 
         return DocumentImport(
-            listOf(
+            attachments = listOf(
                 Attachment(
                     kind = Attachment.Kind.TEXT,
                     name = name,
                     mime = "text/plain",
-                    data = text,
+                    data = extracted.text,
                 ),
             ),
+            note = note,
         )
     }
-
-    /**
-     * docx 正文的极简抽取。
-     *
-     * 实现与注意事项都在 `docxXmlToText` 里（纯函数，有单测）。
-     */
-    private fun docxText(xml: String): String = docxXmlToText(xml)
-
-    /** 从 ZIP 里取一个条目的内容；找不到返回 null。 */
-    private fun zipEntry(bytes: ByteArray, path: String): String? =
-        runCatching {
-            ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    if (!entry.isDirectory && entry.name == path) {
-                        return@use zip.readBytes().decodeToString()
-                    }
-                    zip.closeEntry()
-                }
-                null
-            }
-        }.getOrNull()
 
     private fun readHead(context: Context, uri: Uri, count: Int): ByteArray =
         context.contentResolver.openInputStream(uri)?.use { input ->

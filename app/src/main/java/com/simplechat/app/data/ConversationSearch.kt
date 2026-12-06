@@ -9,6 +9,8 @@ import com.simplechat.app.db.SearchRefEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -33,6 +35,10 @@ class SearchIndexer(private val db: AppDatabase) {
                 android.util.Log.w("SimpleChat", "Search index sync failed", e)
             }
         }
+    }
+
+    internal suspend fun awaitPendingRequests() {
+        scope.coroutineContext.job.children.toList().joinAll()
     }
 
     /** 标记某条消息（例如视觉描述/文本附件落库后）需要增量重建全文索引。 */
@@ -422,10 +428,16 @@ internal class ConversationSearch(
         val summaryById = summaries.findAll(ranked.map { it.conversationId }).associateBy { it.conversationId }
         val terms = ConversationLookup.terms(query)
         val summaryPrefix = runCatching { Res.get(com.simplechat.app.R.string.search_summary_match_prefix) }.getOrDefault("摘要命中：")
+        val topMsgIds = ranked.mapNotNull { it.messageIds.firstOrNull() }.distinct()
+        val topMsgById = if (topMsgIds.isEmpty()) emptyMap() else {
+            topMsgIds.chunked(500).flatMap { chunk ->
+                runCatching { messages.findSearchSnippetsByIds(chunk) }.getOrDefault(emptyList())
+            }.associateBy { it.id }
+        }
         ranked.mapNotNull { item ->
             val conv = convById[item.conversationId] ?: return@mapNotNull null
             val topMsgId = item.messageIds.firstOrNull()
-            val topMsg = topMsgId?.let { runCatching { messages.findById(it) }.getOrNull() }
+            val topMsg = topMsgId?.let { topMsgById[it] }
                 ?.takeIf { !it.excluded && it.status in SearchIndexer.INDEXED_STATUS }
             val snippet = when {
                 topMsg != null -> {
@@ -467,6 +479,16 @@ internal class ConversationSearch(
         val extraConvs = if (extraIds.isEmpty()) emptyMap() else conversations.findByIds(extraIds).associateBy { it.id }
         val extraSummaries = if (extraIds.isEmpty()) emptyMap() else summaries.findAll(extraIds).associateBy { it.conversationId }
         val summaryPrefix = runCatching { Res.get(com.simplechat.app.R.string.search_summary_match_prefix) }.getOrDefault("摘要命中：")
+        val focusMsgIds = semantic.asSequence()
+            .filter { it.conversationId in extraConvs }
+            .mapNotNull { it.focusMessageIds.firstOrNull() }
+            .distinct()
+            .toList()
+        val focusMsgById = if (focusMsgIds.isEmpty()) emptyMap() else {
+            focusMsgIds.chunked(500).flatMap { chunk ->
+                runCatching { messages.findSearchSnippetsByIds(chunk) }.getOrDefault(emptyList())
+            }.associateBy { it.id }
+        }
 
         val semById = LinkedHashMap<String, com.simplechat.app.db.ConversationSearchHit>()
         for (hit in semantic) {
@@ -477,7 +499,7 @@ internal class ConversationSearch(
             }
             val conv = extraConvs[hit.conversationId] ?: continue
             val topMsg = hit.focusMessageIds.firstOrNull()
-                ?.let { runCatching { messages.findById(it) }.getOrNull() }
+                ?.let { focusMsgById[it] }
                 ?.takeIf { !it.excluded && it.status in SearchIndexer.INDEXED_STATUS }
             val snippet = topMsg?.content
                 ?: extraSummaries[conv.id]?.summary?.let { summaryPrefix + it }

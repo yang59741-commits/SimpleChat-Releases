@@ -1,15 +1,15 @@
 package com.simplechat.app.data
 
 import com.simplechat.app.data.archive.ChatArchive
-import com.simplechat.app.checkin.CheckInGate
-import com.simplechat.app.checkin.CheckInRecord
-import com.simplechat.app.checkin.CheckInState
-import com.simplechat.app.checkin.RewardImage
-import com.simplechat.app.checkin.RewardSettings
-import com.simplechat.app.checkin.RewardState
-import com.simplechat.app.checkin.RewardStyle
-import com.simplechat.app.checkin.WeatherNow
-import com.simplechat.app.checkin.WeatherPlace
+import com.simplechat.app.medication.MedicationGate
+import com.simplechat.app.medication.MedicationRecord
+import com.simplechat.app.medication.MedicationState
+import com.simplechat.app.medication.RewardImage
+import com.simplechat.app.medication.RewardSettings
+import com.simplechat.app.medication.RewardState
+import com.simplechat.app.medication.RewardStyle
+import com.simplechat.app.medication.WeatherNow
+import com.simplechat.app.medication.WeatherPlace
 import com.simplechat.app.memory.MemoryEntry
 import com.simplechat.app.memory.MemoryRules
 import com.simplechat.app.memory.MemoryState
@@ -29,9 +29,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 长期记忆与每日打卡进备份：导出快照、合并规则、归档往返。
+ * 长期记忆与每日事宜打卡进备份：导出快照、合并规则、归档往返。
  *
- * 这些数据**生成不回来**（打卡照片是那一晚拍的），所以「能导出、导不回来」和
+ * 这些数据**生成不回来**（打卡照片是当天拍的），所以「能导出、导不回来」和
  * 「导入时把本机覆盖掉」两种错都要钉死。
  */
 class PersonalArchiveTest {
@@ -51,12 +51,12 @@ class PersonalArchiveTest {
             entries = listOf(
                 memory("a", "被改过的内容"),
                 memory("b", "  喜欢喝乌龙茶 "),
-                memory("c", "喜欢读书"),
+                memory("c", "住在杭州"),
             ),
         )
         val merge = PersonalArchive.mergeMemory(local, incoming)
         assertEquals(1, merge.added)
-        assertEquals(listOf("喜欢喝乌龙茶", "喜欢读书"), merge.state.entries.map { it.content })
+        assertEquals(listOf("喜欢喝乌龙茶", "住在杭州"), merge.state.entries.map { it.content })
     }
 
     @Test
@@ -84,6 +84,17 @@ class PersonalArchiveTest {
         assertTrue(PersonalArchive.mergeMemory(used, off).state.enabled)
     }
 
+    @Test
+    fun `full backup restores renamed memory pauses and keeps local pauses`() {
+        val exported = PersonalArchive.memoryOf(MemoryState(pausedConversationIds = setOf("source")))
+        val decoded = backupJson.decodeFromString<BackupMemory>(backupJson.encodeToString(exported))
+        val renamed = PersonalArchive.remapMemorySources(decoded, mapOf("source" to "copy"), emptyMap())
+        val local = MemoryState(pausedConversationIds = setOf("local"))
+        assertEquals(setOf("local", "copy"), PersonalArchive.mergeMemory(local, renamed).state.pausedConversationIds)
+        val oldBackup = backupJson.decodeFromString<BackupMemory>("""{"enabled":false}""")
+        assertEquals(setOf("local"), PersonalArchive.mergeMemory(local, oldBackup).state.pausedConversationIds)
+    }
+
     // ── 打卡与奖励图 ──────────────────────────────────────
 
     private val rewardSettings = RewardSettings(
@@ -92,20 +103,20 @@ class PersonalArchiveTest {
         characterNote = "黑猫",
         styles = listOf(RewardStyle("s1", "ref-style-1.jpg", "水彩"), RewardStyle("s2", note = "厚涂")),
         watermark = false,
-        place = WeatherPlace("Sample City", 10.0, 20.0, "Sample City · Sample Region"),
+        place = WeatherPlace("杭州", 30.27, 120.15, "杭州 · 浙江"),
     )
 
-    private fun sampleCheckIn(): BackupCheckInProject = PersonalArchive.checkInOf(
-        CheckInState(
+    private fun sampleMedication(): BackupMedication = PersonalArchive.medicationOf(
+        MedicationState(
             enabled = true,
             records = mapOf(
-                day1 to CheckInRecord(100L, "2026-11-01-100.jpg"),
-                day2 to CheckInRecord(200L, "2026-11-02-200.jpg"),
+                day1 to MedicationRecord(100L, "2026-11-01-100.jpg"),
+                day2 to MedicationRecord(200L, "2026-11-02-200.jpg"),
             ),
             reminderTime = LocalTime.of(21, 30),
-            projectName = "Reading",
-            gate = CheckInGate.REMIND,
+            gate = MedicationGate.REMIND,
             graceHours = 6,
+            projectName = "每天喝水",
         ),
         RewardState(
             settings = rewardSettings,
@@ -114,25 +125,9 @@ class PersonalArchiveTest {
     )
 
     @Test
-    fun `旧打卡备份保留提醒时间并使用默认项目名`() {
-        val old = """{"exportedAt":1,"medication":{"enabled":true,"reminderMinutes":570}}"""
-        val incoming = Json.decodeFromString(BackupFile.serializer(), old).checkIn!!
-        val settings = PersonalArchive.planCheckIn(CheckInState(), RewardState(), incoming) { true }.settings!!
-        assertEquals(LocalTime.of(9, 30), settings.reminderTime)
-        assertTrue(settings.projectName.isEmpty())
-    }
-
-    @Test
-    fun `已有项目名称即使尚未打卡也优先保留本机设置`() {
-        val local = CheckInState(projectName = "Walking")
-        val plan = PersonalArchive.planCheckIn(local, RewardState(), sampleCheckIn()) { true }
-        assertNull(plan.settings)
-    }
-
-    @Test
     fun `新手机上恢复全部记录与设置`() {
-        val incoming = sampleCheckIn()
-        val plan = PersonalArchive.planCheckIn(CheckInState(), RewardState(), incoming) { true }
+        val incoming = sampleMedication()
+        val plan = PersonalArchive.planMedication(MedicationState(), RewardState(), incoming) { true }
 
         assertEquals(setOf(day1, day2), plan.checkIns.keys)
         assertEquals("2026-11-02-200.jpg", plan.checkIns[day2]?.photo)
@@ -140,9 +135,9 @@ class PersonalArchiveTest {
         val settings = plan.settings!!
         assertTrue(settings.enabled)
         assertEquals(LocalTime.of(21, 30), settings.reminderTime)
-        assertEquals("Reading", settings.projectName)
-        assertEquals(CheckInGate.REMIND, settings.gate)
+        assertEquals(MedicationGate.REMIND, settings.gate)
         assertEquals(6, settings.graceHours)
+        assertEquals("每天喝水", settings.projectName)
 
         assertEquals("rain", plan.rewardImages[day1]?.scene)
         assertEquals(WeatherNow.decode("RAIN:12"), plan.rewardImages[day1]?.weather)
@@ -156,12 +151,12 @@ class PersonalArchiveTest {
 
     @Test
     fun `本机已在用时只补没有的那几天，设置不动`() {
-        val local = CheckInState(
+        val local = MedicationState(
             enabled = true,
-            records = mapOf(day2 to CheckInRecord(999L, "local.jpg")),
+            records = mapOf(day2 to MedicationRecord(999L, "local.jpg")),
         )
         val localReward = RewardState(settings = RewardSettings(enabled = true))
-        val plan = PersonalArchive.planCheckIn(local, localReward, sampleCheckIn()) { true }
+        val plan = PersonalArchive.planMedication(local, localReward, sampleMedication()) { true }
 
         assertEquals(setOf(day1), plan.checkIns.keys)
         assertNull(plan.settings)
@@ -171,7 +166,7 @@ class PersonalArchiveTest {
 
     @Test
     fun `照片不在包里的记录跳过并计数`() {
-        val plan = PersonalArchive.planCheckIn(CheckInState(), RewardState(), sampleCheckIn()) { name ->
+        val plan = PersonalArchive.planMedication(MedicationState(), RewardState(), sampleMedication()) { name ->
             !name.endsWith("2026-11-02-200.jpg") && !name.endsWith("ref-style-1.jpg")
         }
         assertEquals(setOf(day1), plan.checkIns.keys)
@@ -187,13 +182,13 @@ class PersonalArchiveTest {
     @Test
     fun `只有一张角色图一套画风的旧备份折算成列表`() {
         val json = Json { ignoreUnknownKeys = true }
-        val old = BackupCheckInProject(
+        val old = BackupMedication(
             reward = json.decodeFromString(
                 BackupReward.serializer(),
                 """{"enabled":true,"characterRef":"ref-character-1.jpg","styleRef":"ref-style-1.jpg","characterNote":"黑猫","styleNote":"水彩"}""",
             ),
         )
-        val plan = PersonalArchive.planCheckIn(CheckInState(), RewardState(), old) { true }
+        val plan = PersonalArchive.planMedication(MedicationState(), RewardState(), old) { true }
         assertEquals(listOf("ref-character-1.jpg"), plan.rewardSettings?.characterRefs)
         assertEquals(listOf(RewardStyle("legacy", "ref-style-1.jpg", "水彩")), plan.rewardSettings?.styles)
         assertEquals(setOf("ref-character-1.jpg", "ref-style-1.jpg"), plan.rewardFiles.map { it.second }.toSet())
@@ -210,11 +205,11 @@ class PersonalArchiveTest {
         }
         assertTrue(PersonalArchive.isSafeName("2026-11-01-1731234567890.jpg"))
 
-        val evil = BackupCheckInProject(
+        val evil = BackupMedication(
             checkIns = listOf(BackupCheckIn(day3.toString(), 1L, "../../shared_prefs/x.xml")),
             reward = BackupReward(images = listOf(BackupRewardImage(day3.toString(), "r.jpg", "a=b"))),
         )
-        val plan = PersonalArchive.planCheckIn(CheckInState(), RewardState(), evil) { true }
+        val plan = PersonalArchive.planMedication(MedicationState(), RewardState(), evil) { true }
         assertTrue(plan.checkIns.isEmpty())
         assertTrue(plan.rewardImages.isEmpty())
         assertTrue(PersonalArchive.photoEntries(evil).none { it.second.contains("..") })
@@ -222,7 +217,7 @@ class PersonalArchiveTest {
 
     @Test
     fun `没用过的功能不产生设置`() {
-        val plan = PersonalArchive.planCheckIn(CheckInState(), RewardState(), BackupCheckInProject()) { true }
+        val plan = PersonalArchive.planMedication(MedicationState(), RewardState(), BackupMedication()) { true }
         assertNull(plan.settings)
         assertNull(plan.rewardSettings)
         assertTrue(plan.checkIns.isEmpty())
@@ -236,19 +231,19 @@ class PersonalArchiveTest {
         val old = """{"format":"simplechat-backup","version":2,"exportedAt":1,"conversations":[],"presets":[]}"""
         val file = json.decodeFromString(BackupFile.serializer(), old)
         assertNull(file.memory)
-        assertNull(file.checkIn)
+        assertNull(file.medication)
     }
 
     @Test
     fun `归档带上照片并能原样读回`() {
         val dir = Files.createTempDirectory("personal").toFile()
         try {
-            val checkIn = sampleCheckIn()
+            val medication = sampleMedication()
             val photo = File(dir, "2026-11-01-100.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
             val backup = BackupFile(
                 exportedAt = 1L,
-                memory = BackupMemory(entries = listOf(memory("a", "喜欢读书"))),
-                checkIn = checkIn,
+                memory = BackupMemory(entries = listOf(memory("a", "住在杭州"))),
+                medication = medication,
             )
             val out = ByteArrayOutputStream()
             ChatArchive.write(
@@ -275,9 +270,59 @@ class PersonalArchiveTest {
 
             val read = ChatArchive.readBackupJson { entries[it] }
             assertEquals(backup.memory, read?.memory)
-            assertEquals(checkIn, read?.checkIn)
+            assertEquals(medication, read?.medication)
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `remapMemorySources remaps renamed conversation and message ids and preserves settings on empty local store`() {
+        val incoming = BackupMemory(
+            enabled = true,
+            writeMode = com.simplechat.app.memory.MemoryWriteMode.AUTO,
+            remindersEnabled = false,
+            backgroundReminderCloud = true,
+            entries = listOf(
+                MemoryEntry(
+                    id = "m1",
+                    topic = "  饮品  偏好 ",
+                    content = "喜欢冰美式",
+                    category = "preference",
+                    sourceConversationId = "conv-old",
+                    sourceMessageId = "msg-old",
+                    createdAt = 1_700_000_000_000L,
+                    origin = com.simplechat.app.memory.MemoryOrigin.MODEL_CHAT,
+                ),
+                MemoryEntry(
+                    id = "m2",
+                    topic = "未知分类",
+                    content = "测试非法分类清洗",
+                    category = "not_a_category",
+                    sourceConversationId = "conv-unmapped",
+                    sourceMessageId = "",
+                ),
+            ),
+        )
+
+        val remapped = PersonalArchive.remapMemorySources(
+            memory = incoming,
+            conversationIdMap = mapOf("conv-old" to "conv-new"),
+            messageIdMap = mapOf("msg-old" to "conv-new#msg-old"),
+        )
+        assertEquals("conv-new", remapped.entries[0].sourceConversationId)
+        assertEquals("conv-new#msg-old", remapped.entries[0].sourceMessageId)
+        assertEquals("conv-unmapped", remapped.entries[1].sourceConversationId)
+        assertEquals("", remapped.entries[1].sourceMessageId)
+
+        val merged = PersonalArchive.mergeMemory(MemoryState(), remapped)
+        assertEquals(2, merged.added)
+        assertEquals(com.simplechat.app.memory.MemoryWriteMode.AUTO, merged.state.writeMode)
+        assertFalse(merged.state.remindersEnabled)
+        assertTrue(merged.state.backgroundReminderCloud)
+        assertEquals("饮品 偏好", merged.state.entries[0].topic)
+        assertEquals(1_700_000_000_000L, merged.state.entries[0].createdAt)
+        assertEquals(com.simplechat.app.memory.MemoryOrigin.MODEL_CHAT, merged.state.entries[0].origin)
+        assertEquals("", merged.state.entries[1].category)
     }
 }

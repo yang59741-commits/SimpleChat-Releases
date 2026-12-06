@@ -1,11 +1,12 @@
 package com.simplechat.app.ui.chat
 
+import androidx.compose.runtime.Immutable
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.WebSource
-import org.intellij.markdown.MarkdownElementTypes
-import org.intellij.markdown.ast.ASTNode
-import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
-import org.intellij.markdown.parser.MarkdownParser
+import com.simplechat.app.ui.markdown.MarkdownScanCache
+import java.text.Normalizer
+import java.util.Locale
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * 把一条回复的**内容块序列**推导成界面要的东西：过程时间线 + 带引用角标的正文 + 来源表。
@@ -23,6 +24,7 @@ import org.intellij.markdown.parser.MarkdownParser
 enum class ToolStatus { WIP, DONE, FAILED }
 
 /** 一个可引用的来源。[index] 从 1 开始，与正文角标、来源列表的编号一致。 */
+@Immutable
 data class SourceRef(
     val index: Int,
     val url: String,
@@ -34,6 +36,7 @@ data class SourceRef(
 )
 
 /** 打开 / 阅读过的页面。 */
+@Immutable
 data class PageRef(
     val url: String,
     val title: String,
@@ -41,35 +44,82 @@ data class PageRef(
 )
 
 /** 页内查找命中的关键词。 */
+@Immutable
 data class PatternRef(
     val pattern: String,
     val failed: Boolean,
 )
 
+@Immutable
 sealed interface TimelineStep {
+    /** 跨重组稳定的唯一标识，供 `TimelinePanel` 的 `key(step.key)` 复用状态。 */
+    val key: String
+
     /** 思考片段。相邻思考块合并成一步（共用同一个圆点与竖线）。 */
-    data class Thinking(val key: String, val text: String, val active: Boolean) : TimelineStep
+    @Immutable
+    data class Thinking(override val key: String, val text: String, val active: Boolean) : TimelineStep
 
     /** 工具调用之前的说明文字。 */
-    data class Preamble(val key: String, val markdown: String) : TimelineStep
+    @Immutable
+    data class Preamble(override val key: String, val markdown: String) : TimelineStep
 
     /** 一次搜索（普通搜索按种类聚合，边想边搜只合并相邻调用）。 */
+    @Immutable
     data class Search(
-        val key: String,
+        override val key: String,
         val kind: String,
         val queries: List<String>,
         val sources: List<SourceRef>,
         val status: ToolStatus,
-    ) : TimelineStep
+        /** Successful pages for each call, including an empty list for a pending, empty or failed call. */
+        val sourcesByCall: Map<String, List<SourceRef>> = emptyMap(),
+        /** Cumulative search row at the end of each earlier round, in tool-event order. */
+        val previousRounds: List<Search> = emptyList(),
+    ) : TimelineStep {
+        val callIds: List<String> get() = sourcesByCall.keys.filter { it.isNotBlank() }
+    }
 
     /** 边想边搜打开的网页。 */
-    data class Open(val pages: List<PageRef>) : TimelineStep
+    @Immutable
+    data class Open(
+        override val key: String,
+        val pages: List<PageRef>,
+        val active: Boolean = false,
+    ) : TimelineStep
 
     /** 边想边搜的页内查找。 */
-    data class Find(val patterns: List<PatternRef>) : TimelineStep
+    @Immutable
+    data class Find(
+        override val key: String,
+        val patterns: List<PatternRef>,
+        val active: Boolean = false,
+    ) : TimelineStep
 
     /** 阅读用户消息里的链接（只展示进行态）。 */
-    data class ReadLink(val links: List<PageRef>) : TimelineStep
+    @Immutable
+    data class ReadLink(
+        override val key: String,
+        val links: List<PageRef>,
+    ) : TimelineStep
+}
+
+/**
+ * 供 [TimelinePanel] 消费的不可变过程态：刻意**不含**持续增长的 [TimelineView.answer]，
+ * 让流式正文每 32ms 追加字符时过程面板完全跳过重组。
+ */
+@Immutable
+data class TimelineStepsState(
+    val steps: List<TimelineStep>,
+    val hasAnswer: Boolean,
+    val thinkingMillis: Long? = null,
+    val hasPendingSearch: Boolean = steps.any { it is TimelineStep.Search && it.status == ToolStatus.WIP },
+    val needsSearchFallback: Boolean = steps.filterIsInstance<TimelineStep.Search>().lastOrNull()?.let {
+        it.status == ToolStatus.FAILED || (it.status == ToolStatus.DONE && it.sources.isEmpty())
+    } == true,
+) {
+    val hasSteps: Boolean get() = steps.isNotEmpty()
+
+    fun thinkingSeconds(): Long? = thinkingMillis?.let { ((it + 500) / 1000).coerceAtLeast(1) }
 }
 
 data class TimelineView(
@@ -111,19 +161,57 @@ data class TimelineView(
         get() = steps.filterIsInstance<TimelineStep.Search>()
             .flatMap { it.sources }
             .distinctBy { it.url }
+
+    fun toStepsState(): TimelineStepsState = TimelineStepsState(
+        steps = steps,
+        hasAnswer = hasAnswer,
+        thinkingMillis = thinkingMillis,
+        hasPendingSearch = hasPendingSearch,
+        needsSearchFallback = needsSearchFallback,
+    )
+}
+
+/**
+ * 思考块仍在进行中时，消除 `System.currentTimeMillis()` 带来的逐帧毫秒级抖动：
+ * - `ThinkingHeader` 已有 `reasoningTimerStartedAt` 独立驱动实时秒表且正文未开始时返回 `null`；
+ * - 其余活动态量化到四舍五入后的整秒毫秒值；
+ * - 非流式或思考块已收口时保留精确值不变。
+ */
+internal fun stableTimelineThinkingMillis(
+    view: TimelineView,
+    streaming: Boolean,
+    reasoningTimerStartedAt: Long?,
+): Long? {
+    if (!streaming) return view.thinkingMillis
+    val hasActiveThinking = view.steps.any { it is TimelineStep.Thinking && it.active }
+    if (!hasActiveThinking) return view.thinkingMillis
+    if (reasoningTimerStartedAt != null && !view.hasAnswer) return null
+    return view.thinkingSeconds()?.times(1000L)
 }
 
 /** Folding reasoning must not hide search progress or the actual returned source rows. */
 internal fun visibleTimelineSteps(
-    view: TimelineView,
+    steps: List<TimelineStep>,
     expanded: Boolean,
     collapseThinkingOnly: Boolean,
 ): List<TimelineStep> {
-    if (collapseThinkingOnly) return view.steps.filter {
+    if (collapseThinkingOnly) return steps.filter {
         expanded || (it !is TimelineStep.Thinking && it !is TimelineStep.Preamble)
     }
-    return view.steps
+    return steps
 }
+
+internal fun visibleTimelineSteps(
+    view: TimelineView,
+    expanded: Boolean,
+    collapseThinkingOnly: Boolean,
+): List<TimelineStep> = visibleTimelineSteps(view.steps, expanded, collapseThinkingOnly)
+
+internal fun visibleTimelineSteps(
+    state: TimelineStepsState,
+    expanded: Boolean,
+    collapseThinkingOnly: Boolean,
+): List<TimelineStep> = visibleTimelineSteps(state.steps, expanded, collapseThinkingOnly)
 
 /** 工具的 kind 分类。 */
 internal fun isDeepSearchKind(kind: String): Boolean =
@@ -133,26 +221,151 @@ internal fun isImageSearchKind(kind: String): Boolean =
     kind == "image_search" || kind == "deep_image_search"
 
 /**
- * 推导整个视图。
+ * 把原始块拆成「前缀过程块 + 尾部连续文本块」。
  *
- * [streaming] 只影响"进行态"的判定：流还没结束时，缺少结果的工具块算 `WIP`，
- * 结束后一律算 `FAILED`（服务端没给结果就是失败了，不能永远转圈）。
+ * 正文流式生成期间每 32ms 只会增长尾部文本块，前缀块保持结构相等，
+ * 拆开后就能把过程步骤和来源表缓存下来，不在每帧重跑 URI/Regex 解析。
  */
-internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): TimelineView {
-    val results = blocks.mapNotNull { block ->
-        when (block) {
-            is ReplyBlock.SearchResult -> block.toolUseId to block
-            is ReplyBlock.FetchResult -> block.toolUseId to block
-            else -> null
+internal fun splitTimelineBlocks(blocks: List<ReplyBlock>): Pair<List<ReplyBlock>, List<ReplyBlock.Text>> {
+    var tailStart = blocks.size
+    while (tailStart > 0 && blocks[tailStart - 1] is ReplyBlock.Text) {
+        tailStart--
+    }
+    val hasVisibleTail = (tailStart until blocks.size).any { i ->
+        val textBlock = blocks[i] as ReplyBlock.Text
+        textBlock.text.isNotBlank() || textBlock.citations.isNotEmpty()
+    }
+    if (tailStart < blocks.size && hasVisibleTail) {
+        val prefix = if (tailStart == 0) emptyList() else blocks.subList(0, tailStart)
+        val tail = ArrayList<ReplyBlock.Text>(blocks.size - tailStart)
+        for (i in tailStart until blocks.size) {
+            tail += blocks[i] as ReplyBlock.Text
         }
-    }.toMap()
+        return prefix to tail
+    }
+    // Anthropic 客户端工具（如保存记忆）后的纯思考收尾：末尾仅有 Thinking（及可选空回执载体块），
+    // 没有新的正文块时，保留紧邻其前的非空正文块作为可见回答，避免被吞进折叠的 Preamble。
+    var thinkingStart = tailStart
+    while (thinkingStart > 0 &&
+        (blocks[thinkingStart - 1] is ReplyBlock.Thinking || isReceiptCarrierBlock(blocks[thinkingStart - 1]))
+    ) {
+        thinkingStart--
+    }
+    val hasTrailingThinking = (thinkingStart until tailStart).any { blocks[it] is ReplyBlock.Thinking }
+    if (hasTrailingThinking) {
+        var answerStart = thinkingStart
+        while (answerStart > 0 && blocks[answerStart - 1] is ReplyBlock.Text) {
+            answerStart--
+        }
+        val hasVisibleAnswer = (answerStart until thinkingStart).any { i ->
+            val textBlock = blocks[i] as ReplyBlock.Text
+            textBlock.text.isNotBlank() || textBlock.citations.isNotEmpty()
+        }
+        if (answerStart < thinkingStart && hasVisibleAnswer) {
+            val prefix = ArrayList<ReplyBlock>(blocks.size - (thinkingStart - answerStart))
+            for (i in 0 until answerStart) prefix += blocks[i]
+            for (i in thinkingStart until blocks.size) prefix += blocks[i]
+            val tail = ArrayList<ReplyBlock.Text>(thinkingStart - answerStart)
+            for (i in answerStart until thinkingStart) tail += blocks[i] as ReplyBlock.Text
+            return prefix to tail
+        }
+    }
+    if (tailStart == blocks.size) return blocks to emptyList()
+    val prefix = if (tailStart == 0) emptyList() else blocks.subList(0, tailStart)
+    val tail = ArrayList<ReplyBlock.Text>(blocks.size - tailStart)
+    for (i in tailStart until blocks.size) {
+        tail += blocks[i] as ReplyBlock.Text
+    }
+    return prefix to tail
+}
 
+/** 前缀过程块的缓存计算结果；[withTailText] 只处理尾部正文拼接与引用登记。 */
+internal class TimelinePrefix internal constructor(
+    val steps: List<TimelineStep>,
+    val thinkingMillis: Long?,
+    private val unflushedPending: List<ReplyBlock.Text>,
+    private val registry: SourceRegistry,
+) {
+    val sources: List<SourceRef> = registry.list.toList()
+
+    fun withTailText(tail: List<ReplyBlock.Text>): TimelineView {
+        val combined = when {
+            unflushedPending.isEmpty() -> tail
+            tail.isEmpty() -> unflushedPending
+            else -> unflushedPending + tail
+        }
+        if (combined.isEmpty()) {
+            return TimelineView(
+                steps = steps,
+                answer = "",
+                sources = sources,
+                thinkingMillis = thinkingMillis,
+            )
+        }
+        if (combined.none { it.citations.isNotEmpty() }) {
+            val answer = if (combined.size == 1) {
+                combined[0].text
+            } else {
+                buildString { combined.forEach { append(it.text) } }
+            }
+            return TimelineView(
+                steps = steps,
+                answer = answer,
+                sources = sources,
+                thinkingMillis = thinkingMillis,
+            )
+        }
+        val working = registry.copy()
+        val answer = joinText(combined, working, withMarkers = true)
+        return TimelineView(
+            steps = steps,
+            answer = answer,
+            sources = working.list,
+            thinkingMillis = thinkingMillis,
+        )
+    }
+}
+
+/** 仅根据前缀块推导过程步骤与基础来源表，供流式正文期间复用。 */
+internal fun buildTimelinePrefix(prefixBlocks: List<ReplyBlock>, streaming: Boolean): TimelinePrefix {
+    val results = mutableMapOf<String, ReplyBlock>()
+    prefixBlocks.forEach { block ->
+        val id = when (block) {
+            is ReplyBlock.SearchResult -> block.toolUseId
+            is ReplyBlock.FetchResult -> block.toolUseId
+            else -> return@forEach
+        }
+        val previous = results[id]
+        if (block is ReplyBlock.SearchResult && previous is ReplyBlock.SearchResult &&
+            block.results.isEmpty() && !block.failed && previous.results.isNotEmpty()
+        ) return@forEach
+        results[id] = block
+    }
+
+    // A gateway may return B before A or append to A after B. Restore its receipt order
+    // once per request; local tools and native providers retain their existing block ordering.
+    val gatewaySources = results.values.filterIsInstance<ReplyBlock.SearchResult>()
+        .filter { it.gatewayOrder != null }
+        .groupBy { it.gatewayOrder!!.requestId }
+        .mapValues { (_, blocks) ->
+            blocks.flatMap { it.gatewayOrder!!.indexes.zip(it.results) }.sortedBy { it.first }
+        }.toMutableMap()
     val registry = SourceRegistry()
     // 第一遍：按"搜索结果 → 打开的网页"的**出现顺序**编号，与正文引用无关
-    blocks.forEach { block ->
-        if (block !is ReplyBlock.ToolUse) return@forEach
-        when (val result = results[block.id]) {
-            is ReplyBlock.SearchResult -> result.results.forEach { registry.add(it) }
+    val toolIds = prefixBlocks.filterIsInstance<ReplyBlock.ToolUse>().mapTo(HashSet()) { it.id }
+    prefixBlocks.forEach { block ->
+        val result = when (block) {
+            is ReplyBlock.ToolUse -> results[block.id]
+            is ReplyBlock.SearchResult -> if (block.toolUseId !in toolIds) results[block.toolUseId] else null
+            is ReplyBlock.FetchResult -> if (block.toolUseId !in toolIds) results[block.toolUseId] else null
+            else -> null
+        }
+        when (result) {
+            is ReplyBlock.SearchResult -> {
+                val order = result.gatewayOrder
+                if (order == null) result.results.forEach { registry.add(it) }
+                else gatewaySources.remove(order.requestId)?.forEach { (_, source) -> registry.add(source) }
+            }
             is ReplyBlock.FetchResult -> if (!result.failed && result.url.isNotBlank()) {
                 registry.add(WebSource(url = result.url, title = result.title, pageAge = result.publishedAt))
             }
@@ -162,21 +375,36 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
 
     val steps = mutableListOf<TimelineStep>()
     var pending = mutableListOf<ReplyBlock.Text>()
+    val usedKeys = HashSet<String>()
+    var thinkingSeq = 0
+    var preambleSeq = 0
+    var searchSeq = 0
+    var openSeq = 0
+    var findSeq = 0
+    var readLinkSeq = 0
+
+    fun uniqueKey(base: String): String {
+        if (usedKeys.add(base)) return base
+        var n = 2
+        while (!usedKeys.add("$base-$n")) n++
+        return "$base-$n"
+    }
 
     // 用**下标**而不是对象去定位可合并的步骤：data class 的相等性会误合并同文步骤
     var thinkingIndex: Int? = null
     val searchIndexByKind = mutableMapOf<String, Int>()
+    val returnedSearchIds = mutableSetOf<String>()
 
     fun flushPreamble() {
         if (pending.isEmpty()) return
-        val markdown = joinText(pending, registry, withMarkers = false)
+        val markdown = AlieStickers.preambleText(joinText(pending, registry, withMarkers = false), streaming)
         if (markdown.isNotBlank()) {
-            steps += TimelineStep.Preamble(key = "text-${steps.size}", markdown = markdown)
+            steps += TimelineStep.Preamble(key = uniqueKey("text-${preambleSeq++}"), markdown = markdown)
         }
         pending = mutableListOf()
     }
 
-    blocks.forEach { block ->
+    prefixBlocks.forEach { block ->
         when (block) {
             is ReplyBlock.Text -> {
                 thinkingIndex = null
@@ -192,7 +420,7 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                 } else if (block.thinking.isNotBlank()) {
                     flushPreamble()
                     steps += TimelineStep.Thinking(
-                        key = "thinking-${steps.size}",
+                        key = uniqueKey("thinking-${thinkingSeq++}"),
                         text = block.thinking,
                         active = active,
                     )
@@ -209,9 +437,10 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                         flushPreamble()
                         val sources = (result as? ReplyBlock.SearchResult)
                             ?.results
-                            ?.map(registry::refFor)
+                            ?.map(registry::refFor)?.distinctBy { it.index }
                             .orEmpty()
                         val deep = isDeepSearchKind(block.kind)
+                        val callSources = block.id to if (status == ToolStatus.DONE) sources else emptyList()
                         // 普通搜索按种类聚合；边想边搜只合并相邻的同种调用
                         val at = if (deep) {
                             steps.lastOrNull()
@@ -222,18 +451,34 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                         }
                         if (at != null) {
                             val current = steps[at] as TimelineStep.Search
+                            // Calls announced before the preceding results belong to one parallel batch.
+                            val startsNextRound = block.id !in current.sourcesByCall &&
+                                current.sourcesByCall.keys.all { it in returnedSearchIds }
+                            val previousRounds = if (startsNextRound) {
+                                current.previousRounds + current.copy(previousRounds = emptyList())
+                            } else {
+                                current.previousRounds
+                            }
                             steps[at] = current.copy(
                                 queries = current.queries + block.queries,
-                                sources = (current.sources + sources).distinctBy { it.url },
+                                sources = (current.sources + sources).distinctBy { it.url }.sortedBy { it.index },
                                 status = mergeStatus(current.status, status),
+                                sourcesByCall = current.sourcesByCall + callSources,
+                                previousRounds = previousRounds,
                             )
                         } else {
+                            val key = if (deep) {
+                                uniqueKey("deep-search-${block.id.ifBlank { (searchSeq++).toString() }}")
+                            } else {
+                                uniqueKey("search-${block.kind.ifBlank { (searchSeq++).toString() }}")
+                            }
                             steps += TimelineStep.Search(
-                                key = if (deep) block.id else block.kind,
+                                key = key,
                                 kind = block.kind,
                                 queries = block.queries,
                                 sources = sources,
                                 status = status,
+                                sourcesByCall = mapOf(callSources),
                             )
                             if (!deep) searchIndexByKind[block.kind] = steps.lastIndex
                         }
@@ -254,16 +499,22 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                                 if (last != null) {
                                     steps[steps.lastIndex] = last.copy(links = last.links + page)
                                 } else {
-                                    steps += TimelineStep.ReadLink(listOf(page))
+                                    val key = uniqueKey("readlink-${block.id.ifBlank { (readLinkSeq++).toString() }}")
+                                    steps += TimelineStep.ReadLink(key = key, links = listOf(page))
                                 }
                             }
                         } else {
                             flushPreamble()
+                            val isActive = status == ToolStatus.WIP
                             val last = steps.lastOrNull() as? TimelineStep.Open
                             if (last != null) {
-                                steps[steps.lastIndex] = last.copy(pages = last.pages + page)
+                                steps[steps.lastIndex] = last.copy(
+                                    pages = last.pages + page,
+                                    active = last.active || isActive,
+                                )
                             } else {
-                                steps += TimelineStep.Open(listOf(page))
+                                val key = uniqueKey("open-${block.id.ifBlank { (openSeq++).toString() }}")
+                                steps += TimelineStep.Open(key = key, pages = listOf(page), active = isActive)
                             }
                         }
                     }
@@ -271,27 +522,44 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                     "find_in_page" -> {
                         flushPreamble()
                         val item = PatternRef(block.pattern, status == ToolStatus.FAILED)
+                        val isActive = status == ToolStatus.WIP
                         val last = steps.lastOrNull() as? TimelineStep.Find
                         if (last != null) {
-                            steps[steps.lastIndex] = last.copy(patterns = last.patterns + item)
+                            steps[steps.lastIndex] = last.copy(
+                                patterns = last.patterns + item,
+                                active = last.active || isActive,
+                            )
                         } else {
-                            steps += TimelineStep.Find(listOf(item))
+                            val key = uniqueKey("find-${block.id.ifBlank { (findSeq++).toString() }}")
+                            steps += TimelineStep.Find(key = key, patterns = listOf(item), active = isActive)
                         }
                     }
                 }
             }
 
             // 结果块本身不产生步骤：它挂在对应的调用块上
-            is ReplyBlock.SearchResult, is ReplyBlock.FetchResult -> Unit
+            is ReplyBlock.SearchResult -> returnedSearchIds += block.toolUseId
+            is ReplyBlock.FetchResult -> Unit
         }
     }
 
-    return TimelineView(
+    return TimelinePrefix(
         steps = steps,
-        answer = joinText(pending, registry, withMarkers = true),
-        sources = registry.list,
-        thinkingMillis = totalThinkingMillis(blocks, streaming),
+        thinkingMillis = totalThinkingMillis(prefixBlocks, streaming),
+        unflushedPending = pending,
+        registry = registry,
     )
+}
+
+/**
+ * 推导整个视图。
+ *
+ * [streaming] 只影响"进行态"的判定：流还没结束时，缺少结果的工具块算 `WIP`，
+ * 结束后一律算 `FAILED`（服务端没给结果就是失败了，不能永远转圈）。
+ */
+internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): TimelineView {
+    val (prefixBlocks, tailText) = splitTimelineBlocks(blocks)
+    return buildTimelinePrefix(prefixBlocks, streaming).withTailText(tailText)
 }
 
 /**
@@ -317,19 +585,35 @@ private fun joinText(
 ): String {
     val out = StringBuilder()
     blocks.forEach { block ->
-        val indexes = block.citations.map { registry.add(it.url, it.title) }.distinct()
+        val indexes = block.citations.mapNotNull { registry.addCitation(it.url, it.title) }.distinct()
         if (!withMarkers || indexes.isEmpty()) {
             out.append(block.text)
         } else {
-            // 引用挂在**块尾**，但块尾常带换行 —— 角标要插在换行之前
+            // 引用挂在**块尾**，但块尾常带换行 —— 角标要插在换行之前；表格行要插在收尾 `|` 之前避免破坏表格
             val trimmed = block.text.trimEnd()
+            val trailing = block.text.substring(trimmed.length)
             out.append(trimmed)
-            indexes.forEach { out.append(citationMark(it)) }
-            out.append(block.text.substring(trimmed.length))
+            val lineStart = out.lastIndexOf("\n") + 1
+            val lastLine = out.substring(lineStart).trimStart()
+            val marks = indexes.joinToString("") { citationMark(it) }
+            when {
+                lineStart > 0 && '|' in lastLine && TableDivider.matches(lastLine) -> {
+                    // A badge in the delimiter row turns the whole table into prose. Cite its header instead.
+                    var end = lineStart - 1
+                    while (end > 0 && out[end - 1] in " \t\r") end--
+                    if (end > 0 && out[end - 1] == '|') end--
+                    out.insert(end, marks)
+                }
+                lastLine.startsWith("|") && lastLine.endsWith("|") -> out.insert(out.length - 1, marks)
+                else -> out.append(marks)
+            }
+            out.append(trailing)
         }
     }
     return out.toString()
 }
+
+private val TableDivider = Regex("""\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?""")
 
 /**
  * 正文里的引用角标：`[ⁿ](#cite-N)`。
@@ -340,63 +624,98 @@ private fun joinText(
  */
 internal fun citationMark(index: Int): String = "[${superscript(index)}](#cite-$index)"
 
+private fun List<ReplyBlock>.startsWebSourceNumbering(): Boolean = any { block ->
+    when (block) {
+        is ReplyBlock.SearchResult, is ReplyBlock.FetchResult, is ReplyBlock.ToolUse -> true
+        is ReplyBlock.Text -> block.citations.isNotEmpty()
+        is ReplyBlock.Thinking -> false
+    }
+}
+
+internal fun needsPreviousWebSources(answer: String, blocks: List<ReplyBlock>, streaming: Boolean): Boolean =
+    !streaming && !blocks.startsWebSourceNumbering() &&
+        ("#cite-" in answer || NumericWebCitation.containsMatchIn(answer))
+
+/** Numbering restarts on each search. Even an unsuccessful search ends the previous set. */
+internal fun previousWebSourceBlocks(messages: List<UiMessage>, beforeIndex: Int): List<ReplyBlock> {
+    for (index in minOf(beforeIndex, messages.size) - 1 downTo 0) {
+        val message = messages[index]
+        if (message.role == MessageRole.ASSISTANT && message.timeline.startsWebSourceNumbering()) {
+            return message.timeline
+        }
+    }
+    return emptyList()
+}
+
 /** Only actual returned sources can become citation buttons. Keep code and authored links intact. */
 internal fun resolveCitationLinks(markdown: String, sources: List<SourceRef>): String {
-    if (sources.isEmpty() || ("#cite-" !in markdown && !NumericCitation.containsMatchIn(markdown))) return markdown
-    val byIndex = sources.filter { isWebSourceUrl(it.url) }.associateBy { it.index }
-    val defined = ReferenceDefinition.findAll(markdown)
-        .map { it.groupValues[1].trim().lowercase() }.toSet()
-    val protected = mutableListOf<IntRange>()
-    val replacements = mutableListOf<Triple<Int, Int, String>>()
+    if (sources.isEmpty()) return markdown
+    val hasCiteAnchor = "#cite-" in markdown
+    val hasBracket = '[' in markdown || '【' in markdown
+    if (!hasCiteAnchor && !hasBracket) return markdown
+    val numericMatches = if (hasBracket) NumericWebCitation.findAll(markdown).toList() else emptyList()
+    if (!hasCiteAnchor && numericMatches.isEmpty()) return markdown
+    val byIndex = sources.mapNotNull { source -> normalizeWebSourceUrl(source.url)?.let { source.index to it } }.toMap()
+    if (byIndex.isEmpty()) return markdown
     fun badge(index: Int): String? = byIndex[index]?.let {
-        "[\u202F$index\u202F](${escapeHref(it.url)})"
+        "[\u202F$index\u202F](${escapeHref(it)})"
     }
-    fun visit(node: ASTNode) {
-        val type = node.type
-        if (type == MarkdownElementTypes.INLINE_LINK) {
-            val value = markdown.substring(node.startOffset, node.endOffset)
-            val match = CitationAnchor.matchEntire(value)
-            match?.groupValues?.get(1)?.toIntOrNull()?.let { index ->
-                badge(index)?.let { replacements += Triple(node.startOffset, node.endOffset, it) }
-            }
-            protected += node.startOffset until node.endOffset
-            return
+    if (!hasCiteAnchor && numericMatches.none { match ->
+            val rawBody = (match.groups[1] ?: match.groups[2] ?: match.groups[3] ?: match.groups[4])!!.value
+            val cleaned = CitationPrefix.replaceFirst(Normalizer.normalize(rawBody, Normalizer.Form.NFKC).trim(), "").trim()
+            val parts = cleaned.split(CitationSeparator)
+            parts.isNotEmpty() && parts.all { it.trim().toIntOrNull()?.let(byIndex::containsKey) == true }
         }
-        if (type == MarkdownElementTypes.FULL_REFERENCE_LINK) {
-            // The parser also calls adjacent, undefined [1][2] a reference link.
-            val label = node.children.lastOrNull { it.type == MarkdownElementTypes.LINK_LABEL }
-                ?.let { markdown.substring(it.startOffset + 1, it.endOffset - 1).trim().lowercase() }
-            if (label in defined) {
-                protected += node.startOffset until node.endOffset
-                return
-            }
+    ) return markdown
+
+    val context = MarkdownScanCache.get(markdown)
+    val formulas = context.mathSourceRanges()
+    val gfm = context.protectionData()
+    val defined = if (gfm.linkDefinitions.isEmpty()) emptySet() else buildSet {
+        for (def in gfm.linkDefinitions) {
+            val label = def.label
+            if (label != null && formulas.none { def.range.first in it }) add(label)
         }
-        if (type in setOf(MarkdownElementTypes.CODE_FENCE, MarkdownElementTypes.CODE_BLOCK,
-                MarkdownElementTypes.CODE_SPAN, MarkdownElementTypes.IMAGE, MarkdownElementTypes.AUTOLINK,
-                MarkdownElementTypes.LINK_DEFINITION,
-                MarkdownElementTypes.HTML_BLOCK)) {
-            protected += node.startOffset until node.endOffset
-            return
-        }
-        node.children.forEach(::visit)
     }
-    visit(MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(markdown))
+    val protected = ArrayList<IntRange>(formulas.size + gfm.baseProtectedRanges.size + gfm.fullRefLinks.size)
+    protected.addAll(formulas)
+    protected.addAll(gfm.baseProtectedRanges)
+    if (defined.isNotEmpty()) {
+        for ((range, label) in gfm.fullRefLinks) {
+            if (label in defined) protected.add(range)
+        }
+    }
+    val replacements = mutableListOf<Triple<Int, Int, String>>()
+    if (hasCiteAnchor) {
+        for (linkRange in gfm.inlineLinks) {
+            if (formulas.any { linkRange.first in it }) continue
+            val value = markdown.substring(linkRange.first, linkRange.last + 1)
+            val match = CitationAnchor.matchEntire(value) ?: continue
+            match.groupValues[1].toIntOrNull()?.let { index ->
+                badge(index)?.let { replacements += Triple(linkRange.first, linkRange.last + 1, it) }
+            }
+        }
+    }
     // Respect numeric Markdown reference definitions, even when the author used a shortcut link.
-    // Models cite as [1], [1, 3], 【1】 or 【1、3】; numbers must still resolve to real returned sources.
-    NumericCitation.findAll(markdown).forEach { match ->
+    // Models cite as [1], [1, 3], [1; 3], [[1]], [citation:1], [来源：1], 【1】 or 【1、3】;
+    // numbers must still resolve to real returned sources.
+    numericMatches.forEach { match ->
         if (protected.any { match.range.first in it }) return@forEach
-        val halfWidth = match.groups[1] != null
-        val body = (match.groups[1] ?: match.groups[2])!!.value
+        val halfWidth = match.groups[1] != null || match.groups[3] != null
+        val rawBody = (match.groups[1] ?: match.groups[2] ?: match.groups[3] ?: match.groups[4])!!.value
         if (halfWidth) {
             // [1] may be a markdown shortcut reference when the author defined it, and \[1] is escaped.
-            if (body in defined) return@forEach
+            if (rawBody.trim().lowercase(Locale.ROOT) in defined) return@forEach
+            val next = markdown.getOrNull(match.range.last + 1)
+            if (next == '(') return@forEach
             var slash = match.range.first - 1
             while (slash >= 0 && markdown[slash] == '\\') slash--
             if ((match.range.first - 1 - slash) % 2 == 1) return@forEach
         }
-        val indexes = body.split(CitationSeparator).map { it.trim().toIntOrNull() ?: return@forEach }
+        val cleaned = CitationPrefix.replaceFirst(Normalizer.normalize(rawBody, Normalizer.Form.NFKC).trim(), "").trim()
+        val indexes = cleaned.split(CitationSeparator).map { it.trim().toIntOrNull() ?: return@forEach }
         // All-or-nothing: a list that mixes real and unknown numbers is prose, not a citation.
-        val badges = indexes.map { badge(it) ?: return@forEach }
+        val badges = indexes.distinct().map { badge(it) ?: return@forEach }
         replacements += Triple(match.range.first, match.range.last + 1, badges.joinToString(""))
     }
     if (replacements.isEmpty()) return markdown
@@ -411,16 +730,31 @@ internal fun resolveCitationLinks(markdown: String, sources: List<SourceRef>): S
     }
 }
 
-private val ReferenceDefinition = Regex("""(?m)^ {0,3}\[([^\]]+)]:""")
 private val CitationAnchor = Regex("""\[[^\]]*]\(#cite-(\d+)\)""")
-private val NumericCitation = Regex("""\[(\d+(?:\s*[,，、]\s*\d+)*)]|【(\d+(?:\s*[,，、]\s*\d+)*)】""")
-private val CitationSeparator = Regex("""\s*[,，、]\s*""")
+private const val CitationGap = """[\t\p{Zs}]*"""
+private const val CitationNumbers = """[0-9０-９]+(?:$CitationGap[,，、;；]$CitationGap[0-9０-９]+)*"""
+private const val CitationBody = """$CitationGap((?:(?:citation|cite|来源|网页|参考)$CitationGap[:：=]?$CitationGap)?$CitationNumbers)$CitationGap"""
+internal val NumericWebCitation = Regex(
+    """\[\[$CitationBody]]|【【$CitationBody】】|\[$CitationBody]|【$CitationBody】""",
+    RegexOption.IGNORE_CASE,
+)
+private val CitationPrefix = Regex("""^(?:citation|cite|来源|网页|参考)\s*[:：=]?\s*""", RegexOption.IGNORE_CASE)
+private val CitationSeparator = Regex("""\s*[,，、;；]\s*""")
 
-private fun escapeHref(url: String): String = url
-    .replace("(", "%28")
-    .replace(")", "%29")
-    .replace(" ", "%20")
-    .replace("\n", "")
+private fun escapeHref(url: String): String {
+    // The authority may contain an IPv6 literal. Only the path, query and fragment need Markdown escaping.
+    val path = url.indexOf('/', url.indexOf("://") + 3)
+    return url.substring(0, path) + url.substring(path)
+        .replace("(", "%28")
+        .replace(")", "%29")
+        .replace("|", "%7C")
+        .replace("<", "%3C")
+        .replace(">", "%3E")
+        .replace("[", "%5B")
+        .replace("]", "%5D")
+        .replace("\"", "%22")
+        .replace("\\", "%5C")
+}
 
 /** 上标数字，任意位。不用 `[1]` 是因为它会和 markdown 链接语法打架。 */
 internal fun superscript(value: Int): String =
@@ -440,43 +774,80 @@ private fun mergeStatus(a: ToolStatus, b: ToolStatus): ToolStatus = when {
 }
 
 /** 来源登记：同一 URL 只编号一次，编号按首次出现顺序。 */
-private class SourceRegistry {
+internal class SourceRegistry private constructor(
+    val list: MutableList<SourceRef>,
+    private val indexByUrl: MutableMap<String, Int>,
+    private val firstUrlByNormalized: MutableMap<String, String>,
+    private val explicitSiteName: MutableList<Boolean>,
+) {
+    constructor() : this(
+        list = mutableListOf(),
+        indexByUrl = mutableMapOf(),
+        firstUrlByNormalized = mutableMapOf(),
+        explicitSiteName = mutableListOf(),
+    )
 
-    val list = mutableListOf<SourceRef>()
-    private val indexByUrl = mutableMapOf<String, Int>()
+    fun copy(): SourceRegistry = SourceRegistry(
+        list = list.toMutableList(),
+        indexByUrl = indexByUrl.toMutableMap(),
+        firstUrlByNormalized = firstUrlByNormalized.toMutableMap(),
+        explicitSiteName = explicitSiteName.toMutableList(),
+    )
 
     fun add(source: WebSource): Int {
         indexByUrl[source.url]?.let { at ->
             // 同一网页可能先被打开、或先返回不完整元数据；后到的补齐，不覆盖已有信息
             val existing = list[at]
-            list[at] = existing.copy(
-                title = existing.title.takeIf { it != existing.url }
-                    ?: source.title?.trim()?.takeIf { it.isNotEmpty() } ?: existing.title,
-                siteName = existing.siteName.takeIf { it != siteNameOf(existing.url) }
-                    ?: source.siteName?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: siteNameOf(source.url),
-                snippet = existing.snippet ?: source.snippet?.trim()?.takeIf { it.isNotEmpty() },
-                siteIcon = existing.siteIcon ?: source.siteIcon?.trim()?.takeIf { it.isNotEmpty() },
-                pageAge = existing.pageAge ?: source.pageAge,
-            )
+            val incomingTitle = source.title?.trim()?.takeIf { it.isNotEmpty() }
+            val nextTitle = if (existing.title != existing.url || incomingTitle == null) existing.title else incomingTitle
+            val incomingSite = source.siteName?.trim()?.takeIf { it.isNotEmpty() }
+            val nextSite = if (explicitSiteName[at] || incomingSite == null) {
+                existing.siteName
+            } else {
+                explicitSiteName[at] = true
+                incomingSite
+            }
+            val nextSnippet = existing.snippet ?: source.snippet?.trim()?.takeIf { it.isNotEmpty() }
+            val nextIcon = existing.siteIcon ?: source.siteIcon?.trim()?.takeIf { it.isNotEmpty() }
+            val nextAge = existing.pageAge ?: source.pageAge
+            if (nextTitle != existing.title || nextSite != existing.siteName ||
+                nextSnippet != existing.snippet || nextIcon != existing.siteIcon || nextAge != existing.pageAge
+            ) {
+                list[at] = existing.copy(
+                    title = nextTitle,
+                    siteName = nextSite,
+                    snippet = nextSnippet,
+                    siteIcon = nextIcon,
+                    pageAge = nextAge,
+                )
+            }
             return existing.index
         }
+        val explicitSite = source.siteName?.trim()?.takeIf { it.isNotEmpty() }
+        val resolvedSite = explicitSite ?: siteNameOf(source.url)
         val ref = SourceRef(
             index = list.size + 1,
             url = source.url,
             title = source.title?.trim()?.takeIf { it.isNotEmpty() } ?: source.url,
-            siteName = source.siteName?.trim().orEmpty().ifEmpty { siteNameOf(source.url) },
+            siteName = resolvedSite,
             snippet = source.snippet?.trim()?.takeIf { it.isNotEmpty() },
             siteIcon = source.siteIcon?.trim()?.takeIf { it.isNotEmpty() },
             pageAge = source.pageAge,
         )
         indexByUrl[source.url] = list.size
+        explicitSiteName += (explicitSite != null)
+        normalizeWebSourceUrl(source.url)?.let { firstUrlByNormalized.putIfAbsent(it, source.url) }
         list += ref
         return ref.index
     }
 
     /** 只带 url 与标题的引用（正文角标只要这两项）。 */
-    fun add(url: String, title: String?): Int = add(WebSource(url = url, title = title))
+    fun addCitation(url: String, title: String?): Int? {
+        val normalized = normalizeWebSourceUrl(url) ?: return null
+        // Tool-returned indices are part of the model's [N] protocol; keep them even when URLs are equivalent.
+        val registered = if (url in indexByUrl) url else firstUrlByNormalized[normalized] ?: url
+        return add(WebSource(url = registered, title = title))
+    }
 
     fun refFor(source: WebSource): SourceRef {
         add(source)
@@ -484,7 +855,32 @@ private class SourceRegistry {
     }
 }
 
+/** 轻量线程安全 LRU，纯 JVM 可单测，避免流式/重绘反复做 URI 与 HttpUrl 解析。 */
+internal class BoundedLruCache<K, V>(private val maxEntries: Int = 512) {
+    private val map = object : LinkedHashMap<K, V>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean =
+            size > maxEntries
+    }
+
+    @Synchronized
+    fun getOrPut(key: K, compute: (K) -> V): V {
+        if (map.containsKey(key)) {
+            @Suppress("UNCHECKED_CAST")
+            return map[key] as V
+        }
+        val value = compute(key)
+        map[key] = value
+        return value
+    }
+}
+
+private val SiteNameCache = BoundedLruCache<String, String>(512)
+
 /** 站点名兜底：注册域名去掉 `www.`。 */
-internal fun siteNameOf(url: String): String = runCatching {
-    java.net.URI(url).host.orEmpty().removePrefix("www.")
-}.getOrDefault("")
+internal fun siteNameOf(url: String): String = SiteNameCache.getOrPut(url) {
+    runCatching {
+        java.net.URI(url).host.orEmpty().removePrefix("www.")
+    }.getOrDefault("").ifBlank {
+        url.trim().toHttpUrlOrNull()?.host.orEmpty().removePrefix("www.")
+    }
+}

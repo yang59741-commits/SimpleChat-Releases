@@ -1,11 +1,11 @@
 <resources>
-    <string name="sticker_picker_open">Alie stickers</string>
+    <string name="sticker_picker_open">Character stickers</string>
     <string name="sticker_group_recent">Recent</string>
-    <string name="sticker_group_daily">Alie · 16</string>
-    <string name="sticker_group_checkin">Check-in · 3</string>
-    <string name="sticker_assistant">Let Alie send stickers</string>
-    <string name="sticker_auto_on">Alie · On</string>
-    <string name="sticker_auto_off">Alie · Off</string>
+    <string name="sticker_group_daily">Character stickers</string>
+    <string name="sticker_group_medication">Daily check-in</string>
+    <string name="sticker_assistant">Assistant stickers</string>
+    <string name="sticker_auto_on">Assistant · On</string>
+    <string name="sticker_auto_off">Assistant · Off</string>
     <string name="sticker_empty">Stickers you send will appear here</string>
     <string name="sticker_enlarge">Preview sticker</string>
     <string name="sticker_hint_pick">Tap to send · Hold to preview</string>

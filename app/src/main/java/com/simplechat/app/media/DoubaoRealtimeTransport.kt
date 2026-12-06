@@ -145,6 +145,12 @@ internal class DoubaoRealtimeTransport(
         return ws.send(DoubaoRealtimeProtocol.buildControlJson(control))
     }
 
+    @Synchronized
+    fun sendRawJson(payload: String): Boolean {
+        val ws = current?.takeIf { it.createSent }?.socket ?: return false
+        return ws.send(payload)
+    }
+
     /** 等待当前连接的结束回执；页面可以立即销毁，也可以在此期间开始下一通电话。 */
     @Synchronized
     fun requestGracefulEnd() {

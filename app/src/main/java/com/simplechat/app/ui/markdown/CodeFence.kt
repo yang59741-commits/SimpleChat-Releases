@@ -12,7 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -102,19 +102,27 @@ internal fun CodeFenceText(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .drawWithContent {
-                        drawContent()
-                        if (scrollState.canScrollForward) {
-                            val fadeWidth = 20.dp.toPx().coerceAtMost(size.width * 0.25f)
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, codeBg),
-                                    startX = size.width - fadeWidth,
-                                    endX = size.width,
-                                ),
-                                topLeft = Offset(size.width - fadeWidth, 0f),
-                                size = Size(fadeWidth, size.height),
+                    .drawWithCache {
+                        val fadeWidth = 20.dp.toPx().coerceAtMost(size.width * 0.25f)
+                        val fadeStart = size.width - fadeWidth
+                        val fadeBrush = if (fadeWidth > 0f) {
+                            Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, codeBg),
+                                startX = fadeStart,
+                                endX = size.width,
                             )
+                        } else null
+                        val topLeft = Offset(fadeStart, 0f)
+                        val fadeSize = Size(fadeWidth, size.height)
+                        onDrawWithContent {
+                            drawContent()
+                            if (fadeBrush != null && scrollState.canScrollForward) {
+                                drawRect(
+                                    brush = fadeBrush,
+                                    topLeft = topLeft,
+                                    size = fadeSize,
+                                )
+                            }
                         }
                     },
             ) {

@@ -120,6 +120,24 @@ class AnthropicStreamParserTest {
     }
 
     @Test
+    fun `引用增量兼容抓取结果和通用网页链接类型`() {
+        val fetchResult = events(
+            """data: {"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":{"type":"web_fetch_result_location","url":"https://a.example/fetch","title":"抓取页"}}}""",
+        )
+        assertEquals(
+            listOf(StreamEvent.CitationDelta(0, Citation("https://a.example/fetch", "抓取页", ""))),
+            fetchResult,
+        )
+        val urlCitation = events(
+            """data: {"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":{"type":"url_citation","url":"https://a.example/url","title":"通用链接"}}}""",
+        )
+        assertEquals(
+            listOf(StreamEvent.CitationDelta(0, Citation("https://a.example/url", "通用链接", ""))),
+            urlCitation,
+        )
+    }
+
+    @Test
     fun `文本块自带的 citations 数组一并解析`() {
         val result = events(
             """data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"甲","citations":[{"type":"web_search_result_location","url":"https://a/1","title":null}]}}""",
@@ -151,6 +169,52 @@ class AnthropicStreamParserTest {
             ),
             result,
         )
+    }
+
+    @Test
+    fun nativeSearchFragmentsFinalizeTheMatchingTimelineStepAndReplayInput() {
+        val acc = com.simplechat.app.ui.chat.ReplyAccumulator()
+        val receipt = NativeTurn()
+        fun feed(frame: String) {
+            val line = "data: $frame"
+            receipt.receive(line)
+            events(line).forEach { acc.consume(it, 1) }
+        }
+        feed("""{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"a","name":"web_search"}}""")
+        feed("""{"type":"content_block_start","index":3,"content_block":{"type":"server_tool_use","id":"b","name":"web_search","input":{}}}""")
+        feed("""{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"kotlin "}}""")
+        feed("""{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"second\"}"}}""")
+        feed("""{"type":"content_block_stop","index":3}""")
+        feed("""{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"2.1\"}"}}""")
+        feed("""{"type":"content_block_stop","index":0}""")
+        receipt.receive("""data: {"type":"message_stop"}""")
+        acc.settle(2)
+        val queries = acc.blocks.map { (it as ReplyBlock.ToolUse).queries }
+        assertEquals(listOf(listOf("kotlin 2.1"), listOf("second")), queries)
+        assertTrue(receipt.isComplete)
+        assertEquals(Json.parseToJsonElement("""{"query":"kotlin 2.1"}"""), receipt.blocks[0]?.get("input"))
+        assertEquals(Json.parseToJsonElement("""{"query":"second"}"""), receipt.blocks[3]?.get("input"))
+    }
+
+    @Test
+    fun invalidOrInterruptedFragmentsNeverReplaceAnInitialQueryOrLeakIntoAnotherTool() {
+        val acc = com.simplechat.app.ui.chat.ReplyAccumulator()
+        fun feed(frame: String) = events("data: $frame").forEach { acc.consume(it, 1) }
+        val start = """{"type":"content_block_start","index":1,"content_block":{"type":"server_tool_use","id":"known","name":"web_search","input":{"query":"original"}}}"""
+        val delta = """{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"later\"}"}}"""
+        val stop = """{"type":"content_block_stop","index":1}"""
+        feed(start)
+        feed("""{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}""")
+        feed(stop)
+        assertEquals(listOf("original"), (acc.blocks.single() as ReplyBlock.ToolUse).queries)
+        feed(start)
+        feed(delta)
+        feed("""{"type":"error","error":{"message":"interrupted"}}""")
+        assertEquals(listOf(StreamEvent.BlockStop(1)), events("data: $stop"))
+        feed("""{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"other","name":"web_search"}}""")
+        feed(delta)
+        assertEquals(listOf(StreamEvent.BlockStop(1)), events("data: $stop"))
+        assertEquals(2, acc.blocks.size)
     }
 
     @Test
@@ -187,6 +251,72 @@ class AnthropicStreamParserTest {
                 """data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"read_file","input":{}}}""",
             ).isEmpty(),
         )
+    }
+
+    @Test
+    fun `原生 Claude 联网搜索调用与结果缺少 kind 时也能正常解析`() {
+        val withQuery = events(
+            """data: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv_1","name":"web_search","input":{"query":"kotlin 2.1"}}}""",
+        )
+        assertEquals(
+            listOf(
+                StreamEvent.BlockStart(
+                    0,
+                    ReplyBlock.ToolUse(
+                        id = "srv_1",
+                        name = "web_search",
+                        kind = "search",
+                        action = "search",
+                        queries = listOf("kotlin 2.1"),
+                    ),
+                ),
+            ),
+            withQuery,
+        )
+
+        val streamingInput = events(
+            """data: {"type":"content_block_start","index":1,"content_block":{"type":"server_tool_use","id":"srv_2","name":"web_search","input":{}}}""",
+        )
+        assertEquals(
+            listOf(
+                StreamEvent.BlockStart(
+                    1,
+                    ReplyBlock.ToolUse(
+                        id = "srv_2",
+                        name = "web_search",
+                        kind = "search",
+                        action = "search",
+                        queries = emptyList(),
+                    ),
+                ),
+            ),
+            streamingInput,
+        )
+
+        assertTrue(
+            events(
+                """data: {"type":"content_block_start","index":2,"content_block":{"type":"server_tool_use","id":"srv_3","name":"code_execution","input":{}}}""",
+            ).isEmpty(),
+        )
+
+        val searchResult = events(
+            """data: {"type":"content_block_start","index":3,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_1","content":[{"type":"web_search_result","url":"https://kotlinlang.org/","title":"Kotlin","page_age":"2026-01-01","encrypted_content":"enc"}]}}""",
+        )
+        val block = (searchResult.single() as StreamEvent.BlockStart).block as ReplyBlock.SearchResult
+        assertEquals("srv_1", block.toolUseId)
+        assertEquals("search", block.kind)
+        assertEquals(false, block.failed)
+        assertEquals("https://kotlinlang.org/", block.results.single().url)
+        assertEquals("Kotlin", block.results.single().title)
+
+        val errorObject = events(
+            """data: {"type":"content_block_start","index":4,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_2","content":{"type":"web_search_tool_result_error","error_code":"max_uses_exceeded"}}}""",
+        )
+        val failedBlock = (errorObject.single() as StreamEvent.BlockStart).block as ReplyBlock.SearchResult
+        assertEquals("srv_2", failedBlock.toolUseId)
+        assertEquals("search", failedBlock.kind)
+        assertTrue(failedBlock.failed)
+        assertTrue(failedBlock.results.isEmpty())
     }
 
     // ── 工具结果 ──────────────────────────────────────────

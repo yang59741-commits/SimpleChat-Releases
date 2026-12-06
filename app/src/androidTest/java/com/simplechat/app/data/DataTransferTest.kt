@@ -7,7 +7,10 @@ import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.net.Citation
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.WebSource
+import com.simplechat.app.ui.chat.ConversationMode
+import com.simplechat.app.ui.chat.MessageStatus
 import com.simplechat.app.ui.chat.buildTimelineView
+import com.simplechat.app.ui.chat.localReferences
 import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry
@@ -28,6 +31,117 @@ class DataTransferTest {
             check(database)
         } finally {
             database.close()
+        }
+    }
+
+    private suspend fun withReplyDatabase(prefix: String, check: suspend (AppDatabase, ChatRepository) -> Unit) {
+        val name = "$prefix-${UUID.randomUUID()}.db"
+        try {
+            withDatabase(name) { db ->
+                val repo = ChatRepository(db, app)
+                try {
+                    check(db, repo)
+                } finally {
+                    repo.searchIndexer.awaitPendingRequests()
+                }
+            }
+        } finally {
+            app.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun legacyReceiptsRestoreOnlyTheCitedAssistantProse() = runBlocking {
+        withReplyDatabase("legacy-citation") { _, repo ->
+            val sourceChat = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "test", title = "资料甲")
+            val real = repo.appendUserMessage(sourceChat, "被引用的段落")
+            val other = repo.appendUserMessage(sourceChat, "无关段落")
+            val target = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "test", title = "提问")
+            val mark = "【会话：资料甲；消息：${real.id}】"
+            val codeMark = "【会话：资料甲；消息：${other.id}】"
+            val wrongTitle = "【会话：无关标题；消息：${other.id}】"
+            val question = repo.appendUserMessage(target, "说明 $mark")
+            val answer = repo.beginAssistantMessage(target, question.id)
+            repo.finishMessage(answer, "答案 $mark，示例 `$codeMark`，$wrongTitle", null, MessageStatus.DONE, conversationId = target, unseen = false)
+
+            val path = repo.loadActivePath(target)
+            assertTrue(localReferences(path.first().timeline).isEmpty())
+            val restored = localReferences(path.last().timeline).single()
+            assertEquals(real.id, restored.id)
+            assertEquals("被引用的段落", restored.preview)
+            val recorded = ReplyBlock.Text("", localReferences = listOf(restored.copy(alias = "C1")))
+            repo.finishMessage(answer, "实际来源[C1]，另一个标记 $codeMark", null, MessageStatus.DONE,
+                timeline = listOf(recorded), conversationId = target, unseen = false)
+            assertEquals(listOf(real.id), localReferences(repo.loadActivePath(target).last().timeline).map { it.id })
+        }
+    }
+
+    @Test
+    fun forkingAndContinuingKeepTheVisibleReplyAheadOfItsLastCheckpoint() = runBlocking {
+        withReplyDatabase("fork-settled") { db, repo ->
+            val conversation = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "test")
+            val user = repo.appendUserMessage(conversation, "first")
+            val reply = repo.beginAssistantMessage(conversation, user.id)
+            val child = repo.appendUserMessage(conversation, "follow-up")
+            val dao = db.messageDao()
+            val checkpoint = requireNotNull(dao.findById(reply)).copy(
+                content = "part", thinkingMs = 1456L,
+                attachments = Attachments.encode(listOf(Attachment(Attachment.Kind.TEXT, "notes", data = "kept"))),
+            )
+            dao.upsert(checkpoint)
+            val settled = checkpoint.toUi().copy(
+                content = "partial answer completed", reasoning = "explanation", status = MessageStatus.DONE,
+                timeline = listOf(ReplyBlock.Text("partial answer completed")), stopReason = "length",
+            )
+            val fork = requireNotNull(repo.forkConversation(child.id, mapOf(reply to settled)))
+            val path = repo.loadActivePath(fork)
+            assertEquals(listOf("first", settled.content, "follow-up"), path.map { it.content })
+            val copied = requireNotNull(dao.findById(path[1].id))
+            assertNotEquals(reply, copied.id)
+            assertEquals(path.first().id, copied.parentId)
+            assertEquals(copied.id, path.last().parentId)
+            assertEquals(checkpoint.attachments, copied.attachments)
+            assertEquals(checkpoint.thinkingMs, copied.thinkingMs)
+            assertEquals(checkpoint.createdAt, copied.createdAt)
+            assertEquals(settled.reasoning, copied.reasoning)
+            assertEquals(settled.status, path[1].status)
+            assertEquals(settled.timeline, path[1].timeline)
+            assertEquals(settled.stopReason, copied.stopReason)
+            assertEquals(checkpoint, dao.findById(reply))
+
+            for (seconds in listOf(5L, null)) {
+                val revised = settled.copy(reasoningSeconds = seconds)
+                val revisedFork = requireNotNull(repo.forkConversation(reply, mapOf(reply to revised)))
+                val copiedReply = dao.getAllFor(revisedFork).single { it.role == "assistant" }
+                assertEquals(seconds?.times(1000), copiedReply.thinkingMs)
+            }
+
+            repo.resumeStreaming(settled)
+            val resumed = requireNotNull(dao.findById(reply))
+            assertEquals(checkpoint.copy(
+                content = settled.content, reasoning = settled.reasoning, timeline = copied.timeline,
+                status = "STREAMING", errorMessage = null, stopReason = null,
+            ), resumed)
+        }
+    }
+
+    @Test
+    fun stoppingAnOlderReplyPreservesSiblingStreamsAndNewerUnreadReceipts() = runBlocking {
+        withReplyDatabase("reply-cleanup") { db, repo ->
+            val conversation = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "test")
+            val user = repo.appendUserMessage(conversation, "test")
+            val old = repo.beginAssistantMessage(conversation, user.id)
+            val current = repo.beginAssistantMessage(conversation, user.id)
+            repo.stopDanglingReply(old)
+            assertEquals("STOPPED", db.messageDao().findById(old)?.status)
+            assertEquals("STREAMING", db.messageDao().findById(current)?.status)
+            repo.finishMessage(current, "answer", null, MessageStatus.DONE, conversationId = conversation, unseen = true)
+            repo.stopDanglingReply(current)
+            repo.finishMessage(old, "", null, MessageStatus.STOPPED, conversationId = conversation, unseen = false)
+            assertEquals("DONE", db.messageDao().findById(current)?.status)
+            assertEquals(true, repo.findConversation(conversation)?.unseenReply)
+            repo.setReplyUnseen(conversation, false)
+            assertEquals(false, repo.findConversation(conversation)?.unseenReply)
         }
     }
 
@@ -96,6 +210,34 @@ class DataTransferTest {
         } finally {
             app.deleteDatabase(name)
             archive.delete()
+        }
+    }
+
+    @Test
+    fun importingCompactionAnchorsDoesNotReadLargeMessageRows() = runBlocking {
+        withReplyDatabase("large-compaction-anchor") { _, repo ->
+            val conversation = BackupConversation(
+                id = "c",
+                title = "large message",
+                mode = "CREATIVE",
+                createdAt = 1,
+                updatedAt = 2,
+                messages = listOf(
+                    BackupMessage(
+                        id = "m",
+                        role = "assistant",
+                        content = "answer",
+                        reasoning = "x".repeat(4 * 1024 * 1024),
+                        createdAt = 1,
+                    ),
+                ),
+                compactions = listOf(BackupCompaction("s", "m", "summary", 2, 2)),
+            )
+            val backup = BackupFile(exportedAt = 2, conversations = listOf(conversation))
+            val report = repo.importParsed(backup, ImportMode.MERGE)
+            assertTrue(report.failures.isEmpty())
+            assertEquals(1, report.messages)
+            assertEquals("m", repo.getCompactions("c").single().throughMessageId)
         }
     }
 

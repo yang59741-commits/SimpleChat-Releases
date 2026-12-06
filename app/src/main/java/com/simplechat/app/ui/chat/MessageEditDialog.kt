@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -52,9 +53,11 @@ fun AiEditDialog(
     val colors = LocalChatColors.current
     val focusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
-
     CrayonSheet(onDismiss = onDismiss) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+        }
         BasicTextField(
             value = value,
             onValueChange = onValueChange,

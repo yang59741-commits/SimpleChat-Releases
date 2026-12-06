@@ -30,6 +30,37 @@ class ReplyAccumulatorTest {
     }
 
     @Test
+    fun `正文和思考各自复用未变化的文字，重新续写时丢弃旧结果`() {
+        val opening = ReplyBlock.Text("前")
+        val reasoning = ReplyBlock.Thinking("先想")
+        acc.seed(listOf(opening, reasoning))
+        assertSame(opening.text, acc.answer)
+        assertSame(reasoning.thinking, acc.thinking)
+
+        acc.consume(StreamEvent.BlockStart(0, ReplyBlock.Thinking("再想")), 100)
+        val thinking = acc.thinking
+        assertEquals("先想再想", thinking)
+        acc.consume(StreamEvent.BlockStart(1, ReplyBlock.Text("后")), 200)
+        assertEquals("前后", acc.answer)
+        acc.consume(StreamEvent.TextDelta(1, "续"), 300)
+        assertSame(thinking, acc.thinking)
+        val answer = acc.answer
+        assertEquals("前后续", answer)
+
+        acc.consume(StreamEvent.SignatureDelta(0, "sig"), 400)
+        acc.consume(StreamEvent.CitationDelta(1, Citation("https://example.invalid", "来源")), 500)
+        assertSame(thinking, acc.thinking)
+        acc.consume(StreamEvent.ThinkingDelta(0, "完"), 600)
+        assertSame(answer, acc.answer)
+        acc.settle(700)
+        assertEquals("先想再想完", acc.thinking)
+
+        acc.seed(emptyList())
+        assertEquals("", acc.answer)
+        assertEquals("", acc.thinking)
+    }
+
+    @Test
     fun `未知 index 的增量被忽略，不抛异常`() {
         acc.consume(StreamEvent.TextDelta(9, "幽灵"), 1_000)
         assertTrue(acc.blocks.isEmpty())

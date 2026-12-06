@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_reply_connection_missing">原回复或会话使用的服务商配置已移除。请选择新的服务商后重写。</string>
+</resources>

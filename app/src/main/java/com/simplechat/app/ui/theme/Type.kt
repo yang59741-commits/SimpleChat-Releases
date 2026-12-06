@@ -26,17 +26,16 @@ import androidx.compose.ui.unit.sp
 private const val TypeScale = 0.925f
 
 /**
- * 全局字体：霞鹜文楷（LXGW WenKai，OFL 1.1，许可证见 `assets/licenses/LXGWWenKai-OFL.txt`）。
- *
- * 只打包 Regular 一个字重（完整字库单个字重就有二十多 MB）。族里只声明这一个文件：
- * 要 Medium / Bold 时 Compose 在族内取最近的字重（还是它），再由 `FontSynthesis`（默认开着）
- * 对 600 以上的字重做合成加粗 —— 字形始终是文楷，不会落回系统黑体。
- * ⚠️ 别把同一个文件再声明成 Bold：那样匹配到的就是"自称 Bold"的字体，合成不再发生，标题反而不粗了。
+ * SimpleChat Kai 是霞鹜文楷（LXGW WenKai）的应用内子集，保留上游署名与 OFL 1.1 许可。
+ * 许可证见 `assets/licenses/LXGWWenKai-OFL.txt`。Android 仍通过原有资源 ID 引用字体。
+ * Regular（400）和 Medium（500）覆盖相同的 13,027 个码点，缺字交由系统字体回退。
+ * 数字 0–9 等宽。更高字重由 Compose 按平台能力合成。
  *
  * 行内代码与代码块仍走系统 Monospace —— 文楷的拉丁字母不等宽，代码对不齐。
  */
 val WenKai: FontFamily = FontFamily(
     Font(R.font.lxgw_wenkai_regular, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.lxgw_wenkai_medium, FontWeight.Medium, FontStyle.Normal),
 )
 
 /**

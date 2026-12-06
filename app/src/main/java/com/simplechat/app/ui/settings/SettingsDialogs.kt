@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -119,12 +120,15 @@ internal fun TextInputDialog(
     var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     val value = field.text
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     JournalDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         properties = DialogProperties(decorFitsSystemWindows = false),
     ) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            runCatching { focus.requestFocus() }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()

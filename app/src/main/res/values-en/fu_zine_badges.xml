@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Fu chat Weekly Zine: Placeholder Badges & Badge Studio ── -->
+    <string name="zine_badge_settings_sub">Sunday auto-bind, seasonal badges, and badge studio</string>
+    <string name="zine_badge_sunday_time">Sun %1$s</string>
+    <string name="zine_badge_stat_stamps">Check-ins</string>
+    <string name="zine_badge_page2_stamps_title">7-day check-in stamps</string>
+    <string name="zine_badge_medal_by">Weekly badge stamped by %1$s</string>
+    <string name="zine_badge_default_label">Journal seal</string>
+    <string name="zine_badge_arc_full">★ %1$d/%2$d FULL ★</string>
+    <string name="zine_badge_arc_privacy">%1$d/%2$d DONE</string>
+    <string name="zine_badge_arc_progress">%1$d/%2$d DONE</string>
+
+    <!-- Seasonal & Attendance badge slots -->
+    <string name="zine_badge_slot_attendance">Full-Attendance Seal</string>
+    <string name="zine_badge_slot_attendance_hint">Centered star or honor emblem (with optional tiny laurel or sparkles)</string>
+    <string name="zine_badge_season_spring">Spring Bloom</string>
+    <string name="zine_badge_season_spring_hint">Monochrome sprout or five-petal blossom silhouette</string>
+    <string name="zine_badge_season_summer">Summer Sun</string>
+    <string name="zine_badge_season_summer_hint">Hand-drawn radiant sun with alternating rays</string>
+    <string name="zine_badge_season_autumn">Autumn Maple</string>
+    <string name="zine_badge_season_autumn_hint">Clean five-lobed maple leaf silhouette with crisp veins</string>
+    <string name="zine_badge_season_winter">Winter Snow</string>
+    <string name="zine_badge_season_winter_hint">Six-point snowflake crystal or winter star emblem</string>
+
+    <string name="zine_badge_season_auto_hint">Automatically matches each issue\'s season; tap any seasonal badge above to lock one style.</string>
+    <string name="zine_badge_season_locked_hint">Locked to one seasonal badge; tap again to return to automatic seasonal switching.</string>
+
+    <!-- Badge Studio -->
+    <string name="zine_badge_studio_title">Zine Badge Studio</string>
+    <string name="zine_badge_studio_sub">Built-in monochrome warm-brown (#4A3C35) crayon &amp; rubber-stamp style prompt. Upload images or draw all 5 badges with your own image model.</string>
+    <string name="zine_badge_prompt_card_title">Badge Craft Prompt</string>
+    <string name="zine_badge_prompt_card_desc">Faithfully describes this app\'s monochrome coarse-grain crayon / rubber ink stamp look: warm dark brown (#4A3C35), subtle paper grain speckling, clean centered silhouette on pure white, no text.</string>
+    <string name="zine_badge_prompt_guide_title">Composition ideas (Main &amp; Seasonal Badges)</string>
+    <string name="zine_badge_prompt_guide_body">• Full-Attendance Seal: centered 5-point star, laurel emblem, or personal icon\n• Spring Bloom: tender sprout or five-petal blossom silhouette\n• Summer Sun: hand-drawn sun with alternating short and long rays\n• Autumn Maple: crisp five-lobed maple leaf with clean veins\n• Winter Snow: six-point crystalline snowflake or winter star</string>
+    <string name="zine_badge_prompt_placeholder">Edit or customize the badge style prompt…</string>
+    <string name="zine_badge_prompt_copy">Copy prompt</string>
+    <string name="zine_badge_prompt_copied">Badge craft prompt copied</string>
+    <string name="zine_badge_prompt_save">Save prompt</string>
+    <string name="zine_badge_prompt_saved">Custom badge prompt saved</string>
+    <string name="zine_badge_prompt_reset">Reset default</string>
+    <string name="zine_badge_prompt_reset_done">Restored default stamp prompt</string>
+
+    <!-- Image model status & optional reference -->
+    <string name="zine_badge_model_ready">Your image model is ready: %1$s</string>
+    <string name="zine_badge_model_missing">No image API key configured yet. Add your own key in Settings → Services &amp; Models → Image Generation to draw with AI, or upload images from your gallery anytime.</string>
+    <string name="zine_badge_ref_title">Optional reference image (for AI drawing)</string>
+    <string name="zine_badge_ref_empty">No reference selected (text-to-image using prompt)</string>
+    <string name="zine_badge_ref_selected">1 reference image attached for motif &amp; silhouette guidance</string>
+    <string name="zine_badge_ref_pick">Pick ref</string>
+    <string name="zine_badge_ref_clear">Clear</string>
+
+    <!-- 5 badge slot actions -->
+    <string name="zine_badge_slots_title">5 Zine Badge Slots</string>
+    <string name="zine_badge_status_custom">Custom</string>
+    <string name="zine_badge_status_placeholder">Vector stamp</string>
+    <string name="zine_badge_action_upload">Upload</string>
+    <string name="zine_badge_action_generate">Draw with AI</string>
+    <string name="zine_badge_action_generating">Drawing…</string>
+    <string name="zine_badge_action_restore">Restore placeholder</string>
+    <string name="zine_badge_uploaded">Updated “%1$s” badge and applied immediately</string>
+    <string name="zine_badge_upload_failed">Failed to import “%1$s” badge; please try another image</string>
+    <string name="zine_badge_generated">Generated and applied “%1$s” badge</string>
+    <string name="zine_badge_generate_failed">Failed to draw “%1$s”: %2$s</string>
+    <string name="zine_badge_need_key_toast">Add your own API key in Settings → Services &amp; Models → Image Generation first</string>
+    <string name="zine_badge_restored">Restored “%1$s” to the hand-drawn placeholder</string>
+</resources>

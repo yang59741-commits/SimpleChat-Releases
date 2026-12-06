@@ -1,24 +1,25 @@
 <resources>
     <string name="sticker_art_preview">看大表情</string>
-    <string name="sticker_art_checkin">打卡 · 透明 WebP</string>
-    <string name="sticker_art_core">日常表情 · 透明 WebP</string>
+    <string name="sticker_art_med">每日打卡 · 角色贴纸</string>
+    <string name="sticker_art_core">角色贴纸</string>
     <string name="sticker_art_send">发送这张表情</string>
     <string name="sticker_art_alie_hug">暖心安慰 · 张开双臂抱抱</string>
     <string name="sticker_art_alie_happy">元气招手 · 眯眼大笑</string>
-    <string name="sticker_art_alie_pat">伸爪顺毛 · 温柔安抚</string>
-    <string name="sticker_art_alie_cheer">举爪打气 · 给你撑腰</string>
-    <string name="sticker_art_alie_confused">歪头竖耳 · 脑袋问号</string>
+    <string name="sticker_art_alie_pat">轻轻拍肩 · 温柔安抚</string>
+    <string name="sticker_art_alie_cheer">举手打气 · 给你撑腰</string>
+    <string name="sticker_art_alie_confused">歪头疑惑 · 脑袋问号</string>
     <string name="sticker_art_alie_smug">抱臂翘嘴 · 小骄傲哼哼</string>
-    <string name="sticker_art_alie_shy">双爪捂脸 · 耳朵压低</string>
+    <string name="sticker_art_alie_shy">双手捂脸 · 害羞脸红</string>
     <string name="sticker_art_alie_sweat">挠头赔笑 · 尴尬滴汗</string>
-    <string name="sticker_art_alie_sad">耷拉耳朵 · 眼眶湿润</string>
-    <string name="sticker_art_alie_shock">瞪圆眼睛 · 全身炸毛</string>
-    <string name="sticker_art_alie_angry">鼓腮炸毛 · 假装生气</string>
+    <string name="sticker_art_alie_sad">委屈巴巴 · 眼眶湿润</string>
+    <string name="sticker_art_alie_shock">瞪圆眼睛 · 大吃一惊</string>
+    <string name="sticker_art_alie_angry">鼓腮嘟嘴 · 假装生气</string>
     <string name="sticker_art_alie_love">星星眼 · 捧小心心</string>
     <string name="sticker_art_alie_sleepy">趴臂犯困 · 吹鼻涕泡</string>
     <string name="sticker_art_alie_thinking">托腮琢磨 · 记小本本</string>
-    <string name="sticker_art_alie_ok">竖起狼爪 · 眨眼点赞</string>
+    <string name="sticker_art_alie_ok">眨眼比赞 · 没问题</string>
     <string name="sticker_art_alie_eat">捧碗干饭 · 满脸幸福</string>
-    <string name="sticker_art_alie_checkin_watch">叉腰注视</string>
-    <string name="sticker_art_alie_checkin_praise">竖起大拇指，送上一朵小花</string>
+    <string name="sticker_art_alie_med_remind">每日提醒 · 温柔提醒打卡</string>
+    <string name="sticker_art_alie_med_watch">每日提醒 · 认真监督打卡</string>
+    <string name="sticker_art_alie_med_praise">每日鼓励 · 竖大拇指送小红花</string>
 </resources>

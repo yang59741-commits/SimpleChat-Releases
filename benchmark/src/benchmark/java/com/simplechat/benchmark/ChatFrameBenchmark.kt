@@ -42,6 +42,14 @@ class ChatFrameBenchmark {
         stagePrompt(CodePrompt)
     }) { sendAndAwait("CODE_COMPLETE") }
 
+    @Test fun imeToggle() = measure(setup = {
+        openConversation()
+    }) { toggleIme(cycles = 2, typeSample = false) }
+
+    @Test fun tabSwitch() = measure(setup = {
+        openConversation()
+    }) { visitTabsAndReturn(includeZineSubTab = false) }
+
     private fun measure(setup: MacrobenchmarkScope.() -> Unit, journey: MacrobenchmarkScope.() -> Unit) =
         rule.measureRepeated(
             packageName = Target, metrics = listOf(FrameTimingMetric()),

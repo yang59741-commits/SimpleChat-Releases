@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import java.time.ZoneId
 import java.util.Locale
 
 /** 一个被监控的账户：名称、货币符号、快照与分析结果（分析结果已按「现在」算好）。 */
+@Immutable
 internal data class QuotaAccountUi(
     val key: String,
     val name: String,

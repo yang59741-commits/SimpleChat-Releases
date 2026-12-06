@@ -122,7 +122,10 @@ object ExternalBackup {
 
     /** ZIP 的文件头。用它区分"压缩包"和"纯 JSON"，比看扩展名可靠。 */
     private const val ZIP_MAGIC_0 = 0x50.toByte() // 'P'
-    private const val ZIP_MAGIC_1 = 0x4B.toByte() // 'K'
+    private const val ZIP_MAGIC_1 = 0x4B.toByte()
+
+    internal fun isZip(bytes: ByteArray): Boolean =
+        bytes.size >= 2 && bytes[0] == ZIP_MAGIC_0 && bytes[1] == ZIP_MAGIC_1 // 'K'
 
     /**
      * 解析入口。
@@ -137,7 +140,7 @@ object ExternalBackup {
         scratchDir: File = File(System.getProperty("java.io.tmpdir")),
         naming: ImportNaming = ImportNaming(),
     ): Parsed {
-        if (bytes.size >= 2 && bytes[0] == ZIP_MAGIC_0 && bytes[1] == ZIP_MAGIC_1) {
+        if (isZip(bytes)) {
             return parseZip(bytes, scratchDir, naming)
         }
 
@@ -629,7 +632,7 @@ object ExternalBackup {
 
     /** 供 UI 判断"要不要提示这是外部来源"。 */
     fun peekFormat(bytes: ByteArray): String? = runCatching {
-        if (bytes.size >= 2 && bytes[0] == ZIP_MAGIC_0 && bytes[1] == ZIP_MAGIC_1) {
+        if (isZip(bytes)) {
             CHATBOX_FORMAT
         } else {
             json.parseToJsonElement(bytes.decodeToString()).jsonObject["format"]

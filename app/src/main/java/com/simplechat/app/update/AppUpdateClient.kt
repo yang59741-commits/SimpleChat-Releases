@@ -33,8 +33,8 @@ internal data class AppRelease(
     val notes: String,
     val size: Long,
     val sha256: String,
+    val fileName: String = "Fu-chat-$versionName.apk",
 ) {
-    val fileName: String get() = "DSH-po-$versionName.apk"
     val downloadUrl: String get() = "https://github.com/$REPOSITORY/releases/download/v$versionName/$fileName"
 }
 
@@ -77,9 +77,10 @@ private inline fun <reified T> decodeMetadata(json: String): T = try {
 
 private fun validatedRelease(response: ReleaseResponse): AppRelease {
     val versionName = response.tag.removePrefix("v")
-    val asset = response.assets.singleOrNull { it.name == "DSH-po-$versionName.apk" } ?: invalidRelease()
+    val expectedName = "Fu-chat-$versionName.apk"
+    val asset = response.assets.singleOrNull { it.name == expectedName } ?: invalidRelease()
     val digest = digestPattern.matchEntire(asset.digest.orEmpty())?.groupValues?.get(1) ?: invalidRelease()
-    val release = AppRelease(versionName, response.body.orEmpty(), asset.size, digest)
+    val release = AppRelease(versionName, response.body.orEmpty(), asset.size, digest, asset.name)
     if (asset.state != "uploaded" || asset.size !in 1..2_147_483_648L || asset.downloadUrl != release.downloadUrl) {
         invalidRelease()
     }

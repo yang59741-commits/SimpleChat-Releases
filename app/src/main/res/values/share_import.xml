@@ -1,0 +1,5 @@
+<resources>
+    <string name="share_stream_denied">已跳过无法授权读取的分享附件。请从来源应用重新分享文件。</string>
+    <string name="share_send_busy">正在提交另一条消息，请稍后重试。</string>
+    <string name="share_send_interrupted">发送已中断，可以重试。</string>
+</resources>

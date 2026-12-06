@@ -1,5 +1,6 @@
 package com.simplechat.app.media
 
+import androidx.compose.runtime.Immutable
 import com.simplechat.app.data.Attachment
 import java.io.File
 import java.nio.file.Files
@@ -28,6 +29,7 @@ enum class ImageReferenceSource { SELECTED, PREVIOUS }
  * written before multi-reference support stored one image under `referenceImage`; that key is
  * still read ([legacyReferenceImage]) and folded into the list by [normalized] when loaded.
  */
+@Immutable
 @Serializable
 data class ImageGeneration(
     val id: String = UUID.randomUUID().toString(),
@@ -45,6 +47,19 @@ data class ImageGeneration(
     val resultMessageId: String = "",
     val managedReply: Boolean = true,
     val imageModel: String = "",
+    /** 请求时使用的画幅、水印与透明底参数。 */
+    val options: ImageOptions = ImageOptions(),
+    /** 多轮连续改图链的最初原图（用于 Anchor+Delta 防漂移与看图器长按透视原图）。 */
+    val anchorImage: Attachment? = null,
+    /** 发起前 1 秒展示的中文构图速记（替代泛化等待文案）。 */
+    val sketchNote: String = "",
+    /** 画册收藏标记。 */
+    val favorite: Boolean = false,
+    /** 本次挂载的素材卡标签（角色卡/画风卡名称，用于画册与详情回溯）。 */
+    val vaultLabels: List<String> = emptyList(),
+    /** 本次生成的估算费用（单位：分）。 */
+    val estimatedCostFen: Int = 0,
+    val usageSource: String = if (managedReply) "panel" else "chat",
 ) {
     /** Folds the pre-multi-reference single image into [referenceImages]. */
     fun normalized(): ImageGeneration =
@@ -53,6 +68,10 @@ data class ImageGeneration(
             referenceImages = if (referenceImages.isEmpty()) listOf(legacyReferenceImage) else referenceImages,
             legacyReferenceImage = null,
         )
+
+    /** 改图对比用原图：优先用最近一张参考图，否则退回最初锚点图。 */
+    fun comparisonOriginal(): Attachment? =
+        normalized().referenceImages.firstOrNull { it.isImage } ?: anchorImage?.takeIf { it.isImage }
 }
 
 data class ImageHistoryDeletion(val cleanupFailed: Boolean = false)
@@ -75,6 +94,8 @@ class ImageHistoryStore(private val filesDir: File) {
         recovered
     }
 
+    val ownedImagesDir: File get() = ownedImages
+
     suspend fun begin(record: ImageGeneration): ImageGeneration = locked {
         val state = read()
         require(record.prompt.isNotBlank()) { "Image description is empty" }
@@ -83,28 +104,54 @@ class ImageHistoryStore(private val filesDir: File) {
         require(source.referenceImages.size <= MediaApi.MAX_REFERENCES) { "Too many reference images" }
         // A partly copied set must not leave orphan files behind: undo whatever was copied.
         val references = mutableListOf<Attachment>()
+        var copiedAnchor: Attachment? = null
         val next = try {
             source.referenceImages.forEach { references += copyImage(it) }
-            val prepared = source.copy(referenceImages = references.toList(), image = null,
-                status = ImageGenerationStatus.RUNNING, error = "", seconds = 0)
+            copiedAnchor = source.anchorImage?.let { anchor ->
+                val matchingIndex = source.referenceImages.indexOfFirst { it == anchor || (it.path != null && it.path == anchor.path) }
+                if (matchingIndex >= 0) references[matchingIndex] else copyImage(anchor)
+            }
+            val prepared = source.copy(
+                referenceImages = references.toList(),
+                anchorImage = copiedAnchor,
+                image = null,
+                status = ImageGenerationStatus.RUNNING,
+                error = "",
+                seconds = 0,
+            )
             write(state + prepared)
             prepared
         } catch (error: Exception) {
             references.forEach { runCatching { deleteOwned(it) } }
+            copiedAnchor?.takeIf { it !in references }?.let { runCatching { deleteOwned(it) } }
             throw error
         }
         next
     }
 
-    suspend fun complete(id: String, image: Attachment, seconds: Int): ImageGeneration = locked {
+    suspend fun complete(id: String, image: Attachment, seconds: Int, estimatedCostFen: Int? = null): ImageGeneration = locked {
         val state = read()
         val previous = state.first { it.id == id }
         if (previous.status != ImageGenerationStatus.RUNNING) return@locked previous
         val stored = copyImage(image)
-        val next = previous.copy(image = stored, status = ImageGenerationStatus.SUCCEEDED,
-            seconds = seconds, error = "")
+        val cost = estimatedCostFen ?: previous.estimatedCostFen.takeIf { it != 0 } ?: -1
+        val next = previous.copy(
+            image = stored,
+            status = ImageGenerationStatus.SUCCEEDED,
+            seconds = seconds,
+            error = "",
+            estimatedCostFen = cost,
+        )
         try { write(state.map { if (it.id == id) next else it }) }
         catch (error: Exception) { deleteOwned(stored); throw error }
+        next
+    }
+
+    suspend fun toggleFavorite(id: String): ImageGeneration? = locked {
+        val state = read()
+        val previous = state.firstOrNull { it.id == id } ?: return@locked null
+        val next = previous.copy(favorite = !previous.favorite)
+        write(state.map { if (it.id == id) next else it })
         next
     }
 
@@ -126,16 +173,29 @@ class ImageHistoryStore(private val filesDir: File) {
         next
     }
 
-    suspend fun delete(id: String): ImageHistoryDeletion = locked {
+    suspend fun delete(id: String): ImageHistoryDeletion = deleteWhere { it.id == id }
+
+    suspend fun deleteByConversationIds(ids: Set<String>): ImageHistoryDeletion {
+        if (ids.isEmpty()) return ImageHistoryDeletion()
+        return deleteWhere { it.sourceConversationId in ids }
+    }
+
+    suspend fun deleteByMessageIds(ids: Set<String>): ImageHistoryDeletion {
+        if (ids.isEmpty()) return ImageHistoryDeletion()
+        return deleteWhere { it.resultMessageId in ids || it.sourceMessageId in ids }
+    }
+
+    suspend fun clearAll(): ImageHistoryDeletion = deleteWhere { true }
+
+    private suspend fun deleteWhere(predicate: (ImageGeneration) -> Boolean): ImageHistoryDeletion = locked {
         val state = read()
-        val removed = state.firstOrNull { it.id == id } ?: return@locked ImageHistoryDeletion()
-        val remaining = state.filterNot { it.id == id }
+        val (removed, remaining) = state.partition(predicate)
+        if (removed.isEmpty()) return@locked ImageHistoryDeletion()
         write(remaining)
-        val retainedPaths = remaining.flatMap { record ->
-            listOfNotNull(record.image?.path) + record.referenceImages.mapNotNull { it.path }
-        }.toSet()
+        val retainedPaths = remaining.flatMap { it.allAttachments() }.mapNotNull { it.path }.toSet()
         var cleanupFailed = false
-        (listOfNotNull(removed.image) + removed.referenceImages)
+        removed.flatMap { it.allAttachments() }
+            .distinctBy { it.path }
             .filter { it.path !in retainedPaths }.forEach { image ->
                 try { deleteOwned(image) }
                 catch (_: Exception) { cleanupFailed = true }
@@ -143,6 +203,46 @@ class ImageHistoryStore(private val filesDir: File) {
         // The record is already removed; callers must reconcile UI even if byte cleanup failed.
         ImageHistoryDeletion(cleanupFailed)
     }
+
+    /** 备份导出：读取已落盘的稳定历史（跳过进行中占位）。 */
+    suspend fun snapshotForBackup(): List<ImageGeneration> = locked {
+        read()
+            .filter { it.status != ImageGenerationStatus.RUNNING }
+    }
+
+    /**
+     * 备份恢复（只补不删）：合并本机尚未存在的记录，并确保引用的文件位于 [ownedImages] 下。
+     * @return 实际新补入的记录条数。
+     */
+    suspend fun restoreRecords(incoming: List<ImageGeneration>): Int = locked {
+        if (incoming.isEmpty()) return@locked 0
+        val current = read()
+        val existingIds = current.mapTo(HashSet()) { it.id }
+        val additions = mutableListOf<ImageGeneration>()
+        for (raw in incoming) {
+            val record = raw.normalized()
+            if (record.id in existingIds || record.prompt.isBlank()) continue
+            val validAttachments = record.allAttachments().all { att ->
+                val path = att.path ?: return@all false
+                att.isImage && att.data.isEmpty() && runCatching {
+                    val file = attachmentFile(path)
+                    file.parentFile == ownedImages.canonicalFile && file.isFile
+                }.getOrDefault(false)
+            }
+            if (!validAttachments) continue
+            additions += record.copy(
+                status = if (record.status == ImageGenerationStatus.RUNNING) ImageGenerationStatus.INTERRUPTED else record.status,
+            )
+            existingIds += record.id
+        }
+        if (additions.isNotEmpty()) {
+            write((current + additions).sortedBy { it.createdAt })
+        }
+        additions.size
+    }
+
+    private fun ImageGeneration.allAttachments(): List<Attachment> =
+        listOfNotNull(image, anchorImage) + referenceImages
 
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock { block() }
@@ -155,7 +255,7 @@ class ImageHistoryStore(private val filesDir: File) {
         check(state.records.map { it.id }.distinct().size == state.records.size) { "Duplicate image history IDs" }
         val records = state.records.map { it.normalized() }
         records.forEach { record ->
-            (listOfNotNull(record.image) + record.referenceImages).forEach { image ->
+            record.allAttachments().forEach { image ->
                 check(image.isImage && image.data.isEmpty() && image.isStored) { "Invalid image history attachment" }
                 check(attachmentFile(image.path!!).parentFile == ownedImages.canonicalFile) { "Invalid image history path" }
             }

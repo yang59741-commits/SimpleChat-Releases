@@ -113,6 +113,28 @@ class SpeechTablePlanTest {
     }
 
     @Test
+    fun bareUnicodeKeepsItsValueAndSimpleTablesRemainLocal() {
+        val markdown = """
+            | 项 | 值 |
+            | --- | --- |
+            | 平方 | x² |
+            | 面积 | 10 m² |
+            | 角度 | θ=π |
+        """.trimIndent()
+        val table = (planSpeechBlocks(markdown).single() as SpeechBlock.Table).table
+        assertTrue(isSimpleSpokenTable(table))
+        assertEquals("平方是x²；面积是10 m²；角度是θ=π。", renderSimpleTableForSpeech(table))
+    }
+
+    @Test
+    fun mixedCellsRetainBareUnicodeAndVerbalizeExplicitMath() {
+        assertEquals("x²；θ=π；9的平方根", cleanTableCellForSpeech("""x²；θ=π；$\sqrt{9}$""", cjk = true))
+        assertEquals("x² and the square root of 9", cleanTableCellForSpeech("""x² and $\sqrt{9}$"""))
+        assertEquals("θ=π", cleanTableCellForSpeech("\$θ=π\$"))
+        assertFalse(isSimpleSpokenTable(MarkdownTable("", listOf("Value"), listOf(listOf("""$\sqrt{9}$""")))))
+    }
+
+    @Test
     fun `simple two-column table renders locally without triggering formula detector on currency`() {
         val markdown = """
             | 方案 | 价格 |

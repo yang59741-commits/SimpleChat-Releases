@@ -14,7 +14,7 @@ import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.media.MediaApi
 import com.simplechat.app.media.MediaConfig
 import com.simplechat.app.media.MediaConfigStore
-import com.simplechat.app.checkin.CheckInStore
+import com.simplechat.app.medication.MedicationStore
 import com.simplechat.app.memory.MemoryEngine
 import com.simplechat.app.memory.MemoryStore
 import com.simplechat.app.net.ApiStyle
@@ -101,6 +101,7 @@ class ImageModelSwitchTest {
                         "text/event-stream" to frames.joinToString("") { "data: $it\n\n" }
                     }
                 }
+                "offline.invalid" -> throw java.io.IOException("fixture relay unavailable")
                 else -> error("Unexpected request to ${request.url.host}")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -124,7 +125,7 @@ class ImageModelSwitchTest {
             val second = image(Color.BLUE)
             withContext(Dispatchers.Main) {
                 val vm = ChatViewModel(api, settings, repo, "fixture", media, MemoryEngine(MemoryStore(context)),
-                    app.container.imageGenerationController, CheckInStore(context), mediaApi = MediaApi(clientBuilder))
+                    app.container.imageGenerationController, MedicationStore(context), mediaApi = MediaApi(clientBuilder))
                 active = vm
                 await { vm.activeProfileId == profile && vm.settings.model.id == native.id && vm.apiStyle == style }
                 vm.openConversation(conversation)
@@ -191,6 +192,28 @@ class ImageModelSwitchTest {
                 assertTrue(reattached.contains("fixture-question-6"))
                 assertTrue(reattached.contains("fixture-relay-description-2"))
                 assertFalse(reattached.contains(first.data))
+
+                // A previous assistant illustration is optional context for a text-only follow-up.
+                val artChat = repo.createConversation(ConversationMode.CREATIVE, "CUSTOM", text.id, title = "Art fixture")
+                val artUser = repo.appendUserMessage(artChat, "Fixture picture")
+                val artReply = repo.beginAssistantMessage(artChat, artUser.id)
+                repo.applyImageGeneration(com.simplechat.app.media.ImageGeneration(
+                    prompt = "Sketch of a lighthouse", sourceConversationId = artChat, sourceMessageId = artUser.id,
+                    resultMessageId = artReply, image = first, status = com.simplechat.app.media.ImageGenerationStatus.SUCCEEDED,
+                ))
+                media.save(MediaConfig())
+                vm.openConversation(artChat)
+                await { !vm.switching && vm.messages.lastOrNull()?.id == artReply }
+                val withoutRelay = send(7)
+                assertTrue(withoutRelay.contains("Sketch of a lighthouse"))
+                assertFalse(withoutRelay.contains(first.data))
+                assertEquals(2, visionRequests.size)
+
+                media.save(MediaConfig(visionBaseUrl = "https://offline.invalid/v1", visionApiKey = "fixture"))
+                assertTrue(send(8).contains("fixture-question-8"))
+                vm.selectModel(profile, native)
+                await { vm.canSelectModel && vm.settings.model.id == native.id }
+                assertTrue(send(9).contains(first.data))
             }
         } finally {
             withContext(Dispatchers.Main) { active?.viewModelScope?.coroutineContext?.job?.cancelAndJoin() }
@@ -199,6 +222,7 @@ class ImageModelSwitchTest {
             settings.setWebSearch(original.webSearch)
             settings.setConversationSummaries(original.conversationSummaries)
             NetworkRouting.save(route)
+            repo.searchIndexer.awaitPendingRequests()
             db.close()
             app.deleteDatabase("$name.db")
             prefs.forEach { app.deleteSharedPreferences(it) }

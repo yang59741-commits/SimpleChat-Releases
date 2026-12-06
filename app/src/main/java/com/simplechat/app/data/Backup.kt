@@ -1,9 +1,12 @@
 package com.simplechat.app.data
 
+import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.db.PresetEntity
-import kotlinx.serialization.SerialName
+import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.net.ReplyBlocks
+import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -39,8 +42,16 @@ data class BackupFile(
     val presets: List<BackupPreset> = emptyList(),
     /** 长期记忆（见 [PersonalBackup]）。旧备份没有这一段，新增字段不升版本号。 */
     val memory: BackupMemory? = null,
-    /** 每日打卡与奖励图；只出现在 ZIP 归档里（照片作为独立条目）。 */
-    @SerialName("medication") val checkIn: BackupCheckInProject? = null,
+    /** 每日事宜打卡与奖励图；只出现在 ZIP 归档里（照片作为独立条目）。 */
+    val medication: BackupMedication? = null,
+    /** 每周手账周刊与印章设置；封面与自定义满勤徽章放在 ZIP 的 `personal/zine/` 下。 */
+    val zine: BackupZine? = null,
+    /** 独立生图与聊天生图历史记录；图片文件放在 ZIP 的 `personal/image-history/` 下。 */
+    val imageHistory: BackupImageHistory? = null,
+    /** 全 App 角色卡与画风卡视觉记忆库；图片放在 ZIP 的 `personal/visual-vault/` 下。 */
+    val visualVault: com.simplechat.app.media.BackupVisualVault? = null,
+    /** 自制透明贴纸库；图片放在 ZIP 的 `personal/custom-stickers/` 下。 */
+    val customStickers: com.simplechat.app.ui.chat.BackupCustomStickers? = null,
 ) {
     companion object {
         const val FORMAT = "simplechat-backup"
@@ -70,6 +81,22 @@ data class BackupConversation(
     val enabledPresetIds: List<String> = emptyList(),
     val messages: List<BackupMessage> = emptyList(),
     val imageChat: Boolean? = null,
+    /** 上下文压缩摘要。旧备份没有该字段，默认空列表以保持完全向后兼容。 */
+    val compactions: List<BackupCompaction> = emptyList(),
+    /** 单会话上下文档位覆写（null 表示跟随全局设置）。旧备份无此字段，默认 null 向后兼容。 */
+    val contextCapOverride: Int? = null,
+    /** 单会话压缩风格覆写（AUTO | GENERAL | LITERARY；null 表示跟随全局设置）。 */
+    val compactionModeOverride: String? = null,
+)
+
+@Serializable
+data class BackupCompaction(
+    val id: String,
+    val throughMessageId: String,
+    val summary: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val scopeMessageId: String? = null,
 )
 
 /** 旧备份里，生图面板的回复会保留原提示词、生成图片，并且没有聊天模型名。 */
@@ -141,6 +168,9 @@ data class BackupPreset(
 internal fun ConversationEntity.toBackup(
     messages: List<MessageEntity>,
     presetIds: List<String>,
+    compactions: List<CompactionEntity> = emptyList(),
+    contextCapOverride: Int? = null,
+    compactionModeOverride: String? = null,
 ): BackupConversation = BackupConversation(
     id = id,
     title = title,
@@ -155,6 +185,28 @@ internal fun ConversationEntity.toBackup(
     enabledPresetIds = presetIds,
     messages = messages.map { it.toBackup() },
     imageChat = imageChat,
+    compactions = compactions.map { it.toBackup() },
+    contextCapOverride = contextCapOverride,
+    compactionModeOverride = compactionModeOverride,
+)
+
+internal fun CompactionEntity.toBackup(): BackupCompaction = BackupCompaction(
+    id = id,
+    throughMessageId = throughMessageId,
+    summary = summary,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    scopeMessageId = scopeMessageId,
+)
+
+internal fun BackupCompaction.toEntity(conversationId: String): CompactionEntity = CompactionEntity(
+    id = id,
+    conversationId = conversationId,
+    throughMessageId = throughMessageId,
+    summary = summary,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    scopeMessageId = scopeMessageId,
 )
 
 internal fun PresetEntity.toBackup(): BackupPreset = BackupPreset(
@@ -256,8 +308,188 @@ internal fun BackupConversation.withFreshIds(newId: String): BackupConversation 
     fun remap(old: String): String = if (old.isBlank()) "" else "$newId#$old"
     return copy(
         id = newId,
-        messages = messages.map { it.copy(id = remap(it.id), parentId = remap(it.parentId)) },
+        messages = messages.map { message ->
+            message.copy(
+                id = remap(message.id),
+                parentId = remap(message.parentId),
+                timeline = message.timeline.map { block ->
+                    if (block !is ReplyBlock.Text) block else block.copy(
+                        localReferences = block.localReferences.map { ref ->
+                            if (ref.conversationId != id) ref else ref.copy(
+                                conversationId = newId,
+                                sourceMessageId = remap(ref.sourceMessageId),
+                                id = if (ref.kind == "conversation") remap(ref.id) else ref.id,
+                            )
+                        },
+                        // The copy can display history, but only the original reply owns the live undo.
+                        memoryMutations = block.memoryMutations.map { it.copy(operationId = "") },
+                    )
+                },
+            )
+        },
+        compactions = compactions.map {
+            it.copy(
+                id = remap(it.id),
+                throughMessageId = remap(it.throughMessageId),
+                scopeMessageId = it.scopeMessageId?.let(::remap),
+            )
+        },
     )
+}
+
+/**
+ * 将原会话中落入分叉路径的压缩摘要重映射到新会话与新消息 id。
+ *
+ * `throughMessageId` 不在分叉路径中的摘要（例如分叉点之后或其他分支上的摘要）自动忽略。
+ */
+internal fun forkCompactions(
+    compactions: List<CompactionEntity>,
+    newConversationId: String,
+    oldToNewMessageId: Map<String, String>,
+    newId: () -> String,
+): List<CompactionEntity> = compactions.mapNotNull { compaction ->
+    val remappedThrough = oldToNewMessageId[compaction.throughMessageId] ?: return@mapNotNull null
+    val remappedScope = compaction.scopeMessageId?.let { oldToNewMessageId[it] ?: return@mapNotNull null }
+    compaction.copy(
+        id = newId(),
+        conversationId = newConversationId,
+        throughMessageId = remappedThrough,
+        scopeMessageId = remappedScope,
+    )
+}
+
+/**
+ * 校验并隔离待导入的压缩摘要：
+ * - 校验覆盖锚点与分支归属；有分支范围的空摘要是用户清除摘要的标记；
+ * - 若主键为空、在本批次内重复、或已被库中其他会话占用，则分配全新 id，杜绝跨会话覆写。
+ */
+internal suspend fun prepareImportedCompactions(
+    conversationId: String,
+    compactions: List<BackupCompaction>,
+    validMessageIds: Set<String>,
+    findOwnerConversationId: suspend (String) -> String?,
+    newId: () -> String = { UUID.randomUUID().toString() },
+): List<CompactionEntity> {
+    if (compactions.isEmpty() || validMessageIds.isEmpty()) return emptyList()
+    val assignedIds = HashSet<String>()
+    val result = ArrayList<CompactionEntity>(compactions.size)
+    for (compaction in compactions) {
+        val scope = compaction.scopeMessageId
+        if ((scope == null && compaction.summary.isBlank()) ||
+            (scope != null && (scope.isBlank() || scope !in validMessageIds)) ||
+            compaction.throughMessageId.isBlank() ||
+            compaction.throughMessageId !in validMessageIds
+        ) {
+            continue
+        }
+        val rawId = compaction.id.trim()
+        val existingOwner = if (rawId.isNotEmpty()) findOwnerConversationId(rawId) else null
+        val resolvedId = if (
+            rawId.isEmpty() ||
+            rawId in assignedIds ||
+            (existingOwner != null && existingOwner != conversationId)
+        ) {
+            var candidate = newId()
+            while (
+                candidate.isBlank() ||
+                candidate in assignedIds ||
+                findOwnerConversationId(candidate).let { it != null && it != conversationId }
+            ) {
+                candidate = newId()
+            }
+            candidate
+        } else {
+            rawId
+        }
+        assignedIds += resolvedId
+        result += compaction.toEntity(conversationId).copy(id = resolvedId)
+    }
+    return result
+}
+
+/** 按导入模式恢复单会话的上下文档位与压缩风格覆写。 */
+internal fun applyImportedConversationOverrides(
+    conversationId: String,
+    replacedConversationId: String?,
+    mode: ImportMode,
+    contextCapOverride: Int?,
+    compactionModeOverride: String?,
+    setContextCap: (String, Int?) -> Unit,
+    setCompactionMode: (String, String?) -> Unit,
+) {
+    when (mode) {
+        ImportMode.REPLACE_SAME -> {
+            if (replacedConversationId != null && replacedConversationId != conversationId) {
+                setContextCap(replacedConversationId, null)
+                setCompactionMode(replacedConversationId, null)
+            }
+            setContextCap(conversationId, contextCapOverride)
+            setCompactionMode(conversationId, compactionModeOverride)
+        }
+
+        ImportMode.MERGE, ImportMode.RENAME -> {
+            if (contextCapOverride != null) setContextCap(conversationId, contextCapOverride)
+            if (compactionModeOverride != null) setCompactionMode(conversationId, compactionModeOverride)
+        }
+    }
+}
+
+/** 分叉会话时，将原会话的上下文档位与压缩风格覆写同步复制到新会话。 */
+internal fun copyConversationOverridesForFork(
+    originConversationId: String,
+    forkedConversationId: String,
+    getContextCap: (String) -> Int?,
+    getCompactionMode: (String) -> String?,
+    setContextCap: (String, Int?) -> Unit,
+    setCompactionMode: (String, String?) -> Unit,
+) {
+    getContextCap(originConversationId)?.let { setContextCap(forkedConversationId, it) }
+    getCompactionMode(originConversationId)?.let { setCompactionMode(forkedConversationId, it) }
+}
+
+/**
+ * 单会话导出脱敏：剥除 [ReplyBlock.Text] 中的私密本地引用回执（跨会话片段与长期记忆列表）
+ * 以及长期记忆变动记录（含 `previousEntry` / `evidence`），并丢弃剥除后变空的纯回执载体块。
+ */
+internal fun stripPrivateMemoryReceipts(blocks: List<ReplyBlock>): List<ReplyBlock> {
+    if (blocks.none { it is ReplyBlock.Text && (it.localReferences.isNotEmpty() || it.memoryMutations.isNotEmpty()) }) {
+        return blocks
+    }
+    return blocks.mapNotNull { block ->
+        if (block !is ReplyBlock.Text) return@mapNotNull block
+        if (block.localReferences.isEmpty() && block.memoryMutations.isEmpty()) return@mapNotNull block
+        val stripped = block.copy(localReferences = emptyList(), memoryMutations = emptyList())
+        if (stripped.text.isEmpty() && stripped.citations.isEmpty()) null else stripped
+    }
+}
+
+internal fun stripPrivateMemoryReceipts(timeline: String?): String? {
+    if (timeline.isNullOrBlank()) return timeline
+    val decoded = ReplyBlocks.decode(timeline)
+    if (decoded.isEmpty()) return timeline
+    val stripped = stripPrivateMemoryReceipts(decoded)
+    return if (stripped == decoded) timeline else ReplyBlocks.encode(stripped)
+}
+
+/**
+ * 分叉会话时剥除 [ReplyBlock.Text.memoryMutations]（并丢弃因此变空的纯回执载体块），
+ * 防止在副本中点击撤销而误回滚原会话的长期记忆。
+ */
+internal fun stripMemoryMutationsForFork(blocks: List<ReplyBlock>): List<ReplyBlock> {
+    if (blocks.none { it is ReplyBlock.Text && it.memoryMutations.isNotEmpty() }) return blocks
+    return blocks.mapNotNull { block ->
+        if (block !is ReplyBlock.Text || block.memoryMutations.isEmpty()) return@mapNotNull block
+        val stripped = block.copy(memoryMutations = emptyList())
+        if (stripped.text.isEmpty() && stripped.citations.isEmpty() && stripped.localReferences.isEmpty()) null else stripped
+    }
+}
+
+internal fun stripMemoryMutationsForFork(timeline: String?): String? {
+    if (timeline.isNullOrBlank()) return timeline
+    val decoded = ReplyBlocks.decode(timeline)
+    if (decoded.isEmpty()) return timeline
+    val stripped = stripMemoryMutationsForFork(decoded)
+    return if (stripped == decoded) timeline else ReplyBlocks.encode(stripped)
 }
 
 /** 导入结果见 [ImportReport]（对账模型：声明数 / 导入数 / 失败原因）。 */

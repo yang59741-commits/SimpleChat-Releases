@@ -58,4 +58,19 @@ class AssistantAvatarScheduleTest {
         val almostNight = ZonedDateTime.of(2026, 11, 28, 21, 59, 59, 800_000_000, zone)
         assertEquals(1_000L, millisUntilNextAvatarBoundary(almostNight))
     }
+
+    @Test
+    fun `侧边栏头像分配在头像池容量内互不重复且结果稳定`() {
+        val ids = (1..30).map { "conv-uuid-$it" }
+        val poolSize = 18
+        val assigned = assignConversationAvatarIndices(ids, poolSize)
+        assertEquals(ids.size, assigned.size)
+        // 任意连续 poolSize 条会话的头像互不重复
+        for (start in 0..(ids.size - poolSize)) {
+            val window = ids.subList(start, start + poolSize).map { assigned.getValue(it) }
+            assertEquals("Window starting at $start had duplicates: $window", poolSize, window.toSet().size)
+        }
+        // 重复调用保持稳定一致
+        assertEquals(assigned, assignConversationAvatarIndices(ids, poolSize))
+    }
 }

@@ -47,6 +47,24 @@ class MemoryToolStreamTest {
         assertTrue(events.none { it is StreamEvent.BlockStart || it is StreamEvent.Error })
     }
 
+    @Test fun `ambiguous tool call IDs and missing payloads fail before dispatch`() = runBlocking {
+        val tools = Tools()
+        for (deltas in listOf(emptyList(), listOf(
+            call("save_memory", id = "duplicate"),
+            StreamEvent.ToolCallDelta(ToolCallDeltaDto(1, "duplicate", FunctionDeltaDto("read_memories", "{}"))),
+        ))) {
+            val events = SearchChatStream(search = null, memoryTools = tools, complete = {
+                flow {
+                    deltas.forEach { emit(it) }
+                    emit(StreamEvent.Stopped("tool_calls"))
+                    emit(StreamEvent.Done)
+                }
+            }).stream(request).toList()
+            assertTrue(events.any { it is StreamEvent.Error })
+            assertTrue(tools.calls.isEmpty())
+        }
+    }
+
     @Test fun `ordinary text and pseudo tools never execute or request an extraction turn`() = runBlocking {
         for (text in listOf("你好", "已记住 save_memory", "```json\n{\"name\":\"save_memory\"}\n```", "<｜DSML｜calls>save_memory</｜DSML｜calls>")) {
             val tools = Tools()
@@ -127,5 +145,59 @@ class MemoryToolStreamTest {
         assertEquals(SearchChatStream.MAX_TOOL_TURNS + 1, turns)
         assertEquals(SearchChatStream.MAX_TOOL_TURNS, tools.calls.size)
         assertTrue(events.any { it is StreamEvent.Error })
+    }
+
+    @Test fun `repeated id and name deltas blank arguments reasoning without thinking flag and extra_content survive tool round`() = runBlocking {
+        val tools = Tools { name, args ->
+            if (name == "read_memories") """{"status":"ok","entries":[]}""" else """{"status":"saved"}"""
+        }
+        val extra = buildJsonObject {
+            put("google", buildJsonObject { put("thought_signature", "gem-sig-1") })
+        }
+        val requests = mutableListOf<ChatRequestDto>()
+        val events = SearchChatStream(search = null, memoryTools = tools, complete = { req ->
+            requests += req
+            when (requests.size) {
+                1 -> flowOf(
+                    StreamEvent.Reasoning("先读一下记忆"),
+                    StreamEvent.ToolCallDelta(ToolCallDeltaDto(0, "call-dup", FunctionDeltaDto("read_memories", ""), extra)),
+                    // Relay repeats identical id and name on a subsequent chunk with blank arguments.
+                    StreamEvent.ToolCallDelta(ToolCallDeltaDto(0, "call-dup", FunctionDeltaDto("read_memories", ""), null)),
+                    StreamEvent.Stopped("tool_calls"),
+                    StreamEvent.Done,
+                )
+                else -> flowOf(StreamEvent.Content("完成"), StreamEvent.Stopped("stop"), StreamEvent.Done)
+            }
+        }).stream(request.copy(thinking = null)).toList()
+
+        assertTrue(events.none { it is StreamEvent.Error })
+        assertEquals(listOf("read_memories" to "{}"), tools.calls)
+        val assistantMsg = requests[1].messages.first { it.role == "assistant" }
+        assertEquals("先读一下记忆", assistantMsg.reasoningContent)
+        val toolCall = assistantMsg.toolCalls!!.single()
+        assertEquals("call-dup", toolCall.id)
+        assertEquals("read_memories", toolCall.function.name)
+        assertEquals("{}", toolCall.function.arguments)
+        assertEquals(extra, toolCall.extraContent)
+        assertEquals("call-dup", requests[1].messages.last().toolCallId)
+    }
+
+    @Test fun `final wrap-up turn sets toolChoice none while keeping tools intact`() = runBlocking {
+        val tools = Tools { _, _ -> """{"status":"ok"}""" }
+        val requests = mutableListOf<ChatRequestDto>()
+        val events = SearchChatStream(search = null, memoryTools = tools, complete = { req ->
+            requests += req
+            if (requests.size <= SearchChatStream.MAX_TOOL_TURNS) {
+                flowOf(call("read_memories", "", "call-${requests.size}"), StreamEvent.Stopped("tool_calls"), StreamEvent.Done)
+            } else {
+                flowOf(StreamEvent.Content("总结完毕"), StreamEvent.Stopped("stop"), StreamEvent.Done)
+            }
+        }).stream(request).toList()
+
+        assertTrue(events.none { it is StreamEvent.Error })
+        assertEquals(SearchChatStream.MAX_TOOL_TURNS + 1, requests.size)
+        assertEquals("auto", requests.first().toolChoice)
+        assertEquals("none", requests.last().toolChoice)
+        assertEquals(tools.definitions, requests.last().tools)
     }
 }

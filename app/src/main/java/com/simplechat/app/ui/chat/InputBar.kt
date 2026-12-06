@@ -1,8 +1,12 @@
 package com.simplechat.app.ui.chat
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,8 +62,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -72,21 +77,21 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withTimeoutOrNull
 import com.simplechat.app.R
+import com.simplechat.app.ui.LocalImeSuppressed
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppShadow
 import com.simplechat.app.data.Res
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.VoiceBars
+import com.simplechat.app.ui.common.ChatComposerPill
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.ProgressRing
+import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.common.SketchShape
-import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.WobblyCircleShape
-import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
-import com.simplechat.app.ui.common.hardShadow
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
@@ -118,6 +123,15 @@ fun InputBar(
     webSearchEnabled: Boolean = false,
     showWebSearch: Boolean = false,
     onToggleWebSearch: () -> Unit = {},
+    /** Remote MCP 工具按需开关，仅在配置并同步到可用工具时显示。 */
+    showMcpTools: Boolean = false,
+    mcpToolsEnabled: Boolean = false,
+    onToggleMcpTools: () -> Unit = {},
+    /** 端侧离线语音输入（SenseVoice INT8）：仅在模型已下载且在设置中开启时显示。 */
+    showOfflineVoice: Boolean = false,
+    offlineVoiceRecording: Boolean = false,
+    offlineVoiceTranscribing: Boolean = false,
+    onToggleOfflineVoice: () -> Unit = {},
     onOpenThinkingPanel: () -> Unit,
     streaming: Boolean,
     onSend: () -> Unit,
@@ -140,6 +154,8 @@ fun InputBar(
     panelExpanded: Boolean = false,
     /** 上下文占用。圆环 + 长度，点开是统计面板。 */
     contextStats: ContextStats,
+    /** 是否正在自动或手动压缩上下文；为真时在占用签上给出轻量压缩中指示。 */
+    compacting: Boolean = false,
     statsPanelOpen: Boolean,
     onOpenStatsPanel: () -> Unit,
     /** 设备有没有可用的语音识别服务。没有就不露麦克风。 */
@@ -169,16 +185,9 @@ fun InputBar(
     val keyboard = LocalSoftwareKeyboardController.current
     val haptic = LocalHapticFeedback.current
     val configuration = LocalConfiguration.current
-    val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
+    val imeSuppressed = LocalImeSuppressed.current
     val screenHeightDp = configuration.screenHeightDp
-    // 软键盘动画逐帧更新 WindowInsets.ime；通过 derivedStateOf 仅在钳位后的最大高度真正变化时才重组
-    val editorMaxHeight by remember(imeInsets, screenHeightDp, density) {
-        derivedStateOf {
-            val keyboardHeightDp = with(density) { imeInsets.getBottom(this).toDp().value }
-            ((screenHeightDp - keyboardHeightDp) * 0.4f).coerceIn(44f, 160f).dp
-        }
-    }
 
     /**
      * 「空框 + 有语音能力」才挂长按热区。
@@ -229,23 +238,25 @@ fun InputBar(
                 onClick = onOpenThinkingPanel,
             )
             if (showWebSearch) WebSearchChip(enabled = webSearchEnabled, onClick = onToggleWebSearch)
+            if (showMcpTools) McpToolsChip(enabled = mcpToolsEnabled, onClick = onToggleMcpTools)
+            if (showOfflineVoice) {
+                OfflineVoiceChip(
+                    recording = offlineVoiceRecording,
+                    transcribing = offlineVoiceTranscribing,
+                    onClick = onToggleOfflineVoice,
+                )
+            }
             Spacer(Modifier.weight(1f))
-            ContextMeterChip(stats = contextStats, expanded = statsPanelOpen, onClick = onOpenStatsPanel)
+            ContextMeterChip(
+                stats = contextStats,
+                compacting = compacting,
+                expanded = statsPanelOpen,
+                onClick = onOpenStatsPanel,
+            )
         }
 
         // ── 输入胶囊（demo `.pill.sk`）：[＋] [文本] [停止 / 发送 / 麦克风] ──
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .hardShadow(SketchShapes.PillNeat)
-                .background(colors.card, SketchShapes.PillNeat)
-                .crayonBorder(SketchShapes.PillNeat, seed = 3, wobble = 0.4f)
-                .animateContentSize(
-                    animationSpec = tween(160, easing = MotionEasing),
-                    alignment = Alignment.BottomCenter,
-                )
-                .padding(6.dp),
-        ) {
+        ChatComposerPill {
             // ── 「修改输入」标题行 ─────────────────────────
             if (editingLabel != null) {
                 Row(
@@ -290,21 +301,7 @@ fun InputBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (canAttach) {
-                    val spin by animateFloatAsState(
-                        targetValue = if (attachPanelOpen) 45f else 0f,
-                        animationSpec = tween(200, easing = MotionEasing),
-                        label = "attachSpin",
-                    )
-                    PillButton(
-                        icon = AppIcons.Add,
-                        contentDescription = stringResource(
-                            if (attachPanelOpen) R.string.input_more_collapse else R.string.input_more,
-                        ),
-                        onClick = onAttachClick,
-                        background = if (attachPanelOpen) colors.capsuleSelected else Color.Transparent,
-                        tint = if (attachPanelOpen) colors.sayText else MaterialTheme.colorScheme.onBackground,
-                        iconModifier = Modifier.rotate(spin),
-                    )
+                    ChatComposerAttachButton(expanded = attachPanelOpen, onClick = onAttachClick)
                 } else {
                     Spacer(Modifier.width(6.dp))
                 }
@@ -316,7 +313,31 @@ fun InputBar(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = PillButtonSize, max = editorMaxHeight)
+                        // 在测量期根据当前键盘高度限制最大高度，横屏 / 分屏键盘动画全程零重组
+                        .layout { measurable, constraints ->
+                            val keyboardHeightDp = if (imeSuppressed.suppressed) {
+                                0f
+                            } else {
+                                imeInsets.getBottom(this).toDp().value
+                            }
+                            val maxEditorHeightPx = ((screenHeightDp - keyboardHeightDp) * 0.4f)
+                                .coerceIn(44f, 160f).dp.roundToPx()
+                            val minEditorHeightPx = PillButtonSize.roundToPx()
+                            val clampedMax = maxEditorHeightPx.coerceIn(
+                                constraints.minHeight,
+                                constraints.maxHeight,
+                            )
+                            val clampedMin = minEditorHeightPx.coerceIn(
+                                constraints.minHeight,
+                                clampedMax,
+                            )
+                            val placeable = measurable.measure(
+                                constraints.copy(minHeight = clampedMin, maxHeight = clampedMax),
+                            )
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        }
                         .focusRequester(focusRequester)
                         /*
                          * 按住说话：只挂在**空输入框**上，且不消费短按 ——
@@ -409,22 +430,10 @@ fun InputBar(
                 }
                 val hasContent = text.isNotBlank() || pendingCount > 0
                 when {
-                    streaming -> PillButton(
-                        icon = AppIcons.Stop,
-                        contentDescription = stringResource(R.string.input_stop),
-                        onClick = onStop,
-                        background = MaterialTheme.colorScheme.onBackground,
-                        tint = colors.card,
-                        iconSize = 18.dp,
-                    )
-                    hasContent || !showVoice -> PillButton(
-                        icon = AppIcons.ArrowUp,
-                        contentDescription = stringResource(R.string.input_send),
-                        onClick = onSend,
-                        enabled = hasContent,
-                        shape = WobblyCircleShape,
-                        background = if (hasContent) MaterialTheme.colorScheme.primary else colors.fieldBackground,
-                        tint = if (hasContent) colors.card else colors.placeholder,
+                    streaming || hasContent || !showVoice -> ChatComposerSendButton(
+                        stopping = streaming,
+                        enabled = streaming || hasContent,
+                        onClick = if (streaming) onStop else onSend,
                     )
                     else -> PillButton(
                         icon = AppIcons.Mic,
@@ -437,6 +446,53 @@ fun InputBar(
             }
         }
     }
+}
+
+@Composable
+internal fun ChatComposerSendButton(stopping: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalChatColors.current
+    PillButton(
+        icon = if (stopping) AppIcons.Stop else AppIcons.ArrowUp,
+        contentDescription = stringResource(if (stopping) R.string.input_stop else R.string.input_send),
+        onClick = onClick,
+        enabled = enabled,
+        shape = if (stopping) CircleShape else WobblyCircleShape,
+        background = when {
+            !enabled -> colors.fieldBackground
+            stopping -> MaterialTheme.colorScheme.onBackground
+            else -> MaterialTheme.colorScheme.primary
+        },
+        tint = if (enabled) colors.card else colors.placeholder,
+        iconSize = if (stopping) 18.dp else 22.dp,
+    )
+}
+
+@Composable
+internal fun ChatComposerAttachButton(
+    expanded: Boolean,
+    enabled: Boolean = true,
+    contentDescription: String = stringResource(if (expanded) R.string.input_more_collapse else R.string.input_more),
+    onClick: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    val spin = animateFloatAsState(
+        targetValue = if (expanded) 45f else 0f,
+        animationSpec = tween(200, easing = MotionEasing),
+        label = "attachSpin",
+    )
+    PillButton(
+        icon = AppIcons.Add,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        enabled = enabled,
+        background = if (expanded) colors.capsuleSelected else Color.Transparent,
+        tint = when {
+            !enabled -> colors.placeholder
+            expanded -> colors.sayText
+            else -> MaterialTheme.colorScheme.onBackground
+        },
+        iconModifier = Modifier.graphicsLayer { rotationZ = spin.value },
+    )
 }
 
 /** 胶囊里两颗圆钮的直径（demo `.pill .b`）。 */
@@ -488,11 +544,13 @@ private val ChipShape = SketchShape(14.dp to 14.dp, 12.dp to 12.dp, 15.dp to 15.
  * `content` 拿到当前该用的前景色。
  */
 @Composable
-private fun ComposerChip(
+internal fun ComposerChip(
     on: Boolean,
     onClick: () -> Unit,
     seed: Int,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    borderColor: Color = LocalChatColors.current.crayonLine,
     content: @Composable RowScope.(Color) -> Unit,
 ) {
     val colors = LocalChatColors.current
@@ -501,21 +559,27 @@ private fun ComposerChip(
             .heightIn(min = 30.dp)
             .crayonPressable(
                 shape = ChipShape,
+                enabled = enabled,
                 background = if (on) colors.capsuleSelected else colors.card,
                 onClick = onClick,
                 shadow = false,
                 borderWidth = 1.6.dp,
+                borderColor = borderColor,
                 seed = seed,
             )
             .padding(horizontal = 11.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        content(if (on) colors.sayText else MaterialTheme.colorScheme.onBackground)
+        content(when {
+            !enabled -> colors.placeholder
+            on -> colors.sayText
+            else -> MaterialTheme.colorScheme.onBackground
+        })
     }
 }
 
-private val ChipTextStyle: TextStyle
+internal val ChipTextStyle: TextStyle
     @Composable get() = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp)
 
 /** 思考等级常驻摘要；不支持思考时仍可打开面板切换模型。 */
@@ -567,32 +631,97 @@ private fun WebSearchChip(enabled: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Remote MCP 工具按需开关。 */
+@Composable
+private fun McpToolsChip(enabled: Boolean, onClick: () -> Unit) {
+    val label = stringResource(R.string.mcp_chip_label)
+    ComposerChip(
+        on = enabled,
+        onClick = onClick,
+        seed = 23,
+    ) { content ->
+        Icon(AppIcons.Sliders, contentDescription = null, tint = content, modifier = Modifier.size(15.dp))
+        Text(text = label, style = ChipTextStyle, color = content, maxLines = 1)
+    }
+}
+
+/** 端侧离线 SenseVoice 语音转写开关。 */
+@Composable
+private fun OfflineVoiceChip(
+    recording: Boolean,
+    transcribing: Boolean,
+    onClick: () -> Unit,
+) {
+    val label = when {
+        recording -> stringResource(R.string.offline_asr_chip_recording)
+        transcribing -> stringResource(R.string.offline_asr_chip_transcribing)
+        else -> stringResource(R.string.offline_asr_chip_idle)
+    }
+    ComposerChip(
+        on = recording || transcribing,
+        onClick = onClick,
+        seed = 24,
+    ) { content ->
+        if (recording) {
+            VoiceBars(color = content, height = 13.dp)
+        } else {
+            Icon(AppIcons.Mic, contentDescription = null, tint = content, modifier = Modifier.size(15.dp))
+        }
+        Text(text = label, style = ChipTextStyle, color = content, maxLines = 1)
+    }
+}
+
+/** 压缩进行中的温和呼吸透明度；系统关闭动效或未压缩时返回 null，不创建无限动画。 */
+@Composable
+internal fun rememberCompactingPulse(active: Boolean): State<Float>? =
+    if (active && rememberMotionEnabled()) {
+        rememberInfiniteTransition(label = "compactPulse").animateFloat(
+            initialValue = 1f,
+            targetValue = 0.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "compactPulseAlpha",
+        )
+    } else {
+        null
+    }
+
 /**
  * 上下文占用入口：圆环 + 百分比。
  *
  * 颜色按占用分三档，让"该压缩了"在**不点开面板**的情况下也看得见：
- * 常规 / 接近阈值（≥70%）/ 逼近上限（≥90%）。
+ * 常规（<75%）/ 接近阈值（≥75%）/ 逼近上限（≥90%）。
  *
- * 压缩生效时百分比后面多一个品牌色的小点，提示"发出去的和本地看到的不一样"。
+ * 压缩生效时百分比后面多一个品牌色的小点，提示"发出去的和本地看到的不一样"；
+ * 后台正在压缩时即使尚无旧摘要也显示该状态点（并配合主题色描边与轻量呼吸），
+ * 让用户静置时能一眼看出上下文正在后台整理。
  */
 @Composable
 private fun ContextMeterChip(
     stats: ContextStats,
+    compacting: Boolean,
     expanded: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
+    val primaryColor = MaterialTheme.colorScheme.primary
     val accent = when {
         stats.ratio >= 0.9f -> colors.danger
-        stats.ratio >= 0.7f -> colors.warning
-        else -> MaterialTheme.colorScheme.primary
+        stats.ratio >= 0.75f -> colors.warning
+        else -> primaryColor
     }
-    val contextUsageLabel = stringResource(R.string.stats_context_usage)
+    val chipDescription = stringResource(
+        if (compacting) R.string.compact_running else R.string.stats_context_usage,
+    )
+    val compactPulse = rememberCompactingPulse(compacting)
     ComposerChip(
         on = expanded,
         onClick = onClick,
         seed = 23,
-        modifier = Modifier.semantics { contentDescription = contextUsageLabel },
+        borderColor = if (compacting) primaryColor else colors.crayonLine,
+        modifier = Modifier.semantics { contentDescription = chipDescription },
     ) { content ->
         ProgressRing(
             progress = stats.ratio,
@@ -600,19 +729,37 @@ private fun ContextMeterChip(
             trackColor = colors.outline,
             size = 14.dp,
             strokeWidth = 2.dp,
+            modifier = if (compactPulse != null) {
+                Modifier.graphicsLayer { alpha = 0.55f + 0.45f * compactPulse.value }
+            } else {
+                Modifier
+            },
         )
         Text(
             text = "${stats.percent}%",
             style = ChipTextStyle,
             // 接近阈值 / 逼近上限：数字跟着变色。这个信号只留在环上太容易被忽略
-            color = if (!expanded && stats.ratio >= 0.7f) accent else content,
+            color = if (!expanded && stats.ratio >= 0.75f) accent else content,
             maxLines = 1,
         )
-        if (stats.hasCompaction) {
+        if (stats.hasCompaction || compacting) {
             Box(
                 modifier = Modifier
                     .size(5.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    .then(
+                        if (compactPulse != null) {
+                            Modifier.graphicsLayer {
+                                val pulse = compactPulse.value
+                                alpha = pulse
+                                val scale = 0.85f + 0.25f * pulse
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .background(primaryColor, CircleShape),
             )
         }
     }

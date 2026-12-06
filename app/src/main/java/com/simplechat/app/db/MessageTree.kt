@@ -147,4 +147,78 @@ object MessageTree {
         }
         return out
     }
+
+    /**
+     * 判断某条压缩摘要锚点 [anchorId] 是否还被当前活跃路径之外的其他分支共享。
+     *
+     * 沿着 `parentId -> children` 向下遍历 [anchorId] 的所有后代（带环路防护）；
+     * 只要遇到任意不在 [activePathIds] 里的后代节点，即说明有另一条分支也经过 [anchorId]
+     * 并依赖其摘要，此时更新当前分支摘要不得原地覆写。
+     */
+    fun isAnchorSharedWithOtherBranch(
+        all: List<MessagePathRow>,
+        anchorId: String,
+        activePathIds: Set<String>,
+    ): Boolean {
+        if (anchorId.isBlank()) return false
+        val childrenByParent = all.groupBy { it.parentId }
+        val seen = HashSet<String>().apply { add(anchorId) }
+        val stack = ArrayDeque<String>()
+        childrenByParent[anchorId]?.forEach { stack.addLast(it.id) }
+
+        while (stack.isNotEmpty()) {
+            val id = stack.removeLast()
+            if (!seen.add(id)) continue
+            if (id !in activePathIds) return true
+            childrenByParent[id]?.forEach { stack.addLast(it.id) }
+        }
+        return false
+    }
+
+    /** Keep edits on the selected side of the last fork, including future descendants. */
+    fun compactionScopeFor(
+        all: List<MessagePathRow>,
+        pathMessageIds: List<String>,
+        inheritedScope: String? = null,
+    ): String {
+        val childCounts = all.groupingBy { it.parentId }.eachCount()
+        for (i in pathMessageIds.lastIndex downTo 1) {
+            val id = pathMessageIds[i]
+            if (id == inheritedScope || (childCounts[pathMessageIds[i - 1]] ?: 0) > 1) return id
+        }
+        return pathMessageIds.first()
+    }
+
+    fun selectActiveCompaction(
+        compactions: List<CompactionEntity>,
+        conversationId: String?,
+        pathMessageIds: List<String>,
+    ): CompactionEntity? = selectCompactionRecord(compactions, conversationId, pathMessageIds)
+        ?.takeIf { it.summary.isNotBlank() }
+
+    /** A scoped empty record hides inherited summaries until this branch is compacted again. */
+    fun selectCompactionRecord(
+        compactions: List<CompactionEntity>,
+        conversationId: String?,
+        pathMessageIds: List<String>,
+    ): CompactionEntity? {
+        if (conversationId == null || compactions.isEmpty() || pathMessageIds.isEmpty()) return null
+        val indexById = pathMessageIds.withIndex().associate { (idx, id) -> id to idx }
+        return compactions
+            .asSequence()
+            .filter {
+                it.conversationId == conversationId &&
+                    (it.scopeMessageId?.let(indexById::containsKey) ?: it.summary.isNotBlank()) &&
+                    it.throughMessageId in indexById
+            }
+            .maxWithOrNull(
+                compareBy<CompactionEntity>(
+                    { it.scopeMessageId?.let(indexById::getValue) ?: -1 },
+                    { if (it.scopeMessageId != null) it.updatedAt else 0L },
+                    { indexById.getValue(it.throughMessageId) },
+                    { it.updatedAt },
+                    { it.createdAt },
+                ),
+            )
+    }
 }

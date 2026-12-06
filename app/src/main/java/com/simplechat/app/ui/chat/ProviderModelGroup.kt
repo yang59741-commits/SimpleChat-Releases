@@ -1,10 +1,12 @@
 package com.simplechat.app.ui.chat
 
+import androidx.compose.runtime.Immutable
 import com.simplechat.app.data.ProviderProfile
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
 
 /** Model picker data deliberately excludes connection credentials. */
+@Immutable
 data class ProviderModelGroup(
     val profileId: String,
     val name: String,

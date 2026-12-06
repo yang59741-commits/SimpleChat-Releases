@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +41,8 @@ class ReferenceSourcesTest {
     fun `source links accept web pages with either web scheme`() {
         assertTrue(isWebSourceUrl("https://example.com/report?q=latest"))
         assertTrue(isWebSourceUrl("http://example.com/report"))
+        assertTrue(isWebSourceUrl("https://example.com/search?filter=a|b&arr[0]=1"))
+        assertTrue(isWebSourceUrl("https://zh.wikipedia.org/wiki/杭州"))
     }
 
     @Test
@@ -50,7 +53,27 @@ class ReferenceSourcesTest {
             "file:///sdcard/private.txt",
             "https:///missing-host",
             "https://user:password@example.com/",
+            "https://@example.com/",
+            "https://example.com\\other/path",
             "https://example.com/broken path",
         ).forEach { assertFalse(it, isWebSourceUrl(it)) }
+    }
+
+    @Test
+    fun `inline reference sources cap at InlineSourceCap when full sheet handler is available`() {
+        val ten = (1..10).map { i ->
+            SourceRef(i, "https://example.com/$i", "Title $i", "example.com", null, null, null)
+        }
+        val (capped, hasOverflow) = inlineReferenceSources(ten, hasOpenAll = true)
+        assertTrue(hasOverflow)
+        assertEquals(InlineSourceCap, capped.size)
+
+        val (uncapped, noOverflowWhenNoHandler) = inlineReferenceSources(ten, hasOpenAll = false)
+        assertFalse(noOverflowWhenNoHandler)
+        assertEquals(10, uncapped.size)
+
+        val (small, smallOverflow) = inlineReferenceSources(ten.take(InlineSourceCap), hasOpenAll = true)
+        assertFalse(smallOverflow)
+        assertEquals(InlineSourceCap, small.size)
     }
 }

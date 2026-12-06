@@ -34,7 +34,10 @@ internal fun ProviderProfilesCard(
     var removingId by remember { mutableStateOf<String?>(null) }
     val active = stored.providerProfiles.firstOrNull { it.id == stored.activeProfileId }
 
-    SettingsSectionLabel(stringResource(R.string.provider_profiles_title))
+    SettingsSectionLabel(
+        text = stringResource(R.string.provider_profiles_title),
+        help = stringResource(R.string.provider_profiles_hint),
+    )
     SettingsCard {
         stored.providerProfiles.forEachIndexed { index, profile ->
             if (index > 0) RowDivider(inset = 16.dp)
@@ -70,7 +73,6 @@ internal fun ProviderProfilesCard(
             )
         }
     }
-    SettingsFootnote(stringResource(R.string.provider_profiles_hint))
 
     if (adding) ChoiceDialog(
         title = stringResource(R.string.provider_profile_preset),

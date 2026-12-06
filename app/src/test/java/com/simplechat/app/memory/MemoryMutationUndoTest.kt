@@ -36,18 +36,47 @@ class MemoryMutationUndoTest {
     }
 
     @Test fun `undo deletion respects replacement entries and later deletions of the same ID`() {
-        val (deleted, result) = MemoryRules.deleteFromTool(initial, old.id, initial.entries)
+        val removable = old.copy(pinned = false)
+        val removableState = MemoryState(entries = listOf(removable))
+        val (deleted, result) = MemoryRules.deleteFromTool(removableState, removable.id, removableState.entries)
         val receipt = result.mutation!!
         val restored = MemoryRules.undoMutation(deleted, receipt)!!
-        assertEquals(old, restored.entries.single())
+        assertEquals(removable, restored.entries.single())
         assertNull(MemoryRules.undoMutation(restored, receipt))
-        val (deletedAgain, _) = MemoryRules.deleteFromTool(restored, old.id, restored.entries)
+        val (deletedAgain, _) = MemoryRules.deleteFromTool(restored, removable.id, restored.entries)
         assertNull(MemoryRules.undoMutation(deletedAgain, receipt))
-        val backup = BackupMemory(entries = listOf(old.copy(content = "新版本")))
+        val backup = BackupMemory(entries = listOf(removable.copy(content = "新版本")))
         val merged = PersonalArchive.mergeMemory(deleted, backup).state
         val imported = MemoryRules.invalidateChangedReceipts(deleted, merged)
         assertNull(MemoryRules.undoMutation(imported, receipt))
-        assertFalse(imported.undoOperations.containsKey(old.id))
+        assertFalse(imported.undoOperations.containsKey(removable.id))
+    }
+
+    @Test fun `deleteFromTool protects pinned entries from autonomous deletion`() {
+        val (next, result) = MemoryRules.deleteFromTool(initial, old.id, initial.entries)
+        assertSame(initial, next)
+        assertEquals("pinned_protected", result.status)
+        assertEquals(old, result.entry)
+        assertNull(result.mutation)
+    }
+
+    @Test fun `invalidateChangedReceipts ignores remindedAt-only updates`() {
+        val withReminder = old.copy(pinned = false, remindAt = 1_900_000_000_000L)
+        val start = MemoryState(entries = listOf(withReminder))
+        val (saved, result) = MemoryRules.saveFromTool(
+            start,
+            update.copy(memoryId = withReminder.id, remindAt = 1_900_000_060_000L),
+            start.entries,
+        )
+        val receipt = result.mutation!!
+        val delivered = saved.copy(entries = listOf(saved.entries.single().copy(remindedAt = 1_900_000_060_000L)))
+        val afterDelivery = MemoryRules.invalidateChangedReceipts(saved, delivered)
+        assertEquals(saved.undoOperations, afterDelivery.undoOperations)
+        assertNotNull(MemoryRules.undoMutation(afterDelivery, receipt))
+
+        val rescheduled = delivered.copy(entries = listOf(delivered.entries.single().copy(remindAt = 1_900_000_120_000L)))
+        val afterReschedule = MemoryRules.invalidateChangedReceipts(delivered, rescheduled)
+        assertNull(MemoryRules.undoMutation(afterReschedule, receipt))
     }
 
     @Test fun `manual edits invalidate only the affected receipt and duplicate restores are refused`() {
@@ -67,7 +96,7 @@ class MemoryMutationUndoTest {
         var state = saved
         val deleted = mutableListOf<MemoryMutation>()
         repeat(MemoryRules.MAX_ENTRIES + 1) { i ->
-            val entry = old.copy(id = "removed-$i")
+            val entry = old.copy(id = "removed-$i", pinned = false)
             val withEntry = state.copy(entries = state.entries + entry)
             val (next, result) = MemoryRules.deleteFromTool(withEntry, entry.id, withEntry.entries)
             deleted += result.mutation!!

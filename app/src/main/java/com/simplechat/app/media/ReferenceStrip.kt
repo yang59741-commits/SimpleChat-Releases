@@ -94,6 +94,7 @@ internal fun ReferenceStrip(
     onOpen: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onAdd: () -> Unit,
+    onCite: ((Int) -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
     val count = images.size
@@ -139,6 +140,7 @@ internal fun ReferenceStrip(
                     number = index + 1,
                     enabled = enabled,
                     onOpen = { onOpen(index) },
+                    onCite = onCite?.let { cite -> { cite(index) } },
                     onRemove = { onRemove(index) },
                 )
             }
@@ -212,6 +214,7 @@ private fun StripThumb(
     number: Int,
     enabled: Boolean,
     onOpen: () -> Unit,
+    onCite: (() -> Unit)?,
     onRemove: () -> Unit,
 ) {
     val colors = LocalChatColors.current
@@ -236,7 +239,23 @@ private fun StripThumb(
                     contentScale = ContentScale.Crop,
                 )
             }
-            NumberBadge(number, Modifier.align(Alignment.BottomStart).padding(4.dp), size = 18.dp, textSize = 11)
+            NumberBadge(
+                number = number,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(3.dp)
+                    .then(
+                        if (onCite != null) {
+                            Modifier.clickable(
+                                enabled = enabled,
+                                onClickLabel = stringResource(R.string.imagegen_cite_tap_hint, number),
+                                onClick = onCite,
+                            )
+                        } else Modifier,
+                    ),
+                size = 20.dp,
+                textSize = 11,
+            )
         }
         Box(
             modifier = Modifier
@@ -442,10 +461,13 @@ private fun ReferenceViewerAction(
  * 多张则排成带序号的小方块（超过 5 张的折成「+N」）。
  */
 @Composable
-internal fun ReferenceBubbleThumbs(images: List<Attachment>) {
+internal fun ReferenceBubbleThumbs(
+    images: List<Attachment>,
+    onOpen: ((List<Attachment>, Attachment) -> Unit)? = null,
+) {
     if (images.isEmpty()) return
     if (images.size == 1) {
-        BubbleThumb(images[0], number = null, size = 64.dp)
+        BubbleThumb(images[0], number = null, size = 64.dp, onClick = onOpen?.let { cb -> { cb(images, images[0]) } })
         return
     }
     FlowRow(
@@ -453,7 +475,7 @@ internal fun ReferenceBubbleThumbs(images: List<Attachment>) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         images.take(BubbleThumbLimit).forEachIndexed { index, image ->
-            BubbleThumb(image, number = index + 1, size = 42.dp)
+            BubbleThumb(image, number = index + 1, size = 42.dp, onClick = onOpen?.let { cb -> { cb(images, image) } })
         }
         val more = images.size - BubbleThumbLimit
         if (more > 0) {
@@ -461,7 +483,10 @@ internal fun ReferenceBubbleThumbs(images: List<Attachment>) {
                 modifier = Modifier
                     .size(42.dp)
                     .clip(SoftShape)
-                    .background(LocalChatColors.current.onUserBubble.copy(alpha = 0.16f)),
+                    .background(LocalChatColors.current.onUserBubble.copy(alpha = 0.16f))
+                    .then(
+                        if (onOpen != null) Modifier.clickable { onOpen(images, images[BubbleThumbLimit]) } else Modifier,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -477,13 +502,14 @@ internal fun ReferenceBubbleThumbs(images: List<Attachment>) {
 private const val BubbleThumbLimit = 5
 
 @Composable
-private fun BubbleThumb(image: Attachment, number: Int?, size: Dp) {
+private fun BubbleThumb(image: Attachment, number: Int?, size: Dp, onClick: (() -> Unit)? = null) {
     val bitmap = rememberAttachmentImage(image, 192)
     Box(
         Modifier
             .size(size)
             .clip(SoftShape)
-            .background(LocalChatColors.current.fieldBackground),
+            .background(LocalChatColors.current.fieldBackground)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         if (bitmap != null) {
             Image(
@@ -501,16 +527,21 @@ private fun BubbleThumb(image: Attachment, number: Int?, size: Dp) {
 @Preview(name = "Reference strip · night", locale = "zh", widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun ReferenceStripPreview() {
-    val resources = LocalContext.current.resources
-    val samples = remember(resources) {
-        listOf(R.drawable.assistant_avatar_1, R.drawable.assistant_avatar_2, R.drawable.assistant_avatar_3)
-            .mapIndexed { index, id ->
-                val image = resources.openRawResource(id).use { it.readBytes() }
+    val samples = remember {
+        listOf(0xFFE7D6C4.toInt(), 0xFFD9E3D8.toInt(), 0xFFD7DEE8.toInt())
+            .mapIndexed { index, color ->
+                val bmp = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888).apply {
+                    eraseColor(color)
+                }
+                val bytes = java.io.ByteArrayOutputStream().use { out ->
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    out.toByteArray()
+                }
                 Attachment(
                     kind = Attachment.Kind.IMAGE,
-                    name = "sample-${index + 1}.webp",
-                    mime = "image/webp",
-                    data = Base64.encodeToString(image, Base64.NO_WRAP),
+                    name = "sample-${index + 1}.png",
+                    mime = "image/png",
+                    data = Base64.encodeToString(bytes, Base64.NO_WRAP),
                 )
             }
     }

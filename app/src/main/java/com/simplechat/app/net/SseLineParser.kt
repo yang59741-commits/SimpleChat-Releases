@@ -16,6 +16,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  */
 internal class SseLineParser(private val json: Json) {
 
+    private val gatewayRequestId by lazy { java.util.UUID.randomUUID().toString() }
+    private val sourceIndexes = mutableMapOf<String, Int>()
+    private val receivedSources = linkedMapOf<String, WebSource>()
+    private val toolIndexesById = mutableMapOf<String, Int>()
+    private val seenToolIndexes = mutableSetOf<Int>()
+    private val sourcesByTool = mutableMapOf<String, LinkedHashSet<String>>()
+
     var requestCacheUsage = StreamEvent.RequestCacheUsage()
         private set
 
@@ -50,8 +57,19 @@ internal class SseLineParser(private val json: Json) {
         if (data.isBlank()) return Result.Ignore
         val root = runCatching { json.parseToJsonElement(data) as? JsonObject }.getOrNull()
         val choice = (root?.get("choices") as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? JsonObject
-        val finishReason = (choice?.get("finish_reason") as? JsonPrimitive)?.contentOrNull
+        val finishReason = (choice?.get("finish_reason") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         return Result.Events(decode(data, event), finishReason)
+    }
+
+    private fun gatewayToolId(obj: JsonObject?): String {
+        val id = (obj?.get("tool_call_id") as? JsonPrimitive)?.contentOrNull ?: "sse-search"
+        return "$gatewayRequestId/$id"
+    }
+
+    private fun gatewayResult(id: String, failed: Boolean = false): ReplyBlock.SearchResult {
+        val sources = sourcesByTool[id].orEmpty().map(receivedSources::getValue)
+        return ReplyBlock.SearchResult(id, "web_search", sources, failed,
+            GatewaySourceOrder(gatewayRequestId, sources.map { sourceIndexes.getValue(it.url) }))
     }
 
     /** 解析一段 JSON 负载。脏数据静默丢弃，绝不因为一行坏数据中断整条流。 */
@@ -65,13 +83,19 @@ internal class SseLineParser(private val json: Json) {
         if (eventType == "sources") {
             val obj = element as? JsonObject
             val raw = obj?.get("sources") ?: element ?: return emptyList()
-            val sources = runCatching { json.decodeFromJsonElement<List<WebSource>>(raw) }
-                .getOrNull()?.filter { it.url.toHttpUrlOrNull()?.let { url -> url.isHttps && url.username.isEmpty() && url.password.isEmpty() } == true }
-                ?.take(15).orEmpty()
-            val id = (obj?.get("tool_call_id") as? JsonPrimitive)?.contentOrNull ?: "sse-search"
+            val id = gatewayToolId(obj)
+            val sources = sourcesByTool.getOrPut(id) { linkedSetOf() }
+            val batch = runCatching { json.decodeFromJsonElement<List<WebSource>>(raw) }.getOrNull()
+            for (source in batch.orEmpty()) {
+                val url = source.url.toHttpUrlOrNull() ?: continue
+                if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty()) continue
+                sourceIndexes.getOrPut(source.url) { sourceIndexes.size + 1 }
+                receivedSources[source.url] = receivedSources[source.url]?.fillMissingFrom(source) ?: source
+                sources += source.url
+            }
             return listOf(
                 StreamEvent.BlockStart(0, ReplyBlock.ToolUse(id, "web_search", "web_search", "search")),
-                StreamEvent.BlockStart(1, ReplyBlock.SearchResult(id, "web_search", sources)),
+                StreamEvent.BlockStart(1, gatewayResult(id)),
             )
         }
         val obj = element as? JsonObject ?: return emptyList()
@@ -83,13 +107,13 @@ internal class SseLineParser(private val json: Json) {
 
         if (eventType == "status") {
             val status = (obj["status"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val id = (obj["tool_call_id"] as? JsonPrimitive)?.contentOrNull ?: "sse-search"
+            val id = gatewayToolId(obj)
             val query = (obj["query"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val tool = StreamEvent.BlockStart(0, ReplyBlock.ToolUse(id, "web_search", "web_search", "search", listOf(query)))
             return when (status) {
                 "searching", "search", "web_search" -> listOf(tool)
                 "completed", "failed", "empty" -> listOf(tool,
-                    StreamEvent.BlockStart(1, ReplyBlock.SearchResult(id, "web_search", failed = status == "failed")))
+                    StreamEvent.BlockStart(1, gatewayResult(id, failed = status == "failed")))
                 else -> emptyList()
             }
         }
@@ -107,7 +131,24 @@ internal class SseLineParser(private val json: Json) {
             delta.content
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { events += StreamEvent.Content(it) }
-            delta.toolCalls.forEach { events += StreamEvent.ToolCallDelta(it) }
+            // Some relays omit the index even when they return several tool calls in one chunk.
+            delta.toolCalls.mapNotNullTo(seenToolIndexes) { it.index }
+            for (call in delta.toolCalls) {
+                val id = call.id?.takeIf { it.isNotBlank() }
+                val index = when {
+                    call.index != null -> call.index
+                    id != null -> toolIndexesById[id] ?: (0..15).firstOrNull { it !in seenToolIndexes }
+                    seenToolIndexes.size <= 1 -> seenToolIndexes.firstOrNull() ?: 0
+                    else -> null
+                }
+                if (index == null || index !in 0..15) {
+                    events += StreamEvent.Error("无法确定工具调用分片的归属，请重试。", retryable = true)
+                    break
+                }
+                seenToolIndexes += index
+                if (id != null) toolIndexesById[id] = index
+                events += StreamEvent.ToolCallDelta(call.copy(index = index))
+            }
         }
 
         chunk.usage?.let {
@@ -169,3 +210,13 @@ internal class SseEventReader(private val parser: SseLineParser) {
         return SseLineParser.Result.Ignore
     }
 }
+
+/** Fill omissions without changing an already assigned citation or replacing its first evidence. */
+internal fun WebSource.fillMissingFrom(other: WebSource): WebSource = copy(
+    title = title?.takeUnless { it.isBlank() || it == url } ?: other.title ?: title,
+    siteName = siteName?.takeUnless { it.isBlank() } ?: other.siteName,
+    siteIcon = siteIcon?.takeUnless { it.isBlank() } ?: other.siteIcon,
+    snippet = snippet?.takeUnless { it.isBlank() } ?: other.snippet,
+    pageAge = pageAge?.takeUnless { it.isBlank() } ?: other.pageAge,
+    imageUrl = imageUrl?.takeUnless { it.isBlank() } ?: other.imageUrl,
+)

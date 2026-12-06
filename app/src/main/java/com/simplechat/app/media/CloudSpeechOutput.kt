@@ -56,7 +56,7 @@ class CloudSpeechOutputController internal constructor(
         context = context.applicationContext,
         store = (context.applicationContext as? App)?.container?.mediaConfigStore
             ?: MediaConfigStore(context.applicationContext),
-        api = MediaApi(),
+        api = (context.applicationContext as? App)?.container?.mediaApi ?: MediaApi(),
         cache = (context.applicationContext as? App)?.container?.speechCache
             ?: CloudSpeechCache.default(context.applicationContext),
         tableSummarizer = (context.applicationContext as? App)?.container?.speechTableSummarizer

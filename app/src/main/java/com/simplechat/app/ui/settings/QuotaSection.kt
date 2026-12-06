@@ -78,7 +78,10 @@ internal fun QuotaSection(
     val configuration = LocalConfiguration.current
     val dates = remember(configuration) { QuotaDateFormats(Locale.getDefault(), ZoneId.systemDefault()) }
 
-    SettingsSectionLabel(stringResource(R.string.quota_title))
+    SettingsSectionLabel(
+        text = stringResource(R.string.quota_title),
+        help = stringResource(R.string.quota_foot),
+    )
     val alert = accounts.filter { it.analysis.status.alertRank > 0 }.maxByOrNull { it.analysis.status.alertRank }
     if (alert != null) {
         QuotaAlertBanner(alert, dates)
@@ -90,7 +93,6 @@ internal fun QuotaSection(
             QuotaAccountRow(account, dates)
         }
     }
-    SettingsFootnote(stringResource(R.string.quota_foot))
     Spacer(Modifier.height(12.dp))
     QuotaTrendCard(accounts)
 }

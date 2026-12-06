@@ -15,15 +15,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -44,14 +50,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.ContainerShape
+import com.simplechat.app.data.ContextBudget
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.net.ModelInfo
@@ -62,6 +72,8 @@ import com.simplechat.app.ui.common.AppShadow
 import com.simplechat.app.ui.common.AppSlider
 import com.simplechat.app.ui.common.AppSwitch
 import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.JournalDialog
+import com.simplechat.app.ui.common.JournalDialogAction
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.crayonPressable
@@ -69,8 +81,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.performToggle
+import com.simplechat.app.ui.theme.CrayonGrapeDark
+import com.simplechat.app.ui.theme.CrayonGrapeLight
+import com.simplechat.app.ui.theme.CrayonMossDark
+import com.simplechat.app.ui.theme.CrayonMossLight
+import com.simplechat.app.ui.theme.CrayonSkyDark
+import com.simplechat.app.ui.theme.CrayonSkyLight
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.common.DashedDivider
+import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.hardShadow
@@ -88,8 +108,8 @@ fun InputPanel(
 
     AnimatedVisibility(
         visible = visible,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
+        enter = expandVertically(tween(200, easing = MotionEasing)) + fadeIn(tween(160)),
+        exit = shrinkVertically(tween(150, easing = MotionEasing)) + fadeOut(tween(120)),
         modifier = modifier,
     ) {
         Column(
@@ -97,9 +117,9 @@ fun InputPanel(
                 .fillMaxWidth()
                 // 底下留 4dp 给硬投影：展开动画会按自身边界裁切
                 .padding(start = 14.dp, end = 14.dp, bottom = 4.dp)
-                .hardShadow(shape)
+                .hardShadow(shape, cacheMask = false)
                 .background(colors.card, shape)
-                .crayonBorder(shape, seed = 11)
+                .crayonBorder(shape, seed = 11, growing = true)
                 .heightIn(max = 360.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
@@ -173,6 +193,10 @@ fun ThinkingPanelContent(
     onToggleModelThinking: (Boolean) -> Unit = {},
     /** 当前服务商关闭思考时是否统一发 `reasoning_effort = "low"`。 */
     offThinkingAsLow: Boolean = false,
+    /** 当前会话是否启用「记住本会话模型」锁定。 */
+    conversationModelLocked: Boolean = false,
+    canLockConversationModel: Boolean = false,
+    onToggleConversationModelLock: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
@@ -309,12 +333,26 @@ fun ThinkingPanelContent(
         PanelSectionTitle(
             text = stringResource(R.string.label_model),
             trailing = {
-                CapsuleButton(
-                    text = if (refreshing) stringResource(R.string.models_refreshing) else stringResource(R.string.models_refresh),
-                    leadingIcon = AppIcons.Refresh,
-                    enabled = !refreshing,
-                    onClick = onRefreshModels,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (canLockConversationModel) {
+                        CapsuleButton(
+                            text = stringResource(
+                                if (conversationModelLocked) R.string.model_lock_on else R.string.model_lock_off,
+                            ),
+                            leadingIcon = if (conversationModelLocked) AppIcons.Check else AppIcons.Pin,
+                            onClick = onToggleConversationModelLock,
+                        )
+                    }
+                    CapsuleButton(
+                        text = if (refreshing) stringResource(R.string.models_refreshing) else stringResource(R.string.models_refresh),
+                        leadingIcon = AppIcons.Refresh,
+                        enabled = !refreshing,
+                        onClick = onRefreshModels,
+                    )
+                }
             },
         )
 
@@ -330,21 +368,61 @@ fun ThinkingPanelContent(
         Spacer(Modifier.size(8.dp))
 
         if (modelGroups.isNotEmpty()) {
-            modelGroups.forEach { group ->
-                PanelSectionTitle(text = group.name)
-                if (group.models.isEmpty()) {
-                    Text(stringResource(R.string.models_empty), style = MaterialTheme.typography.labelSmall,
-                        color = colors.placeholder)
+            val flattened = remember(modelGroups) {
+                buildList {
+                    modelGroups.forEachIndexed { groupIdx, group ->
+                        add(ThinkingModelListItem.GroupHeader("grp-$groupIdx-${group.profileId}", group.name))
+                        if (group.models.isEmpty()) {
+                            add(ThinkingModelListItem.GroupEmpty("empty-$groupIdx-${group.profileId}"))
+                        } else {
+                            group.models.forEachIndexed { modelIdx, model ->
+                                add(
+                                    ThinkingModelListItem.ModelEntry(
+                                        key = "m-$groupIdx-$modelIdx-${group.profileId}-${model.id}",
+                                        profileId = group.profileId,
+                                        model = model,
+                                        fromGroup = true,
+                                    ),
+                                )
+                            }
+                        }
+                        add(ThinkingModelListItem.GroupSpacer("sp-$groupIdx-${group.profileId}"))
+                    }
                 }
-                group.models.forEach { model ->
-                    ModelRow(
-                        model = model,
-                        selected = group.profileId == activeProfileId && model.id == settings.model.id,
+            }
+            val totalModels = remember(modelGroups) { modelGroups.sumOf { it.models.size } }
+            if (totalModels > LazyModelThreshold) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 240.dp),
+                ) {
+                    items(
+                        items = flattened,
+                        key = { it.key },
+                        contentType = { it.contentType },
+                    ) { item ->
+                        ThinkingModelItemView(
+                            item = item,
+                            activeProfileId = activeProfileId,
+                            selectedModelId = settings.model.id,
+                            enabled = modelSelectionEnabled,
+                            onSelectGrouped = onSelectModel,
+                            onSelectFlat = { onSettingsChange(settings.copy(model = it)) },
+                        )
+                    }
+                }
+            } else {
+                flattened.forEach { item ->
+                    ThinkingModelItemView(
+                        item = item,
+                        activeProfileId = activeProfileId,
+                        selectedModelId = settings.model.id,
                         enabled = modelSelectionEnabled,
-                        onClick = { onSelectModel(group.profileId, model) },
+                        onSelectGrouped = onSelectModel,
+                        onSelectFlat = { onSettingsChange(settings.copy(model = it)) },
                     )
                 }
-                Spacer(Modifier.size(8.dp))
             }
         } else if (models.isEmpty()) {
             Text(
@@ -352,6 +430,24 @@ fun ThinkingPanelContent(
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.placeholder,
             )
+        } else if (models.size > LazyModelThreshold) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 240.dp),
+            ) {
+                itemsIndexed(
+                    items = models,
+                    key = { idx, model -> "flat-$idx-${model.id}" },
+                ) { _, model ->
+                    ModelRow(
+                        model = model,
+                        selected = model.id == settings.model.id,
+                        enabled = modelSelectionEnabled,
+                        onClick = { onSettingsChange(settings.copy(model = model)) },
+                    )
+                }
+            }
         } else {
             models.forEach { model ->
                 ModelRow(
@@ -365,6 +461,70 @@ fun ThinkingPanelContent(
     }
 }
 
+private const val LazyModelThreshold = 12
+
+private val ModelRowShape = RoundedCornerShape(14.dp)
+
+private sealed interface ThinkingModelListItem {
+    val key: String
+    val contentType: String
+
+    data class GroupHeader(override val key: String, val name: String) : ThinkingModelListItem {
+        override val contentType: String get() = "header"
+    }
+
+    data class GroupEmpty(override val key: String) : ThinkingModelListItem {
+        override val contentType: String get() = "empty"
+    }
+
+    data class GroupSpacer(override val key: String) : ThinkingModelListItem {
+        override val contentType: String get() = "spacer"
+    }
+
+    data class ModelEntry(
+        override val key: String,
+        val profileId: String,
+        val model: ModelInfo,
+        val fromGroup: Boolean,
+    ) : ThinkingModelListItem {
+        override val contentType: String get() = "model"
+    }
+}
+
+@Composable
+private fun ThinkingModelItemView(
+    item: ThinkingModelListItem,
+    activeProfileId: String,
+    selectedModelId: String,
+    enabled: Boolean,
+    onSelectGrouped: (String, ModelInfo) -> Unit,
+    onSelectFlat: (ModelInfo) -> Unit,
+) {
+    val colors = LocalChatColors.current
+    when (item) {
+        is ThinkingModelListItem.GroupHeader -> PanelSectionTitle(text = item.name)
+        is ThinkingModelListItem.GroupEmpty -> Text(
+            stringResource(R.string.models_empty),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.placeholder,
+        )
+        is ThinkingModelListItem.GroupSpacer -> Spacer(Modifier.size(8.dp))
+        is ThinkingModelListItem.ModelEntry -> ModelRow(
+            model = item.model,
+            selected = if (item.fromGroup) {
+                item.profileId == activeProfileId && item.model.id == selectedModelId
+            } else {
+                item.model.id == selectedModelId
+            },
+            enabled = enabled,
+            onClick = {
+                if (item.fromGroup) onSelectGrouped(item.profileId, item.model)
+                else onSelectFlat(item.model)
+            },
+        )
+    }
+}
+
 @Composable
 private fun ModelRow(
     model: ModelInfo,
@@ -373,16 +533,34 @@ private fun ModelRow(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val shape = RoundedCornerShape(14.dp)
     val tagVision = stringResource(R.string.model_tag_vision)
     val tagThinking = stringResource(R.string.model_tag_thinking)
+    val defaultWindowTag = stringResource(R.string.model_window_default_tag)
+    val subtitle = remember(
+        model.id,
+        model.supportsVision,
+        model.supportsThinking,
+        model.contextWindow,
+        model.isKnownWindow,
+        tagVision,
+        tagThinking,
+        defaultWindowTag,
+    ) {
+        buildString {
+            append(model.id)
+            if (model.supportsVision) append(" · $tagVision")
+            if (model.supportsThinking) append(" · $tagThinking")
+            append(" · ${TokenEstimate.format(model.contextWindow)}")
+            if (!model.isKnownWindow) append(" ($defaultWindowTag)")
+        }
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             // demo `.conv.on` 同款：当前项铺一块淡品牌色纸片，按下往右下压一点
             .crayonPressable(
-                shape = shape,
+                shape = ModelRowShape,
                 background = if (selected) colors.capsuleSelected else Color.Transparent,
                 onClick = onClick,
                 shadow = false,
@@ -401,12 +579,7 @@ private fun ModelRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = buildString {
-                    append(model.id)
-                    if (model.supportsVision) append(" · $tagVision")
-                    if (model.supportsThinking) append(" · $tagThinking")
-                    append(" · ${model.contextWindow / 1000}K")
-                },
+                text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.placeholder,
                 maxLines = 1,
@@ -444,8 +617,49 @@ fun ContextPanelContent(
     onClearCompaction: () -> Unit,
     onUpdateSummary: (String) -> Unit,
     modifier: Modifier = Modifier,
+    model: ModelInfo? = null,
+    conversationCapOverride: Int? = null,
+    effectiveCapTokens: Int = ContextBudget.AUTO_CAP,
+    onConversationCapChange: ((Int?) -> Unit)? = null,
+    conversationCompactionModeOverride: CompactionPromptMode? = null,
+    effectiveCompactionMode: CompactionPromptMode = CompactionPromptMode.AUTO,
+    onConversationCompactionModeChange: ((CompactionPromptMode?) -> Unit)? = null,
+    onEditModelWindow: ((Int?) -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
+    val dark = LocalIsDarkTheme.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    var capMenuOpen by remember { mutableStateOf(false) }
+    var modeMenuOpen by remember { mutableStateOf(false) }
+    var windowDialogOpen by remember { mutableStateOf(false) }
+
+    val historyColor = when {
+        stats.ratio >= 0.9f -> colors.danger
+        stats.ratio >= 0.75f -> colors.warning
+        else -> primaryColor
+    }
+    val mossColor = if (dark) CrayonMossDark else CrayonMossLight
+    val skyColor = if (dark) CrayonSkyDark else CrayonSkyLight
+    val grapeColor = if (dark) CrayonGrapeDark else CrayonGrapeLight
+    val memoryColor = if (historyColor == mossColor) grapeColor else mossColor
+    val attachmentColor = if (historyColor == skyColor) grapeColor else skyColor
+    val segments = listOf(
+        UsageSegment(stringResource(R.string.stats_seg_system), stats.systemAndToolsTokens, colors.processText),
+        UsageSegment(stringResource(R.string.stats_seg_memory), stats.memoryAndContextTokens, memoryColor),
+        UsageSegment(stringResource(R.string.stats_seg_attachments), stats.attachmentTokens, attachmentColor),
+        UsageSegment(stringResource(R.string.stats_seg_history), stats.historyTokens, historyColor),
+    ).filter { it.tokens > 0 }
+
+    if (windowDialogOpen && model != null && onEditModelWindow != null) {
+        ModelWindowEditDialog(
+            model = model,
+            onSelect = { window ->
+                windowDialogOpen = false
+                onEditModelWindow(window)
+            },
+            onDismiss = { windowDialogOpen = false },
+        )
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
 
@@ -456,11 +670,7 @@ fun ContextPanelContent(
                 Text(
                     text = "${stats.percent}%",
                     style = MaterialTheme.typography.labelMedium,
-                    color = when {
-                        stats.ratio >= 0.9f -> colors.danger
-                        stats.ratio >= 0.7f -> colors.warning
-                        else -> MaterialTheme.colorScheme.primary
-                    },
+                    color = historyColor,
                 )
             },
         )
@@ -469,19 +679,58 @@ fun ContextPanelContent(
 
         UsageBar(
             ratio = stats.ratio,
+            segments = segments,
             markRatio = if (stats.windowTokens > 0 && stats.compactThresholdTokens > 0) {
                 stats.compactThresholdTokens.toFloat() / stats.windowTokens
             } else null,
         )
 
+        if (segments.isNotEmpty()) {
+            Spacer(Modifier.size(6.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                segments.forEach { segment ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(segment.color, CircleShape),
+                        )
+                        Text(
+                            text = "${segment.label} ${TokenEstimate.format(segment.tokens)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.processText,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.size(8.dp))
 
         Text(
-            text = stringResource(
-                R.string.stats_tokens_estimate,
-                TokenEstimate.format(stats.usedTokens),
-                TokenEstimate.format(stats.windowTokens),
-            ),
+            text = if (stats.outputReserveTokens > 0) {
+                stringResource(
+                    R.string.stats_tokens_budget_detail,
+                    TokenEstimate.format(stats.usedTokens),
+                    TokenEstimate.format(stats.windowTokens),
+                    stringResource(if (stats.isCalibrated) R.string.stats_calibrated_tag else R.string.stats_estimated_tag),
+                    TokenEstimate.format(stats.outputReserveTokens),
+                )
+            } else {
+                stringResource(
+                    R.string.stats_tokens_estimate,
+                    TokenEstimate.format(stats.usedTokens),
+                    TokenEstimate.format(stats.windowTokens),
+                )
+            },
             style = MaterialTheme.typography.labelSmall,
             color = colors.placeholder,
         )
@@ -497,6 +746,33 @@ fun ContextPanelContent(
             color = colors.placeholder,
         )
 
+        if (compacting) {
+            val compactPulse = rememberCompactingPulse(true)
+            Spacer(Modifier.size(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .then(
+                            if (compactPulse != null) {
+                                Modifier.graphicsLayer { alpha = compactPulse.value }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .background(primaryColor, CircleShape),
+                )
+                Text(
+                    text = stringResource(R.string.stats_compacting_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = primaryColor,
+                )
+            }
+        }
+
         if (stats.compactedTokenSaving > 0) {
             Spacer(Modifier.size(6.dp))
             Text(
@@ -509,6 +785,204 @@ fun ContextPanelContent(
             )
         }
 
+        if (stats.maskedAttachmentCount > 0) {
+            Spacer(Modifier.size(6.dp))
+            Text(
+                text = stringResource(R.string.stats_masked_attachments, stats.maskedAttachmentCount),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.processText,
+            )
+        }
+
+        if (!stats.isKnownModelWindow) {
+            Spacer(Modifier.size(6.dp))
+            val canEditWindow = model != null && onEditModelWindow != null
+            Text(
+                text = stringResource(
+                    R.string.context_model_window_unknown_warn,
+                    TokenEstimate.format(stats.effectiveWindowTokens),
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.warningText,
+                modifier = if (canEditWindow) {
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) { windowDialogOpen = true }
+                        .padding(vertical = 2.dp)
+                } else {
+                    Modifier
+                },
+            )
+        }
+
+        if (stats.pricingCliffWarning) {
+            Spacer(Modifier.size(6.dp))
+            Text(
+                text = stringResource(R.string.context_pricing_cliff_warn),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.warning,
+            )
+        }
+
+        val hasCapControl = onConversationCapChange != null
+        val hasModeControl = onConversationCompactionModeChange != null
+        val hasWindowControl = model != null && onEditModelWindow != null
+        if (hasCapControl || hasModeControl || hasWindowControl) {
+            Spacer(Modifier.size(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(SketchShapes.Small)
+                    .background(colors.fieldBackground, SketchShapes.Small)
+                    .crayonBorder(SketchShapes.Small, color = colors.outline, width = 1.15.dp, seed = 31),
+            ) {
+                var rowCount = 0
+
+                if (hasCapControl) {
+                    val capValueLabel = when (conversationCapOverride) {
+                        null -> stringResource(R.string.context_cap_follow_global)
+                        ContextBudget.AUTO_CAP -> stringResource(R.string.context_cap_auto)
+                        ContextBudget.MODEL_MAX_CAP -> stringResource(R.string.context_cap_model_max)
+                        else -> TokenEstimate.format(conversationCapOverride)
+                    }
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        ContextSettingRow(
+                            label = stringResource(R.string.context_cap_conversation),
+                            value = capValueLabel,
+                            trailingIcon = AppIcons.ChevronDown,
+                            highlighted = conversationCapOverride != null,
+                            onClick = { capMenuOpen = true },
+                        )
+                        AppMenu(
+                            expanded = capMenuOpen,
+                            onDismissRequest = { capMenuOpen = false },
+                            width = 256.dp,
+                            alignEnd = true,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                val globalShort = when (effectiveCapTokens) {
+                                    ContextBudget.AUTO_CAP -> stringResource(R.string.context_cap_auto)
+                                    ContextBudget.MODEL_MAX_CAP -> stringResource(R.string.context_cap_model_max)
+                                    else -> TokenEstimate.format(effectiveCapTokens)
+                                }
+                                AppMenuItem(
+                                    label = if (conversationCapOverride == null) {
+                                        "${stringResource(R.string.context_cap_follow_global)} · $globalShort"
+                                    } else {
+                                        stringResource(R.string.context_cap_follow_global)
+                                    },
+                                    selected = conversationCapOverride == null,
+                                    onClick = {
+                                        capMenuOpen = false
+                                        onConversationCapChange(null)
+                                    },
+                                )
+                                ContextBudget.CAP_OPTIONS.forEach { cap ->
+                                    val label = when (cap) {
+                                        ContextBudget.AUTO_CAP -> stringResource(R.string.context_cap_auto)
+                                        ContextBudget.MODEL_MAX_CAP -> if (model != null) {
+                                            "${stringResource(R.string.context_cap_model_max)} · ${TokenEstimate.format(model.contextWindow)}"
+                                        } else {
+                                            stringResource(R.string.context_cap_model_max)
+                                        }
+                                        else -> TokenEstimate.format(cap)
+                                    }
+                                    AppMenuItem(
+                                        label = label,
+                                        selected = conversationCapOverride == cap,
+                                        onClick = {
+                                            capMenuOpen = false
+                                            onConversationCapChange(cap)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    rowCount++
+                }
+
+                if (hasModeControl) {
+                    if (rowCount > 0) PanelDivider(modifier = Modifier.padding(horizontal = 12.dp))
+                    val modeValueLabel = when (conversationCompactionModeOverride) {
+                        null -> stringResource(R.string.compact_mode_follow_global)
+                        CompactionPromptMode.AUTO -> stringResource(R.string.compact_mode_auto)
+                        CompactionPromptMode.GENERAL -> stringResource(R.string.compact_mode_general)
+                        CompactionPromptMode.LITERARY -> stringResource(R.string.compact_mode_literary)
+                    }
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        ContextSettingRow(
+                            label = stringResource(R.string.compact_mode_label),
+                            value = modeValueLabel,
+                            trailingIcon = AppIcons.ChevronDown,
+                            highlighted = conversationCompactionModeOverride != null,
+                            onClick = { modeMenuOpen = true },
+                        )
+                        AppMenu(
+                            expanded = modeMenuOpen,
+                            onDismissRequest = { modeMenuOpen = false },
+                            width = 232.dp,
+                            alignEnd = true,
+                        ) {
+                            val effectiveModeName = when (effectiveCompactionMode) {
+                                CompactionPromptMode.AUTO -> stringResource(R.string.compact_mode_auto)
+                                CompactionPromptMode.GENERAL -> stringResource(R.string.compact_mode_general)
+                                CompactionPromptMode.LITERARY -> stringResource(R.string.compact_mode_literary)
+                            }
+                            AppMenuItem(
+                                label = if (conversationCompactionModeOverride == null) {
+                                    "${stringResource(R.string.compact_mode_follow_global)} · $effectiveModeName"
+                                } else {
+                                    stringResource(R.string.compact_mode_follow_global)
+                                },
+                                selected = conversationCompactionModeOverride == null,
+                                onClick = {
+                                    modeMenuOpen = false
+                                    onConversationCompactionModeChange(null)
+                                },
+                            )
+                            listOf(
+                                CompactionPromptMode.AUTO to R.string.compact_mode_auto,
+                                CompactionPromptMode.GENERAL to R.string.compact_mode_general,
+                                CompactionPromptMode.LITERARY to R.string.compact_mode_literary,
+                            ).forEach { (mode, labelRes) ->
+                                AppMenuItem(
+                                    label = stringResource(labelRes),
+                                    selected = conversationCompactionModeOverride == mode,
+                                    onClick = {
+                                        modeMenuOpen = false
+                                        onConversationCompactionModeChange(mode)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    rowCount++
+                }
+
+                if (hasWindowControl) {
+                    if (rowCount > 0) PanelDivider(modifier = Modifier.padding(horizontal = 12.dp))
+                    val windowText = TokenEstimate.format(stats.effectiveWindowTokens)
+                    val windowValueLabel = if (!stats.isKnownModelWindow) {
+                        "$windowText · ${stringResource(R.string.stats_estimated_tag)}"
+                    } else {
+                        windowText
+                    }
+                    ContextSettingRow(
+                        label = stringResource(R.string.context_model_window_label),
+                        value = windowValueLabel,
+                        trailingIcon = AppIcons.ChevronRight,
+                        warning = !stats.isKnownModelWindow,
+                        onClick = { windowDialogOpen = true },
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.size(16.dp))
         PanelDivider()
         Spacer(Modifier.size(16.dp))
@@ -519,6 +993,12 @@ fun ContextPanelContent(
         Spacer(Modifier.size(10.dp))
 
         StatRow(stringResource(R.string.stats_total_tokens), "${TokenEstimate.format(stats.totalTokens)} tokens")
+        Text(
+            text = stringResource(R.string.stats_total_tokens_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.placeholder,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
         StatRow(stringResource(R.string.stats_message_count), stringResource(R.string.stats_messages, stats.messageCount))
         StatRow(
             label = stringResource(R.string.stats_turn_cache_hit_rate),
@@ -561,30 +1041,116 @@ fun ContextPanelContent(
     }
 }
 
-/** 线性占用条。只读，不可拖。 */
+private data class UsageSegment(
+    val label: String,
+    val tokens: Int,
+    val color: Color,
+)
+
+private val ModelWindowPresets = listOf(32_000, 64_000, 128_000, 200_000, 256_000, 512_000, 1_000_000)
+
 @Composable
-private fun UsageBar(ratio: Float, markRatio: Float? = null) {
+private fun ModelWindowEditDialog(
+    model: ModelInfo,
+    onSelect: (Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    JournalDialog(onDismissRequest = onDismiss) {
+        Text(
+            text = stringResource(R.string.context_model_window_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = stringResource(R.string.context_model_window_hint, model.displayName),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.processText,
+        )
+        Spacer(Modifier.size(12.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ModelWindowPresets.forEach { preset ->
+                val label = if (preset >= 1_000_000) "1M" else "${preset / 1_000}K"
+                CapsuleButton(
+                    text = label,
+                    selected = model.isKnownWindow && model.contextWindow == preset,
+                    onClick = { onSelect(preset) },
+                )
+            }
+        }
+        Spacer(Modifier.size(14.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            JournalDialogAction(
+                text = stringResource(R.string.context_model_window_reset),
+                onClick = { onSelect(null) },
+            )
+            JournalDialogAction(
+                text = stringResource(R.string.action_close),
+                onClick = onDismiss,
+            )
+        }
+    }
+}
+
+/** 线性分段占用条。只读，不可拖。 */
+@Composable
+private fun UsageBar(
+    ratio: Float,
+    segments: List<UsageSegment> = emptyList(),
+    markRatio: Float? = null,
+) {
     val colors = LocalChatColors.current
     val accent = when {
         ratio >= 0.9f -> colors.danger
-        ratio >= 0.7f -> colors.warning
+        ratio >= 0.75f -> colors.warning
         else -> MaterialTheme.colorScheme.primary
     }
-    // 手账风的进度条：输入框底色的浅槽 + 一圈细蜡笔边，里面一段实心色（demo `.rpill` 那种纸条感）
+    val fillRatio = ratio.coerceIn(0f, 1f)
+    val positiveSegments = segments.filter { it.tokens > 0 }
+    // 手账风的进度条：输入框底色的浅槽 + 一圈细蜡笔边，里面一段实心/分段色（demo `.rpill` 那种纸条感）
     val track = RoundedCornerShape(6.dp)
     Box(modifier = Modifier.fillMaxWidth().height(12.dp)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(12.dp)
-                .background(colors.fieldBackground, track),
+                .clip(track)
+                .background(colors.fieldBackground),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(ratio.coerceIn(0f, 1f))
-                    .height(12.dp)
-                    .background(accent, track),
-            )
+            if (fillRatio > 0f) {
+                if (positiveSegments.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth(fillRatio)
+                            .fillMaxHeight(),
+                    ) {
+                        positiveSegments.forEach { segment ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(segment.tokens.toFloat())
+                                    .fillMaxHeight()
+                                    .background(segment.color),
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fillRatio)
+                            .fillMaxHeight()
+                            .background(accent),
+                    )
+                }
+            }
         }
         Box(
             Modifier
@@ -600,10 +1166,63 @@ private fun UsageBar(ratio: Float, markRatio: Float? = null) {
                         .align(Alignment.CenterEnd)
                         .width(2.dp)
                         .height(12.dp)
-                        .background(colors.placeholder),
+                        .background(colors.crayonLine.copy(alpha = 0.65f)),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ContextSettingRow(
+    label: String,
+    value: String,
+    trailingIcon: ImageVector,
+    onClick: () -> Unit,
+    highlighted: Boolean = false,
+    warning: Boolean = false,
+) {
+    val colors = LocalChatColors.current
+    val valueColor = when {
+        warning -> colors.warningText
+        highlighted -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val iconColor = when {
+        warning -> colors.warningText
+        highlighted -> MaterialTheme.colorScheme.primary
+        else -> colors.placeholder
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 42.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.processText,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            imageVector = trailingIcon,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(14.dp),
+        )
     }
 }
 
@@ -909,6 +1528,9 @@ fun ConversationSettingsPanelContent(
     onExportJson: (() -> Unit)? = null,
     onExportText: (() -> Unit)? = null,
     exportHint: String? = null,
+    contextCap: Int = ContextBudget.AUTO_CAP,
+    memoryPaused: Boolean = false,
+    onToggleMemoryPaused: (() -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
     var promptPreviewExpanded by remember { mutableStateOf(false) }
@@ -933,6 +1555,48 @@ fun ConversationSettingsPanelContent(
                 title = title,
                 onTitleChange = onTitleChange,
             )
+            Spacer(Modifier.size(12.dp))
+        }
+
+        if (onToggleMemoryPaused != null) {
+            val haptic = LocalHapticFeedback.current
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = memoryPaused,
+                        role = Role.Switch,
+                        onValueChange = { on ->
+                            haptic.performToggle(on)
+                            onToggleMemoryPaused()
+                        },
+                    )
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = AppIcons.Brain,
+                    contentDescription = null,
+                    tint = if (memoryPaused) MaterialTheme.colorScheme.primary else colors.processText,
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.memory_conv_pause),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.memory_conv_pause_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.placeholder,
+                    )
+                }
+                AppSwitch(checked = memoryPaused, onCheckedChange = null)
+            }
+            Spacer(Modifier.size(12.dp))
+            PanelDivider()
             Spacer(Modifier.size(12.dp))
         }
 
@@ -1116,6 +1780,50 @@ fun ConversationSettingsPanelContent(
             onValueChange = { onSettingsChange(settings.copy(topP = it)) },
         )
 
+        Spacer(Modifier.size(8.dp))
+        var maxTokensMenuOpen by remember { mutableStateOf(false) }
+        val activeMaxTokens = ContextBudget.plan(settings.model, contextCap, userMaxTokens = settings.maxTokens).requestMaxTokens
+        val outputPresets = remember(settings.model, contextCap) {
+            ContextBudget.outputPresetsFor(settings.model, contextCap)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.input_param_max_tokens),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Box {
+                CapsuleButton(
+                    text = activeMaxTokens?.let(::formatMaxOutputTokens)
+                        ?: stringResource(R.string.input_param_max_tokens_auto),
+                    trailingIcon = AppIcons.ChevronDown,
+                    selected = activeMaxTokens != null,
+                    onClick = { maxTokensMenuOpen = true },
+                )
+                AppMenu(
+                    expanded = maxTokensMenuOpen,
+                    onDismissRequest = { maxTokensMenuOpen = false },
+                ) {
+                    outputPresets.forEach { preset ->
+                        val target = preset.takeIf { it > 0 }
+                        AppMenuItem(
+                            label = target?.let(::formatMaxOutputTokens)
+                                ?: stringResource(R.string.input_param_max_tokens_auto),
+                            selected = activeMaxTokens == target,
+                            onClick = {
+                                maxTokensMenuOpen = false
+                                onSettingsChange(settings.copy(maxTokens = target))
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         // ── 导出当前对话 ──────────────────────────────────
         Spacer(Modifier.size(16.dp))
         PanelDivider()
@@ -1222,3 +1930,6 @@ private fun ParamSlider(
 
 private fun formatFloat(value: Float): String =
     ((value * 100f).roundToInt() / 100f).toString()
+
+private fun formatMaxOutputTokens(tokens: Int): String =
+    if (tokens % 1024 == 0) "${tokens / 1024}K" else TokenEstimate.format(tokens)

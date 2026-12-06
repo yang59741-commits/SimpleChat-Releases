@@ -1,6 +1,12 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.net.SseLineParser
+import com.simplechat.app.net.StreamEvent
+import com.simplechat.app.net.ChatApi
+import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.net.Citation
+import com.simplechat.app.net.GatewaySourceOrder
+import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.WebSource
 import org.junit.Assert.assertEquals
@@ -16,6 +22,38 @@ import org.junit.Test
  * 角标编号错位、过程性说明被当成正文、搜索步骤顺序颠倒、读链接结束后仍占一行。
  */
 class ReplyTimelineViewTest {
+
+    @Test
+    fun `interleaved gateway results retain receipt order live and after persistence`() {
+        val parser = SseLineParser(ChatApi.defaultJson())
+        fun frame(reader: SseLineParser, event: String, data: String): List<ReplyBlock> =
+            (reader.parseEvent(event, data) as SseLineParser.Result.Events).events
+                .filterIsInstance<StreamEvent.BlockStart>().map { it.block }
+        fun result(reader: SseLineParser, id: String, vararg rows: String): ReplyBlock =
+            frame(reader, "sources", """{"tool_call_id":"$id","sources":[${rows.joinToString(",")}]}""").last()
+        fun row(id: Int) = """{"url":"https://example.test/$id","gatewayOrder":-100}"""
+        val starts = listOf("A", "B").flatMap { id ->
+            frame(parser, "status", """{"tool_call_id":"$id","query":"$id","status":"searching"}""")
+        }
+        val b = result(parser, "B", row(1))
+        val a = result(parser, "A", row(2))
+        val bUpdated = result(parser, "B", row(3), """{"url":"https://example.test/1","siteName":"Publisher"}""")
+        val next = SseLineParser(ChatApi.defaultJson())
+        assertEquals(listOf("https://example.test/1"), buildTimelineView(starts + b, true).sources.map { it.url })
+        assertEquals(listOf("https://example.test/1", "https://example.test/2"),
+            buildTimelineView(starts + b + a, true).sources.map { it.url })
+        val separate = frame(next, "sources", """{"tool_call_id":"A","sources":[${row(4)}]}""")
+        val expected = (1..4).map { "https://example.test/$it" }
+        // In the stored timeline a late B replaces the earlier B at the same position.
+        val stored = starts + bUpdated + a + separate
+        val live = starts + b + a + bUpdated + separate
+        for (blocks in listOf(live, ReplyBlocks.decode(ReplyBlocks.encode(stored)))) {
+            val view = buildTimelineView(blocks, streaming = blocks === live)
+            assertEquals(expected, view.sources.map { it.url })
+            assertEquals("Publisher", view.sources.first().siteName)
+            assertEquals("[ 3 ](https://example.test/3)", resolveCitationLinks("[3]", view.sources))
+        }
+    }
 
     @Test
     fun `folding search reasoning retains pending search and returned sources`() {
@@ -115,6 +153,18 @@ class ReplyTimelineViewTest {
     }
 
     @Test
+    fun `preamble sticker filtering preserves code indentation and unrelated whitespace`() {
+        val code = "    rows[[1]]\n    rows[[2]]  \n"
+        val cases = listOf(code to code, "$code\n开始查询 [[sticker:custom_hug]]" to "$code\n开始查询")
+        for ((input, expected) in cases) {
+            for (streaming in listOf(false, true)) {
+                val view = buildTimelineView(listOf(text(input), searchUse()), streaming)
+                assertEquals(expected, view.steps.filterIsInstance<TimelineStep.Preamble>().single().markdown)
+            }
+        }
+    }
+
+    @Test
     fun `工具在最后时正文为空`() {
         val view = buildTimelineView(listOf(searchUse(), searchResult()), streaming = true)
         assertFalse(view.hasAnswer)
@@ -201,6 +251,63 @@ class ReplyTimelineViewTest {
     // ── 引用角标 ──────────────────────────────────────────
 
     @Test
+    fun `two follow-ups inherit the original sixteen web sources across a memory receipt`() {
+        val urls = (1..16).map { "https://example.test/page/$it" }
+        val searched = UiMessage("search", MessageRole.ASSISTANT, "查到十六个网页", timeline = listOf(
+            searchUse("a"), searchResult("a", urls.take(8)),
+            searchUse("b"), searchResult("b", urls.drop(8)),
+        ))
+        val memory = LocalReference("memory", "note", "偏好", "中文", alias = "M1")
+        val answer = "执行时 [12]。全局规则 [2][4][6]。未知 [17]。"
+        val followUp = UiMessage("first", MessageRole.ASSISTANT, answer)
+        val withMemory = followUp.copy(id = "second", timeline = listOf(ReplyBlock.Text("", localReferences = listOf(memory))))
+        val path = listOf(searched, UiMessage("q1", MessageRole.USER, "怎么做？"), followUp,
+            UiMessage("q2", MessageRole.USER, "总结一下"), withMemory)
+        val expected = "执行时 [ 12 ](https://example.test/page/12)。全局规则 " +
+            "[ 2 ](https://example.test/page/2)[ 4 ](https://example.test/page/4)[ 6 ](https://example.test/page/6)。未知 [17]。"
+        for (index in listOf(2, 4)) {
+            val message = path[index]
+            assertTrue(needsPreviousWebSources(message.content, message.timeline, streaming = false))
+            assertFalse(needsPreviousWebSources(message.content, message.timeline, streaming = true))
+            val previous = buildTimelineView(previousWebSourceBlocks(path, index), streaming = false)
+            assertEquals(expected, resolveCitationLinks(message.content, previous.sources))
+        }
+    }
+
+    @Test
+    fun `a fresh search owns its numbers even when it failed`() {
+        val old = UiMessage("old", MessageRole.ASSISTANT, "旧结果", timeline = listOf(searchUse(), searchResult()))
+        val fresh = UiMessage("new", MessageRole.ASSISTANT, "新结果 [1]", timeline = listOf(
+            searchUse(), searchResult(urls = listOf("https://new.test/")), text("新结果 [1]"),
+        ))
+        val own = buildTimelineView(fresh.timeline, false)
+        assertFalse(needsPreviousWebSources(fresh.content, fresh.timeline, streaming = false))
+        assertEquals("新结果 [ 1 ](https://new.test/)", resolveCitationLinks(fresh.content, own.sources))
+
+        val failed = fresh.copy(content = "没找到 [1]", timeline = listOf(searchResult(failed = true)))
+        assertFalse(needsPreviousWebSources(failed.content, failed.timeline, streaming = false))
+        val followUp = UiMessage("follow", MessageRole.ASSISTANT, "继续 [1]")
+        val previous = previousWebSourceBlocks(listOf(old, failed, followUp), 2)
+        assertEquals(followUp.content, resolveCitationLinks(followUp.content, buildTimelineView(previous, false).sources))
+    }
+
+    @Test
+    fun `replaying each active branch resolves structured citations before the follow-up only`() {
+        val root = UiMessage("root", MessageRole.USER, "查一下")
+        val followUp = UiMessage("follow", MessageRole.ASSISTANT, "继续 [1]")
+        val future = UiMessage("later", MessageRole.ASSISTANT, "后来的来源", timeline = listOf(searchUse(), searchResult()))
+        for (variant in listOf("a", "b")) {
+            val url = "https://branch.test/$variant"
+            val cited = UiMessage(variant, MessageRole.ASSISTANT, "答案", parentId = root.id,
+                timeline = listOf(text("答案", Citation(url, variant))))
+            val question = UiMessage("question-$variant", MessageRole.USER, "继续", parentId = cited.id)
+            val path = listOf(root, cited, question, followUp.copy(parentId = question.id), future)
+            val sources = buildTimelineView(previousWebSourceBlocks(path, 3), false).sources
+            assertEquals("继续 [ 1 ]($url)", resolveCitationLinks(followUp.content, sources))
+        }
+    }
+
+    @Test
     fun `正文引用按首次出现编号并插角标`() {
         val view = buildTimelineView(
             listOf(
@@ -279,6 +386,99 @@ class ReplyTimelineViewTest {
         assertEquals("见"+a+c, resolveCitationLinks("见【1、3】", sources))
         assertEquals("见"+a+c, resolveCitationLinks("见[1, 3]", sources))
         assertEquals("见"+a+c, resolveCitationLinks("见【1，3】", sources))
+        assertEquals("见"+a+c, resolveCitationLinks("见[1; 3]", sources))
+        assertEquals("见"+a+c, resolveCitationLinks("见【1；3】", sources))
+        assertEquals("见"+a, resolveCitationLinks("见[citation:1]", sources))
+        assertEquals("见"+a+c, resolveCitationLinks("见[citation: 1, 3]", sources))
+        assertEquals("见"+a, resolveCitationLinks("见[cite:1]", sources))
+        assertEquals("见"+a, resolveCitationLinks("见[来源：1]", sources))
+        assertEquals("见"+a, resolveCitationLinks("见【来源1】", sources))
+        assertEquals("见"+a, resolveCitationLinks("见[[1]]", sources))
+        assertEquals("见"+a, resolveCitationLinks("见【１】", sources))
+    }
+
+    @Test
+    fun `only actual Markdown definitions reserve a citation number`() {
+        val sources = listOf(SourceRef(1, "https://a/1", "A", "", null, null, null))
+        val prose = "正文 [1]"
+        val linked = "正文 [ 1 ](https://a/1)"
+        for (example in listOf("```md\n[1]: https://example.test\n```", "    [1]: https://example.test",
+            "\\[\n[1]: x + y\n\\]", "[1](https://example.test)")) {
+            assertEquals("$example\n\n$linked", resolveCitationLinks("$example\n\n$prose", sources))
+        }
+        val real = "$prose\n\n[自定义链接][1]\n\n[1]: https://example.test"
+        assertEquals(real, resolveCitationLinks(real, sources))
+    }
+
+    @Test
+    fun `带特殊字符的合法网页链接仍可渲染角标并保持安全转义`() {
+        val rawUrl = "https://example.com/search?q=a|b&tag=[1]&lang=中文"
+        assertTrue(isWebSourceUrl(rawUrl))
+        assertFalse(isWebSourceUrl("javascript:alert(1)"))
+        assertFalse(isWebSourceUrl("https://user:pass@example.com/a"))
+        val sources = listOf(SourceRef(1, rawUrl, "示例", siteNameOf(rawUrl), null, null, null))
+        assertEquals("example.com", sources.single().siteName)
+        assertEquals(
+            "见[\u202F1\u202F](https://example.com/search?q=a%7Cb&tag=%5B1%5D&lang=%E4%B8%AD%E6%96%87)",
+            resolveCitationLinks("见[1]", sources),
+        )
+    }
+
+    @Test
+    fun `表格行尾角标插入在末尾竖线之前`() {
+        val view = buildTimelineView(
+            listOf(text("| 项目 | 数值 |\n", Citation("https://a/1", "甲"))),
+            streaming = false,
+        )
+        assertEquals("| 项目 | 数值 [¹](#cite-1)|\n", view.answer)
+    }
+
+    @Test
+    fun citationsAfterBareEquationsStillResolveToTheirVerifiedSources() {
+        val equation = "x² = y"
+        val web = listOf(SourceRef(1, "https://example.test/proof", "Proof", "", null, null, null))
+        assertEquals("$equation [\u202F1\u202F](https://example.test/proof)",
+            resolveCitationLinks("$equation [1]", web))
+
+        val local = listOf(LocalReference("conversation", "msg", "Proof", "Earlier reply", "chat", alias = "C1"))
+        val cited = referencedLocalSources("$equation [C1]", local)
+        assertEquals(local, cited)
+        assertEquals("$equation [\u202FC1\u202F](simplechat-local://conversation/0)",
+            resolveLocalCitationLinks("$equation [C1]", cited))
+    }
+
+    @Test
+    fun wideSpacesInCitationsAreAcceptedWithoutJoiningParagraphs() {
+        val sources = listOf(SourceRef(1, "https://example.test/a", "来源", "", null, null, null))
+        val paragraph = "[\n\n1\n\n]"
+        assertEquals("[ 1 ](https://example.test/a)\n$paragraph",
+            resolveCitationLinks("【　来源　：　１　】\n$paragraph", sources))
+    }
+
+    @Test
+    fun `formula subscripts stay unchanged while the citation following them resolves`() {
+        val source = listOf(SourceRef(1, "https://[2001:db8::1]/report", "test", "", null, null, null))
+        val formula = "\\[a[1]+b[1]\\] 与 \$x[1]\$"
+        assertEquals("$formula [ 1 ](https://[2001:db8::1]/report): 说明",
+            resolveCitationLinks("$formula [1]: 说明", source))
+    }
+
+    @Test
+    fun `orphaned and repeated tool receipts keep their verified indices on replay`() {
+        val blocks = listOf(searchResult(urls = listOf("https://a/1", "https://b/2")),
+            searchResult(urls = emptyList()), text("正文 [2]", Citation("https://A:443/1", "甲")))
+        for (streaming in listOf(true, false)) {
+            val view = buildTimelineView(blocks, streaming)
+            assertEquals(listOf("https://a/1", "https://b/2"), view.sources.map { it.url })
+            assertEquals("正文 [2][¹](#cite-1)", view.answer)
+        }
+    }
+
+    @Test
+    fun `native citation on a table separator is attached to the preceding header cell`() {
+        val view = buildTimelineView(listOf(text("| Head | Data |\n"),
+            text("| :--- | ---: |\r\n", Citation("https://example.com", "source")), text("| A | B |")), false)
+        assertEquals("| Head | Data [¹](#cite-1)|\n| :--- | ---: |\r\n| A | B |", view.answer)
     }
 
     @Test
@@ -392,5 +592,272 @@ class ReplyTimelineViewTest {
     fun `不足一秒的思考按一秒算`() {
         val view = buildTimelineView(listOf(thinking("甲", 0, 300), text("正文")), streaming = false)
         assertEquals(1L, view.thinkingSeconds())
+    }
+
+    // ── 稳定键、不可变过程态与缓存复用 ─────────────────────
+
+    @Test
+    fun `all timeline step types expose stable unique keys when read_link finishes`() {
+        val readLinkUse = ReplyBlock.ToolUse("rl1", "deepseek_read_url", "read_link", "read_link", url = "https://r.test")
+        val openUse = ReplyBlock.ToolUse("o1", "deepseek_web_search", "deep_search", "open_page", url = "https://o.test")
+        val findUse = ReplyBlock.ToolUse("f1", "deepseek_web_search", "deep_search", "find_in_page", url = "https://o.test", pattern = "词")
+        val deepSearchUse = searchUse("d1", listOf("深搜"), kind = "deep_search")
+        val baseBlocks = listOf(
+            readLinkUse,
+            text("先查一下"),
+            thinking("分析中", 0, 1000),
+            searchUse("s1", listOf("天气"), kind = "web_search"),
+            searchResult("s1", listOf("https://a.test/1"), kind = "web_search"),
+            deepSearchUse,
+            openUse,
+            findUse,
+        )
+        val running = buildTimelineView(baseBlocks, streaming = true)
+        val runningKeys = running.steps.map { it.key }
+        assertTrue(runningKeys.all { it.isNotBlank() })
+        assertEquals(runningKeys.size, runningKeys.toSet().size)
+        assertTrue(running.steps.any { it is TimelineStep.ReadLink })
+        assertTrue(running.steps.filterIsInstance<TimelineStep.Open>().single().active)
+        assertTrue(running.steps.filterIsInstance<TimelineStep.Find>().single().active)
+
+        val finishedBlocks = baseBlocks + listOf(
+            ReplyBlock.FetchResult("rl1", "read_link", "https://r.test", "标题", signature = "sig"),
+            ReplyBlock.FetchResult("o1", "deep_search", "https://o.test", "页面"),
+            ReplyBlock.FetchResult("f1", "deep_search", "https://o.test", "页面"),
+            text("最终正文"),
+        )
+        val settled = buildTimelineView(finishedBlocks, streaming = false)
+        assertTrue(settled.steps.none { it is TimelineStep.ReadLink })
+        assertFalse(settled.steps.filterIsInstance<TimelineStep.Open>().single().active)
+        assertFalse(settled.steps.filterIsInstance<TimelineStep.Find>().single().active)
+        assertEquals(
+            running.steps.filterNot { it is TimelineStep.ReadLink }.map { it.key },
+            settled.steps.map { it.key },
+        )
+    }
+
+    @Test
+    fun `TimelineStepsState stays equal while streaming answer text grows`() {
+        val prefix = listOf(
+            searchUse("t1", listOf("最新动态"), kind = "web_search"),
+            searchResult("t1", listOf("https://a.test/1", "https://b.test/2"), kind = "web_search"),
+            thinking("整理要点", 0, 1800),
+        )
+        val tick1 = buildTimelineView(prefix + text("结论"), streaming = true)
+        val tick2 = buildTimelineView(prefix + text("结论：今天气温回升"), streaming = true)
+        val tick3 = buildTimelineView(prefix + text("结论：今天气温回升，适合出门散步。"), streaming = true)
+
+        assertEquals(tick1.toStepsState(), tick2.toStepsState())
+        assertEquals(tick2.toStepsState(), tick3.toStepsState())
+        assertTrue(tick1.toStepsState().hasAnswer)
+
+        // 验证前缀拆分缓存与全量 buildTimelineView 输出完全一致
+        val (splitPrefix, splitTail) = splitTimelineBlocks(prefix + text("结论：今天气温回升"))
+        assertEquals(prefix, splitPrefix)
+        val cached = buildTimelinePrefix(splitPrefix, streaming = true).withTailText(splitTail)
+        assertEquals(tick2, cached)
+    }
+
+    @Test
+    fun `buildTimelineView reuses pre-populated siteName and merges multi-round searches`() {
+        val round1Use = searchUse("r1", listOf("第一问"), kind = "web_search")
+        val round1Result = ReplyBlock.SearchResult(
+            toolUseId = "r1",
+            kind = "web_search",
+            results = listOf(
+                WebSource("https://www.example.com/a", "文章 A", siteName = "自定义站名"),
+                WebSource("https://www.fallback.org/b", "文章 B", siteName = null),
+            ),
+        )
+        val round2Use = searchUse("r2", listOf("第二问"), kind = "web_search")
+        val round2Result = ReplyBlock.SearchResult(
+            toolUseId = "r2",
+            kind = "web_search",
+            results = listOf(
+                WebSource("https://www.fallback.org/b", "文章 B", siteName = "补全站名"),
+                WebSource("https://news.example.net/c", "文章 C", siteName = "新闻网"),
+            ),
+        )
+
+        val midRound = buildTimelineView(listOf(round1Use, round1Result, round2Use), streaming = true)
+        val midSearch = midRound.steps.filterIsInstance<TimelineStep.Search>().single()
+        assertEquals(ToolStatus.WIP, midSearch.status)
+        assertEquals(listOf("自定义站名", "fallback.org"), midRound.sources.map { it.siteName })
+
+        val doneRound = buildTimelineView(
+            listOf(round1Use, round1Result, round2Use, round2Result, text("回答")),
+            streaming = false,
+        )
+        val doneSearch = doneRound.steps.filterIsInstance<TimelineStep.Search>().single()
+        assertEquals(midSearch.key, doneSearch.key)
+        assertEquals(ToolStatus.DONE, doneSearch.status)
+        assertEquals(listOf("第一问", "第二问"), doneSearch.queries)
+        assertEquals(listOf("自定义站名", "补全站名", "新闻网"), doneRound.sources.map { it.siteName })
+    }
+
+    @Test
+    fun `stableTimelineThinkingMillis suppresses millisecond churn during active thinking`() {
+        val activeThinking = TimelineStep.Thinking("thinking-0", "分析中", active = true)
+        val doneThinking = TimelineStep.Thinking("thinking-0", "分析完成", active = false)
+
+        val tick1 = TimelineView(listOf(activeThinking), answer = "", sources = emptyList(), thinkingMillis = 1_234L)
+        val tick2 = TimelineView(listOf(activeThinking), answer = "", sources = emptyList(), thinkingMillis = 1_267L)
+
+        // When ThinkingHeader already drives a live clock via reasoningTimerStartedAt, avoid churning at all.
+        assertNull(stableTimelineThinkingMillis(tick1, streaming = true, reasoningTimerStartedAt = 10_000L))
+        assertNull(stableTimelineThinkingMillis(tick2, streaming = true, reasoningTimerStartedAt = 10_000L))
+
+        // Without reasoningTimerStartedAt, quantize to rounded seconds so 32ms ticks stay equal.
+        assertEquals(1_000L, stableTimelineThinkingMillis(tick1, streaming = true, reasoningTimerStartedAt = null))
+        assertEquals(1_000L, stableTimelineThinkingMillis(tick2, streaming = true, reasoningTimerStartedAt = null))
+
+        // Once thinking stops (paused for search or settled), preserve exact thinkingMillis.
+        val paused = TimelineView(listOf(doneThinking), answer = "", sources = emptyList(), thinkingMillis = 2_450L)
+        assertEquals(2_450L, stableTimelineThinkingMillis(paused, streaming = true, reasoningTimerStartedAt = null))
+        assertEquals(2_450L, stableTimelineThinkingMillis(paused, streaming = false, reasoningTimerStartedAt = null))
+        assertEquals(1_267L, stableTimelineThinkingMillis(tick2, streaming = false, reasoningTimerStartedAt = 10_000L))
+    }
+
+    @Test
+    fun `OpenAiSearchTimeline places pre-tool preamble before ToolUse so hasAnswer stays false until post-tool text`() {
+        val tracker = OpenAiSearchTimeline()
+        tracker.appendContent("我先帮你查一下。")
+
+        val tool = ReplyBlock.ToolUse("c1", "web_search", "web_search", "search", listOf("天气"))
+        tracker.recordSearchBlock(tool)
+        val wipView = buildTimelineView(tracker.buildBlocks(reasoning = "先搜索", startedAt = 0L, endedAt = 500L), streaming = true)
+        assertFalse("Turn-0 preamble must not flip hasAnswer during WIP", wipView.hasAnswer)
+        assertEquals("", wipView.answer)
+        assertEquals(listOf("我先帮你查一下。"), wipView.steps.filterIsInstance<TimelineStep.Preamble>().map { it.markdown })
+
+        // Re-recording the same ToolUse id (e.g. gateway status/sources update) must not duplicate preamble.
+        tracker.recordSearchBlock(tool.copy(queries = emptyList()))
+        val result = ReplyBlock.SearchResult(
+            "c1",
+            "web_search",
+            listOf(WebSource("https://example.test/weather", "今日天气", "example.test")),
+        )
+        assertEquals(1, tracker.recordSearchBlock(result))
+        val doneSearchView = buildTimelineView(tracker.buildBlocks(reasoning = "先搜索", startedAt = 0L, endedAt = 500L), streaming = true)
+        assertFalse("Turn-0 preamble must not flip hasAnswer right after SearchResult", doneSearchView.hasAnswer)
+        assertEquals(listOf("我先帮你查一下。"), doneSearchView.steps.filterIsInstance<TimelineStep.Preamble>().map { it.markdown })
+
+        // Post-tool text becomes the actual answer without duplicating the preamble.
+        tracker.appendContent("今天晴 [1]。")
+        val answeredView = buildTimelineView(tracker.buildBlocks(reasoning = "先搜索", startedAt = 0L, endedAt = 500L), streaming = false)
+        assertTrue(answeredView.hasAnswer)
+        assertEquals("今天晴 [1]。", answeredView.answer)
+        assertEquals(listOf("我先帮你查一下。"), answeredView.steps.filterIsInstance<TimelineStep.Preamble>().map { it.markdown })
+    }
+
+    @Test
+    fun `out-of-order parallel search results stay append-only in completion order on merged SearchStep`() {
+        val orderId = "parallel-req-1"
+        val c1 = ReplyBlock.ToolUse("c1", "web_search", "web_search", "search", listOf("slow"))
+        val c2 = ReplyBlock.ToolUse("c2", "web_search", "web_search", "search", listOf("fast"))
+        val fastSources = listOf(
+            WebSource("https://fast1.test/a", "Fast 1", "fast1.test"),
+            WebSource("https://fast2.test/b", "Fast 2", "fast2.test"),
+        )
+        val slowSources = listOf(
+            WebSource("https://slow1.test/c", "Slow 1", "slow1.test"),
+            WebSource("https://slow2.test/d", "Slow 2", "slow2.test"),
+            WebSource("https://slow3.test/e", "Slow 3", "slow3.test"),
+        )
+        val fastResult = ReplyBlock.SearchResult("c2", "web_search", fastSources, gatewayOrder = GatewaySourceOrder(orderId, listOf(1, 2)))
+        val slowResult = ReplyBlock.SearchResult("c1", "web_search", slowSources, gatewayOrder = GatewaySourceOrder(orderId, listOf(3, 4, 5)))
+
+        val midFlight = buildTimelineView(listOf(c1, c2, fastResult), streaming = true)
+        val midSearch = midFlight.steps.filterIsInstance<TimelineStep.Search>().single()
+        assertEquals(ToolStatus.WIP, midSearch.status)
+        assertEquals(listOf("https://fast1.test/a", "https://fast2.test/b"), midSearch.sources.map { it.url })
+        assertEquals(listOf(1, 2), midSearch.sources.map { it.index })
+
+        val expectedUrls = listOf(
+            "https://fast1.test/a",
+            "https://fast2.test/b",
+            "https://slow1.test/c",
+            "https://slow2.test/d",
+            "https://slow3.test/e",
+        )
+        val liveComplete = listOf(c1, c2, fastResult, slowResult, text("结论 [1][3]"))
+        for (blocks in listOf(liveComplete, ReplyBlocks.decode(ReplyBlocks.encode(liveComplete)))) {
+            val view = buildTimelineView(blocks, streaming = blocks === liveComplete)
+            val search = view.steps.filterIsInstance<TimelineStep.Search>().single()
+            assertEquals(ToolStatus.DONE, search.status)
+            assertEquals(expectedUrls, search.sources.map { it.url })
+            assertEquals(listOf(1, 2, 3, 4, 5), search.sources.map { it.index })
+            assertEquals(
+                "结论 [\u202F1\u202F](https://fast1.test/a)[\u202F3\u202F](https://slow1.test/c)",
+                resolveCitationLinks(view.answer, view.sources),
+            )
+        }
+    }
+
+    @Test
+    fun `merged non-deep search tracks all callIds and preserves original citation indices across rounds`() {
+        val r1Tool = ReplyBlock.ToolUse("call-1", "web_search", "web_search", "search", listOf("round 1"))
+        val r1Result = ReplyBlock.SearchResult(
+            "call-1",
+            "web_search",
+            listOf(
+                WebSource("https://a.example/1", "A1", "A"),
+                WebSource("https://b.example/1", "B1", "B"),
+                WebSource("https://c.example/1", "C1", "C"),
+                WebSource("https://d.example/1", "D1", "D"),
+            ),
+        )
+        val round1 = buildTimelineView(listOf(r1Tool, r1Result), streaming = true)
+        val step1 = round1.steps.filterIsInstance<TimelineStep.Search>().single()
+        assertEquals(listOf("call-1"), step1.callIds)
+        assertEquals(listOf(1, 2, 3, 4), step1.sources.map { it.index })
+
+        val r2Tool = ReplyBlock.ToolUse("call-2", "web_search", "web_search", "search", listOf("round 2"))
+        val r2Result = ReplyBlock.SearchResult(
+            "call-2",
+            "web_search",
+            listOf(
+                WebSource("https://e.example/1", "E1", "E"),
+                WebSource("https://f.example/1", "F1", "F"),
+            ),
+        )
+        val round2 = buildTimelineView(listOf(r1Tool, r1Result, r2Tool, r2Result), streaming = true)
+        val step2 = round2.steps.filterIsInstance<TimelineStep.Search>().single()
+        assertEquals(step1.key, step2.key)
+        assertEquals(listOf("call-1", "call-2"), step2.callIds)
+        assertEquals(listOf("A", "B", "C", "D", "E", "F"), step2.sources.map(::resolvedSiteLabel))
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), step2.sources.map { it.index })
+        assertEquals(6, round2.sources.size)
+    }
+
+    @Test
+    fun `splitTimelineBlocks keeps answer visible on Anthropic thinking-only wrap-up after client tool`() {
+        val mutation = com.simplechat.app.net.MemoryMutation("saved", "m1", "饮品", "喜欢冰美式", operationId = "op-1")
+        val blocks = listOf(
+            ReplyBlock.Thinking("先理解需求"),
+            ReplyBlock.Text("好的，以后我会按这个习惯回复你。"),
+            ReplyBlock.Thinking("确认记忆已写入，无需再重复发言"),
+            ReplyBlock.Text("", memoryMutations = listOf(mutation)),
+        )
+
+        val (prefix, tail) = splitTimelineBlocks(blocks)
+        assertEquals(listOf("好的，以后我会按这个习惯回复你。"), tail.map { it.text })
+        assertEquals(3, prefix.size)
+
+        val view = buildTimelineView(blocks, streaming = false)
+        assertEquals("好的，以后我会按这个习惯回复你。", view.answer)
+        assertTrue(view.steps.none { it is TimelineStep.Preamble })
+        assertTrue(view.steps.any { it is TimelineStep.Thinking })
+
+        // Pre-tool text followed by a real ToolUse still remains Preamble (not answer).
+        val preToolBlocks = listOf(
+            ReplyBlock.Text("我先查一下资料"),
+            ReplyBlock.ToolUse("t1", "web_search", "web_search", "search", listOf("query")),
+            ReplyBlock.SearchResult("t1", "web_search", listOf(WebSource("https://example.com", "Ex"))),
+            ReplyBlock.Thinking("分析结果"),
+        )
+        val preToolView = buildTimelineView(preToolBlocks, streaming = true)
+        assertEquals("", preToolView.answer)
+        assertTrue(preToolView.steps.any { it is TimelineStep.Preamble && it.markdown == "我先查一下资料" })
     }
 }

@@ -89,7 +89,7 @@ internal fun MessageActionSheet(
                     row.forEachIndexed { i, action ->
                         ActionTile(
                             action = action,
-                            seed = 31 + rowIndex * ActColumns + i,
+                            seed = 31 + (rowIndex + i) % 2,
                             onClick = {
                                 onDismiss()
                                 action.onClick()

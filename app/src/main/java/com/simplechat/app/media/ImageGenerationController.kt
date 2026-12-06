@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -29,25 +32,60 @@ data class ImageGenerationState(
 
 /** App-owned requests remain alive when either of their presentation pages closes. */
 class ImageGenerationController(
-    private val historyStore: ImageHistoryStore,
+    internal val historyStore: ImageHistoryStore,
     private val scope: CoroutineScope,
     private val config: suspend () -> MediaConfig,
     private val materialize: suspend (Attachment) -> Attachment,
-    private val generate: suspend (MediaConfig, String, List<Attachment>) -> Attachment,
+    private val generateWithOptions: suspend (MediaConfig, String, List<Attachment>, ImageOptions) -> Attachment,
     private val onChanged: suspend (ImageGeneration) -> Unit = {},
+    private val onSucceeded: suspend (ImageGeneration) -> Unit = {},
+    private val filterPendingSync: (suspend (List<ImageGeneration>) -> List<ImageGeneration>)? = null,
 ) {
+    /** 兼容既有 3 参数生图构造（单元测试与无自定义选项调用方）。 */
+    constructor(
+        historyStore: ImageHistoryStore,
+        scope: CoroutineScope,
+        config: suspend () -> MediaConfig,
+        materialize: suspend (Attachment) -> Attachment,
+        generate: suspend (MediaConfig, String, List<Attachment>) -> Attachment,
+        onChanged: suspend (ImageGeneration) -> Unit = {},
+    ) : this(
+        historyStore = historyStore,
+        scope = scope,
+        config = config,
+        materialize = materialize,
+        generateWithOptions = { cfg, prompt, refs, _ -> generate(cfg, prompt, refs) },
+        onChanged = onChanged,
+    )
+
     private val mutableState = MutableStateFlow(ImageGenerationState())
     val state: StateFlow<ImageGenerationState> = mutableState.asStateFlow()
     private val jobs = mutableMapOf<String, Job>()
+    private val historyEdits = Mutex()
     private var loadingJob = load()
 
-    private fun load() = scope.async {
+    private fun load() = scope.async(Dispatchers.IO) {
         mutableState.update { it.copy(loading = true, error = null) }
         try {
             // New requests await this load, so every persisted RUNNING record belongs to
             // the previous process. Reopening a page never reloads a healthy controller.
-            val records = historyStore.load()
-            records.filter { it.resultMessageId.isNotBlank() }.forEach { notifyChanged(it) }
+            val activeIds = synchronized(jobs) { jobs.keys.toSet() }
+            val records = historyStore.load(activeIds)
+            val bound = records.filter { it.resultMessageId.isNotBlank() }
+            val toSync = if (bound.isEmpty()) {
+                emptyList()
+            } else if (filterPendingSync != null) {
+                try {
+                    filterPendingSync.invoke(bound)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    bound
+                }
+            } else {
+                bound
+            }
+            toSync.forEach { notifyChanged(it) }
             val loadedIds = records.mapTo(mutableSetOf()) { it.id }
             synchronized(jobs) {
                 mutableState.update { value ->
@@ -62,6 +100,9 @@ class ImageGenerationController(
         }
     }
 
+    /** 当前进程是否存在活跃进行中的生图任务（仅查内存态，不阻塞等待历史图库磁盘加载）。 */
+    fun hasActiveJobs(): Boolean = synchronized(jobs) { jobs.isNotEmpty() }
+
     suspend fun awaitReady() {
         loadingJob.await()
         check(state.value.loaded) { state.value.error ?: "Unable to load image history" }
@@ -70,6 +111,19 @@ class ImageGenerationController(
     fun retryLoad(): Job {
         if (loadingJob.isActive || state.value.loaded) return loadingJob
         return load().also { loadingJob = it }
+    }
+
+    /** 备份恢复后刷新内存态（不中断当前进行中的生成任务）。 */
+    suspend fun reloadAfterRestore() {
+        awaitReady()
+        historyEdits.withLock {
+            // Restore only inserts missing records. Never recover or overwrite a live request.
+            val restored = historyStore.snapshotForBackup()
+            mutableState.update { value ->
+                val known = value.records.mapTo(HashSet()) { it.id }
+                value.copy(records = (value.records + restored.filterNot { it.id in known }).sortedBy { it.createdAt })
+            }
+        }
     }
 
     fun submit(
@@ -81,13 +135,31 @@ class ImageGenerationController(
         managedReply: Boolean = true,
         id: String = UUID.randomUUID().toString(),
         referenceSource: ImageReferenceSource? = if (references.isEmpty()) null else ImageReferenceSource.SELECTED,
+        options: ImageOptions = ImageOptions(),
+        anchorImage: Attachment? = null,
+        sketchNote: String = "",
+        vaultLabels: List<String> = emptyList(),
+        usageSource: String = if (managedReply) "panel" else "chat",
     ): String {
         require(prompt.isNotBlank()) { "Image description is empty" }
         val startRequest = synchronized(jobs) {
             if (jobs.containsKey(id) || state.value.records.any { it.id == id }) return id
-            val original = ImageGeneration(id = id, prompt = prompt, referenceImages = references,
-                referenceSource = referenceSource, sourceConversationId = sourceConversationId,
-                sourceMessageId = sourceMessageId, resultMessageId = resultMessageId, managedReply = managedReply)
+            val original = ImageGeneration(
+                id = id,
+                prompt = prompt,
+                referenceImages = references,
+                referenceSource = referenceSource,
+                sourceConversationId = sourceConversationId,
+                sourceMessageId = sourceMessageId,
+                resultMessageId = resultMessageId,
+                managedReply = managedReply,
+                usageSource = usageSource,
+                options = options,
+                anchorImage = anchorImage,
+                sketchNote = sketchNote,
+                vaultLabels = vaultLabels,
+                estimatedCostFen = -1,
+            )
             val start = CompletableDeferred<Unit>()
             jobs[id] = scope.launch(start = CoroutineStart.UNDISPATCHED) { execute(original, start) }
             mutableState.update { it.copy(pendingRequests = it.pendingRequests + original) }
@@ -106,14 +178,55 @@ class ImageGenerationController(
 
     fun stop(id: String) { synchronized(jobs) { jobs[id] }?.cancel() }
 
+    suspend fun toggleFavorite(id: String): ImageGeneration? {
+        awaitReady()
+        return historyEdits.withLock {
+            val updated = historyStore.toggleFavorite(id) ?: return@withLock null
+            mutableState.update { value ->
+                value.copy(records = value.records.map { if (it.id == id) it.copy(favorite = updated.favorite) else it })
+            }
+            updated
+        }
+    }
+
     suspend fun delete(id: String): ImageHistoryDeletion {
         awaitReady()
         val job = synchronized(jobs) { jobs[id] }
         job?.cancel()
         job?.join()
-        val deletion = historyStore.delete(id)
-        mutableState.update { it.copy(records = it.records.filterNot { record -> record.id == id }) }
-        return deletion
+        return historyEdits.withLock {
+            val deletion = historyStore.delete(id)
+            mutableState.update { it.copy(records = it.records.filterNot { record -> record.id == id }) }
+            deletion
+        }
+    }
+
+    suspend fun deleteByConversationIds(ids: Set<String>) {
+        if (ids.isNotEmpty()) deleteMatching({ it.sourceConversationId in ids }) { historyStore.deleteByConversationIds(ids) }
+    }
+
+    suspend fun deleteByMessageIds(ids: Set<String>) {
+        if (ids.isNotEmpty()) deleteMatching({ it.resultMessageId in ids || it.sourceMessageId in ids }) {
+            historyStore.deleteByMessageIds(ids)
+        }
+    }
+
+    suspend fun clearAll() = deleteMatching({ true }) { historyStore.clearAll() }
+
+    private suspend fun deleteMatching(matches: (ImageGeneration) -> Boolean, remove: suspend () -> ImageHistoryDeletion) {
+        awaitReady()
+        val toCancel = synchronized(jobs) {
+            val value = state.value
+            (value.records + value.pendingRequests).filter(matches).mapNotNull { jobs[it.id] }
+        }
+        toCancel.forEach { it.cancel() }
+        toCancel.forEach { it.join() }
+        historyEdits.withLock {
+            remove()
+            mutableState.update { value ->
+                value.copy(records = value.records.filterNot(matches), pendingRequests = value.pendingRequests.filterNot(matches))
+            }
+        }
     }
 
     private suspend fun execute(original: ImageGeneration, start: CompletableDeferred<Unit>) {
@@ -129,22 +242,25 @@ class ImageGenerationController(
             val snapshot = config()
             // A stop during the write must see that the record was created.
             val record = withContext(NonCancellable) {
-                historyStore.begin(original.copy(imageModel = snapshot.imageModel)).also { begun = true }
+                historyStore.begin(original.copy(imageModel = snapshot.imageModel, estimatedCostFen = ImageOptions.estimatedCostFen(
+                    original.referenceImages.size, original.options, ImageOptions.pricingModel(snapshot)))).also { begun = true }
             }
             currentCoroutineContext().ensureActive()
             publish(record)
             currentCoroutineContext().ensureActive()
             val references = record.referenceImages.map { materialize(it) }
-            val image = generate(snapshot, record.prompt, references)
+            val image = generateWithOptions(snapshot, record.prompt, references, record.options)
             val seconds = ((System.nanoTime() - started) / 1_000_000_000).toInt().coerceAtLeast(1)
+            val costFen = ImageOptions.estimatedCostFen(references.size, record.options, ImageOptions.pricingModel(snapshot), image)
             withContext(NonCancellable) {
-                val result = try { historyStore.complete(record.id, image, seconds) }
+                val result = try { historyStore.complete(record.id, image, seconds, costFen) }
                 catch (writeError: Exception) {
                     report(writeError)
-                    record.copy(status = ImageGenerationStatus.SUCCEEDED, image = image, seconds = seconds)
+                    record.copy(status = ImageGenerationStatus.SUCCEEDED, image = image, seconds = seconds, estimatedCostFen = costFen)
                 }
                 completed = true
                 publish(result)
+                runCatching { onSucceeded(result) }
             }
         } catch (cancelled: CancellationException) {
             if (!completed) withContext(NonCancellable) {

@@ -11,6 +11,7 @@ import android.view.FrameMetrics
 import android.view.Window
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
@@ -19,16 +20,26 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import com.mikepenz.markdown.model.markdownInlineContent
+import androidx.compose.runtime.Immutable
+import com.mikepenz.markdown.compose.components.MarkdownComponents
+import com.mikepenz.markdown.model.DefaultMarkdownAnimation
+import com.mikepenz.markdown.model.DefaultMarkdownExtendedSpans
+import com.mikepenz.markdown.model.DefaultMarkdownInlineContent
+import com.mikepenz.markdown.model.MarkdownAnimations
+import com.mikepenz.markdown.model.MarkdownExtendedSpans
+import com.mikepenz.markdown.model.MarkdownInlineContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -40,7 +51,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State as ComposeState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,20 +65,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.compose.LocalMarkdownColors
@@ -81,7 +99,9 @@ import com.mikepenz.markdown.compose.elements.LocalTableRowIndex
 import com.mikepenz.markdown.compose.elements.highlightedCodeBlock
 import com.mikepenz.markdown.compose.LocalMarkdownTypography
 import com.mikepenz.markdown.compose.elements.MarkdownBulletList
+import com.mikepenz.markdown.compose.elements.MarkdownHeader
 import com.mikepenz.markdown.compose.elements.MarkdownOrderedList
+import com.mikepenz.markdown.compose.elements.MarkdownParagraph
 import com.mikepenz.markdown.compose.elements.MarkdownTable
 import com.mikepenz.markdown.compose.elements.listDepth
 import com.mikepenz.markdown.compose.elements.material.MarkdownBasicText
@@ -94,7 +114,6 @@ import com.mikepenz.markdown.model.MarkdownPadding
 import com.mikepenz.markdown.model.State
 import com.mikepenz.markdown.model.markdownPadding
 import com.mikepenz.markdown.model.markdownAnimations
-import com.mikepenz.markdown.model.markdownExtendedSpans
 import com.mikepenz.markdown.model.parseMarkdown
 import com.simplechat.app.R
 import com.simplechat.app.data.LocaleHelper
@@ -103,7 +122,10 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.theme.CodeTextStyle
+import com.simplechat.app.ui.theme.CrayonGrapeDark
+import com.simplechat.app.ui.theme.CrayonGrapeLight
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.markdownBodyStyle
 import com.simplechat.app.ui.theme.MarkdownHeadingStyles
 import com.simplechat.app.ui.theme.MarkdownInlineCodeStyle
@@ -112,6 +134,7 @@ import com.mikepenz.markdown.annotator.annotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.model.ReferenceLinkHandlerImpl
 import com.mikepenz.markdown.model.markdownAnnotator
+import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
@@ -124,9 +147,13 @@ import com.simplechat.app.ui.theme.SimpleChatTypography
 import kotlin.math.ceil
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import com.simplechat.app.ui.common.QuillLoopMs
+import com.simplechat.app.ui.common.QuillWritingCursor
+import com.simplechat.app.ui.common.rememberLoopPhase
 import com.simplechat.app.ui.common.rememberMotionEnabled
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * AI 正文的 Markdown 渲染。
@@ -162,7 +189,7 @@ fun MarkdownText(
     streaming: Boolean = false,
     cursor: Boolean = streaming,
 ) {
-    MarkdownBody(content, modifier, streaming, cursor, emptyMap())
+    MarkdownBody(content, modifier, streaming, cursor, emptyMap(), completedProse = null)
 }
 
 @Composable
@@ -172,29 +199,93 @@ internal fun MarkdownBody(
     streaming: Boolean,
     cursor: Boolean,
     formulas: Map<Char, String>,
+    completedProse: MathPart.Prose?,
 ) {
+    val answerTokens = remember(formulas) { formulas.filterValues(::isAnswerFormula).keys }
+    val quillPhase = if (streaming && cursor && rememberMotionEnabled()) {
+        rememberLoopPhase(QuillLoopMs)
+    } else {
+        null
+    }
     // Keep the theme provider skippable as new tokens arrive. All blocks share its configuration.
     val render by rememberUpdatedState<@Composable (MarkdownAppearance) -> Unit> { appearance ->
         val revealed = if (streaming && !LocalStreamPresentation.current)
             rememberStreamPresentation(rememberUpdatedState(content), ::nextReveal) else content
         val normalizer = remember(streaming) { StreamingMarkdownNormalizer() }
-        val blocks = remember(revealed, streaming) {
-            if (streaming) normalizer.blocks(revealed) else finalMarkdownBlocks(revealed)
+        val blocks = remember(revealed, streaming, completedProse) {
+            if (streaming) normalizer.blocks(revealed)
+            else completedProse?.finalBlocks() ?: finalMarkdownBlocks(revealed)
         }
-        MarkdownTextBlocks(blocks, streaming, modifier, MarkdownBlockColumnGap) { block, tail, blockModifier ->
-            val display = remember(block, tail, cursor) { if (tail && cursor) withStreamingCursor(block) else block }
-            val cursorOn = if (tail && cursor && display !== block) rememberCursorBlink(display) else true
-            val blockFormulas = remember(block, formulas) {
-                if (formulas.isEmpty()) emptyMap() else formulas.filterKeys { it in block }
+        val renderBlocks: @Composable (Modifier) -> Unit = { blocksModifier ->
+            MarkdownTextBlocks(blocks, streaming, blocksModifier, MarkdownBlockColumnGap) { block, tail, blockModifier ->
+                val display = remember(block, tail, cursor, answerTokens) {
+                    if (tail && cursor) withStreamingCursor(block, answerTokens) else block
+                }
+                val hasStreamingCursor = tail && cursor && display !== block
+                val prevFormulasRef = remember { arrayOf(BlockFormulas.Empty) }
+                val blockFormulas = remember(block, formulas) {
+                    val computed = formulasInBlock(block, formulas)
+                    val prev = prevFormulasRef[0]
+                    when {
+                        computed.isEmpty() -> BlockFormulas.Empty
+                        prev.map == computed -> prev
+                        else -> BlockFormulas(computed)
+                    }.also { prevFormulasRef[0] = it }
+                }
+                MarkdownBlockView(
+                    text = display,
+                    modifier = blockModifier,
+                    streamingTail = tail,
+                    hasStreamingCursor = hasStreamingCursor,
+                    formulas = blockFormulas,
+                    quillPhase = if (hasStreamingCursor) quillPhase else null,
+                    appearance = appearance,
+                )
             }
-            MarkdownBlockView(display, blockModifier, tail, blockFormulas, cursorOn, appearance)
+        }
+        if (formulas.isEmpty()) {
+            renderBlocks(modifier)
+        } else {
+            BoxWithConstraints(modifier) {
+                val containerWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.POSITIVE_INFINITY
+                CompositionLocalProvider(LocalInlineFormulaContainerWidthPx provides containerWidthPx) {
+                    renderBlocks(Modifier)
+                }
+            }
         }
     }
-    ProvideMarkdownAppearance { appearance -> render(appearance) }
+    CompositionLocalProvider(LocalAnswerFormulaTokens provides answerTokens) {
+        ProvideMarkdownAppearance { appearance -> render(appearance) }
+    }
 }
 
-/** 缓存上限。单块 AST 很小，256 足够覆盖几屏消息。 */
-internal const val MarkdownStateCacheMax = 256
+@Immutable
+private data class BlockFormulas(val map: Map<Char, String>) {
+    companion object {
+        val Empty = BlockFormulas(emptyMap())
+    }
+}
+
+private val LocalAnswerFormulaTokens = compositionLocalOf<Set<Char>> { emptySet() }
+private val LocalInlineFormulaContainerWidthPx = compositionLocalOf { Float.POSITIVE_INFINITY }
+
+private fun formulasInBlock(text: String, formulas: Map<Char, String>): Map<Char, String> {
+    if (formulas.isEmpty()) return emptyMap()
+    var result: MutableMap<Char, String>? = null
+    for (i in text.indices) {
+        val token = text[i]
+        if (token in '\uE000'..'\uF8FF') {
+            formulas[token]?.let {
+                if (result == null) result = LinkedHashMap()
+                result[token] = it
+            }
+        }
+    }
+    return result ?: emptyMap()
+}
+
+/** 缓存上限。单块 AST 很小，512 足以覆盖多屏长会话并减少滚动回退冷解析。 */
+internal const val MarkdownStateCacheMax = 512
 
 /**
  * 已解析的 Markdown 状态缓存。
@@ -230,18 +321,22 @@ private fun markdownStateOf(text: String): State {
 
     // 0.45.0 的默认入口每次创建自己的解析器和引用表，可在缓存锁外解析。
     val parsed = parseMarkdown(text)
-    return synchronized(MarkdownStateCache) {
-        MarkdownStateCache[text] ?: parsed.also {
+    return putMarkdownState(text, parsed)
+}
+
+private fun putMarkdownState(text: String, state: State): State =
+    synchronized(MarkdownStateCache) {
+        MarkdownStateCache[text] ?: state.also {
             if (MarkdownStateCache.size >= MarkdownStateCacheMax) {
                 MarkdownStateCache.remove(MarkdownStateCache.keys.first())
             }
             MarkdownStateCache[text] = it
         }
     }
-}
 
 internal fun clearMarkdownStateCache() {
     synchronized(MarkdownStateCache) { MarkdownStateCache.clear() }
+    MarkdownMathCache.clear()
 }
 
 /**
@@ -258,20 +353,32 @@ internal suspend fun warmMarkdownCache(
     visited: MutableSet<String>,
     renderer: FormulaRenderer? = null,
     warmCodeDark: Boolean? = null,
+    emphasizedColor: Color? = null,
 ): Int {
     val context = currentCoroutineContext()
     context.ensureActive()
     if (content.isBlank()) return 0
     var warmedBlocks = 0
-    for (segment in markdownMathParts(content)) {
+    for (segment in MarkdownMathCache.get(content)) {
         context.ensureActive()
-        renderer?.warm(segment)
+        if (segment is MathPart.Display) renderer?.warm(segment)
         if (segment is MathPart.Prose) {
-            val normalized = normalizeSoftBreaks(normalizeHtml(segment.text))
-            for (block in splitMarkdownBlocks(normalized)) {
+            for (block in segment.finalBlocks()) {
                 context.ensureActive()
-                if (!visited.add(block.text)) continue
+                val newBlock = visited.add(block.text)
+                val formulas = if (renderer == null) emptyMap() else formulasInBlock(block.text, segment.formulas)
+                if (!newBlock && formulas.isEmpty()) continue
                 val state = markdownStateOf(block.text)
+                if (renderer != null && formulas.isNotEmpty()) {
+                    val emphasized = if (emphasizedColor != null && state is State.Success) {
+                        emphasizedFormulaTokens(state.content, state.node, formulas)
+                    } else emptySet()
+                    for ((token, tex) in formulas) {
+                        renderer.prepare(tex, display = false, inkColor = if (token in emphasized) emphasizedColor else null)
+                    }
+                }
+                // Identical placeholder text may stand for different equations in another message.
+                if (!newBlock) continue
                 if (warmCodeDark != null && state is State.Success) {
                     warmCodeFencesInAst(state.content, state.node, warmCodeDark)
                 }
@@ -299,11 +406,62 @@ private suspend fun warmCodeFencesInAst(content: String, node: ASTNode, dark: Bo
     }
 }
 
+private val EmptyMarkdownInlineContent: MarkdownInlineContent = DefaultMarkdownInlineContent(emptyMap())
+private val StreamingNoOpAnimations: MarkdownAnimations = DefaultMarkdownAnimation { this }
+
+private val DefaultMarkdownComponents: MarkdownComponents by lazy { markdownComponents() }
+
+private fun buildMarkdownComponents(hasFormulas: Boolean, streamingTail: Boolean): MarkdownComponents =
+    if (!hasFormulas) {
+        markdownComponents(
+            codeFence = { model -> CollapsibleCodeFence(model, streamingTail) },
+            codeBlock = highlightedCodeBlock,
+            table = scrollableTable,
+            unorderedList = bulletList,
+            orderedList = orderedList,
+            checkbox = taskCheckbox,
+        )
+    } else {
+        markdownComponents(
+            text = { model ->
+                ConstrainedInlineFormulas(nodeContent = model.content, node = model.node) {
+                    DefaultMarkdownComponents.text(model)
+                }
+            },
+            paragraph = { (content, node, typography) ->
+                ConstrainedInlineFormulas(nodeContent = content, node = node) {
+                    MarkdownParagraph(content, node, style = typography.paragraph.fittingInlineFormulas(content, node))
+                }
+            },
+            heading1 = { it.headingWithFormulas(it.typography.h1) },
+            heading2 = { it.headingWithFormulas(it.typography.h2) },
+            heading3 = { it.headingWithFormulas(it.typography.h3) },
+            heading4 = { it.headingWithFormulas(it.typography.h4) },
+            heading5 = { it.headingWithFormulas(it.typography.h5) },
+            heading6 = { it.headingWithFormulas(it.typography.h6) },
+            setextHeading1 = { it.headingWithFormulas(it.typography.h1, MarkdownTokenTypes.SETEXT_CONTENT) },
+            setextHeading2 = { it.headingWithFormulas(it.typography.h2, MarkdownTokenTypes.SETEXT_CONTENT) },
+            codeFence = { model -> CollapsibleCodeFence(model, streamingTail) },
+            codeBlock = highlightedCodeBlock,
+            table = scrollableTable,
+            unorderedList = bulletList,
+            orderedList = orderedList,
+            checkbox = taskCheckbox,
+        )
+    }
+
+private val PlainComponentsSettled: MarkdownComponents by lazy { buildMarkdownComponents(hasFormulas = false, streamingTail = false) }
+private val PlainComponentsStreaming: MarkdownComponents by lazy { buildMarkdownComponents(hasFormulas = false, streamingTail = true) }
+private val FormulaComponentsSettled: MarkdownComponents by lazy { buildMarkdownComponents(hasFormulas = true, streamingTail = false) }
+private val FormulaComponentsStreaming: MarkdownComponents by lazy { buildMarkdownComponents(hasFormulas = true, streamingTail = true) }
+
 private data class MarkdownAppearance(
     val colors: MarkdownColors,
     val padding: MarkdownPadding,
     val typography: MarkdownTypography,
     val linkStyles: TextLinkStyles,
+    val defaultAnimations: MarkdownAnimations,
+    val extendedSpans: MarkdownExtendedSpans,
 )
 
 @Composable
@@ -349,22 +507,43 @@ private fun ProvideMarkdownAppearance(content: @Composable (MarkdownAppearance) 
         alertTitle = SimpleChatTypography.titleSmall,
         textLink = linkStyles,
     )
-    val appearance = remember(markdownColors, padding, typography, linkStyles) {
-        MarkdownAppearance(markdownColors, padding, typography, linkStyles)
+    val defaultAnimations = markdownAnimations()
+    val memoryAccent = if (LocalIsDarkTheme.current) CrayonGrapeDark else CrayonGrapeLight
+    val extendedSpans = remember(colors.processText, colors.sayText, memoryAccent) {
+        DefaultMarkdownExtendedSpans {
+            remember(colors.processText, colors.sayText, memoryAccent) {
+                ExtendedSpans(
+                    RoundedInlineCodePainter(),
+                    CitationSpanPainter(
+                        foreground = colors.processText,
+                        background = colors.processText.copy(alpha = 0.14f),
+                        memoryForeground = memoryAccent,
+                        memoryBackground = memoryAccent.copy(alpha = 0.16f),
+                        conversationForeground = colors.sayText,
+                        conversationBackground = colors.sayText.copy(alpha = 0.16f),
+                    ),
+                )
+            }
+        }
+    }
+    val appearance = remember(markdownColors, padding, typography, linkStyles, defaultAnimations, extendedSpans) {
+        MarkdownAppearance(markdownColors, padding, typography, linkStyles, defaultAnimations, extendedSpans)
     }
     content(appearance)
 }
 
-/** 已完成的块共用预热缓存；流式尾块只记住当前的 AST。 */
+/** 已完成的块共用预热缓存；流式尾块只记住当前的 AST，定稿时写入共享缓存。 */
 @Composable
 private fun MarkdownBlockView(
     text: String,
     modifier: Modifier,
     streamingTail: Boolean,
-    formulas: Map<Char, String>,
-    cursorOn: Boolean,
+    hasStreamingCursor: Boolean,
+    formulas: BlockFormulas,
+    quillPhase: ComposeState<Float>?,
     appearance: MarkdownAppearance,
 ) {
+    val formulaMap = formulas.map
     val colors = LocalChatColors.current
     val scheme = MaterialTheme.colorScheme
 
@@ -372,9 +551,8 @@ private fun MarkdownBlockView(
     val linkStyles = appearance.linkStyles
     // demo `.bub b{color:var(--say)}`：加粗 = 说出口的重点，染成「说话」色
     val annotatorSettingsRef = remember { arrayOfNulls<AnnotatorSettings>(1) }
-    val annotator = remember(colors.sayText, scheme.primary, formulas, cursorOn) {
+    val annotator = remember(colors.sayText, formulas, hasStreamingCursor) {
         val say = colors.sayText
-        val cursorColor = scheme.primary
         markdownAnnotator { content, child ->
             val settings = annotatorSettingsRef[0]
             if (child.type == MarkdownElementTypes.STRONG && settings != null) {
@@ -383,29 +561,37 @@ private fun MarkdownBlockView(
                 }
                 true
             } else if (child.type == MarkdownTokenTypes.TEXT) {
-                // The cursor keeps its width and AST when its color blinks.
-                val raw = child.getTextInNode(content).toString()
-                if (raw.none { it == StreamingCursor || it in formulas }) {
+                if (!hasStreamingCursor && formulaMap.isEmpty()) {
                     false
                 } else {
-                    var start = 0
-                    raw.forEachIndexed { i, character ->
-                        if (i >= start && (character == StreamingCursor || character in formulas)) {
-                            append(raw.substring(start, i))
-                            val tex = formulas[character]
-                            if (tex != null) {
-                                appendInlineContent(character.toString(), tex)
-                                start = i + 1
-                            } else {
-                                withStyle(SpanStyle(color = if (cursorOn) cursorColor else Color.Transparent)) {
-                                    append(StreamingCursor)
+                    // The streaming cursor sentinel renders as an inline animated quill pen without
+                    // triggering block recomposition during animation ticks.
+                    val raw = child.getTextInNode(content).toString()
+                    val cursorIndex = if (
+                        hasStreamingCursor &&
+                        child.endOffset == content.length &&
+                        raw.endsWith(StreamingCursor)
+                    ) raw.lastIndex else -1
+                    if (cursorIndex < 0 && raw.none { it in formulaMap }) {
+                        false
+                    } else {
+                        var start = 0
+                        raw.forEachIndexed { i, character ->
+                            if (i >= start && (i == cursorIndex || character in formulaMap)) {
+                                append(raw.substring(start, i))
+                                val tex = formulaMap[character]
+                                if (tex != null) {
+                                    appendInlineContent(character.toString(), tex)
+                                    start = i + 1
+                                } else {
+                                    appendInlineContent(StreamingCursorInlineId, StreamingCursor.toString())
+                                    start = i + 1
                                 }
-                                start = i + 1
                             }
                         }
+                        append(raw.substring(start))
+                        true
                     }
-                    append(raw.substring(start))
-                    true
                 }
             } else {
                 false
@@ -424,7 +610,71 @@ private fun MarkdownBlockView(
     )
 
     // 同步解析（见 MarkdownStateCache 的说明）：高度第一次测量就是真实的。
-    val state = remember(text, streamingTail) { if (streamingTail) parseMarkdown(text) else markdownStateOf(text) }
+    val lastTailStateRef = remember { arrayOfNulls<Pair<String, State>>(1) }
+    val state = remember(text, streamingTail) {
+        if (streamingTail) {
+            parseMarkdown(text).also { lastTailStateRef[0] = text to it }
+        } else {
+            val previousTail = lastTailStateRef[0]
+            lastTailStateRef[0] = null
+            if (previousTail != null && previousTail.first == text) {
+                putMarkdownState(text, previousTail.second)
+            } else {
+                markdownStateOf(text)
+            }
+        }
+    }
+    val emphasizedTokens = remember(state, formulas) {
+        if (formulaMap.isEmpty() || state !is State.Success) emptySet()
+        else emphasizedFormulaTokens(state.content, state.node, formulaMap)
+    }
+    val formulaInlineContent = if (formulaMap.isEmpty()) {
+        emptyMap()
+    } else {
+        rememberFormulaInlineContent(
+            formulas = formulaMap,
+            emphasizedTokens = emphasizedTokens,
+            emphasizedColor = colors.sayText,
+        )
+    }
+    val quillInlineContent = if (hasStreamingCursor) {
+        val baseFontSize = appearance.typography.paragraph.fontSize.takeIf { it.isSp } ?: 16.sp
+        val cursorColor = scheme.primary
+        remember(cursorColor, baseFontSize, quillPhase) {
+            InlineTextContent(
+                placeholder = Placeholder(
+                    width = (baseFontSize.value * 1.15f).sp,
+                    height = baseFontSize,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextBottom,
+                ),
+            ) {
+                QuillWritingCursor(
+                    nibColor = cursorColor,
+                    modifier = Modifier.fillMaxSize(),
+                    phaseState = quillPhase,
+                )
+            }
+        }
+    } else {
+        null
+    }
+    val inlineMap = remember(formulaInlineContent, quillInlineContent) {
+        when {
+            formulaInlineContent.isEmpty() && quillInlineContent == null -> emptyMap()
+            formulaInlineContent.isEmpty() -> mapOf(StreamingCursorInlineId to quillInlineContent!!)
+            quillInlineContent == null -> formulaInlineContent
+            else -> formulaInlineContent + (StreamingCursorInlineId to quillInlineContent)
+        }
+    }
+    val inlineContent = remember(inlineMap) {
+        if (inlineMap.isEmpty()) EmptyMarkdownInlineContent else DefaultMarkdownInlineContent(inlineMap)
+    }
+    val components = when {
+        formulaMap.isEmpty() && streamingTail -> PlainComponentsStreaming
+        formulaMap.isEmpty() -> PlainComponentsSettled
+        streamingTail -> FormulaComponentsStreaming
+        else -> FormulaComponentsSettled
+    }
 
     Markdown(
         state,
@@ -432,34 +682,140 @@ private fun MarkdownBlockView(
         colors = appearance.colors,
         // The reveal already paces the tail. A second size animation would remeasure
         // the previous batch between packets and postpone its actual bottom position.
-        animations = if (streamingTail) markdownAnimations { this } else markdownAnimations(),
+        animations = if (streamingTail) StreamingNoOpAnimations else appearance.defaultAnimations,
         padding = appearance.padding,
-        extendedSpans = markdownExtendedSpans {
-            remember(colors.processText, colors.sayText) {
-                ExtendedSpans(
-                    RoundedInlineCodePainter(),
-                    CitationSpanPainter(
-                        foreground = colors.processText,
-                        background = colors.processText.copy(alpha = 0.14f),
-                        conversationForeground = colors.sayText,
-                        conversationBackground = colors.sayText.copy(alpha = 0.16f),
-                    ),
-                )
-            }
-        },
+        extendedSpans = appearance.extendedSpans,
         typography = appearance.typography,
         annotator = annotator,
-        inlineContent = if (formulas.isEmpty()) markdownInlineContent()
-            else markdownInlineContent(rememberFormulaInlineContent(formulas)),
-        components = markdownComponents(
-            codeFence = { model -> CollapsibleCodeFence(model, streamingTail) },
-            codeBlock = highlightedCodeBlock,
-            table = scrollableTable,
-            unorderedList = bulletList,
-            orderedList = orderedList,
-            checkbox = taskCheckbox,
-        ),
+        inlineContent = inlineContent,
+        components = components,
     )
+}
+
+internal fun emphasizedFormulaTokens(
+    content: String,
+    node: ASTNode,
+    formulas: Map<Char, String>,
+): Set<Char> {
+    if (formulas.isEmpty()) return emptySet()
+    var result: MutableSet<Char>? = null
+    fun visit(current: ASTNode, inStrong: Boolean) {
+        val strong = inStrong || current.type == MarkdownElementTypes.STRONG
+        if (strong && current.type == MarkdownTokenTypes.TEXT) {
+            val raw = current.getTextInNode(content)
+            for (index in raw.indices) {
+                val ch = raw[index]
+                if (ch in formulas) {
+                    if (result == null) result = LinkedHashSet()
+                    result.add(ch)
+                }
+            }
+            return
+        }
+        for (child in current.children) {
+            visit(child, strong)
+        }
+    }
+    visit(node, inStrong = false)
+    return result ?: emptySet()
+}
+
+@Composable
+private fun MarkdownComponentModel.headingWithFormulas(
+    style: TextStyle,
+    contentType: IElementType = MarkdownTokenTypes.ATX_CONTENT,
+) {
+    ConstrainedInlineFormulas(nodeContent = content, node = node) {
+        MarkdownHeader(content, node, style.fittingInlineFormulas(content, node), contentType)
+    }
+}
+
+@Composable
+private fun TextStyle.fittingInlineFormulas(content: String, node: ASTNode): TextStyle {
+    val entries = LocalMarkdownInlineContent.current.inlineContent
+    if (entries.isEmpty()) return this
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    return remember(this, content, node, entries, density, measurer) {
+        val source = node.getTextInNode(content)
+        val tallest = entries.maxOf { (id, inline) ->
+            if (id in source) with(density) { ceil(inline.placeholder.height.toPx()) } else 0f
+        }
+        if (tallest == 0f) return@remember this
+        // Android reuses the first line's metrics when a paragraph has explicit leading.
+        // Let taller placeholders set their own line's ascent and descent after wrapping.
+        val natural = copy(lineHeight = TextUnit.Unspecified)
+        if (tallest > measurer.measure(" ", style = natural).size.height) natural else this
+    }
+}
+
+private val InlineFormulaSafeIndentMargin = 120.dp
+
+@Composable
+private fun ConstrainedInlineFormulas(
+    fadeColor: Color = LocalFormulaFadeColor.current ?: LocalChatColors.current.aiBubble,
+    nodeContent: String? = null,
+    node: ASTNode? = null,
+    knownSafeMaxWidthPx: Float? = null,
+    content: @Composable () -> Unit,
+) {
+    val current = LocalMarkdownInlineContent.current
+    val entries = current.inlineContent
+    if (entries.isEmpty()) {
+        content()
+        return
+    }
+    val answerTokens = LocalAnswerFormulaTokens.current
+    val density = LocalDensity.current
+    val containerWidthPx = LocalInlineFormulaContainerWidthPx.current
+    val needsSubcompose = remember(entries, answerTokens, density, nodeContent, node, knownSafeMaxWidthPx, containerWidthPx) {
+        val source = if (nodeContent != null && node != null) node.getTextInNode(nodeContent) else null
+        var anyFormulaInNode = false
+        var hasAnswer = false
+        var widestPx = 0f
+        for ((key, inline) in entries) {
+            if (key == StreamingCursorInlineId) continue
+            if (source != null && key !in source) continue
+            anyFormulaInNode = true
+            if (answerTokens.isNotEmpty() && key.singleOrNull() in answerTokens) {
+                hasAnswer = true
+                break
+            }
+            val w = with(density) { inline.placeholder.width.toPx() }
+            if (w > widestPx) widestPx = w
+        }
+        if (!anyFormulaInNode) {
+            false
+        } else if (hasAnswer) {
+            true
+        } else {
+            val safeWidthPx = knownSafeMaxWidthPx ?: minOf(
+                containerWidthPx - with(density) { InlineFormulaSafeIndentMargin.toPx() },
+                containerWidthPx * 0.65f,
+            )
+            !safeWidthPx.isFinite() || safeWidthPx <= 0f || widestPx > safeWidthPx
+        }
+    }
+    if (!needsSubcompose) {
+        content()
+        return
+    }
+    BoxWithConstraints {
+        val maxWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.POSITIVE_INFINITY
+        val constrained = remember(entries, maxWidthPx, density, fadeColor, answerTokens) {
+            constrainInlineFormulaMap(entries, maxWidthPx, density, fadeColor, answerTokens)
+        }
+        if (constrained === entries) {
+            content()
+        } else {
+            val constrainedInline = remember(constrained) { DefaultMarkdownInlineContent(constrained) }
+            Box(Modifier.clipToBounds()) {
+                CompositionLocalProvider(LocalMarkdownInlineContent provides constrainedInline) {
+                    content()
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -529,10 +885,12 @@ internal fun nextReveal(shown: String, target: String): String {
 internal fun <T> rememberStreamPresentation(
     source: androidx.compose.runtime.State<T>,
     advance: (T, T) -> T,
+    isUrgent: (T, T) -> Boolean = { _, _ -> false },
     beforeLayout: (() -> Unit)? = null,
 ): T {
     var shown by remember(source) { mutableStateOf(Snapshot.withoutReadObservation { source.value }) }
     val onBatch by rememberUpdatedState(beforeLayout)
+    val latestIsUrgent by rememberUpdatedState(isUrgent)
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: LocalActivity.current?.window
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(source, window, lifecycle) {
@@ -570,7 +928,12 @@ internal fun <T> rememberStreamPresentation(
                         frame
                     }
                     val elapsedMs = ((System.nanoTime() - frameTime) / 1_000_000).coerceAtLeast(0)
-                    delay((RevealTickMs + adaptiveCooldownMs(workMs) - elapsedMs).coerceAtLeast(0))
+                    val cooldownMs = (RevealTickMs + adaptiveCooldownMs(workMs) - elapsedMs).coerceAtLeast(0)
+                    if (cooldownMs > 0L) {
+                        withTimeoutOrNull(cooldownMs) {
+                            snapshotFlow { source.value }.first { latestIsUrgent(shown, it) }
+                        }
+                    }
                 }
             } finally {
                 if (tracing && Build.VERSION.SDK_INT >= 29) Trace.endAsyncSection("SimpleChat.streamReveal", cookie)
@@ -657,6 +1020,10 @@ private fun TableRowCells(
     val cellPadding = LocalMarkdownDimens.current.tableCellPadding
     val settings = annotatorSettings()
     val cells = remember(row) { row.children.filter { it.type == GFMTokenTypes.CELL } }
+    val density = LocalDensity.current
+    val minCellContentWidthPx = remember(tableWidth, cells.size, cellPadding, density) {
+        with(density) { (tableWidth / cells.size.coerceAtLeast(1) - cellPadding * 2).toPx() }.coerceAtLeast(0f)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.widthIn(min = tableWidth),
@@ -676,12 +1043,19 @@ private fun TableRowCells(
                         )
                     },
             ) {
-                TableCellText(
-                    content = content,
-                    cell = cell,
-                    style = style,
-                    annotatorSettings = settings,
-                )
+                ConstrainedInlineFormulas(
+                    fadeColor = LocalMarkdownColors.current.tableBackground,
+                    nodeContent = content,
+                    node = cell,
+                    knownSafeMaxWidthPx = minCellContentWidthPx,
+                ) {
+                    TableCellText(
+                        content = content,
+                        cell = cell,
+                        style = style.fittingInlineFormulas(content, cell),
+                        annotatorSettings = settings,
+                    )
+                }
             }
         }
     }
@@ -824,6 +1198,16 @@ private fun CodeFenceCard(model: MarkdownComponentModel, fence: FenceSource, str
     val lineCount = fence.lineCount
     val collapsible = lineCount > CollapseLineThreshold
     var expanded by remember(model.node.startOffset) { mutableStateOf(false) }
+    var previewOpen by remember(model.node.startOffset) { mutableStateOf(false) }
+    val previewable = ArtifactSandbox.isPreviewableLanguage(fence.language) && (fence.closed || !streaming)
+
+    if (previewOpen) {
+        ArtifactSandboxDialog(
+            source = remember(fence) { fence.fullSource() },
+            language = fence.language.orEmpty().ifBlank { "html" },
+            onDismiss = { previewOpen = false },
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -831,7 +1215,12 @@ private fun CodeFenceCard(model: MarkdownComponentModel, fence: FenceSource, str
             // ⚠️ 不用 `clip`：代码块展开后可能很长，带裁剪的图形层会让下半部分点不动（§31）
             .background(LocalChatColors.current.fieldBackground, SoftShape),
     ) {
-        CodeHeader(language = fence.language.orEmpty(), code = fence::fullSource, lineCount = lineCount)
+        CodeHeader(
+            language = fence.language.orEmpty(),
+            code = fence::fullSource,
+            lineCount = lineCount,
+            onPreview = if (previewable) ({ previewOpen = true }) else null,
+        )
 
         Box(
             modifier = Modifier
@@ -874,9 +1263,14 @@ private fun fenceTextOf(model: MarkdownComponentModel): String {
     return text.substring(start, end)
 }
 
-/** 语言标签 + 行数（左），复制（右）。 */
+/** 语言标签 + 行数（左），预览画板（HTML/SVG 可选）+ 复制（右）。 */
 @Composable
-private fun CodeHeader(language: String, code: () -> String, lineCount: Int) {
+private fun CodeHeader(
+    language: String,
+    code: () -> String,
+    lineCount: Int,
+    onPreview: (() -> Unit)? = null,
+) {
     val colors = LocalChatColors.current
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
@@ -911,6 +1305,12 @@ private fun CodeHeader(language: String, code: () -> String, lineCount: Int) {
                 .weight(1f)
                 .padding(start = 4.dp),
         )
+        if (onPreview != null) {
+            ArtifactPreviewChip(
+                onClick = onPreview,
+                modifier = Modifier.padding(end = 4.dp),
+            )
+        }
         IconCircleButton(
             icon = if (copied) AppIcons.Check else AppIcons.Copy,
             contentDescription = stringResource(if (copied) R.string.md_copied else R.string.md_copy_code),
@@ -953,33 +1353,18 @@ private fun copyToClipboard(context: Context, text: String) {
     manager.setPrimaryClip(ClipData.newPlainText("code", text))
 }
 
-/** 流式光标（demo `.cursor` 的 ▍）。 */
+/** 流式光标占位符（在行内替换为羽毛笔写字动画 [QuillWritingCursor]）。 */
 private const val StreamingCursor = '\u258D'
-/** 光标亮 / 灭交替（0.4s 一拍）；关了系统动画时常亮。 */
-@Composable
-private fun rememberCursorBlink(display: String): Boolean {
-    if (!rememberMotionEnabled()) return true
-    var on by remember(display) { mutableStateOf(true) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(display, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            on = true
-            delay(300)
-            while (isActive) {
-                delay(400)
-                on = !on
-            }
-        }
-    }
-    return on
-}
+private const val StreamingCursorInlineId = "streaming_quill_cursor"
 
 /**
  * 在正文末尾接上流式光标。代码块没收口、或停在表格行上时不加 —— 那里的 ▍ 会被当成代码 / 表格内容。
  */
-internal fun withStreamingCursor(text: String): String {
+internal fun withStreamingCursor(text: String, answerTokens: Set<Char> = emptySet()): String {
     val body = text.trimEnd('\n', '\r')
     if (body.isBlank()) return text
+    // A completed answer already occupies the whole last line.
+    if (answerTokens.isNotEmpty() && body.lastOrNull { !it.isWhitespace() && it !in "*_~" } in answerTokens) return text
     if (("```" in body || "~~~" in body) && body.lineSequence().fold(null as String?, ::nextFence) != null) return text
     val lastLine = body.substringAfterLast('\n').trimStart()
     if (lastLine.startsWith("|") || fenceMarkerOf(lastLine) != null) return text

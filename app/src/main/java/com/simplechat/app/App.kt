@@ -1,8 +1,11 @@
 package com.simplechat.app
 
+import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.os.Bundle
+import androidx.core.content.res.ResourcesCompat
 import com.simplechat.app.balance.BalanceAccounts
 import com.simplechat.app.balance.BalanceController
 import com.simplechat.app.balance.BalanceMonitor
@@ -24,8 +27,9 @@ import com.simplechat.app.net.anthropic.AnthropicApi
 import com.simplechat.app.ui.common.ProcessMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -37,6 +41,8 @@ class App : Application() {
 
     lateinit var container: AppContainer
         private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun attachBaseContext(newBase: Context) {
         // 先按语言设置包一层：数据层 / ViewModel 取词（Res）都走这条路。
@@ -50,28 +56,93 @@ class App : Application() {
         Res.init(this)
         com.simplechat.app.net.NetworkRouting.initialize(this)
         container = AppContainer(this)
-        com.simplechat.app.checkin.CheckInReminder.init(this)
+        // 立刻触发 SettingsStore 后台 IO 预热，赶在 MainActivity 首帧组合前备好内存快照。
+        container.settingsStore
+        com.simplechat.app.system.LiveUpdates.ensureChannels(this)
+        // 初始化后台任务协调器，让应用级生图与流式任务随时可驱动实时更新通知。
+        container.backgroundTasks
+        registerForegroundTracker()
 
-        // 把 v1.7 之前留在 DataStore 里的**明文** API Key 就地加密。
-        // 一次性动作，放在进程启动时做，不与任何界面竞争。
-        CoroutineScope(Dispatchers.IO).launch {
+        // 冷启早期在 IO 预热霞鹜文楷 Regular/Medium 字体，借系统启动幕窗口掩盖字形表加载，避免首帧阻塞。
+        appScope.launch {
+            runCatching { ResourcesCompat.getFont(this@App, R.font.lxgw_wenkai_regular) }
+            runCatching { ResourcesCompat.getFont(this@App, R.font.lxgw_wenkai_medium) }
+        }
+
+        // 提醒调度、自制贴纸与会话 ID 全部移到后台 IO 初始化，消除 App.onCreate 主线程同步磁盘与 IPC 雪崩。
+        appScope.launch {
+            runCatching { container.openCodeSessionId }
+            runCatching { container.customStickerStore }
+            runCatching { com.simplechat.app.medication.MedicationReminder.init(this@App) }
+            runCatching { com.simplechat.app.memory.MemoryReminderScheduler.init(this@App) }
+            runCatching { com.simplechat.app.zine.ZineScheduler.init(this@App) }
+        }
+
+        // 把 v1.7 之前留在 DataStore 里的**明文** API Key 就地加密，并错峰执行非关键维护任务避免抢占首帧 CPU/WAL。
+        appScope.launch {
             try {
                 container.settingsStore.migrateLegacyApiKey()
             } catch (_: IllegalStateException) {
                 // Failed encryption leaves legacy settings intact; editing a key can retry later.
                 android.util.Log.w("SimpleChat", "Connection migration deferred: Keystore unavailable")
             }
+            delay(STARTUP_MAINTENANCE_DELAY_MS)
             // 跨会话检索的全文索引与语义向量索引：升级后的首次回填与上次没追平的积压，都在后台慢慢做。
             container.chatRepository.searchIndexer.request()
             container.semanticIndexer.request()
-            container.chatRepository.cleanOrphanAttachments()
-            container.speechCache.prune()
-            container.speechTableSummaryCache.prune()
+            runThrottledDailyCleanup()
         }
         // 后台预生成日夜两张 96×96 纸纹小图，避免首次切换深浅色时在主线程同步计算噪声。
-        CoroutineScope(Dispatchers.Default).launch {
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             com.simplechat.app.ui.common.PaperGrain.warmAll()
         }
+    }
+
+    private suspend fun runThrottledDailyCleanup() {
+        val prefs = getSharedPreferences(MAINTENANCE_PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val lastCleanupAt = prefs.getLong(KEY_LAST_CLEANUP_AT, 0L)
+        if (lastCleanupAt > 0L && now - lastCleanupAt < DAILY_CLEANUP_INTERVAL_MS) return
+        container.chatRepository.cleanOrphanAttachments()
+        container.speechCache.prune()
+        container.speechTableSummaryCache.prune()
+        prefs.edit().putLong(KEY_LAST_CLEANUP_AT, now).apply()
+    }
+
+    /** 以存活的前台 Activity 计数追踪进程前后台切换，供实时语音保活与后台完成通知共用。 */
+    private fun registerForegroundTracker() {
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var startedActivities = 0
+
+            override fun onActivityStarted(activity: Activity) {
+                val wasBackground = startedActivities == 0
+                startedActivities++
+                if (wasBackground) {
+                    container.backgroundTasks.setAppForeground(true)
+                    if (container.isVoiceCallSessionInitialized) {
+                        container.voiceCallSession.onAppForegrounded()
+                    }
+                }
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                if (startedActivities == 0 && !activity.isChangingConfigurations) {
+                    container.backgroundTasks.setAppForeground(false)
+                    if (container.isVoiceCallSessionInitialized) {
+                        container.voiceCallSession.onAppBackgrounded()
+                    }
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) {
+                com.simplechat.app.memory.MemoryReminderScheduler.syncAsync(activity)
+            }
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
     }
 
     override fun onTrimMemory(level: Int) {
@@ -79,13 +150,26 @@ class App : Application() {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             com.simplechat.app.ui.common.CrayonBorderMasks.clear()
             com.simplechat.app.ui.common.ConversationAvatarCache.clear()
+            com.simplechat.app.ui.history.clearConversationImageThumbCache()
             com.simplechat.app.ui.chat.clearStickerBitmapCache()
+            com.simplechat.app.ui.chat.clearAttachmentImageCache()
+            com.simplechat.app.media.clearVaultThumbnailCache()
+            com.simplechat.app.medication.clearMedicationPhotoCache()
+            com.simplechat.app.zine.clearZineImageCache()
             com.simplechat.app.ui.markdown.MermaidSnapshots.evictAll()
             com.simplechat.app.ui.markdown.CodeHighlightCache.clear()
             if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
                 com.simplechat.app.ui.markdown.clearMarkdownStateCache()
+                if (::container.isInitialized) container.offlineSenseVoice.release()
             }
         }
+    }
+
+    private companion object {
+        const val STARTUP_MAINTENANCE_DELAY_MS = 2_500L
+        const val DAILY_CLEANUP_INTERVAL_MS = 24L * 60 * 60 * 1000L
+        const val MAINTENANCE_PREFS = "simplechat_maintenance"
+        const val KEY_LAST_CLEANUP_AT = "last_cleanup_at_ms"
     }
 }
 
@@ -106,9 +190,15 @@ class AppContainer(private val app: Application) {
     val chatApi: ChatApi by lazy { ChatApi(httpClient, sseClient, anthropicApi, json) }
 
     val settingsStore: SettingsStore by lazy { SettingsStore(app) }
+    val branchLabelStore by lazy { com.simplechat.app.data.BranchLabelStore(app) }
+    val mcpStore by lazy { com.simplechat.app.mcp.McpStore(app) }
+    val mcpClient by lazy { com.simplechat.app.mcp.McpClient(httpClient) }
+    val offlineAsrModelManager by lazy { com.simplechat.app.media.offline.OfflineAsrModelManager(app, httpClient) }
+    val offlineSenseVoice by lazy { com.simplechat.app.media.offline.OfflineSenseVoiceEngine(offlineAsrModelManager) }
     private val balanceStore by lazy { MonetwlBalanceStore(app) }
     /** 每次成功查询后的余额快照，额度监控的趋势与预测都由它推出。 */
     internal val balanceSnapshots: BalanceSnapshots by lazy { BalanceSnapshotStore(app) }
+    val tokenLedgerStore by lazy { com.simplechat.app.balance.TokenLedgerStore(app) }
     val balanceController by lazy {
         BalanceController(
             store = balanceStore,
@@ -136,7 +226,7 @@ class AppContainer(private val app: Application) {
             },
         )
     }
-    val mediaConfigStore by lazy { com.simplechat.app.media.MediaConfigStore(app) }
+    val mediaConfigStore by lazy { com.simplechat.app.media.MediaConfigStore(app, settingsStore) }
     val speechCache by lazy { com.simplechat.app.media.CloudSpeechCache.default(app) }
     val speechTableSummaryCache by lazy {
         com.simplechat.app.media.SpeechTableSummaryCache.default(app) { id ->
@@ -153,7 +243,7 @@ class AppContainer(private val app: Application) {
     }
     val memoryStore by lazy { com.simplechat.app.memory.MemoryStore(app) }
     val memoryEngine by lazy { com.simplechat.app.memory.MemoryEngine(memoryStore) { semanticIndexer } }
-    val checkInStore by lazy { com.simplechat.app.checkin.CheckInStore(app) }
+    val medicationStore by lazy { com.simplechat.app.medication.MedicationStore(app) }
 
     val database: AppDatabase by lazy { AppDatabase.build(app) }
 
@@ -168,45 +258,156 @@ class AppContainer(private val app: Application) {
         )
     }
 
-    /** 长期记忆与每日打卡进出备份（导出 / 导入都经 [chatRepository]）。 */
+    val mediaApi by lazy { com.simplechat.app.media.MediaApi(httpClient.newBuilder()) }
+
+    val imageHistoryStore by lazy { com.simplechat.app.media.ImageHistoryStore(app.filesDir) }
+
+    val customStickerStore by lazy { com.simplechat.app.ui.chat.CustomStickerStore(app) }
+
+    val visualVaultStore by lazy {
+        com.simplechat.app.media.VisualVaultStore(
+            context = app,
+            rewardStore = rewardStore,
+            defaultCharacterName = {
+                com.simplechat.app.data.Res.get(R.string.assistant_default_name)
+            },
+        )
+    }
+
+    /** 长期记忆、每日事宜打卡、每周手账周刊、生图历史、视觉素材库与自制贴纸进出备份（导出 / 导入都经 [chatRepository]）。 */
     private val personalBackup by lazy {
-        com.simplechat.app.data.PersonalBackup(app, memoryStore, checkInStore, rewardStore)
+        com.simplechat.app.data.PersonalBackup(
+            context = app,
+            memory = memoryStore,
+            medication = medicationStore,
+            reward = rewardStore,
+            zine = zineStore,
+            imageHistory = imageHistoryStore,
+            onImageHistoryRestored = { imageGenerationController.reloadAfterRestore() },
+            visualVault = visualVaultStore,
+            customStickers = customStickerStore,
+        )
+    }
+
+    val zineStore by lazy { com.simplechat.app.zine.ZineStore(app) }
+    val zineGenerator by lazy {
+        com.simplechat.app.zine.ZineGenerator(
+            context = app,
+            zineStore = zineStore,
+            database = database,
+            memoryStore = memoryStore,
+            medicationStore = medicationStore,
+            rewardStore = rewardStore,
+            settingsStore = settingsStore,
+            mediaConfigStore = mediaConfigStore,
+            chatApi = chatApi,
+            openCodeSessionId = openCodeSessionId,
+            scope = imageTaskScope,
+            mediaApi = mediaApi,
+            onImageGenerated = { model, refCount, costFen ->
+                tokenLedgerStore.appendImage(
+                    com.simplechat.app.balance.ImageUsageEntry(
+                        id = "zine-${java.util.UUID.randomUUID()}",
+                        model = model,
+                        source = "zine",
+                        referenceCount = refCount,
+                        estimatedCostFen = costFen,
+                        createdAt = System.currentTimeMillis(),
+                    ),
+                )
+            },
+        )
     }
 
     val chatRepository: ChatRepository by lazy {
-        ChatRepository(database, app, personalBackup, speechTableSummaryCache, semanticIndexer)
+        ChatRepository(
+            database,
+            app,
+            personalBackup,
+            speechTableSummaryCache,
+            semanticIndexer,
+            branchLabelStore = branchLabelStore,
+        )
     }
 
     private val imageTaskScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val imageGenerationController by lazy {
         com.simplechat.app.media.ImageGenerationController(
-            historyStore = com.simplechat.app.media.ImageHistoryStore(app.filesDir),
+            historyStore = imageHistoryStore,
             scope = imageTaskScope,
             config = { mediaConfigStore.flow.first() },
             materialize = { image -> withContext(Dispatchers.IO) {
                 com.simplechat.app.data.AttachmentFiles.materialize(app, image)
             } },
-            generate = { config, prompt, references -> com.simplechat.app.media.MediaApi().generateImage(config, prompt, references) },
+            generateWithOptions = { config, prompt, references, options ->
+                mediaApi.generateImage(config, prompt, references, options)
+            },
             onChanged = { record -> chatRepository.applyImageGeneration(record) },
+            onSucceeded = { record ->
+                tokenLedgerStore.appendImage(
+                    com.simplechat.app.balance.ImageUsageEntry(
+                        id = record.id,
+                        model = record.imageModel,
+                        source = record.usageSource,
+                        referenceCount = record.referenceImages.size,
+                        transparent = record.options.transparent,
+                        estimatedCostFen = record.estimatedCostFen,
+                        createdAt = System.currentTimeMillis(),
+                    ),
+                )
+            },
+            filterPendingSync = { records -> chatRepository.filterUnsyncedImageGenerations(records) },
         )
     }
 
-    val rewardStore by lazy { com.simplechat.app.checkin.RewardStore(app) }
+    val backgroundTasks: com.simplechat.app.system.BackgroundTaskCoordinator by lazy {
+        com.simplechat.app.system.BackgroundTaskCoordinator(
+            context = app,
+            settingsStore = settingsStore,
+            imageGenerationController = imageGenerationController,
+        )
+    }
+
+    private val voiceCallSessionDelegate = lazy {
+        com.simplechat.app.system.VoiceCallSession(
+            context = app,
+            settingsStore = settingsStore,
+            mediaConfigStore = mediaConfigStore,
+        )
+    }
+    val voiceCallSession: com.simplechat.app.system.VoiceCallSession by voiceCallSessionDelegate
+    val isVoiceCallSessionInitialized: Boolean get() = voiceCallSessionDelegate.isInitialized()
+
+    val rewardStore by lazy { com.simplechat.app.medication.RewardStore(app) }
     val rewardEngine by lazy {
-        com.simplechat.app.checkin.RewardEngine(
+        com.simplechat.app.medication.RewardEngine(
             store = rewardStore,
             config = { mediaConfigStore.flow.first() },
             generate = { config, prompt, references, options ->
-                com.simplechat.app.media.MediaApi().generateImage(config, prompt, references, options)
+                mediaApi.generateImage(config, prompt, references, options).also { output ->
+                    tokenLedgerStore.appendImage(
+                        com.simplechat.app.balance.ImageUsageEntry(
+                            id = "reward-${java.util.UUID.randomUUID()}",
+                            model = config.imageModel,
+                            source = "reward",
+                            referenceCount = references.size,
+                            transparent = options.transparent,
+                            estimatedCostFen = com.simplechat.app.media.ImageOptions.estimatedCostFen(
+                                references.size, options, com.simplechat.app.media.ImageOptions.pricingModel(config), output,
+                            ),
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
             },
             scope = imageTaskScope,
-            checkedDays = { checkInStore.read().records.keys },
+            checkedDays = { medicationStore.read().records.keys },
             weather = { day, place ->
                 // 查那一晚提醒钟点的天气；任何失败都当「没查到」，少一句天气照样画
                 try {
                     val now = java.time.ZonedDateTime.now()
-                    val at = com.simplechat.app.checkin.CheckInSchedule
-                        .reminderAt(day, now, checkInStore.read().reminderTime)
+                    val at = com.simplechat.app.medication.MedicationSchedule
+                        .reminderAt(day, now, medicationStore.read().reminderTime)
                     weatherApi.forecast(place, at)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -216,11 +417,10 @@ class AppContainer(private val app: Application) {
             },
         )
     }
-    val weatherApi by lazy { com.simplechat.app.checkin.OpenMeteo() }
+    val weatherApi by lazy { com.simplechat.app.medication.OpenMeteo() }
 
     /**
-     * OpenCode Go 的路由标识（`x-opencode-session`），安装级稳定即可。
-     * 后续会持久化到 DataStore，避免每次启动变化。
+     * OpenCode Go 的路由标识（`x-opencode-session`），按安装持久化，冷启动保持稳定。
      */
-    val openCodeSessionId: String by lazy { java.util.UUID.randomUUID().toString() }
+    val openCodeSessionId: String by lazy { com.simplechat.app.data.SessionIdStore(app).getOrCreate() }
 }

@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -27,12 +30,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,45 +101,115 @@ private val BubbleImageMaxHeight = 300.dp
 //  解码
 // ══════════════════════════════════════════════════════════
 
+private object AttachmentImageCache {
+    private const val MaxBytes = 24 * 1024 * 1024
+    private val cache = object : LruCache<String, ImageBitmap>(MaxBytes) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            (value.width * value.height * 4).coerceAtLeast(1)
+    }
+
+    init {
+        AttachmentFiles.onFileDeleted = ::evictByPath
+    }
+
+    fun keyOf(attachment: Attachment, targetPx: Int): String =
+        if (attachment.isStored) {
+            "path:${attachment.path}@$targetPx"
+        } else {
+            val data = attachment.data
+            val head = if (data.length <= 24) data.hashCode() else data.substring(0, 24).hashCode()
+            val tail = if (data.length <= 24) head else data.substring(data.length - 24).hashCode()
+            "inline:${data.length}:${data.hashCode()}:$head:$tail@$targetPx"
+        }
+
+    fun get(key: String): ImageBitmap? = cache.get(key)
+
+    fun put(key: String, bitmap: ImageBitmap) {
+        cache.put(key, bitmap)
+    }
+
+    fun evictByPath(path: String) {
+        val prefix = "path:$path@"
+        val keys = runCatching { cache.snapshot().keys }.getOrNull() ?: return
+        for (key in keys) {
+            if (key.startsWith(prefix)) cache.remove(key)
+        }
+    }
+
+    fun clear() {
+        runCatching { cache.evictAll() }
+    }
+}
+
+/** 释放进程级附件图片解码缓存（供 `App.onTrimMemory` 与清理流程调用）。 */
+fun clearAttachmentImageCache() {
+    AttachmentImageCache.clear()
+}
+
 /**
- * 按需解码，**按显示尺寸采样**。
+ * 按需解码，**按显示尺寸采样**并命中进程级字节预算 LRU 缓存。
  *
- * 在 IO 线程做；解码期间返回 null，调用方显示占位。
+ * 首次组合优先同步读取缓存避免滚出滚回闪烁；未命中时在 IO 线程直接流式降采样落盘文件。
  */
 @Composable
 fun rememberAttachmentImage(attachment: Attachment, targetPx: Int): ImageBitmap? {
     val context = LocalContext.current
-    /*
-     * key 里带上 `path`：落盘附件的 `data` 是空串，只用 data 当 key 会让
-     * "换了一张图但 key 没变"的情况（同一消息里两张落盘图）命中旧结果。
-     */
-    val state by produceState<ImageBitmap?>(
-        initialValue = null,
-        attachment.data,
-        attachment.path,
-        targetPx,
-    ) {
-        value = withContext(Dispatchers.IO) {
-            // 落盘的从文件读，内联的走 base64 —— 渲染层只认字节，不关心存哪
-            val stored = if (attachment.isStored) AttachmentFiles.read(context, attachment.path) else null
-            decodeSampled(stored ?: Base64.decode(attachment.data, Base64.NO_WRAP), targetPx)
+    val safeTargetPx = targetPx.coerceAtLeast(1)
+    val cacheKey = remember(attachment.path, attachment.data, safeTargetPx) {
+        AttachmentImageCache.keyOf(attachment, safeTargetPx)
+    }
+    val cached = AttachmentImageCache.get(cacheKey)
+    var bitmap by remember(cacheKey) { mutableStateOf(cached) }
+    val active = cached ?: bitmap
+    if (active == null) {
+        LaunchedEffect(cacheKey) {
+            val decoded = withContext(Dispatchers.IO) {
+                AttachmentImageCache.get(cacheKey) ?: run {
+                    val fresh = (if (attachment.isStored) {
+                        AttachmentFiles.resolveFile(context, attachment)?.let { file ->
+                            decodeSampledFile(file.absolutePath, safeTargetPx)
+                        }
+                    } else null) ?: if (attachment.data.isNotEmpty()) {
+                        runCatching { Base64.decode(attachment.data, Base64.NO_WRAP) }.getOrNull()
+                            ?.let { decodeSampledBytes(it, safeTargetPx) }
+                    } else null
+                    fresh?.also { AttachmentImageCache.put(cacheKey, it) }
+                }
+            }
+            bitmap = decoded
         }
     }
-    return state
+    return active
 }
 
-private fun decodeSampled(bytes: ByteArray, targetPx: Int): ImageBitmap? = runCatching {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-
+private fun sampleSizeFor(outWidth: Int, outHeight: Int, targetPx: Int): Int {
+    val safeTarget = targetPx.coerceAtLeast(1)
     var sample = 1
-    var longest = max(bounds.outWidth, bounds.outHeight)
-    while (longest / 2 >= targetPx) {
+    var longest = max(outWidth, outHeight)
+    while (longest / 2 >= safeTarget) {
         sample *= 2
         longest /= 2
     }
+    return sample
+}
 
-    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+private fun decodeSampledFile(filePath: String, targetPx: Int): ImageBitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(filePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, targetPx)
+    }
+    BitmapFactory.decodeFile(filePath, options)?.asImageBitmap()
+}.getOrNull()
+
+private fun decodeSampledBytes(bytes: ByteArray, targetPx: Int): ImageBitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, targetPx)
+    }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
 }.getOrNull()
 
@@ -529,84 +606,149 @@ private fun AttachmentTile(
 //  全屏查看
 // ══════════════════════════════════════════════════════════
 
-/** 图片按 Fit 缩放居中。点画面收起，多张时左右可翻。 */
+/** 图片按 Fit 缩放居中。支持真双指捏合缩放、双击放大、长按瞬时看原图及底栏快捷操作。 */
 @Composable
 fun AttachmentViewerDialog(
     images: List<Attachment>,
     initial: Attachment,
     onDismiss: () -> Unit,
     onModify: ((Attachment) -> Unit)? = null,
+    originalFor: (Attachment) -> Attachment? = { null },
+    isFavoriteFor: ((Attachment) -> Boolean)? = null,
+    onToggleFavorite: ((Attachment) -> Unit)? = null,
+    onCircleEdit: ((Attachment) -> Unit)? = null,
+    onClipToZine: ((Attachment) -> Unit)? = null,
+    onMintSticker: ((Attachment) -> Unit)? = null,
+    onSaveToVault: ((Attachment) -> Unit)? = null,
+    onSaveImage: ((Attachment) -> Unit)? = null,
+    onUseAsReference: ((Attachment) -> Unit)? = null,
 ) {
-    val density = LocalDensity.current
     val context = LocalContext.current
-    // 全屏尺寸解码：屏幕最长边的像素数，够清楚又不至于把原图解进内存
-    val target = with(density) { 1080.dp.roundToPx() }
+    // 全屏尺寸解码：屏幕最长边的真实像素数（上限 2048px），清晰又不把超大原图整张解进内存
+    val target = remember(context) {
+        val metrics = context.resources.displayMetrics
+        max(metrics.widthPixels, metrics.heightPixels).coerceIn(1080, 2048)
+    }
 
     val pages = images.ifEmpty { listOf(initial) }
     val startIndex = pages.indexOf(initial).coerceAtLeast(0)
     val pagerState = rememberPagerState(initialPage = startIndex) { pages.size }
     val current = pages.getOrNull(pagerState.currentPage) ?: initial
+    val currentOriginal = originalFor(current)
     val pagerScope = rememberCoroutineScope()
+    val zoomState = rememberSaveable(pagerState.currentPage) { mutableFloatStateOf(1f) }
 
     JournalImageViewer(
         title = stringResource(R.string.v3_viewer_chat_attachment),
+        zoomState = zoomState,
         subtitle = current.name,
         count = if (pages.size > 1) "${pagerState.currentPage + 1}/${pages.size}" else null,
         onDismiss = onDismiss,
         footer = {
-            val fileSize = remember(current, context) { Attachments.formatSize(AttachmentFiles.sizeOf(context, current)) }
+            var fileSizeBytes by remember(current.path, current.data.length) {
+                mutableStateOf(if (current.isStored) null else current.sizeBytes)
+            }
+            if (current.isStored && fileSizeBytes == null) {
+                LaunchedEffect(current.path) {
+                    fileSizeBytes = withContext(Dispatchers.IO) { AttachmentFiles.sizeOf(context, current) }
+                }
+            }
+            val fileSize = fileSizeBytes?.let { Attachments.formatSize(it) }
+            val meta = buildString {
+                if (current.width > 0) append("${current.width}×${current.height}")
+                if (fileSize != null) {
+                    if (isNotEmpty()) append(" · ")
+                    append(fileSize)
+                }
+                if (currentOriginal != null) {
+                    if (isNotEmpty()) append(" · ")
+                    append(stringResource(R.string.viewer_peek_original))
+                }
+            }
             Text(
-                text = if (current.width > 0) "${current.width}×${current.height} · $fileSize" else fileSize,
+                text = meta,
                 style = MaterialTheme.typography.labelSmall,
             )
-            if (onModify != null) {
-                val ink = LocalContentColor.current
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .crayonPressable(
-                            shape = SketchShapes.Chip,
-                            background = ink.copy(alpha = 0.12f),
-                            onClick = { onModify(current) },
-                            shadow = false,
-                            borderWidth = 1.dp,
-                            borderColor = ink.copy(alpha = 0.62f),
-                        )
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.Center,
+            val hasActions = onCircleEdit != null || onModify != null || onClipToZine != null ||
+                onMintSticker != null || onSaveToVault != null || onSaveImage != null ||
+                onUseAsReference != null || onToggleFavorite != null
+            if (hasActions) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.image_chat_modify),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                    )
+                    if (onCircleEdit != null) {
+                        ViewerFooterChip(
+                            text = stringResource(R.string.markup_action),
+                            emphasized = true,
+                            onClick = { onCircleEdit(current) },
+                        )
+                    }
+                    if (onModify != null) {
+                        ViewerFooterChip(
+                            text = stringResource(R.string.image_chat_modify),
+                            emphasized = onCircleEdit == null,
+                            onClick = { onModify(current) },
+                        )
+                    }
+                    if (onUseAsReference != null) {
+                        ViewerFooterChip(
+                            text = stringResource(R.string.imagegen_as_reference),
+                            onClick = { onUseAsReference(current) },
+                        )
+                    }
+                    if (onClipToZine != null) {
+                        ViewerFooterChip(
+                            text = stringResource(R.string.zine_clip_action),
+                            onClick = { onClipToZine(current) },
+                        )
+                    }
+                    if (onMintSticker != null) {
+                        ViewerFooterChip(
+                            text = stringResource(R.string.sticker_mint_action),
+                            onClick = { onMintSticker(current) },
+                        )
+                    }
+                    if (onSaveToVault != null) {
+                        ViewerFooterChip(
+                            text = stringResource(R.string.imagegen_opt_vault),
+                            onClick = { onSaveToVault(current) },
+                        )
+                    }
+                    if (onToggleFavorite != null && isFavoriteFor != null) {
+                        val fav = isFavoriteFor(current)
+                        ViewerFooterChip(
+                            text = if (fav) "★ " + stringResource(R.string.gallery_unfavorite) else "☆ " + stringResource(R.string.gallery_favorite),
+                            emphasized = fav,
+                            onClick = { onToggleFavorite(current) },
+                        )
+                    }
+                    if (onSaveImage != null) {
+                        ViewerFooterChip(
+                            text = stringResource(R.string.imagegen_save),
+                            onClick = { onSaveImage(current) },
+                        )
+                    }
                 }
             }
         },
-    ) { scale ->
-        val close = stringResource(R.string.action_close)
-        Box(
-            Modifier.fillMaxSize().clickable(
-                interactionSource = null,
-                indication = null,
-                onClickLabel = close,
-                onClick = onDismiss,
-            ),
-        ) {
+    ) {
+        Box(Modifier.fillMaxSize()) {
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                 val attachment = pages[page]
                 // 每页按需解码。翻页时只保留 Pager 组合的附近图片。
                 val pageBitmap = rememberAttachmentImage(attachment, target)
+                val pageOriginal = originalFor(attachment)
+                val originalBitmap = pageOriginal?.let { rememberAttachmentImage(it, target) }
                 Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
                     if (pageBitmap != null) {
-                        Image(
+                        com.simplechat.app.ui.common.ZoomableViewerSurface(
                             bitmap = pageBitmap,
                             contentDescription = attachment.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize().graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            },
+                            zoomState = zoomState,
+                            originalBitmap = originalBitmap,
+                            onSingleTap = onDismiss,
                         )
                     } else {
                         Icon(
@@ -645,5 +787,35 @@ fun AttachmentViewerDialog(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ViewerFooterChip(
+    text: String,
+    onClick: () -> Unit,
+    emphasized: Boolean = false,
+) {
+    val ink = LocalContentColor.current
+    Box(
+        modifier = Modifier
+            .heightIn(min = 38.dp)
+            .crayonPressable(
+                shape = SketchShapes.Chip,
+                background = ink.copy(alpha = if (emphasized) 0.22f else 0.10f),
+                onClick = onClick,
+                shadow = false,
+                borderWidth = 1.dp,
+                borderColor = ink.copy(alpha = if (emphasized) 0.78f else 0.48f),
+            )
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = ink,
+            maxLines = 1,
+        )
     }
 }

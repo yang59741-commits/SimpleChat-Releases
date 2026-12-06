@@ -3,6 +3,8 @@ package com.simplechat.app.ui.markdown
 import com.simplechat.app.R
 import com.simplechat.app.data.Res
 
+internal val markdownImageAlt: () -> String = { Res.get(R.string.md_image) }
+
 /**
  * 把正文里的 HTML 折算成 **Markdown 等价物** —— 让内容不丢、不露标签。
  *
@@ -36,7 +38,7 @@ import com.simplechat.app.data.Res
  */
 internal fun normalizeHtml(
     markdown: String,
-    imageAlt: () -> String = { Res.get(R.string.md_image) },
+    imageAlt: () -> String = markdownImageAlt,
 ): String =
     collapseBlankLines(
         transformOutsideFences(fixEmphasisFlanking(resolveReferenceLinks(markdown)), imageAlt),
@@ -58,9 +60,17 @@ internal fun normalizeHtml(
  * 与 [normalizeHtml] 同样跳过围栏代码与行内代码。
  */
 internal fun resolveReferenceLinks(markdown: String): String {
+    if ("]:" !in markdown) return markdown
     val defs = LinkedHashMap<String, String>()          // id -> url
     val titles = HashMap<String, String>()              // id -> 标题（仅用于空文字）
-    for (line in markdown.lines()) {
+    val lines = markdown.lines()
+    var fenceMarker: String? = null
+    for (line in lines) {
+        if (fenceMarkerOf(line.trimStart()) != null) {
+            fenceMarker = nextFence(fenceMarker, line)
+            continue
+        }
+        if (fenceMarker != null) continue
         val m = REF_DEF.find(line) ?: continue
         defs[m.groupValues[1].lowercase()] = m.groupValues[2]
         val title = m.groupValues[3].ifEmpty { m.groupValues[4] }.ifEmpty { m.groupValues[5] }
@@ -68,9 +78,9 @@ internal fun resolveReferenceLinks(markdown: String): String {
     }
     if (defs.isEmpty()) return markdown
 
-    val out = ArrayList<String>(markdown.lines().size)
-    var fenceMarker: String? = null
-    for (line in markdown.lines()) {
+    val out = ArrayList<String>(lines.size)
+    fenceMarker = null
+    for (line in lines) {
         val marker = fenceMarkerOf(line.trimStart())
         if (marker != null) {
             fenceMarker = nextFence(fenceMarker, line)
@@ -104,39 +114,59 @@ private fun refUseToInline(m: MatchResult, defs: Map<String, String>, titles: Ma
 
 /** 非代码区交给 [transformOutsideCode]，围栏整行原样过。 */
 private fun transformOutsideFences(markdown: String, imageAlt: () -> String): String {
-    val out = ArrayList<String>(markdown.lines().size)
+    if ('<' !in markdown && "![" !in markdown && '&' !in markdown) return markdown
+    val lines = markdown.lines()
+    val out = ArrayList<String>(lines.size)
     var fenceMarker: String? = null
-    for (line in markdown.lines()) {
+    var changed = '\r' in markdown
+    for (line in lines) {
         val marker = fenceMarkerOf(line.trimStart())
         if (marker != null) {
             fenceMarker = nextFence(fenceMarker, line)
             out += line
             continue
         }
-        out += if (fenceMarker == null) {
-            transformOutsideCode(line) { s -> transformTags(s, imageAlt) }
+        if (fenceMarker == null && ('<' in line || "![" in line || '&' in line)) {
+            val transformed = transformOutsideCode(line) { s -> transformTags(s, imageAlt) }
+            if (transformed !== line) changed = true
+            out += transformed
         } else {
-            line
+            out += line
         }
     }
-    return out.joinToString("\n")
+    return if (changed) out.joinToString("\n") else markdown
 }
 
 /** 反引号代码段原样保留，其余交给 [transform]。 */
 private fun transformOutsideCode(text: String, transform: (String) -> String): String {
-    val sb = StringBuilder(text.length)
+    if ('`' !in text) return transform(text)
+    var sb: StringBuilder? = null
     var last = 0
     for (m in INLINE_CODE.findAll(text)) {
-        if (m.range.first > last) sb.append(transform(text.substring(last, m.range.first)))
-        sb.append(m.value)
+        if (m.range.first > last) {
+            val part = text.substring(last, m.range.first)
+            val replaced = transform(part)
+            if (sb != null || replaced !== part) {
+                val out = sb ?: StringBuilder(text.length).apply { append(text, 0, last) }.also { sb = it }
+                out.append(replaced)
+            }
+        }
+        sb?.append(m.value)
         last = m.range.last + 1
     }
-    if (last < text.length) sb.append(transform(text.substring(last)))
-    return sb.toString()
+    if (last < text.length) {
+        val part = if (last == 0) text else text.substring(last)
+        val replaced = transform(part)
+        if (sb != null || replaced !== part) {
+            val out = sb ?: StringBuilder(text.length).apply { append(text, 0, last) }.also { sb = it }
+            out.append(replaced)
+        }
+    }
+    return sb?.toString() ?: text
 }
 
 /** 反引号代码段：成对反引号围起来的最短串。 */
-private val INLINE_CODE = Regex("`[^`\\n]*`")
+private val INLINE_CODE = Regex("""(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)""")
 
 // ── 标签折算 ────────────────────────────────────────────────
 
@@ -275,10 +305,13 @@ private fun tagToMarkdown(slash: String, name: String, attrs: String): String {
 
 /** 围栏之外把连续空行压成一个（标签折算会留下 `\n\n\n`）。 */
 private fun collapseBlankLines(text: String): String {
-    val out = ArrayList<String>(text.lines().size)
+    if ('\n' !in text && '\r' !in text) return if (text.isBlank()) "" else text
+    val lines = text.lines()
+    val out = ArrayList<String>(lines.size)
     var fenceMarker: String? = null
     var blank = false
-    for (line in text.lines()) {
+    var changed = '\r' in text
+    for (line in lines) {
         val marker = fenceMarkerOf(line.trimStart())
         if (marker != null) {
             fenceMarker = nextFence(fenceMarker, line)
@@ -287,15 +320,19 @@ private fun collapseBlankLines(text: String): String {
             continue
         }
         if (fenceMarker == null && line.isBlank()) {
-            if (blank) continue
+            if (blank) {
+                changed = true
+                continue
+            }
             blank = true
+            if (line.isNotEmpty()) changed = true
             out += ""
         } else {
             blank = false
             out += line
         }
     }
-    return out.joinToString("\n")
+    return if (changed) out.joinToString("\n") else text
 }
 
 // ══════════════════════════════════════════════════════════
@@ -329,51 +366,100 @@ private fun collapseBlankLines(text: String): String {
 internal fun fixEmphasisFlanking(markdown: String): String {
     if (!markdown.contains("**") && !markdown.contains("__")) return markdown
 
-    val out = ArrayList<String>(markdown.lines().size)
+    val lines = markdown.lines()
+    val out = ArrayList<String>(lines.size)
     var fence: String? = null
-    for (line in markdown.lines()) {
+    var changed = '\r' in markdown
+    for (line in lines) {
         val marker = fenceMarkerOf(line.trimStart())
         if (marker != null) {
             fence = nextFence(fence, line)
             out += line
             continue
         }
-        out += if (fence == null) transformOutsideCode(line) { patchEmphasis(it) } else line
-    }
-    return out.joinToString("\n")
-}
-
-/** 一段**不含行内代码**的文本：给不满足定界规则的 `**x**` 补零宽空格。 */
-private fun patchEmphasis(segment: String): String {
-    if (segment.indexOf('*') < 0 && segment.indexOf('_') < 0) return segment
-    return EMPHASIS_PAIR.replace(segment) { m ->
-        val inner = m.groupValues[2]
-        if (inner.isBlank()) return@replace m.value
-
-        val start = m.range.first
-        val end = m.range.last
-        val before = segment.getOrNull(start - 1)
-        val first = inner.first()
-        val last = inner.last()
-        val after = segment.getOrNull(end + 1)
-
-        // 开定界符：左边是"普通字符"、右边是标点 → 不满足 left-flanking
-        val needsOpen = before != null && !before.isMdSpace() && !before.isMdPunct() &&
-            first.isMdPunct()
-        // 收定界符：左边是标点、右边是"普通字符" → 不满足 right-flanking
-        val needsClose = after != null && !after.isMdSpace() && !after.isMdPunct() &&
-            last.isMdPunct()
-        if (!needsOpen && !needsClose) return@replace m.value
-
-        buildString {
-            append(m.groupValues[1])
-            if (needsOpen) append(Zwsp)
-            append(inner)
-            if (needsClose) append(Zwsp)
-            append(m.groupValues[1])
+        if (fence == null && ("**" in line || "__" in line)) {
+            val patched = transformOutsideCode(line) { patchEmphasis(it) }
+            if (patched !== line) changed = true
+            out += patched
+        } else {
+            out += line
         }
     }
+    return if (changed) out.joinToString("\n") else markdown
 }
+
+/** 一段**不含行内代码**的文本：给不满足定界规则的 `**x**` 补零宽空格，跳过行内链接目标 URL。 */
+private fun patchEmphasis(segment: String): String {
+    if ("**" !in segment && "__" !in segment) return segment
+    // A delimiter inside the URL must not consume a delimiter outside it (or vice versa).
+    val searchable = maskLinkDelimiters(segment)
+    var sb: StringBuilder? = null
+    var copied = 0
+    for (match in EMPHASIS_PAIR.findAll(searchable)) {
+        val start = match.range.first
+        val end = match.range.last + 1
+        val contentStart = start + 2
+        val contentEnd = end - 2
+        if (contentStart >= contentEnd) continue
+        val before = segment.codePointBeforeOrNull(start)
+        val after = segment.codePointAtOrNull(end)
+        if (before != null && !before.isMdSpace() && !before.isMdPunct() &&
+            segment.codePointAt(contentStart).isMdPunct()
+        ) {
+            val out = sb ?: StringBuilder(segment.length + 8).also { sb = it }
+            out.append(segment, copied, contentStart).append(Zwsp)
+            copied = contentStart
+        }
+        if (after != null && !after.isMdSpace() && !after.isMdPunct() &&
+            segment.codePointBefore(contentEnd).isMdPunct()
+        ) {
+            val out = sb ?: StringBuilder(segment.length + 8).also { sb = it }
+            out.append(segment, copied, contentEnd).append(Zwsp)
+            copied = contentEnd
+        }
+    }
+    val out = sb ?: return segment
+    out.append(segment, copied, segment.length)
+    return out.toString()
+}
+
+private fun maskLinkDelimiters(text: String): CharSequence {
+    var masked: StringBuilder? = null
+    var cursor = 0
+    while (cursor < text.length) {
+        val start = text.indexOf("](", cursor)
+        if (start < 0) break
+        var depth = 1
+        var pos = start + 2
+        var quote: Char? = null
+        while (pos < text.length && depth > 0) {
+            val ch = text[pos++]
+            when {
+                ch == '\\' && pos < text.length -> pos++
+                quote != null -> if (ch == quote) quote = null
+                ch == '<' && pos == start + 3 -> quote = '>'
+                (ch == '"' || ch == '\'') && text[pos - 2].isWhitespace() -> quote = ch
+                ch == '(' -> depth++
+                ch == ')' -> depth--
+            }
+        }
+        if (depth == 0) {
+            for (i in start + 2 until pos - 1) {
+                if (text[i] == '*' || text[i] == '_') {
+                    if (masked == null) masked = StringBuilder(text)
+                    masked.setCharAt(i, 'x')
+                }
+            }
+            cursor = pos
+        } else {
+            cursor = start + 2
+        }
+    }
+    return masked ?: text
+}
+
+private fun String.codePointBeforeOrNull(index: Int): Int? = if (index > 0) codePointBefore(index) else null
+private fun String.codePointAtOrNull(index: Int): Int? = if (index < length) codePointAt(index) else null
 
 /** 成对的 `**x**` 或 `__x__`（同一种定界符配对，不跨行）。 */
 private val EMPHASIS_PAIR = Regex("""(\*\*|__)([^\n]*?)\1""")
@@ -382,11 +468,11 @@ private val EMPHASIS_PAIR = Regex("""(\*\*|__)([^\n]*?)\1""")
 private const val Zwsp = "\u200B"
 
 /** CommonMark 的空白：空格、制表、换行，以及 Unicode `Zs` 类。 */
-private fun Char.isMdSpace(): Boolean =
-    this == ' ' || this == '\t' || this == '\n' || Character.getType(this) == Character.SPACE_SEPARATOR.toInt()
+private fun Int.isMdSpace(): Boolean =
+    this == ' '.code || this == '\t'.code || this == '\n'.code || Character.getType(this) == Character.SPACE_SEPARATOR.toInt()
 
 /** CommonMark 的标点：Unicode `P*` 与 `S*`。中文引号属于 `Pi` / `Pf`。 */
-private fun Char.isMdPunct(): Boolean = when (Character.getType(this)) {
+private fun Int.isMdPunct(): Boolean = when (Character.getType(this)) {
     Character.CONNECTOR_PUNCTUATION.toInt(),
     Character.DASH_PUNCTUATION.toInt(),
     Character.START_PUNCTUATION.toInt(),

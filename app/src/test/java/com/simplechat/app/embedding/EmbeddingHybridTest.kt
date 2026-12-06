@@ -140,6 +140,18 @@ class EmbeddingHybridTest {
     }
 
     @Test
+    fun `deleted memories cannot displace a live memory before the next index cleanup`() {
+        val store = InMemoryVectorStore()
+        val query = VectorQuantizer.quantize(floatArrayOf(1f, 0f, 0f, 0f))
+        val related = VectorQuantizer.quantize(floatArrayOf(1f, 1f, 0f, 0f))
+        val stale = (1..30).map { VectorEntry("mem:old-$it", SqliteVectorStore.KIND_MEMORY, "", "old-$it", 1, "", query) }
+        val live = VectorEntry("mem:live", SqliteVectorStore.KIND_MEMORY, "", "live", 2, "", related)
+        store.upsertBatch("sig", stale + live)
+        val hits = store.search("sig", query, setOf(SqliteVectorStore.KIND_MEMORY), limit = 1, eligibleRefIds = setOf("live"))
+        assertEquals(listOf("live"), hits.map { it.refId })
+    }
+
+    @Test
     fun `Bailian endpoint detection and overflow memory semantic reranking work as expected`() {
         assertTrue(EmbeddingApi.isBailianCompatibleEndpoint("https://ws-abc.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"))
         assertFalse(EmbeddingApi.isBailianCompatibleEndpoint("https://api.openai.com/v1"))

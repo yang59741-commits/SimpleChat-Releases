@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 3.1 Document extraction: Native PDF text + EPUB / PPTX / XLSX -->
+    <string name="note_pdf_text_extracted">Extracted PDF text (%1$d pages)</string>
+    <string name="warn_pdf_text_truncated">PDF has %1$d pages; extracted first %2$d pages (%3$d chars)</string>
+    <string name="warn_document_text_truncated">Document has %1$d chars; kept first %2$d chars</string>
+
+    <!-- 3.2 Interactive HTML / SVG offline artifact sandbox -->
+    <string name="artifact_preview_button">Preview</string>
+    <string name="artifact_sandbox_title">Artifact Canvas · %1$s</string>
+    <string name="artifact_sandbox_offline_badge">Offline sandbox · Network blocked</string>
+    <string name="artifact_tab_preview">Canvas</string>
+    <string name="artifact_tab_source">Source</string>
+    <string name="artifact_reload">Reload</string>
+
+    <!-- 3.3 Mini branch tree, branch naming, model rewrite & per-chat model lock -->
+    <string name="msg_index_tab_index">Index</string>
+    <string name="msg_index_tab_tree">Branches</string>
+    <string name="branch_role_user">You · #%1$d</string>
+    <string name="branch_role_assistant">Reply</string>
+    <string name="branch_empty_preview">(Attachment or empty text)</string>
+    <string name="branch_rename_title">Name this branch</string>
+    <string name="branch_rename_hint">Add a short label for this branch (e.g. Plot Twist, Gentle); leave blank to clear.</string>
+    <string name="branch_rename_placeholder">Branch label…</string>
+    <string name="msg_rewrite_with_model">Rewrite with model</string>
+    <string name="rewrite_model_title">Rewrite with another model</string>
+    <string name="rewrite_model_hint">Creates a new sibling variant without changing your global model so you can compare via ‹ 1/2 ›.</string>
+    <string name="rewrite_model_original_badge">Original</string>
+    <string name="model_lock_on">Pinned to chat</string>
+    <string name="model_lock_off">Pin model to chat</string>
+
+    <!-- 3.4 Lightweight Remote MCP (Streamable HTTP) -->
+    <string name="settings_mcp">Remote MCP Tools</string>
+    <string name="mcp_section_title">Streamable HTTP Tool Servers</string>
+    <string name="mcp_intro_hint">Connect remote or LAN tool servers via MCP Streamable HTTP. Once synced, toggle the MCP chip above the input bar whenever needed. Use HTTPS. HTTP is supported only for localhost and 127.0.0.1. Up to 40 tools are synced per server.</string>
+    <string name="mcp_add_server">Add MCP server</string>
+    <string name="mcp_add_server_hint">Enter a Streamable HTTP endpoint URL and optional Bearer token</string>
+    <string name="mcp_edit_server">Edit MCP server</string>
+    <string name="mcp_configured_servers">Configured servers</string>
+    <string name="mcp_test_and_sync">Test &amp; sync tools</string>
+    <string name="mcp_tools_count">%1$d tools</string>
+    <string name="mcp_sync_ok">Connected, synced %1$d tools</string>
+    <string name="mcp_sync_failed">Sync failed: %1$s</string>
+    <string name="mcp_delete_title">Delete this MCP server?</string>
+    <string name="mcp_delete_body">Removes \"%1$s\", its encrypted token, and cached tool list.</string>
+    <string name="mcp_field_name">Server name</string>
+    <string name="mcp_field_name_placeholder">e.g. Knowledge Base / Notes MCP</string>
+    <string name="mcp_field_url">Endpoint URL</string>
+    <string name="mcp_field_token">Bearer Token (optional)</string>
+    <string name="mcp_field_token_placeholder">Leave blank if no auth needed</string>
+    <string name="mcp_invalid_url">Use HTTPS. HTTP is supported only for localhost and 127.0.0.1.</string>
+    <string name="mcp_lan_denied">Nearby devices permission is required for LAN servers.</string>
+    <string name="mcp_lan_retry">Allow LAN access and sync again</string>
+    <string name="mcp_save_failed">The token could not be saved securely. Unlock the device and try again.</string>
+    <string name="mcp_chip_label">MCP</string>
+
+    <!-- 3.5 On-demand offline SenseVoice INT8 speech input -->
+    <string name="offline_asr_section_title">Offline Voice Input (SenseVoice INT8)</string>
+    <string name="offline_asr_model_name">SenseVoice Multilingual Quantized Model</string>
+    <string name="offline_asr_status_not_downloaded">Not downloaded · ~228 MB (zh/en/yue/ja/ko + emotion)</string>
+    <string name="offline_asr_status_downloading">Downloading %1$d%% (%2$d / %3$d MB)</string>
+    <string name="offline_asr_status_ready">Ready · %1$d MB · 100%% offline</string>
+    <string name="offline_asr_status_error">Download failed: %1$s</string>
+    <string name="offline_asr_download">Download</string>
+    <string name="offline_asr_enable_chat">Show offline mic chip in chat</string>
+    <string name="offline_asr_enable_chat_hint">Transcribe completely on-device without uploading audio</string>
+    <string name="offline_asr_emotion_hint">Include speech emotion cue</string>
+    <string name="offline_asr_emotion_hint_desc">Adds an editable tone cue (e.g. happy/sad/angry) to the draft when expressive tone is detected</string>
+    <string name="offline_asr_footer_hint">Model files download on demand into private storage without bloating the APK and can be deleted anytime.</string>
+    <string name="offline_asr_chip_idle">Offline mic</string>
+    <string name="offline_asr_chip_recording">Tap to stop</string>
+    <string name="offline_asr_chip_transcribing">Transcribing…</string>
+    <string name="offline_asr_mic_denied">Microphone permission denied</string>
+    <string name="offline_asr_mic_failed">Could not start microphone; check if another app is using it</string>
+    <string name="offline_asr_emotion_cue">(Tone: %1$s)</string>
+    <string name="offline_asr_emo_happy">happy</string>
+    <string name="offline_asr_emo_sad">sad</string>
+    <string name="offline_asr_emo_angry">angry</string>
+    <string name="offline_asr_emo_fearful">nervous</string>
+    <string name="offline_asr_emo_surprised">surprised</string>
+    <string name="offline_asr_emo_disgusted">disgusted</string>
+
+    <!-- 3.6 Webpage URL paste-to-read -->
+    <string name="webpage_fetch_prompt">Fetch webpage text as attachment</string>
+    <string name="webpage_fetching">Extracting webpage text…</string>
+    <string name="err_webpage_invalid_url">Only public HTTP/HTTPS links are supported</string>
+    <string name="err_webpage_http">Failed to fetch webpage (HTTP %1$d)</string>
+    <string name="err_webpage_empty">No readable content found on this webpage</string>
+    <string name="err_webpage_unsupported_type">Unsupported content type: %1$s</string>
+
+    <!-- 3.7 Local Token Consumption Ledger -->
+    <string name="ledger_section_title">Local Token Ledger</string>
+    <string name="ledger_window_7d">7 days</string>
+    <string name="ledger_window_30d">30 days</string>
+    <string name="ledger_window_all">All time</string>
+    <string name="ledger_loading">Calculating local usage…</string>
+    <string name="ledger_empty">No completed replies in this time range yet.</string>
+    <string name="ledger_metric_input">Input</string>
+    <string name="ledger_metric_output">Output</string>
+    <string name="ledger_metric_cache">Cache hit</string>
+    <string name="ledger_cache_saved_hint">%1$s cached input tokens · est. ~%2$s equivalent input saved</string>
+    <string name="ledger_by_model">By model</string>
+    <string name="ledger_model_row_stat">%1$s (%2$d%%)</string>
+    <string name="ledger_top_conversations">Top conversations</string>
+    <string name="ledger_conv_row_stat">%1$s · %2$d turns</string>
+    <string name="ledger_footnote">Tracked purely on-device. New replies record exact server usage and cache hits; older turns are estimated by text length.</string>
+
+    <!-- 4.5 Memory stale-goal self-cleanup -->
+    <string name="memory_category_stale">Possibly stale</string>
+    <string name="memory_stale_banner_title">Goals last updated at least 30 days ago: %1$d</string>
+    <string name="memory_stale_banner_hint">Review these goals. Keep the ones you are working on or delete ones you have finished.</string>
+    <string name="memory_stale_action_review">Review</string>
+    <string name="memory_stale_action_archive_all">Delete these goals</string>
+    <string name="memory_stale_archive_all_title">Delete selected goals (%1$d)?</string>
+    <string name="memory_stale_archive_all_body">These goals will be permanently deleted from memory. Goals changed during review will be kept.</string>
+    <string name="memory_stale_badge">Updated %1$d days ago</string>
+    <string name="memory_stale_action_archive">Delete goal</string>
+    <string name="memory_stale_action_keep">Still active</string>
+    <string name="memory_stale_archived_all_notice">Goals deleted: %1$d</string>
+    <string name="memory_stale_changed">The goal selection has changed. Please review it again.</string>
+    <string name="memory_stale_delete_one_body">Permanently delete “%1$s” from memory?</string>
+    <string name="memory_stale_kept_notice">Kept active; will check again in 30 days</string>
+</resources>

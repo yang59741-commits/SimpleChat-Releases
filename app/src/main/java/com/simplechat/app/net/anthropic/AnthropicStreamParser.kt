@@ -31,6 +31,8 @@ import kotlinx.serialization.json.intOrNull
  */
 internal class AnthropicStreamParser(private val json: Json) {
 
+    private val searchInputs = mutableMapOf<Int, StringBuilder>()
+
     // start 和 delta 可以各自省略字段。后续快照只更新实际下发的计数。
     private var uncachedInput: Int? = null
     private var cacheWrite = 0
@@ -40,9 +42,11 @@ internal class AnthropicStreamParser(private val json: Json) {
             val total = uncachedInput?.takeIf { it >= 0 && cacheWrite >= 0 && (cacheRead ?: 0) >= 0 }
                 ?.let { it.toLong() + cacheWrite + (cacheRead ?: 0) }
             return StreamEvent.RequestCacheUsage(
-                total?.takeIf { it <= Int.MAX_VALUE }?.toInt(),
-                cacheRead,
-            )
+                promptTokens = total?.takeIf { it <= Int.MAX_VALUE }?.toInt(),
+                cacheHitTokens = cacheRead,
+            ).apply {
+                cacheWriteTokens = cacheWrite.takeIf { it > 0 }
+            }
         }
 
     sealed interface Result {
@@ -68,26 +72,34 @@ internal class AnthropicStreamParser(private val json: Json) {
         val data = line.substring(DATA_PREFIX.length).trim()
         if (data.isEmpty()) return Result.Ignore
         // 官方不发 [DONE]，但网关可能补一个；收到就按结束处理，不吃亏
-        if (data == DONE) return Result.Done
+        if (data == DONE) return finish()
 
         val obj = runCatching { json.parseToJsonElement(data) }.getOrNull() as? JsonObject
             ?: return Result.Ignore
 
         // 错误对象优先：它可能出现在任何 type 名下，甚至没有 type
-        errorMessage(obj)?.let { return Result.Events(listOf(StreamEvent.Error(it))) }
+        errorMessage(obj)?.let {
+            searchInputs.clear()
+            return Result.Events(listOf(StreamEvent.Error(it)))
+        }
 
         return when (obj.string("type")) {
-            "message_stop" -> Result.Done
+            "message_stop" -> finish()
             "message_start" -> Result.Events(messageStart(obj))
             "content_block_start" -> Result.Events(blockStart(obj))
             "content_block_delta" -> Result.Events(blockDelta(obj))
             "content_block_stop" -> Result.Events(
-                listOfNotNull(obj.int("index")?.let { StreamEvent.BlockStop(it) }),
+                listOfNotNull(obj.int("index")?.let(::blockStop)),
             )
             "message_delta" -> Result.Events(messageDelta(obj))
             // ping 以及协议新增的未知事件：跳过，不影响后续内容与正常结束
             else -> Result.Ignore
         }
+    }
+
+    private fun finish(): Result {
+        searchInputs.clear()
+        return Result.Done
     }
 
     /** 从非 2xx 响应体里提取可读错误信息（与 OpenAI 通道同形）。 */
@@ -127,7 +139,13 @@ internal class AnthropicStreamParser(private val json: Json) {
             "citations_delta" -> delta.obj("citation")?.let { readCitation(it) }?.let {
                 StreamEvent.CitationDelta(index, it)
             }
-            // input_json_delta 属于客户端工具调用，本项目不执行；整块丢弃
+            "input_json_delta" -> {
+                val input = searchInputs[index] ?: return emptyList()
+                val part = delta.string("partial_json") ?: return emptyList()
+                if (part.length <= MAX_TOOL_INPUT_CHARS - input.length) input.append(part)
+                else searchInputs.remove(index)
+                null
+            }
             else -> null
         }
         return listOfNotNull(event)
@@ -135,9 +153,21 @@ internal class AnthropicStreamParser(private val json: Json) {
 
     private fun blockStart(obj: JsonObject): List<StreamEvent> {
         val index = obj.int("index") ?: return emptyList()
+        searchInputs.remove(index)
         val block = obj.obj("content_block") ?: return emptyList()
         val parsed = readBlock(block) ?: return emptyList()
+        if (parsed is ReplyBlock.ToolUse && parsed.name == "web_search" && parsed.action == "search") {
+            searchInputs[index] = StringBuilder()
+        }
         return listOf(StreamEvent.BlockStart(index, parsed))
+    }
+
+    private fun blockStop(index: Int): StreamEvent.BlockStop {
+        val fragments = searchInputs.remove(index)
+        val input = fragments?.takeIf { it.isNotEmpty() }?.let {
+            runCatching { json.parseToJsonElement(it.toString()) as? JsonObject }.getOrNull()
+        }
+        return StreamEvent.BlockStop(index, input?.searchQueries()?.takeIf { it.isNotEmpty() })
     }
 
     // ── 内容块 ────────────────────────────────────────────
@@ -171,18 +201,16 @@ internal class AnthropicStreamParser(private val json: Json) {
     private fun readToolUse(block: JsonObject): ReplyBlock? {
         val id = block.string("id") ?: return null
         val name = block.string("name") ?: return null
-        val kind = block.string("kind") ?: return null
-        val input = block.obj("input") ?: return null
-        val action = input.string("action") ?: return null
+        val input = block.obj("input") ?: if (name == "web_search" && "input" !in block) JsonObject(emptyMap()) else return null
+        val kind = block.string("kind") ?: if (name == "web_search") "search" else return null
+        val action = input.string("action") ?: if (name == "web_search") "search" else return null
         return when (action) {
             "search" -> ReplyBlock.ToolUse(
                 id = id,
                 name = name,
                 kind = kind,
                 action = action,
-                queries = (input["queries"] as? JsonArray)
-                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                    .orEmpty(),
+                queries = input.searchQueries(),
             )
             "open_page", "read_link" -> ReplyBlock.ToolUse(
                 id = id,
@@ -203,10 +231,26 @@ internal class AnthropicStreamParser(private val json: Json) {
         }
     }
 
+    private fun JsonObject.searchQueries(): List<String> =
+        (this["queries"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?: listOfNotNull(string("query")?.takeIf { it.isNotBlank() })
+
     private fun readSearchResult(block: JsonObject): ReplyBlock? {
         val toolUseId = block.string("tool_use_id") ?: return null
-        val kind = block.string("kind") ?: return null
-        val content = block["content"] as? JsonArray ?: return null
+        val kind = block.string("kind") ?: "search"
+        val rawContent = block["content"] ?: return null
+        if (rawContent is JsonObject) {
+            if (rawContent.string("type") == "web_search_tool_result_error") {
+                return ReplyBlock.SearchResult(
+                    toolUseId = toolUseId,
+                    kind = kind,
+                    results = emptyList(),
+                    failed = true,
+                )
+            }
+            return null
+        }
+        val content = rawContent as? JsonArray ?: return null
         var failed = false
         val results = content.mapNotNull { item ->
             val obj = item as? JsonObject ?: return@mapNotNull null
@@ -265,8 +309,9 @@ internal class AnthropicStreamParser(private val json: Json) {
     }
 
     private fun readCitation(obj: JsonObject): Citation? {
-        if (obj.string("type") != "web_search_result_location") return null
-        val url = obj.string("url") ?: return null
+        val type = obj.string("type")
+        if (type != null && type !in SUPPORTED_CITATION_TYPES) return null
+        val url = obj.string("url")?.takeIf { it.isNotBlank() } ?: return null
         return Citation(
             url = url,
             title = obj.string("title"),
@@ -315,5 +360,10 @@ internal class AnthropicStreamParser(private val json: Json) {
         const val DATA_PREFIX = "data:"
         const val DONE = "[DONE]"
         const val MAX_RAW_ERROR_LENGTH = 300
+        val SUPPORTED_CITATION_TYPES = setOf(
+            "web_search_result_location",
+            "web_fetch_result_location",
+            "url_citation",
+        )
     }
 }

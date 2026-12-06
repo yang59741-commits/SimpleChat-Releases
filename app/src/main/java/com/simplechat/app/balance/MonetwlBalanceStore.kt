@@ -10,6 +10,7 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -33,29 +34,52 @@ internal interface BalanceSettingsSource {
 internal class MonetwlBalanceStore(context: Context) : BalanceSettingsSource {
     private val preferences = context.applicationContext.balancePreferences
 
-    val autoRefresh: Flow<Boolean> = preferences.data.map { it[AUTO_REFRESH] ?: true }.distinctUntilChanged()
+    @Volatile
+    private var cachedToken: Pair<String, String>? = null
+
+    val autoRefresh: Flow<Boolean> = preferences.data
+        .map { it[AUTO_REFRESH] ?: true }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
 
     override val flow: Flow<BalanceConfiguration> = preferences.data.map { values ->
         val encrypted = values[TOKEN].orEmpty()
-        val token = if (encrypted.isEmpty()) "" else SecretBox.decrypt(encrypted)
+        val token = if (encrypted.isEmpty()) {
+            ""
+        } else {
+            val cached = cachedToken
+            if (cached != null && cached.first == encrypted) {
+                cached.second
+            } else {
+                SecretBox.decrypt(encrypted).also { plain ->
+                    if (plain.isNotEmpty()) cachedToken = encrypted to plain
+                }
+            }
+        }
         BalanceConfiguration(
             token = token,
             autoRefresh = values[AUTO_REFRESH] ?: true,
             unreadableToken = encrypted.isNotEmpty() && token.isEmpty(),
         )
-    }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     override suspend fun saveToken(token: String) = withContext(Dispatchers.IO) {
         preferences.edit { values ->
             val previous = values[TOKEN]
-            if (previous != null && SecretBox.decrypt(previous) == token) return@edit
-            values[TOKEN] = SecretBox.encrypt(token)
+            if (previous != null) {
+                val prevPlain = cachedToken?.takeIf { it.first == previous }?.second ?: SecretBox.decrypt(previous)
+                if (prevPlain == token) return@edit
+            }
+            val encrypted = SecretBox.encrypt(token)
                 ?: throw IOException("Unable to encrypt balance query token")
+            values[TOKEN] = encrypted
+            if (token.isNotEmpty()) cachedToken = encrypted to token
         }
         Unit
     }
 
     override suspend fun removeToken() {
+        cachedToken = null
         preferences.edit { it.remove(TOKEN) }
     }
 

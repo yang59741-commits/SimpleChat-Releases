@@ -4,6 +4,12 @@ import com.simplechat.app.net.MessageContent
 import com.simplechat.app.net.OutMessageDto
 import com.simplechat.app.net.ReplyBlock
 
+private fun isReceiptOnlyCarrier(block: ReplyBlock): Boolean =
+    block is ReplyBlock.Text &&
+        block.text.isBlank() &&
+        block.citations.isEmpty() &&
+        (block.localReferences.isNotEmpty() || block.memoryMutations.isNotEmpty())
+
 /** Only the final interrupted or truncated assistant can be resumed in place. */
 internal fun canContinueReply(
     message: UiMessage,
@@ -12,7 +18,19 @@ internal fun canContinueReply(
 ): Boolean {
     if (!isLastOnPath || message.role != MessageRole.ASSISTANT) return false
     if (openAiPrefix && message.content.isBlank()) return false
-    if (!openAiPrefix && message.timeline.isEmpty()) return false
+    if (!openAiPrefix) {
+        val hasContinuableBlock = message.timeline
+            .asSequence()
+            .filterNot(::isReceiptOnlyCarrier)
+            .any { block ->
+                when (block) {
+                    is ReplyBlock.Text -> block.text.isNotBlank()
+                    is ReplyBlock.Thinking -> block.thinking.isNotBlank()
+                    else -> true
+                }
+            }
+        if (!hasContinuableBlock) return false
+    }
     if (message.timeline.any { it is ReplyBlock.ToolUse || it is ReplyBlock.SearchResult || it is ReplyBlock.FetchResult }) return false
     return when (message.status) {
         MessageStatus.STOPPED -> true

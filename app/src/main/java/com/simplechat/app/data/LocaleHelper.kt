@@ -48,7 +48,39 @@ object LocaleHelper {
     @Volatile
     private var localizedCache: Pair<Locale?, Context>? = null
 
-    /** 当前生效的档位（缓存，未读过则从 DataStore 同步读一次）。 */
+    private const val MIRROR_PREFS = "simplechat_locale_mirror"
+    private const val MIRROR_KEY = "language_id"
+
+    /**
+     * 读取单键镜像 SharedPreferences 中的语言档位；尚未写入镜像时返回 null，由调用方回退 DataStore。
+     */
+    internal fun readMirroredLanguage(context: Context): AppLanguage? = runCatching {
+        context.getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
+            .getString(MIRROR_KEY, null)
+            ?.let(AppLanguage::fromId)
+    }.getOrNull()
+
+    /** 将 `language_id` 镜像写入极小单键 SharedPreferences，避免下次冷启动同步解析整份大 protobuf。 */
+    internal fun mirrorLanguage(context: Context, languageId: String) {
+        runCatching {
+            val normalized = AppLanguage.fromId(languageId).name
+            context.getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(MIRROR_KEY, normalized)
+                .apply()
+        }
+    }
+
+    internal fun clearMirroredLanguage(context: Context) {
+        runCatching {
+            context.getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(MIRROR_KEY)
+                .apply()
+        }
+    }
+
+    /** 当前生效的档位（缓存，未读过则优先读轻量镜像、缺失时回退 DataStore 同步读一次）。 */
     fun currentLanguage(context: Context): AppLanguage =
         cached ?: readStoredLanguageSync(context).also { cached = it }
 

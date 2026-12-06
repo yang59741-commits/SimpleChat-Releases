@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.common
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,9 +16,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,13 +42,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
@@ -67,9 +76,9 @@ internal fun JournalDialog(
                 .widthIn(max = 428.dp)
                 .fillMaxWidth()
                 .padding(5.dp)
-                .hardShadow(shape)
+                .hardShadow(shape, cacheMask = false)
                 .background(colors.menuBackground, shape)
-                .crayonBorder(shape, width = 1.7.dp, seed = 17)
+                .crayonBorder(shape, width = 1.7.dp, seed = 17, growing = true)
                 .padding(18.dp),
             content = content,
         )
@@ -91,13 +100,15 @@ fun AppTextInputDialog(
     val focusRequester = remember { FocusRequester() }
     val shape = SketchShapes.Small
 
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
-
     JournalDialog(
         onDismissRequest = onDismiss,
         // 见 AiEditDialog 里同一处的注释：不吃掉 inset，imePadding() 才有值
         properties = DialogProperties(decorFitsSystemWindows = false),
     ) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+        }
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
@@ -172,6 +183,104 @@ fun AppConfirmDialog(
 ) {
     JournalDialog(onDismissRequest = onDismiss) {
         JournalConfirmContents(title, message, confirmText, destructive, onDismiss, onConfirm, icon)
+    }
+}
+
+/**
+ * 轻量圆圈问号「?」说明按钮：视觉保持克制（18dp 圆圈），点击热区 28dp，
+ * 点击后弹出手账风说明弹窗，避免大段说明文字直接堆在页面上造成认知负担。
+ */
+@Composable
+fun HelpInfoButton(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalChatColors.current
+    var open by remember { mutableStateOf(false) }
+    val desc = stringResource(R.string.action_help_info, title)
+
+    Box(
+        modifier = modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .semantics { contentDescription = desc }
+            .clickable(role = Role.Button) { open = true },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .background(colors.fieldBackground, CircleShape)
+                .border(1.2.dp, colors.outline, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "?",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 11.sp,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    if (open) {
+        JournalDialog(onDismissRequest = { open = false }) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .background(colors.capsuleSelected, CircleShape)
+                        .border(1.3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "?",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+            }
+            Spacer(Modifier.size(12.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.size(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                JournalDialogAction(
+                    text = stringResource(R.string.action_got_it),
+                    primary = true,
+                    onClick = { open = false },
+                )
+            }
+        }
     }
 }
 

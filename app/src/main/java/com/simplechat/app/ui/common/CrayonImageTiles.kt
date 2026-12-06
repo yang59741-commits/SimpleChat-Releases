@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,16 +45,17 @@ val ImageTileShape = SketchShape(14.dp to 14.dp, 16.dp to 16.dp, 13.dp to 13.dp,
  * 尺寸由调用方给（方块，有界），所以这里可以放心裁切。
  */
 @Composable
-fun CrayonImageWaiting(startedAt: Long, modifier: Modifier = Modifier) {
+fun CrayonImageWaiting(
+    startedAt: Long,
+    modifier: Modifier = Modifier,
+    sketchNote: String? = null,
+) {
     val colors = LocalChatColors.current
     val motion = rememberMotionEnabled()
-    val seconds = rememberElapsedSeconds(tickMs = 1000L, startedAt = startedAt)
-    val stage = when {
-        seconds < 6 -> R.string.imagegen_stage_compose
-        seconds < 15 -> R.string.imagegen_stage_color
-        else -> R.string.imagegen_stage_refine
+    val customNote = sketchNote?.trim().orEmpty()
+    val captionScrim = remember(colors.card) {
+        Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = 0.95f)))
     }
-    val rise = with(LocalDensity.current) { 6.dp.roundToPx() }
     Box(
         modifier = modifier
             .clip(ImageTileShape)
@@ -65,34 +67,75 @@ fun CrayonImageWaiting(startedAt: Long, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = 0.95f))))
+                .background(captionScrim)
                 .padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            AnimatedContent(
-                targetState = stage,
-                transitionSpec = {
-                    if (motion) {
-                        (fadeIn(tween(350)) + slideInVertically(tween(350)) { rise }) togetherWith ExitTransition.None
-                    } else {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    }
-                },
-                label = "imageStage",
-            ) { res ->
+            if (customNote.isNotEmpty()) {
                 Text(
-                    text = stringResource(res),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                    text = customNote,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                ImageWaitingElapsedText(startedAt = startedAt, color = colors.processText)
+            } else {
+                ImageWaitingStageAndElapsed(
+                    startedAt = startedAt,
+                    motion = motion,
+                    elapsedColor = colors.processText,
                 )
             }
-            Text(
-                text = stringResource(R.string.imagegen_waited, seconds),
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
-                color = colors.processText,
-            )
         }
     }
+}
+
+@Composable
+private fun ImageWaitingStageAndElapsed(
+    startedAt: Long,
+    motion: Boolean,
+    elapsedColor: Color,
+) {
+    val seconds = rememberElapsedSeconds(tickMs = 1000L, startedAt = startedAt)
+    val stage = when {
+        seconds < 6 -> R.string.imagegen_stage_compose
+        seconds < 15 -> R.string.imagegen_stage_color
+        else -> R.string.imagegen_stage_refine
+    }
+    val rise = with(LocalDensity.current) { 6.dp.roundToPx() }
+    AnimatedContent(
+        targetState = stage,
+        transitionSpec = {
+            if (motion) {
+                (fadeIn(tween(350)) + slideInVertically(tween(350)) { rise }) togetherWith ExitTransition.None
+            } else {
+                EnterTransition.None togetherWith ExitTransition.None
+            }
+        },
+        label = "imageStage",
+    ) { res ->
+        Text(
+            text = stringResource(res),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+    Text(
+        text = stringResource(R.string.imagegen_waited, seconds),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+        color = elapsedColor,
+    )
+}
+
+@Composable
+private fun ImageWaitingElapsedText(startedAt: Long, color: Color) {
+    val seconds = rememberElapsedSeconds(tickMs = 1000L, startedAt = startedAt)
+    Text(
+        text = stringResource(R.string.imagegen_waited, seconds),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+        color = color,
+    )
 }
 
 /**

@@ -106,31 +106,147 @@ class ProviderProfilesTest {
         assertNull(compatible.copy(apiStyleId = "ANTHROPIC").offReasoningEffort)
     }
 
-    @Test fun `maomao profiles default to low off-thinking effort and honor explicit overrides`() {
-        val maomaoProxy = ProviderProfile("m1", "猫猫", "CUSTOM", "https://relay.example.test/v1", "example-chat", "k")
-        val maomaoMisc = ProviderProfile("m2", "猫猫 · 示例", "CUSTOM", "https://relay.example.test/v1", "example-reasoner", "k")
-        val monetwlDirect = ProviderProfile("m3", "My Relay", "CUSTOM", "https://monetwl.com/v1", "example-chat", "k")
+    @Test fun `monetwl profiles default to low off-thinking effort and honor explicit overrides`() {
+        val monetwlRelay = ProviderProfile("m1", "Monetwl Relay", "CUSTOM", "https://relay.example.com/v1", "gpt-6.1-sol", "k")
+        val monetwlMisc = ProviderProfile("m2", "Monetwl Extra Models", "CUSTOM", "https://relay.example.com/v1", "glm-5.3-flash", "k")
+        val monetwlDirect = ProviderProfile("m3", "My Relay", "CUSTOM", "https://monetwl.com/v1", "gpt-6.1-sol", "k")
         val deepSeek = ProviderProfile("d1", "CUSTOM", "CUSTOM", "https://api.deepseek.com/v1", "deepseek-flash", "k")
 
-        assertTrue(maomaoProxy.effectiveOffThinkingAsLow)
-        assertEquals("low", maomaoProxy.offReasoningEffort)
-        assertTrue(maomaoMisc.effectiveOffThinkingAsLow)
-        assertEquals("low", maomaoMisc.offReasoningEffort)
+        assertTrue(monetwlRelay.effectiveOffThinkingAsLow)
+        assertEquals("low", monetwlRelay.offReasoningEffort)
+        assertTrue(monetwlMisc.effectiveOffThinkingAsLow)
+        assertEquals("low", monetwlMisc.offReasoningEffort)
         assertTrue(monetwlDirect.effectiveOffThinkingAsLow)
         assertEquals("low", monetwlDirect.offReasoningEffort)
         assertFalse(deepSeek.effectiveOffThinkingAsLow)
         assertNull(deepSeek.offReasoningEffort)
 
-        val maomaoForcedOff = maomaoProxy.copy(offThinkingAsLow = false)
+        val monetwlForcedOff = monetwlRelay.copy(offThinkingAsLow = false)
         val deepSeekForcedOn = deepSeek.copy(offThinkingAsLow = true)
-        assertFalse(maomaoForcedOff.effectiveOffThinkingAsLow)
-        assertNull(maomaoForcedOff.offReasoningEffort)
+        assertFalse(monetwlForcedOff.effectiveOffThinkingAsLow)
+        assertNull(monetwlForcedOff.offReasoningEffort)
         assertTrue(deepSeekForcedOn.effectiveOffThinkingAsLow)
         assertEquals("low", deepSeekForcedOn.offReasoningEffort)
 
-        val encoded = ProviderProfilesCodec.encode(listOf(maomaoForcedOff, deepSeekForcedOn)) { "enc:$it" }
+        val encoded = ProviderProfilesCodec.encode(listOf(monetwlForcedOff, deepSeekForcedOn)) { "enc:$it" }
         val decoded = ProviderProfilesCodec.decode(encoded, { it.removePrefix("enc:") }, requireKeys = true)
         assertEquals(false, decoded[0].offThinkingAsLow)
         assertEquals(true, decoded[1].offThinkingAsLow)
+    }
+
+    @Test fun `applyOverrides applies manual window over fetched window and marks isKnownWindow`() {
+        val unknown = com.simplechat.app.net.ModelInfo(id = "custom-model")
+        val withFetched = first.copy(
+            fetchedContextWindows = mapOf("custom-model" to 131_072),
+            thinkingOverrides = mapOf("custom-model" to true),
+            maxOutputOverrides = mapOf("custom-model" to 32_768),
+        )
+        val appliedFetched = withFetched.applyOverrides(unknown)
+        assertEquals(131_072, appliedFetched.contextWindow)
+        assertEquals(32_768, appliedFetched.maxOutputTokens)
+        assertTrue(appliedFetched.supportsThinking)
+        assertTrue(appliedFetched.isKnownWindow)
+
+        // 手动覆写优先级高于拉取元数据
+        val withManual = withFetched.copy(
+            contextWindowOverrides = mapOf("custom-model" to 256_000),
+        )
+        val appliedManual = withManual.applyOverrides(unknown)
+        assertEquals(256_000, appliedManual.contextWindow)
+        assertTrue(appliedManual.isKnownWindow)
+
+        // 非法 <= 0 的覆写会被忽略
+        val withInvalid = first.copy(
+            fetchedContextWindows = mapOf("custom-model" to 0),
+            contextWindowOverrides = mapOf("custom-model" to -100),
+            maxOutputOverrides = mapOf("custom-model" to 0),
+        )
+        val appliedInvalid = withInvalid.applyOverrides(unknown)
+        assertEquals(unknown, appliedInvalid)
+        assertFalse(appliedInvalid.isKnownWindow)
+    }
+
+    @Test fun `legacy serialized profile JSON without window override maps decodes cleanly`() {
+        val legacyJson = """
+            [{"id":"p1","name":"Legacy","providerId":"CUSTOM","baseUrl":"https://old/v1","modelId":"m1","apiKey":"enc:secret","apiStyleId":"AUTO","modelIds":["m1"],"thinkingOverrides":{}}]
+        """.trimIndent()
+        val decoded = ProviderProfilesCodec.decode(legacyJson, { it.removePrefix("enc:") }, requireKeys = true)
+        assertEquals(1, decoded.size)
+        val profile = decoded.single()
+        assertEquals("secret", profile.apiKey)
+        assertTrue(profile.fetchedContextWindows.isEmpty())
+        assertTrue(profile.fetchedMaxOutputs.isEmpty())
+        assertTrue(profile.contextWindowOverrides.isEmpty())
+        assertTrue(profile.maxOutputOverrides.isEmpty())
+
+        // 新字段持久化往返
+        val updated = profile.copy(
+            fetchedContextWindows = mapOf("m1" to 128_000),
+            fetchedMaxOutputs = mapOf("m1" to 64_000),
+            contextWindowOverrides = mapOf("m1" to 200_000),
+            maxOutputOverrides = mapOf("m1" to 32_768),
+        )
+        val reEncoded = ProviderProfilesCodec.encode(listOf(updated)) { "enc:$it" }
+        val reDecoded = ProviderProfilesCodec.decode(reEncoded, { it.removePrefix("enc:") }, requireKeys = true)
+        assertEquals(updated, reDecoded.single())
+    }
+
+    @Test fun `applyOverrides resolves maxOutput precedence manual over fetched over catalog`() {
+        val catalogModel = com.simplechat.app.net.ModelInfo(
+            id = "claude-sonnet-4-6",
+            contextWindow = 200_000,
+            maxOutputTokens = 16_384,
+            isKnownWindow = true,
+        )
+
+        // 仅拉取元数据：覆盖目录默认值
+        val withFetchedOnly = first.copy(
+            fetchedMaxOutputs = mapOf("claude-sonnet-4-6" to 64_000),
+        )
+        assertEquals(64_000, withFetchedOnly.applyOverrides(catalogModel).maxOutputTokens)
+
+        // 手动覆写 > 拉取元数据 > 目录默认值
+        val withBoth = withFetchedOnly.copy(
+            maxOutputOverrides = mapOf("claude-sonnet-4-6" to 32_768),
+        )
+        assertEquals(32_768, withBoth.applyOverrides(catalogModel).maxOutputTokens)
+
+        // 非法 <= 0 的手动覆写回落到 fetchedMaxOutputs
+        val withInvalidManual = withFetchedOnly.copy(
+            maxOutputOverrides = mapOf("claude-sonnet-4-6" to 0),
+        )
+        assertEquals(64_000, withInvalidManual.applyOverrides(catalogModel).maxOutputTokens)
+
+        // 两者均非法 <= 0 时回落到目录默认值
+        val withAllInvalid = first.copy(
+            fetchedMaxOutputs = mapOf("claude-sonnet-4-6" to -1),
+            maxOutputOverrides = mapOf("claude-sonnet-4-6" to 0),
+        )
+        assertEquals(catalogModel, withAllInvalid.applyOverrides(catalogModel))
+    }
+
+    @Test fun `ModelEntryDto parses Claude max_input_tokens and max_tokens`() {
+        val json = com.simplechat.app.net.ChatApi.defaultJson()
+        val claudeJson = """
+            {
+              "data": [
+                {"id": "claude-sonnet-4-6", "max_input_tokens": 200000, "max_tokens": 64000},
+                {"id": "claude-priority", "context_window": 128000, "max_input_tokens": 200000, "max_output_tokens": 32768, "max_tokens": 64000},
+                {"id": "claude-zero-fallback", "context_length": 0, "max_input_tokens": 1000000, "max_output_tokens": 0, "max_tokens": 64000}
+              ]
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString(com.simplechat.app.net.ModelListDto.serializer(), claudeJson)
+        assertEquals(3, parsed.data.size)
+
+        assertEquals(200_000, parsed.data[0].maxInputTokens)
+        assertEquals(200_000, parsed.data[0].resolvedContextWindow)
+        assertEquals(64_000, parsed.data[0].resolvedMaxOutputTokens)
+
+        assertEquals(128_000, parsed.data[1].resolvedContextWindow)
+        assertEquals(32_768, parsed.data[1].resolvedMaxOutputTokens)
+
+        assertEquals(1_000_000, parsed.data[2].resolvedContextWindow)
+        assertEquals(64_000, parsed.data[2].resolvedMaxOutputTokens)
     }
 }

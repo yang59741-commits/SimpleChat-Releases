@@ -3,13 +3,18 @@ package com.simplechat.app.media
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,11 +24,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
@@ -104,6 +113,7 @@ fun ServicesPage(
     var noticeError by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<FieldEdit?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var ttsDetailsExpanded by rememberSaveable { mutableStateOf(false) }
     var chatProfileId by remember { mutableStateOf("") }
     var chatProfileName by remember { mutableStateOf("") }
 
@@ -199,7 +209,10 @@ fun ServicesPage(
     }
 
     // ── 配置文件 ──
-    SettingsSectionLabel(stringResource(R.string.services_group_file))
+    SettingsSectionLabel(
+        text = stringResource(R.string.services_group_file),
+        help = stringResource(R.string.services_intro),
+    )
 
     SettingsCard {
         SettingsActionRow(
@@ -209,8 +222,6 @@ fun ServicesPage(
             onClick = { launchImport() },
         )
     }
-
-    SettingsFootnote(stringResource(R.string.services_intro))
 
     // ── 各项服务 ──
     val unset = stringResource(R.string.api_key_unset)
@@ -262,7 +273,10 @@ fun ServicesPage(
         TextRow(modelLabel, draft.chatModel, "") { c, v -> c.copy(chatModel = v) }
     }
 
-    SettingsSectionLabel(stringResource(R.string.services_group_search))
+    SettingsSectionLabel(
+        text = stringResource(R.string.services_group_search),
+        help = stringResource(R.string.services_search_hint),
+    )
     SettingsCard {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -288,13 +302,59 @@ fun ServicesPage(
             KeyRow(value, stringResource(R.string.services_search_key_slot, slot + 1)) { c, v -> c.withSearchKey(slot, v) }
         }
     }
-    SettingsFootnote(stringResource(R.string.services_search_hint))
 
-    SettingsSectionLabel(stringResource(R.string.services_group_image))
+    SettingsSectionLabel(
+        text = stringResource(R.string.services_group_image),
+        help = stringResource(R.string.services_image_hint),
+    )
     SettingsCard {
         UrlRow(draft.imageBaseUrl, defaults.imageBaseUrl) { c, v -> c.copy(imageBaseUrl = v) }
         RowDivider(inset = 16.dp)
-        KeyRow(draft.imageApiKey) { c, v -> c.copy(imageApiKey = v) }
+        KeyRow(draft.imageApiKey, stringResource(R.string.services_image_key_slot, 1)) { c, v -> c.copy(imageApiKey = v) }
+        RowDivider(inset = 16.dp)
+        KeyRow(draft.imageApiKey2, stringResource(R.string.services_image_key_slot, 2)) { c, v -> c.copy(imageApiKey2 = v) }
+        RowDivider(inset = 16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.services_image_preferred_account),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CapsuleButton(
+                    text = stringResource(R.string.services_image_account_1),
+                    selected = draft.imageActiveKeySlot != 1,
+                    enabled = loaded && !busy,
+                    onClick = { draft = draft.copy(imageActiveKeySlot = 0) },
+                )
+                CapsuleButton(
+                    text = stringResource(R.string.services_image_account_2),
+                    selected = draft.imageActiveKeySlot == 1,
+                    enabled = loaded && !busy,
+                    onClick = { draft = draft.copy(imageActiveKeySlot = 1) },
+                )
+            }
+            val selectedBlankWithFallback = if (draft.imageActiveKeySlot == 1) {
+                draft.imageApiKey2.isBlank() && draft.imageApiKey.isNotBlank()
+            } else {
+                draft.imageApiKey.isBlank() && draft.imageApiKey2.isNotBlank()
+            }
+            if (selectedBlankWithFallback) {
+                Text(
+                    text = stringResource(R.string.services_image_slot_fallback_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         RowDivider(inset = 16.dp)
         TextRow(modelLabel, draft.imageModel, defaults.imageModel) { c, v -> c.copy(imageModel = v) }
         Row(
@@ -336,7 +396,10 @@ fun ServicesPage(
         TextRow(modelLabel, draft.visionModel, defaults.visionModel) { c, v -> c.copy(visionModel = v) }
     }
 
-    SettingsSectionLabel(stringResource(R.string.services_group_embedding))
+    SettingsSectionLabel(
+        text = stringResource(R.string.services_group_embedding),
+        help = stringResource(R.string.services_embedding_hint),
+    )
     SettingsCard {
         SettingsSwitchRow(
             label = stringResource(R.string.services_embedding_enable),
@@ -376,6 +439,7 @@ fun ServicesPage(
             label = stringResource(R.string.services_embedding_sync),
             hint = embeddingSyncNotice ?: stringResource(R.string.services_embedding_sync_hint, cachedVectors),
             enabled = loaded && !busy && !embeddingSyncBusy,
+            collapseLongHint = embeddingSyncNotice == null,
             onClick = {
                 if (dirty || !saved.hasEmbedding) {
                     embeddingSyncNotice = Res.get(R.string.services_embedding_sync_need_key)
@@ -405,157 +469,204 @@ fun ServicesPage(
             },
         )
     }
-    SettingsFootnote(stringResource(R.string.services_embedding_hint))
 
-    SettingsSectionLabel(stringResource(R.string.services_group_tts))
+    SettingsSectionLabel(
+        text = stringResource(R.string.services_group_tts),
+        help = stringResource(R.string.services_tts_hint),
+    )
+    fun formatSignedRate(value: Int): String = when {
+        value > 0 -> "+$value"
+        value < 0 -> "−${-value}"
+        else -> "0"
+    }
+    val rate = draft.speechRate
+    val rateText = formatSignedRate(rate)
+    val loudness = draft.ttsLoudnessRate
+    val loudnessText = formatSignedRate(loudness)
+    val ttsModelSummary = when (draft.ttsModel) {
+        TtsModelStandard -> stringResource(R.string.services_tts_model_standard)
+        TtsModelExpressive -> stringResource(R.string.services_tts_model_expressive)
+        else -> draft.ttsModel.ifBlank { unset }
+    }
+    val ttsSummary = stringResource(R.string.services_tts_details_summary, ttsModelSummary, rateText, loudnessText)
+    val ttsToggleLabel = stringResource(
+        if (ttsDetailsExpanded) R.string.services_tts_details_collapse else R.string.services_tts_details_expand,
+    )
     SettingsCard {
         KeyRow(draft.speechApiKey) { c, v -> c.copy(speechApiKey = v) }
         RowDivider(inset = 16.dp)
         TextRow(stringResource(R.string.services_field_speaker), draft.speakerId, "") { c, v -> c.copy(speakerId = v) }
         RowDivider(inset = 16.dp)
-        TextRow(modelLabel, draft.ttsModel, defaults.ttsModel) { c, v -> c.copy(ttsModel = v) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = ttsToggleLabel) {
+                    ttsDetailsExpanded = !ttsDetailsExpanded
+                }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            CapsuleButton(
-                text = stringResource(R.string.services_tts_model_standard),
-                selected = draft.ttsModel == TtsModelStandard,
-                enabled = loaded && !busy,
-                onClick = { draft = draft.copy(ttsModel = TtsModelStandard) },
+            Text(
+                text = stringResource(R.string.services_tts_details),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
-            CapsuleButton(
-                text = stringResource(R.string.services_tts_model_expressive),
-                selected = draft.ttsModel == TtsModelExpressive,
-                enabled = loaded && !busy,
-                onClick = { draft = draft.copy(ttsModel = TtsModelExpressive) },
+            Text(
+                text = ttsSummary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(max = 190.dp),
+            )
+            Icon(
+                imageVector = if (ttsDetailsExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
             )
         }
-        RowDivider(inset = 16.dp)
-
-        if (draft.effectiveTtsTone != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.services_tts_tone),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+        AnimatedVisibility(visible = ttsDetailsExpanded) {
+            Column {
+                RowDivider(inset = 16.dp)
+                TextRow(modelLabel, draft.ttsModel, defaults.ttsModel) { c, v -> c.copy(ttsModel = v) }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     CapsuleButton(
-                        text = stringResource(R.string.services_tts_tone_steady),
-                        selected = draft.ttsToneMode == SpeechToneMode.STEADY,
+                        text = stringResource(R.string.services_tts_model_standard),
+                        selected = draft.ttsModel == TtsModelStandard,
                         enabled = loaded && !busy,
-                        onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.STEADY) },
+                        onClick = { draft = draft.copy(ttsModel = TtsModelStandard) },
                     )
                     CapsuleButton(
-                        text = stringResource(R.string.services_tts_tone_warm),
-                        selected = draft.ttsToneMode == SpeechToneMode.WARM,
+                        text = stringResource(R.string.services_tts_model_expressive),
+                        selected = draft.ttsModel == TtsModelExpressive,
                         enabled = loaded && !busy,
-                        onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.WARM) },
+                        onClick = { draft = draft.copy(ttsModel = TtsModelExpressive) },
                     )
-                    CapsuleButton(
-                        text = stringResource(R.string.services_tts_tone_off),
-                        selected = draft.ttsToneMode == SpeechToneMode.OFF,
+                }
+                RowDivider(inset = 16.dp)
+
+                if (draft.effectiveTtsTone != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.services_tts_tone),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CapsuleButton(
+                                text = stringResource(R.string.services_tts_tone_steady),
+                                selected = draft.ttsToneMode == SpeechToneMode.STEADY,
+                                enabled = loaded && !busy,
+                                onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.STEADY) },
+                            )
+                            CapsuleButton(
+                                text = stringResource(R.string.services_tts_tone_warm),
+                                selected = draft.ttsToneMode == SpeechToneMode.WARM,
+                                enabled = loaded && !busy,
+                                onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.WARM) },
+                            )
+                            CapsuleButton(
+                                text = stringResource(R.string.services_tts_tone_off),
+                                selected = draft.ttsToneMode == SpeechToneMode.OFF,
+                                enabled = loaded && !busy,
+                                onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.OFF) },
+                            )
+                        }
+                    }
+                    RowDivider(inset = 16.dp)
+                }
+
+                SettingsSwitchRow(
+                    label = stringResource(R.string.services_tts_filter_stage),
+                    hint = stringResource(R.string.services_tts_filter_stage_hint),
+                    checked = draft.ttsFilterStageDirections,
+                    enabled = loaded && !busy,
+                    onCheckedChange = { draft = draft.copy(ttsFilterStageDirections = it) },
+                )
+                RowDivider(inset = 16.dp)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.services_speech_rate),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = rateText,
+                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    AppSlider(
+                        value = rate.toFloat().coerceIn(SpeechRateRange),
+                        onValueChange = {
+                            val snapped = (it / SpeechRateStep).roundToInt() * SpeechRateStep
+                            if (snapped != draft.speechRate) draft = draft.copy(speechRate = snapped)
+                        },
+                        valueRange = SpeechRateRange,
                         enabled = loaded && !busy,
-                        onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.OFF) },
+                        // 读屏念和右上角一样的数，而不是轨道百分比
+                        valueLabel = rateText,
+                    )
+                }
+                RowDivider(inset = 16.dp)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.services_tts_loudness),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = loudnessText,
+                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    AppSlider(
+                        value = loudness.toFloat().coerceIn(SpeechRateRange),
+                        onValueChange = {
+                            val snapped = (it / SpeechRateStep).roundToInt() * SpeechRateStep
+                            if (snapped != draft.ttsLoudnessRate) draft = draft.copy(ttsLoudnessRate = snapped)
+                        },
+                        valueRange = SpeechRateRange,
+                        enabled = loaded && !busy,
+                        valueLabel = loudnessText,
                     )
                 }
             }
-            RowDivider(inset = 16.dp)
-        }
-
-        SettingsSwitchRow(
-            label = stringResource(R.string.services_tts_filter_stage),
-            hint = stringResource(R.string.services_tts_filter_stage_hint),
-            checked = draft.ttsFilterStageDirections,
-            enabled = loaded && !busy,
-            onCheckedChange = { draft = draft.copy(ttsFilterStageDirections = it) },
-        )
-        RowDivider(inset = 16.dp)
-
-        fun formatSignedRate(value: Int): String = when {
-            value > 0 -> "+$value"
-            value < 0 -> "−${-value}"
-            else -> "0"
-        }
-
-        val rate = draft.speechRate
-        val rateText = formatSignedRate(rate)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.services_speech_rate),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = rateText,
-                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            AppSlider(
-                value = rate.toFloat().coerceIn(SpeechRateRange),
-                onValueChange = {
-                    val snapped = (it / SpeechRateStep).roundToInt() * SpeechRateStep
-                    if (snapped != draft.speechRate) draft = draft.copy(speechRate = snapped)
-                },
-                valueRange = SpeechRateRange,
-                enabled = loaded && !busy,
-                // 读屏念和右上角一样的数，而不是轨道百分比
-                valueLabel = rateText,
-            )
-        }
-        RowDivider(inset = 16.dp)
-
-        val loudness = draft.ttsLoudnessRate
-        val loudnessText = formatSignedRate(loudness)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.services_tts_loudness),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = loudnessText,
-                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            AppSlider(
-                value = loudness.toFloat().coerceIn(SpeechRateRange),
-                onValueChange = {
-                    val snapped = (it / SpeechRateStep).roundToInt() * SpeechRateStep
-                    if (snapped != draft.ttsLoudnessRate) draft = draft.copy(ttsLoudnessRate = snapped)
-                },
-                valueRange = SpeechRateRange,
-                enabled = loaded && !busy,
-                valueLabel = loudnessText,
-            )
         }
     }
-    SettingsFootnote(stringResource(R.string.services_tts_hint))
 
     // ── 保存 ──
     Spacer(Modifier.size(24.dp))

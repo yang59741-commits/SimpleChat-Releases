@@ -13,7 +13,10 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isUnspecified
 import com.mikepenz.markdown.compose.extendedspans.ExtendedSpanPainter
 import com.mikepenz.markdown.compose.extendedspans.SpanDrawInstructions
 
@@ -63,48 +66,90 @@ internal class CitationSpanPainter(
         )
     }
 
+    private class PillGeometry(
+        val fill: Color,
+        val topLeft: Offset,
+        val size: Size,
+        val cornerRadius: CornerRadius,
+    )
+
     override fun drawInstructionsFor(layoutResult: TextLayoutResult, color: Color?): SpanDrawInstructions {
         val text = layoutResult.layoutInput.text
         val spans = text.getStringAnnotations(CitationBackgroundTag, 0, text.length)
         if (spans.isEmpty()) return NoSpanDrawInstructions
-        return SpanDrawInstructions {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = with(layoutResult.layoutInput.density) {
-                    layoutResult.layoutInput.style.fontSize.toPx()
-                } * CitationFontScale
+        val density = layoutResult.layoutInput.density
+        val baseFontSize = layoutResult.layoutInput.style.fontSize
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val ink = Rect()
+        val pills = ArrayList<PillGeometry>(spans.size)
+        for (span in spans) {
+            val firstGlyph = span.start + 1
+            val lastGlyph = span.end - 2
+            if (firstGlyph < 0 || firstGlyph > lastGlyph || lastGlyph >= text.length) continue
+            val line = layoutResult.getLineForOffset(firstGlyph)
+            if (line != layoutResult.getLineForOffset(lastGlyph)) continue
+            val first = layoutResult.getBoundingBox(firstGlyph)
+            val last = layoutResult.getBoundingBox(lastGlyph)
+            val resolvedBasePx = resolveCitationBaseFontSizePx(
+                text = text,
+                start = span.start,
+                end = span.end,
+                baseFontSize = baseFontSize,
+                density = density,
+                fallbackBoxHeight = first.height,
+            )
+            if (!resolvedBasePx.isFinite() || resolvedBasePx <= 0f) continue
+            paint.textSize = resolvedBasePx * CitationFontScale
+            paint.getTextBounds(text.text, firstGlyph, lastGlyph + 1, ink)
+            // Center the fill around the label ink, not the font's ascent/descent
+            // or reserved padding. Those include whitespace unrelated to the glyph.
+            val baseline = layoutResult.getLineBaseline(line) - paint.ascent() * CitationBaselineOffset
+            val centerX = (first.left + last.right) / 2
+            val centerY = baseline + ink.exactCenterY()
+            val padding = paint.textSize * 0.16f
+            val height = ink.height() + padding * 2
+            val width = maxOf(height, last.right - first.left + padding * 2)
+            val fill = when (span.item) {
+                BadgeKindMemory -> memoryBackground
+                BadgeKindConversation -> conversationBackground
+                else -> background
             }
-            spans.forEach { span ->
-                val firstGlyph = span.start + 1
-                val lastGlyph = span.end - 2
-                val line = layoutResult.getLineForOffset(firstGlyph)
-                if (line != layoutResult.getLineForOffset(lastGlyph)) return@forEach
-                val first = layoutResult.getBoundingBox(firstGlyph)
-                val last = layoutResult.getBoundingBox(lastGlyph)
-                val label = text.text.substring(firstGlyph, lastGlyph + 1)
-                val ink = Rect()
-                paint.getTextBounds(label, 0, label.length, ink)
-                // Center the fill around the label ink, not the font's ascent/descent
-                // or reserved padding. Those include whitespace unrelated to the glyph.
-                val baseline = layoutResult.getLineBaseline(line) - paint.ascent() * CitationBaselineOffset
-                val centerX = (first.left + last.right) / 2
-                val centerY = baseline + ink.exactCenterY()
-                val padding = paint.textSize * 0.16f
-                val height = ink.height() + padding * 2
-                val width = maxOf(height, last.right - first.left + padding * 2)
-                val fill = when (span.item) {
-                    BadgeKindMemory -> memoryBackground
-                    BadgeKindConversation -> conversationBackground
-                    else -> background
-                }
+            pills += PillGeometry(
+                fill = fill,
+                topLeft = Offset(centerX - width / 2, centerY - height / 2),
+                size = Size(width, height),
+                cornerRadius = CornerRadius(height / 2),
+            )
+        }
+        if (pills.isEmpty()) return NoSpanDrawInstructions
+        return SpanDrawInstructions {
+            for (i in pills.indices) {
+                val pill = pills[i]
                 drawRoundRect(
-                    color = fill,
-                    topLeft = Offset(centerX - width / 2, centerY - height / 2),
-                    size = Size(width, height),
-                    cornerRadius = CornerRadius(height / 2),
+                    color = pill.fill,
+                    topLeft = pill.topLeft,
+                    size = pill.size,
+                    cornerRadius = pill.cornerRadius,
                 )
             }
         }
     }
+}
+
+internal fun resolveCitationBaseFontSizePx(
+    text: AnnotatedString,
+    start: Int,
+    end: Int,
+    baseFontSize: TextUnit,
+    density: Density,
+    fallbackBoxHeight: Float,
+): Float = with(density) {
+    val spanSize = text.spanStyles
+        .lastOrNull { it.start <= start && it.end >= end && !it.item.fontSize.isUnspecified && it.item.fontSize.isSp }
+        ?.item?.fontSize
+    if (spanSize != null) return spanSize.toPx()
+    if (!baseFontSize.isUnspecified && baseFontSize.isSp) return baseFontSize.toPx()
+    return fallbackBoxHeight * 0.72f
 }
 
 internal fun isCitationBadge(label: String): Boolean =

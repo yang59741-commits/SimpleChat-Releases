@@ -49,7 +49,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -468,7 +470,7 @@ fun AppSwitch(
     val thumbSize = 17.dp
     val padding = 3.dp
 
-    val thumbOffset by animateDpAsState(
+    val thumbOffsetState = animateDpAsState(
         targetValue = if (checked) trackWidth - thumbSize - padding else padding,
         animationSpec = tween(SwitchThumbMs, easing = MotionEasing),
         label = "switchThumb",
@@ -505,7 +507,7 @@ fun AppSwitch(
     ) {
         Box(
             modifier = Modifier
-                .padding(start = thumbOffset)
+                .offset { IntOffset(thumbOffsetState.value.roundToPx(), 0) }
                 .size(thumbSize)
                 // `box-shadow: 0 1px 2px rgba(0,0,0,.2)` 的硬版本：往下错 1dp 的一圈浅影
                 .hardShadow(CircleShape, color = Color.Black.copy(alpha = 0.16f), offsetX = 0.dp, offsetY = 1.dp)
@@ -564,6 +566,7 @@ fun IconCircleButton(
     shape: Shape = CircleShape,
     /** 宽。默认与 [size] 相同（正方形/圆）；胶囊形要显式给一个更宽的值。 */
     width: Dp = size,
+    painter: Painter? = null,
 ) {
     val colors = LocalChatColors.current
     val resolvedTint = tint ?: when {
@@ -587,11 +590,11 @@ fun IconCircleButton(
                     Modifier
                 },
             )
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = icon,
+            painter = painter ?: rememberVectorPainter(icon),
             contentDescription = contentDescription,
             tint = resolvedTint,
             modifier = Modifier.size(iconSize),
@@ -602,7 +605,7 @@ fun IconCircleButton(
 /**
  * 顶栏蜡笔圆钮（demo `.circ.sk`）：44dp 微微不圆的纸片，带蜡笔描边与右下硬投影，按下往右下压。
  *
- * 主界面顶栏、长期记忆与每日打卡右上角统一共用，切页时位置、尺寸与按压手感保持一致。
+ * 主界面顶栏、长期记忆与每日事宜打卡右上角统一共用，切页时位置、尺寸与按压手感保持一致。
  */
 @Composable
 fun TopBarCircleButton(
@@ -962,6 +965,9 @@ fun AppMenu(
     alignEnd: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    var mounted by remember { mutableStateOf(expanded) }
+    if (!expanded && !mounted) return
+
     val colors = LocalChatColors.current
     val density = LocalDensity.current
     val gapPx = with(density) { MenuGap.roundToPx() }
@@ -983,7 +989,6 @@ fun AppMenu(
         }
     }
 
-    var mounted by remember { mutableStateOf(expanded) }
     val progress = remember { Animatable(0f) }
 
     LaunchedEffect(expanded) {

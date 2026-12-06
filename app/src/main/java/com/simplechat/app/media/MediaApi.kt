@@ -1,5 +1,7 @@
 package com.simplechat.app.media
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.annotation.StringRes
 import com.simplechat.app.R
 import com.simplechat.app.data.Attachment
@@ -14,7 +16,12 @@ import java.io.IOException
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import okhttp3.Call
 import okhttp3.Callback
@@ -48,10 +55,20 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         prompt: String,
         references: List<Attachment>,
         options: ImageOptions = ImageOptions(),
-    ): Attachment {
+    ): Attachment = withContext(Dispatchers.Default) {
+        mediaRequire(references.size <= MAX_REFERENCES, R.string.media_err_too_many_references)
         mediaRequire(prompt.isNotBlank(), R.string.media_err_prompt_empty)
-        val root = requestJson(authRequest(endpoint(config.imageBaseUrl, "images/generations"), config.imageApiKey,
-            imageBody(config, prompt, references, options)), "image")
+        val needsAlphaInput = validateTransparentInput(config, options, references)
+        val preparedRefs = references.map { compressReferenceForUpload(it, preserveAlpha = needsAlphaInput) }
+        if (needsAlphaInput) {
+            val raw = Base64.getDecoder().decode(preparedRefs.single().data)
+            val probe = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = 128 })
+            try {
+                mediaRequire(ApiImage.detect(raw) == ApiImage.Format.PNG && probe?.hasAlpha() == true,
+                    R.string.media_err_transparent_reference)
+            } finally { probe?.recycle() }
+        }
+        val root = requestImageJson(config, imageBody(config, prompt, preparedRefs, options))
         val item = (root["data"] as? JsonArray)?.firstOrNull() as? JsonObject ?: mediaError(R.string.media_err_no_image)
         val encoded = (item["b64_json"] as? JsonPrimitive)?.contentOrNull
         val bytes = if (!encoded.isNullOrBlank()) decodeAudioOrImage(encoded, MAX_IMAGE) else {
@@ -66,8 +83,32 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         )
         val mime = ApiImage.mediaTypeOf(bytes, null)
         val size = imageSizeOf(bytes)
-        return Attachment(Attachment.Kind.IMAGE, "generated.${mime.substringAfter('/')}", mime,
+        Attachment(Attachment.Kind.IMAGE, "generated.${mime.substringAfter('/')}", mime,
             Base64.getEncoder().encodeToString(bytes), width = size?.first ?: 0, height = size?.second ?: 0)
+    }
+
+    /**
+     * 按当前优先账号发起生图请求；若配置了第二个账号，遇到额度不足、限流、未开通或鉴权失败时自动回退。
+     */
+    internal suspend fun requestImageJson(
+        config: MediaConfig,
+        body: JsonObject,
+        request: suspend (String, JsonObject) -> JsonObject = { key, payload ->
+            requestJson(authRequest(endpoint(config.imageBaseUrl, "images/generations"), key, payload), "image")
+        },
+    ): JsonObject {
+        val keys = config.imageApiKeys()
+        mediaRequire(keys.isNotEmpty(), R.string.media_err_key_missing)
+        var lastError: AppTextException? = null
+        for ((index, key) in keys.withIndex()) {
+            try {
+                return request(key, body)
+            } catch (error: AppTextException) {
+                lastError = error
+                if (index + 1 >= keys.size || !shouldFallbackImageKey(error)) throw error
+            }
+        }
+        throw lastError ?: AppTextException(R.string.media_err_key_missing)
     }
 
     suspend fun recognize(config: MediaConfig, wav: ByteArray): String {
@@ -177,17 +218,45 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
     companion object {
         internal const val MAX_AUDIO = 20 * 1024 * 1024
         internal const val MAX_IMAGE = 20 * 1024 * 1024
+        internal const val MAX_TOTAL_REFERENCE_BYTES = 16 * 1024 * 1024
+        private const val REFERENCE_MAX_EDGE = 1536
+        private const val REFERENCE_COMPRESS_THRESHOLD_BYTES = 700 * 1024
         private const val MAX_RESPONSE = 32 * 1024 * 1024
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
-        /** 只带状态码，不带服务端原文 —— 原文里可能回显密钥。 */
+        internal fun shouldFallbackImageKey(error: AppTextException): Boolean = when (error.text) {
+            AppText.of(R.string.media_err_quota),
+            AppText.of(R.string.media_err_rate_limit),
+            AppText.of(R.string.media_err_model_not_open),
+            AppText.of(R.string.media_err_http, 401),
+            AppText.of(R.string.media_err_http, 403),
+            -> true
+            else -> false
+        }
+
+        /** 只带白名单错误类型或状态码，不带服务端原文 —— 原文里可能回显密钥。 */
         internal fun httpErrorMessage(status: Int, payload: String): AppText {
-            val modelNotOpen = runCatching {
+            val code = runCatching {
                 val root = Json.parseToJsonElement(payload) as? JsonObject
-                ((root?.get("error") as? JsonObject)?.get("code") as? JsonPrimitive)?.contentOrNull == "ModelNotOpen"
-            }.getOrDefault(false)
-            return if (modelNotOpen) AppText.of(R.string.media_err_model_not_open)
-            else AppText.of(R.string.media_err_http, status)
+                ((root?.get("error") as? JsonObject)?.get("code") as? JsonPrimitive)?.contentOrNull
+                    ?: (root?.get("code") as? JsonPrimitive)?.contentOrNull
+            }.getOrNull().orEmpty()
+            val lower = code.lowercase()
+            return when {
+                "modelnotopen" in lower || "model_not_open" in lower || "invalidendpointormodel" in lower ->
+                    AppText.of(R.string.media_err_model_not_open)
+                "sensitive" in lower || "safety" in lower || "content_policy" in lower || "moderation" in lower ->
+                    AppText.of(R.string.media_err_safety)
+                "overdue" in lower || "insufficient" in lower || "quota" in lower || "balance" in lower ||
+                    "setlimitexceeded" in lower || "set_limit_exceeded" in lower || "exhausted" in lower ->
+                    AppText.of(R.string.media_err_quota)
+                status == 413 -> AppText.of(R.string.media_err_payload_too_big)
+                status == 429 || "ratelimit" in lower || "rate_limit" in lower || "toomanyrequests" in lower ->
+                    AppText.of(R.string.media_err_rate_limit)
+                "invalidparameter" in lower || "invalid_parameter" in lower ->
+                    AppText.of(R.string.media_err_bad_request)
+                else -> AppText.of(R.string.media_err_http, status)
+            }
         }
 
         internal fun secureUrl(value: String, allowQuery: Boolean = false): String {
@@ -222,10 +291,105 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             return image.toDataUrl()
         }
 
+        /**
+         * 上传参考图前做端侧缩放与体积保护：
+         * - 不透明大图缩到长边 ≤1536px 压 JPEG，降低移动网超时与流量开销；
+         * - 含真实透明通道的 PNG/WebP 保留 PNG Alpha（服务透明贴纸与局部编辑）；
+         * - 在纯 JVM 单测环境或小图上自动原样跳过，不破坏合成字节测试。
+         */
+        internal fun compressReferenceForUpload(image: Attachment, preserveAlpha: Boolean = false): Attachment {
+            if (!image.isImage || image.isStored || image.data.isBlank()) return image
+            val raw = runCatching { Base64.getDecoder().decode(image.data) }.getOrNull() ?: return image
+            val needsResize = max(image.width, image.height) > REFERENCE_MAX_EDGE || raw.size > REFERENCE_COMPRESS_THRESHOLD_BYTES
+            if (!needsResize) return image
+            return runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+                val longestEdge = max(bounds.outWidth, bounds.outHeight)
+                val options = BitmapFactory.Options()
+                var sample = 1
+                while (longestEdge / sample / 2 >= REFERENCE_MAX_EDGE) sample *= 2
+                options.inSampleSize = sample
+                val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size, options) ?: return image
+                try {
+                    val longest = max(decoded.width, decoded.height)
+                    val scaled = if (longest > REFERENCE_MAX_EDGE) {
+                        val ratio = REFERENCE_MAX_EDGE.toFloat() / longest
+                        Bitmap.createScaledBitmap(
+                            decoded,
+                            (decoded.width * ratio).roundToInt().coerceAtLeast(1),
+                            (decoded.height * ratio).roundToInt().coerceAtLeast(1),
+                            true,
+                        )
+                    } else {
+                        decoded
+                    }
+                    try {
+                        val keepAlpha = (preserveAlpha && scaled.hasAlpha()) || hasTransparentPixels(scaled)
+                        val out = ByteArrayOutputStream()
+                        val mime = if (keepAlpha) {
+                            scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+                            "image/png"
+                        } else {
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                            "image/jpeg"
+                        }
+                        val bytes = out.toByteArray()
+                        if (bytes.isEmpty() || (bytes.size >= raw.size && longestEdge <= REFERENCE_MAX_EDGE)) {
+                            image
+                        } else {
+                            image.copy(
+                                mime = mime,
+                                data = Base64.getEncoder().encodeToString(bytes),
+                                width = scaled.width,
+                                height = scaled.height,
+                            )
+                        }
+                    } finally {
+                        if (scaled !== decoded) scaled.recycle()
+                    }
+                } finally {
+                    decoded.recycle()
+                }
+            }.getOrDefault(image)
+        }
+
+        internal fun hasTransparentPixels(bitmap: Bitmap): Boolean {
+            if (!bitmap.hasAlpha()) return false
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w <= 0 || h <= 0) return false
+            val row = IntArray(w)
+            for (y in 0 until h) {
+                bitmap.getPixels(row, 0, w, 0, y, w, 1)
+                if (row.any { (it ushr 24) < 255 }) return true
+            }
+            return false
+        }
+
+        internal fun validateTransparentInput(config: MediaConfig, options: ImageOptions, references: List<Attachment>): Boolean {
+            if (!options.transparent) return false
+            return when (ImageOptions.pricingModel(config).substringBeforeLastVersion()) {
+                "doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash" -> {
+                    mediaRequire(references.singleOrNull()?.mime.equals("image/png", ignoreCase = true),
+                        R.string.media_err_transparent_reference)
+                    true
+                }
+                "doubao-seedream-5-0-lite", "doubao-seedream-4-5", "doubao-seedream-4-0" ->
+                    mediaError(R.string.media_err_transparent_model)
+                else -> false
+            }
+        }
+
         internal fun imageBody(config: MediaConfig, prompt: String, reference: Attachment?): JsonObject =
             imageBody(config, prompt, listOfNotNull(reference), ImageOptions())
 
-        /** 一张参考图发字符串（与旧请求逐字节一致），多张发数组。 */
+        /**
+         * 一张参考图发字符串（与旧请求逐字节一致），多张发数组。
+         *
+         * 严格遵循 Seedream 5.5 兼容约束：仅透传支持的字段（`background="transparent"` 按需下发），
+         * 绝不向 `doubao-seedream-5-5*` 附加 `stream` / `sequential_image_generation` / `web_search`。
+         */
         internal fun imageBody(
             config: MediaConfig,
             prompt: String,
@@ -233,12 +397,26 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             options: ImageOptions,
         ): JsonObject = buildJsonObject {
             mediaRequire(references.size <= MAX_REFERENCES, R.string.media_err_too_many_references)
-            put("model", config.imageModel); put("prompt", prompt); put("size", options.size)
-            put("response_format", "url"); put("output_format", "png"); put("watermark", options.watermark)
-            when (references.size) {
+            var totalRefBytes = 0L
+            val uris = references.map { ref ->
+                val uri = imageDataUri(ref)
+                totalRefBytes += (ref.data.length.toLong() * 3L) / 4L
+                mediaRequire(totalRefBytes <= MAX_TOTAL_REFERENCE_BYTES, R.string.media_err_payload_too_big)
+                uri
+            }
+            put("model", config.imageModel)
+            put("prompt", prompt)
+            put("size", options.effectiveSize)
+            put("response_format", "url")
+            put("output_format", "png")
+            put("watermark", options.watermark)
+            if (options.transparent) {
+                put("background", "transparent")
+            }
+            when (uris.size) {
                 0 -> Unit
-                1 -> put("image", imageDataUri(references.single()))
-                else -> put("image", buildJsonArray { references.forEach { add(imageDataUri(it)) } })
+                1 -> put("image", uris.single())
+                else -> put("image", buildJsonArray { uris.forEach { add(it) } })
             }
         }
 
@@ -358,11 +536,119 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
 }
 
 /**
- * 生图请求的可选项。默认值就是独立生图面板一直用的：2K 方图、带 AI 水印。
+ * Seedream 5.5 兼容的安全 2K 画幅预设（像素总数均 ≥ 3,686,400 且为 64 倍数）。
+ */
+@Serializable
+enum class ImageAspectPreset(
+    val apiLabel: String,
+    val seedreamSize: String,
+    val ratio: Float,
+) {
+    AUTO("auto", "2K", 1f),
+    SQUARE_1_1("1:1", "2048x2048", 1f),
+    PORTRAIT_3_4("3:4", "1728x2304", 3f / 4f),
+    WALLPAPER_9_16("9:16", "1440x2560", 9f / 16f),
+    LANDSCAPE_4_3("4:3", "2304x1728", 4f / 3f),
+    LANDSCAPE_16_9("16:9", "2560x1440", 16f / 9f),
+    ;
+
+    companion object {
+        fun fromLabel(raw: String?): ImageAspectPreset {
+            val normalized = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { it.apiLabel == normalized } ?: AUTO
+        }
+    }
+}
+
+/**
+ * 生图请求的可选项。默认值与既有行为一致：2K、带 AI 水印、普通底色。
  *
  * @property size `2K` 这类档位，或 `宽x高` 的像素值（如竖屏壁纸 `1440x2560`）。
+ * @property watermark 是否保留 AI 生成水印。
+ * @property transparent 为 true 时请求原生透明底 RGBA PNG（Seedream 5.5 `background: "transparent"`）。
+ * @property aspectRatio 语义画幅标签（`""` / `"1:1"` / `"3:4"` / `"9:16"` / `"4:3"` / `"16:9"`）。
  */
-data class ImageOptions(val size: String = "2K", val watermark: Boolean = true)
+@Serializable
+data class ImageOptions(
+    val size: String = "2K",
+    val watermark: Boolean = true,
+    val transparent: Boolean = false,
+    val aspectRatio: String = "",
+) {
+    val preset: ImageAspectPreset
+        get() = if (aspectRatio.isNotBlank()) ImageAspectPreset.fromLabel(aspectRatio)
+        else ImageAspectPreset.entries.firstOrNull { it != ImageAspectPreset.AUTO && it.seedreamSize.equals(size, ignoreCase = true) }
+            ?: ImageAspectPreset.AUTO
+
+    val effectiveSize: String
+        get() = if (size.isNotBlank() && size != "2K") size
+        else if (aspectRatio.isNotBlank()) ImageAspectPreset.fromLabel(aspectRatio).seedreamSize
+        else "2K"
+
+    val placeholderAspectRatio: Float
+        get() {
+            val parts = effectiveSize.lowercase().split('x')
+            if (parts.size == 2) {
+                val w = parts[0].toFloatOrNull()
+                val h = parts[1].toFloatOrNull()
+                if (w != null && h != null && h > 0f) return (w / h).coerceIn(0.45f, 2.2f)
+            }
+            return preset.ratio
+        }
+
+    companion object {
+        fun fromPreset(
+            preset: ImageAspectPreset,
+            watermark: Boolean = true,
+            transparent: Boolean = false,
+        ): ImageOptions = ImageOptions(
+            size = preset.seedreamSize,
+            watermark = watermark,
+            transparent = transparent,
+            aspectRatio = if (preset == ImageAspectPreset.AUTO) "" else preset.apiLabel,
+        )
+
+        /** Only the official Ark endpoint is covered by its public price list. */
+        fun pricingModel(config: MediaConfig): String {
+            val url = config.imageBaseUrl.toHttpUrlOrNull() ?: return ""
+            return if (url.isHttps && url.port == 443 && url.host == "ark.cn-beijing.volces.com") config.imageModel else ""
+        }
+
+        /** Estimated single-image price in fen, or -1 when the model has no known rate. */
+        fun estimatedCostFen(referenceCount: Int, options: ImageOptions = ImageOptions(),
+            model: String = "doubao-seedream-5-5", output: Attachment? = null): Int {
+            val refs = referenceCount.coerceIn(0, MediaApi.MAX_REFERENCES)
+            val size = options.effectiveSize.lowercase()
+            val pixels = if (output != null && output.width > 0 && output.height > 0) {
+                output.width.toLong() * output.height
+            } else when (size) {
+                "1k" -> 1024L * 1024
+                "1.5k" -> 1536L * 1536
+                "2k" -> 2048L * 2048
+                else -> {
+                    val width = size.substringBefore('x', "").toIntOrNull() ?: return -1
+                    val height = size.substringAfter('x', "").toIntOrNull() ?: return -1
+                    if (width <= 0 || height <= 0) return -1
+                    width.toLong() * height
+                }
+            }
+            return when (model.substringBeforeLastVersion()) {
+                "doubao-seedream-5-5" -> when {
+                    pixels <= 2_610_000 -> 13
+                    pixels <= 4_630_000 -> 23
+                    pixels <= 8_300_000 -> 52
+                    else -> return -1
+                } + refs * 5
+                "doubao-seedream-5-0-pro" -> (if (pixels <= 2_610_000) 30 else 60) + (refs - 1).coerceAtLeast(0) * 2
+                "doubao-seedream-5-0-flash" -> 12
+                "doubao-seedream-5-0-lite" -> 22
+                "doubao-seedream-4-5" -> 25
+                "doubao-seedream-4-0" -> 20
+                else -> -1
+            }
+        }
+    }
+}
 
 /**
  * 多媒体的报错一律带**资源 ID** 抛出，由界面层按当前语言落成文字（`userMessage()` / `text.resolve()`）。
@@ -376,3 +662,5 @@ internal fun mediaError(@StringRes id: Int, vararg args: Any): Nothing = throw A
 internal fun mediaRequire(condition: Boolean, @StringRes id: Int) {
     if (!condition) mediaError(id)
 }
+
+private fun String.substringBeforeLastVersion(): String = trim().replace(Regex("-[0-9]{6}$"), "")

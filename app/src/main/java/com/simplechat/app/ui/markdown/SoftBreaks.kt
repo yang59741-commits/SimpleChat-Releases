@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.markdown
 
+import com.simplechat.app.ui.chat.splitTableCells
+
 /**
  * 把「裸的单个换行」补成空行 —— 即当作**段落边界**。
  *
@@ -42,6 +44,7 @@ package com.simplechat.app.ui.markdown
 internal fun normalizeSoftBreaks(markdown: String): String {
     val lines = markdown.lines()
     val out = ArrayList<String>(lines.size * 2)
+    val tableRows = tableRowFlags(lines)
 
     /** 当前开着的围栏记号；null = 不在代码块里。 */
     var fenceMarker: String? = null
@@ -56,7 +59,10 @@ internal fun normalizeSoftBreaks(markdown: String): String {
 
         val next = lines.getOrNull(index + 1) ?: continue
 
-        if (!softParagraphBreak(line, next)) continue
+        if (tableRows[index] && tableRows[index + 1]) continue
+        if (tableRows[index] || tableRows[index + 1]) {
+            if (line.isBlank() || next.isBlank()) continue
+        } else if (!softParagraphBreak(line, next)) continue
 
         out += ""
     }
@@ -82,7 +88,7 @@ internal fun nextFence(opening: String?, line: String): String? =
 internal fun softParagraphBreak(line: String, next: String): Boolean =
     line.isNotBlank() && next.isNotBlank() && !endsWithHardBreak(line) &&
         (!endsWithContinuation(line) || startsNewBlock(next)) &&
-        !isTableRow(line) && !(isQuoteLine(line) && isQuoteLine(next)) &&
+        !(isQuoteLine(line) && isQuoteLine(next)) &&
         !line.first().isWhitespace() && !next.first().isWhitespace()
 
 /** markdown 的两种硬换行写法：行尾两个及以上的空格，或行尾一个反斜杠。 */
@@ -120,14 +126,40 @@ private fun startsNewBlock(line: String): Boolean {
 
 private val LIST_MARKER = Regex("""(?:[-*+]|\d+[.)])\s.*""")
 
-/**
- * 表格行。
- *
- * 只看**本行**：相邻两个表格行之间不能插空行（表头与分隔行必须紧挨着），
- * 但正文与表格之间**要**插 —— GFM 的表格不能打断段落，
- * 紧贴着正文的表格根本不会被解析成表格。
- */
-private fun isTableRow(line: String): Boolean = line.trimStart().startsWith("|")
+private val tableAlignment = Regex(""":?-+:?""")
+
+internal fun tableDelimiterColumns(line: String): Int {
+    if ('|' !in line || '-' !in line) return 0
+    val cells = splitTableCells(line) ?: return 0
+    return if (cells.all { tableAlignment.matches(it.trim()) }) cells.size else 0
+}
+
+private fun isTableBlockLine(line: String): Boolean =
+    '|' in line && (!startsNewBlock(line) || line.trimStart().startsWith('|'))
+
+private fun tableRowFlags(lines: List<String>): BooleanArray {
+    val rows = BooleanArray(lines.size)
+    var fence: String? = null
+    var i = 0
+    while (i < lines.lastIndex) {
+        val header = lines[i]
+        fence = nextFence(fence, header)
+        val columns = tableDelimiterColumns(lines[i + 1])
+        if (fence != null || columns == 0 || !isTableBlockLine(header) || splitTableCells(header)?.size != columns
+        ) {
+            i++
+            continue
+        }
+        rows[i++] = true
+        rows[i++] = true
+        while (i < lines.size) {
+            val line = lines[i]
+            if (!isTableBlockLine(line) || splitTableCells(line) == null) break
+            rows[i++] = true
+        }
+    }
+    return rows
+}
 
 /**
  * 引用行。

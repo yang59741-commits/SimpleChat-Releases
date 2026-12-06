@@ -14,6 +14,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -325,19 +326,23 @@ fun SimpleChatTheme(
         ThemeMode.DARK -> true
     }
 
-    val scheme = staticScheme(dark, accent)
+    val scheme = remember(dark, accent) { staticScheme(dark, accent) }
+    val colors = remember(dark, accent) { chatColors(dark, accent) }
 
     val baseDensity = LocalDensity.current
+    val effectiveDensity = remember(baseDensity, fontScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * fontScale,
+        )
+    }
 
     CompositionLocalProvider(
         LocalMotionEnabled providesComputed { ProcessMotion.enabled },
-        LocalChatColors provides chatColors(dark, accent),
+        LocalChatColors provides colors,
         LocalContentColor provides scheme.onSurface,
         LocalIsDarkTheme provides dark,
-        LocalDensity provides Density(
-            density = baseDensity.density,
-            fontScale = baseDensity.fontScale * fontScale,
-        ),
+        LocalDensity provides effectiveDensity,
     ) {
         MaterialTheme(
             colorScheme = scheme,

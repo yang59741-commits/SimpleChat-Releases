@@ -1,0 +1,4 @@
+<resources>
+    <string name="draft_wait_offline_voice">Wait for transcription before sending. Tap the voice button to finish recording.</string>
+    <string name="draft_wait_webpage">Wait for the webpage to finish loading or dismiss it before sending.</string>
+</resources>

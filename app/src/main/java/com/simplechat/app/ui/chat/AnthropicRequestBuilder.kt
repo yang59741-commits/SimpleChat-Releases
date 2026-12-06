@@ -49,24 +49,57 @@ internal fun buildAnthropicRequest(
     prefix: UiMessage? = null,
     turnContext: TurnContext? = null,
     assistantStickersEnabled: Boolean = true,
+    promptCaching: Boolean = false,
+    nativeClaude: Boolean = false,
+    recap: String? = null,
 ): AnthropicRequest {
     val messages = mutableListOf<AnthropicMessageParam>()
+    var pendingImageContext: AnthropicMessageParam? = null
 
     path.forEachIndexed { index, message ->
+        val isImageContext = message.role == MessageRole.USER && message.id.endsWith("-image-context")
+        if (isImageContext && index < path.lastIndex && path[index + 1].role == MessageRole.USER) {
+            val param = userParam(message, assistantStickersEnabled)
+            pendingImageContext = pendingImageContext?.let { mergeUserParams(it, param) } ?: param
+            return@forEachIndexed
+        }
         // 提醒快照只挂在本轮提问之前：需要的是"现在几点、在哪儿"，历史时间点是噪音
-        if (index == path.lastIndex && latestReminder != null) {
+        val isLast = index == path.lastIndex
+        val nativeReminder = latestReminder?.takeIf { isLast && nativeClaude && message.role == MessageRole.USER }
+        if (isLast && latestReminder != null && nativeReminder == null) {
             messages += AnthropicMessageParam(
-                role = AnthropicMessageParam.RoleReminder,
+                role = if (nativeClaude) AnthropicMessageParam.RoleUser else AnthropicMessageParam.RoleReminder,
                 content = JsonPrimitive(latestReminder),
             )
         }
         if (message.role == MessageRole.USER) {
-            val param = userParam(message, assistantStickersEnabled)
-            messages += param.copy(content = param.content.withTurnContext(message, turnContext))
+            val rawParam = userParam(message, assistantStickersEnabled)
+            val withCtx = rawParam.copy(content = rawParam.content.withTurnContext(message, turnContext))
+            val withImageCtx = pendingImageContext?.let { mergeUserParams(it, withCtx) } ?: withCtx
+            pendingImageContext = null
+            val combined = if (nativeReminder != null) {
+                mergeUserParams(
+                    AnthropicMessageParam(AnthropicMessageParam.RoleUser, JsonPrimitive(nativeReminder)),
+                    withImageCtx,
+                )
+            } else {
+                withImageCtx
+            }
+            val prev = messages.lastOrNull()
+            if (prev != null && prev.role == AnthropicMessageParam.RoleUser) {
+                messages[messages.lastIndex] = mergeUserParams(prev, combined)
+            } else {
+                messages += combined
+            }
         } else {
+            pendingImageContext?.let {
+                messages += it
+                pendingImageContext = null
+            }
             val content = assistantContent(
                 message = message,
                 normalizeStickers = true,
+                includeReadLinks = !nativeClaude,
                 assistantStickersEnabled = assistantStickersEnabled,
             )
             // 一条既没正文也没工具痕迹的 assistant 发出去就是空块，服务端会 400
@@ -78,30 +111,75 @@ internal fun buildAnthropicRequest(
             }
         }
     }
+    pendingImageContext?.let { messages += it }
 
     prefix?.let { tail ->
-        val content = assistantContent(tail, keepThinking = thinkingEnabled, normalizeStickers = false)
+        val content = assistantContent(tail, keepThinking = thinkingEnabled && !nativeClaude, includeReadLinks = !nativeClaude)
         if (isSendable(content)) {
             messages += AnthropicMessageParam(
                 role = AnthropicMessageParam.RoleAssistant,
                 content = JsonArray(content),
             )
         }
+        if (nativeClaude) messages += AnthropicMessageParam(
+            AnthropicMessageParam.RoleUser, JsonPrimitive("Continue the interrupted answer from where it stopped."),
+        )
     }
 
+    val staticSystem = systemPrompt.trim().ifBlank { if (nativeClaude) "" else DefaultSystemPrompt }
     return AnthropicRequest(
         model = model,
-        system = systemPrompt.trim().ifBlank { DefaultSystemPrompt },
+        system = listOfNotNull(staticSystem, recap).filter(String::isNotBlank).joinToString("\n\n"),
+        cacheableSystem = staticSystem,
         messages = messages,
         thinking = if (thinkingEnabled) AnthropicThinking.Enabled else AnthropicThinking.Disabled,
         tools = buildList {
             // 读链接始终开着（用户贴了 URL 就该被读），搜索才受开关控制
-            add(AnthropicTool.ReadUrl)
-            if (searchEnabled) add(AnthropicTool.WebSearch)
+            if (!nativeClaude) add(AnthropicTool.ReadUrl)
+            if (searchEnabled) add(if (nativeClaude) AnthropicTool.NativeWebSearch else AnthropicTool.WebSearch)
         },
-        title = if (requestTitle) AnthropicTitle() else null,
+        title = if (requestTitle && !nativeClaude) AnthropicTitle() else null,
         maxTokens = maxTokens?.takeIf { it > 0 },
+        promptCaching = promptCaching,
+        nativeClaude = nativeClaude,
     )
+}
+
+/**
+ * 将相邻的两条 `user` 消息合并为单条块数组消息，避免 `generatedImageContext`
+ * 在严格交替角色协议上触发 HTTP 400。
+ */
+internal fun mergeAdjacentUsers(messages: List<AnthropicMessageParam>): List<AnthropicMessageParam> {
+    if (messages.size < 2) return messages
+    val result = ArrayList<AnthropicMessageParam>(messages.size)
+    for (msg in messages) {
+        val prev = result.lastOrNull()
+        if (prev != null &&
+            prev.role == AnthropicMessageParam.RoleUser &&
+            msg.role == AnthropicMessageParam.RoleUser
+        ) {
+            result[result.lastIndex] = mergeUserParams(prev, msg)
+        } else {
+            result += msg
+        }
+    }
+    return result
+}
+
+private fun mergeUserParams(first: AnthropicMessageParam, second: AnthropicMessageParam): AnthropicMessageParam {
+    val combined = buildJsonArray {
+        first.content.asBlocks().forEach(::add)
+        second.content.asBlocks().forEach(::add)
+    }
+    return first.copy(content = combined)
+}
+
+private fun JsonElement.asBlocks(): List<JsonElement> = when (this) {
+    is JsonArray -> this
+    is JsonPrimitive -> content.takeIf { it.isNotBlank() }?.let { text ->
+        listOf(buildJsonObject { put("type", "text"); put("text", text) })
+    }.orEmpty()
+    else -> listOf(this)
 }
 
 /**
@@ -201,45 +279,31 @@ private fun assistantContent(
     message: UiMessage,
     keepThinking: Boolean = false,
     normalizeStickers: Boolean = false,
+    includeReadLinks: Boolean = true,
     assistantStickersEnabled: Boolean = true,
 ): List<JsonElement> {
-    // 没有时间线（OpenAI 通道写的、或升级前的老消息）→ 就一段正文
-    if (message.timeline.isEmpty()) {
-        val text = if (normalizeStickers) {
-            AlieStickers.outgoingText(
-                withoutLocalCitationMarkers(message.content),
-                isUser = false,
-                assistantStickersEnabled = assistantStickersEnabled,
-            )
-        } else {
-            message.content
-        }
-        return listOfNotNull(textBlock(text))
-    }
-
+    val blocks = message.replyContentBlocks()
     val out = mutableListOf<JsonElement>()
     // 缺少有效签名的读链接：调用与结果都不回传，否则服务端解不开
-    val unsigned = message.timeline
+    val unsigned = blocks
         .filterIsInstance<ReplyBlock.FetchResult>()
         .filter { it.kind == ReadLinkKind && !it.failed && it.signature.isNullOrBlank() }
         .map { it.toolUseId }
         .toSet()
 
-    val rawTexts = message.timeline.filterIsInstance<ReplyBlock.Text>().map {
-        if (normalizeStickers) withoutLocalCitationMarkers(it.text) else it.text
-    }
+    val rawTexts = blocks.filterIsInstance<ReplyBlock.Text>().map { it.text }
     val hasStickers = normalizeStickers && rawTexts.any { AlieStickers.mayContainSticker(it, false) }
-    val hasInterleavingBlocks = message.timeline.any { block ->
+    val hasInterleavingBlocks = blocks.any { block ->
         when (block) {
             is ReplyBlock.Thinking -> keepThinking && block.thinking.isNotBlank()
-            is ReplyBlock.ToolUse -> block.kind == ReadLinkKind && block.id !in unsigned
-            is ReplyBlock.FetchResult -> block.kind == ReadLinkKind && block.toolUseId !in unsigned
+            is ReplyBlock.ToolUse -> includeReadLinks && block.kind == ReadLinkKind && block.id !in unsigned
+            is ReplyBlock.FetchResult -> includeReadLinks && block.kind == ReadLinkKind && block.toolUseId !in unsigned
             is ReplyBlock.Text, is ReplyBlock.SearchResult -> false
         }
     }
     if (hasStickers && !hasInterleavingBlocks) {
         val combined = AlieStickers.outgoingText(
-            raw = rawTexts.joinToString(""),
+            raw = message.withoutAssistantCitations(rawTexts.joinToString("")),
             isUser = false,
             assistantStickersEnabled = assistantStickersEnabled,
         )
@@ -257,6 +321,7 @@ private fun assistantContent(
     fun flush(isFinal: Boolean = false) {
         var chunk = buffer.toString()
         buffer.clear()
+        if (normalizeStickers) chunk = message.withoutAssistantCitations(chunk)
         if (hasStickers) {
             if (!flushedAnyText) chunk = chunk.trimStart('\r', '\n', ' ', '\t')
             if (isFinal) chunk = chunk.trimEnd()
@@ -274,7 +339,7 @@ private fun assistantContent(
         }
     }
 
-    message.timeline.forEach { block ->
+    blocks.forEach { block ->
         when (block) {
             is ReplyBlock.Text -> buffer.append(cleanedTexts[textIndex++])
 
@@ -291,7 +356,7 @@ private fun assistantContent(
             }
 
             is ReplyBlock.ToolUse -> {
-                if (block.kind != ReadLinkKind || block.id in unsigned) return@forEach
+                if (!includeReadLinks || block.kind != ReadLinkKind || block.id in unsigned) return@forEach
                 flush()
                 out += buildJsonObject {
                     put("type", "server_tool_use")
@@ -309,7 +374,7 @@ private fun assistantContent(
             }
 
             is ReplyBlock.FetchResult -> {
-                if (block.kind != ReadLinkKind || block.toolUseId in unsigned) return@forEach
+                if (!includeReadLinks || block.kind != ReadLinkKind || block.toolUseId in unsigned) return@forEach
                 flush()
                 out += buildJsonObject {
                     put("type", "web_fetch_tool_result")

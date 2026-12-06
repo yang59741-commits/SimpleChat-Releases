@@ -72,7 +72,7 @@ class MemoryToolSessionTest {
     @Test fun `session requires full read and grounded evidence before writes`() = runBlocking {
         var state = MemoryState(entries = listOf(old))
         var writes = 0
-        val session = MemoryToolSession("conversation", "message", "以后技术名词保留英文", { state }, { request, snapshot ->
+        val session = MemoryToolSession("conversation", "message", "以后技术名词保留英文，另外我喜欢简洁排版", { state }, { request, snapshot ->
             writes++
             val (next, result) = MemoryRules.saveFromTool(state, request, snapshot)
             state = next
@@ -80,18 +80,41 @@ class MemoryToolSessionTest {
         }, { error("No error expected") })
         fun status(raw: String) = Json.parseToJsonElement(raw).jsonObject["status"]!!.jsonPrimitive.content
         val args = """{"content":"默认中文，技术名词保留英文","topic":"回答语言","category":"preference","evidence":"技术名词保留英文","memory_id":"language"}"""
+        val secondSave = """{"content":"喜欢简洁排版","topic":"输出格式","category":"preference","evidence":"我喜欢简洁排版"}"""
+        val thirdSave = """{"content":"回复重点先给结论","topic":"表达顺序","category":"preference","evidence":"我喜欢简洁排版"}"""
         assertEquals("read_required", status(session.execute("save_memory", args)))
         val read = Json.parseToJsonElement(session.execute("read_memories", "{}")).jsonObject
+        val instruction = read["instruction"]!!.jsonPrimitive.content
+        assertTrue("【记忆：ref_id】" in instruction)
+        assertTrue("按照约定" in instruction)
+        assertTrue("按照约定" in session.policy)
         assertEquals("language", read["entries"]!!.jsonArray.single().jsonObject["memory_id"]!!.jsonPrimitive.content)
         val ungrounded = Json.parseToJsonElement(args).jsonObject.toMutableMap().apply { put("evidence", JsonPrimitive("伪造证据")) }
         assertEquals("rejected", status(session.execute("save_memory", JsonObject(ungrounded).toString())))
         assertEquals(0, writes)
+        // First actual mutation succeeds; repeated identical save returns "existing" without consuming the 2-mutation quota.
         assertEquals("updated", status(session.execute("save_memory", args)))
         assertEquals("existing", status(session.execute("save_memory", args)))
-        assertEquals("limit", status(session.execute("save_memory", args)))
-        assertEquals(2, writes)
+        // Second actual mutation still succeeds even after the no-op "existing" call.
+        assertEquals("saved", status(session.execute("save_memory", secondSave)))
+        // Third actual mutation hits the 2-mutation cap.
+        assertEquals("limit", status(session.execute("save_memory", thirdSave)))
+        assertEquals(3, writes)
         assertEquals("ok", status(session.execute("read_memories", "{}")))
         assertEquals("limit", status(session.execute("read_memories", "{}")))
+
+        // Repeated non-mutating attempts still stop at the 4-attempt cap even with 0 mutations.
+        var noOpWrites = 0
+        val noOpSession = MemoryToolSession("conversation", "message", "以后技术名词保留英文", { state }, { request, snapshot ->
+            noOpWrites++
+            MemoryRules.saveFromTool(state, request, snapshot).second
+        }, { error("No error expected") })
+        assertEquals("ok", status(noOpSession.execute("read_memories", "{}")))
+        repeat(4) {
+            assertEquals("existing", status(noOpSession.execute("save_memory", args)))
+        }
+        assertEquals("limit", status(noOpSession.execute("save_memory", args)))
+        assertEquals(4, noOpWrites)
     }
 
     @Test fun `session reports failed writes and checks enabled at read time`() = runBlocking {

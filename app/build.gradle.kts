@@ -34,8 +34,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0-public"
+        versionCode = 2
+        versionName = "1.1.0-public"
         vectorDrawables { useSupportLibrary = true }
     }
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
@@ -59,6 +59,10 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // 公开版保留主流 64 位与 32 位 ARM 架构，剔除 x86 模拟器库
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -98,12 +102,26 @@ android {
         buildConfig = true
     }
 
+    // 开启 R8 DEX 启动布局优化：配合 startup-prof.txt 将冷启热路径归拢到独立主 DEX 减少缺页
+    experimentalProperties["android.experimental.r8.dex-startup-optimization"] = true
+
+    androidResources {
+        // 霞鹜文楷与 KaTeX 字体直接不压缩打包，运行时零拷贝 mmap 加载
+        noCompress += "ttf"
+        // 仅保留应用支持的中/英双语资源表，剔除第三方依赖携带的其余语言配置
+        localeFilters += listOf("zh", "zh-rCN", "en")
+    }
+
     packaging {
         resources {
             excludes += setOf(
                 "/META-INF/{AL2.0,LGPL2.1}",
                 "/META-INF/DEPENDENCIES",
                 "/META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "DebugProbesKt.bin",
+                "META-INF/androidx/**/LICENSE.txt",
+                "META-INF/*.version",
+                "kotlin/**/*.kotlin_builtins",
             )
         }
     }
@@ -121,6 +139,7 @@ ksp {
 }
 
 composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
     if (providers.gradleProperty("composeReports").orNull == "true") {
         reportsDestination.set(layout.buildDirectory.dir("compose-reports"))
         metricsDestination.set(layout.buildDirectory.dir("compose-metrics"))
@@ -157,6 +176,7 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)

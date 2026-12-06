@@ -11,20 +11,50 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.simplechat.app.R
+import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.ChatRepository
 import com.simplechat.app.data.Res
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.ConversationSearchHit
+import com.simplechat.app.media.ImageGeneration
+import com.simplechat.app.media.ImageGenerationState
+import com.simplechat.app.media.ImageGenerationStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/**
+ * 从生图历史记录里为每个会话选出**最早生成**的一张有效图片，用作侧边栏「生图聊天」封面。
+ */
+internal fun firstGeneratedImageByConversation(
+    records: List<ImageGeneration>,
+): Map<String, Attachment> = buildMap {
+    val ordered = records
+        .asSequence()
+        .filter {
+            it.sourceConversationId.isNotBlank() &&
+                it.status == ImageGenerationStatus.SUCCEEDED &&
+                it.image?.isImage == true
+        }
+        .sortedWith(compareBy<ImageGeneration> { it.createdAt }.thenBy { it.id })
+    for (record in ordered) {
+        val image = record.image ?: continue
+        if (record.sourceConversationId !in this) {
+            put(record.sourceConversationId, image)
+        }
+    }
+}
 
 /**
  * 会话列表（侧拉抽屉）的状态与管理操作。
@@ -33,7 +63,10 @@ import kotlinx.coroutines.launch
  * 不需要手动刷新。
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class HistoryViewModel(private val repository: ChatRepository) : ViewModel() {
+class HistoryViewModel(
+    private val repository: ChatRepository,
+    imageHistoryState: StateFlow<ImageGenerationState>? = null,
+) : ViewModel() {
 
     private val queryFlow = MutableStateFlow("")
 
@@ -48,6 +81,46 @@ class HistoryViewModel(private val repository: ChatRepository) : ViewModel() {
      */
     val conversations: StateFlow<List<ConversationEntity>> = repository.observeConversations()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val fallbackCoverCache = mutableMapOf<String, Pair<Long, Attachment?>>()
+
+    /**
+     * 每个生图会话对应的**第一张生成图**封面。
+     *
+     * 优先实时读取 [ImageGenerationState.records] 中该会话最早成功生成的图片；
+     * 若会话来自备份恢复、分支复制或图库记录被单独删除，则按会话 `updatedAt` 缓存回落到 Room 助手消息附件查询。
+     */
+    val imageChatCovers: StateFlow<Map<String, Attachment>> = combine(
+        conversations.map { list ->
+            list.filter { it.imageChat == true }.map { it.id to it.updatedAt }
+        }.distinctUntilChanged(),
+        (imageHistoryState ?: flowOf(ImageGenerationState(loading = false, loaded = true)))
+            .map { (it.loaded || it.error != null) to it.records }
+            .distinctUntilChanged(),
+    ) { imageConvs, (historySettled, records) ->
+        Triple(imageConvs, historySettled, firstGeneratedImageByConversation(records))
+    }.mapLatest { (imageConvs, historySettled, primary) ->
+        val validIds = imageConvs.mapTo(hashSetOf()) { it.first }
+        fallbackCoverCache.keys.retainAll(validIds)
+        if (!historySettled) return@mapLatest primary
+        buildMap {
+            putAll(primary)
+            for ((convId, updatedAt) in imageConvs) {
+                if (convId in primary) continue
+                val cached = fallbackCoverCache[convId]
+                val resolved = if (cached != null && cached.first == updatedAt) {
+                    cached.second
+                } else {
+                    repository.findFirstGeneratedImageAttachment(convId).also { found ->
+                        fallbackCoverCache[convId] = updatedAt to found
+                    }
+                }
+                if (resolved != null) {
+                    put(convId, resolved)
+                }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /**
      * 搜索页结果：**标题、消息正文、文本附件或摘要同义词**命中。
@@ -111,7 +184,7 @@ class HistoryViewModel(private val repository: ChatRepository) : ViewModel() {
     fun pinSelected(pinned: Boolean) {
         val ids = selectedIds.toList()
         viewModelScope.launch {
-            ids.forEach { repository.setPinned(it, pinned) }
+            repository.setPinned(ids, pinned)
             exitSelection()
         }
     }
@@ -130,8 +203,11 @@ class HistoryViewModel(private val repository: ChatRepository) : ViewModel() {
     }
 
     companion object {
-        fun factory(repository: ChatRepository): ViewModelProvider.Factory = viewModelFactory {
-            initializer { HistoryViewModel(repository) }
+        fun factory(
+            repository: ChatRepository,
+            imageHistoryState: StateFlow<ImageGenerationState>? = null,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { HistoryViewModel(repository, imageHistoryState) }
         }
     }
 }

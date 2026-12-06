@@ -13,10 +13,14 @@ import java.net.InetAddress
 import java.net.Proxy
 import java.net.ProxySelector
 import javax.net.SocketFactory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -60,6 +64,11 @@ object NetworkRouting {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     private val current = MutableStateFlow(NetworkPreferences())
     private val saveMutex = Mutex()
+    private val loadLock = Any()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var appContext: Context? = null
+    @Volatile private var loaded: Boolean = false
+    @Volatile private var userSaved: Boolean = false
     @Volatile private var connectivity: ConnectivityManager? = null
     @Volatile private var storage: SharedPreferences? = null
     private data class Route(
@@ -80,37 +89,67 @@ object NetworkRouting {
         return Route(network).also { routes[mode] = it }
     }
 
-    val flow: Flow<NetworkPreferences> = current.asStateFlow()
+    val flow: Flow<NetworkPreferences> = flow {
+        if (appContext != null && !loaded) {
+            withContext(Dispatchers.IO) { ensureLoaded() }
+        }
+        emitAll(current)
+    }
 
     @Synchronized
     fun initialize(context: Context) {
         val app = context.applicationContext
-        val preferences = app.getSharedPreferences("network_routing", Context.MODE_PRIVATE)
-        val loaded = preferences.getString("preferences", null)?.let {
-            json.decodeFromString<NetworkPreferences>(it)
-        } ?: NetworkPreferences()
-        loaded.validate()
         connectivity = app.getSystemService(ConnectivityManager::class.java)
             ?: throw AppTextException(AppText.of(R.string.err_route_system_unavailable))
-        current.value = loaded
-        storage = preferences
+        synchronized(loadLock) {
+            appContext = app
+            loaded = false
+            userSaved = false
+            storage = null
+        }
+        ioScope.launch {
+            runCatching { ensureLoaded() }
+        }
+    }
+
+    private fun ensureLoaded() {
+        val app = appContext ?: return
+        if (loaded) return
+        synchronized(loadLock) {
+            if (loaded) return
+            val preferences = app.getSharedPreferences("network_routing", Context.MODE_PRIVATE)
+            val parsed = preferences.getString("preferences", null)?.let {
+                json.decodeFromString<NetworkPreferences>(it)
+            } ?: NetworkPreferences()
+            parsed.validate()
+            storage = preferences
+            if (!userSaved) {
+                current.value = parsed
+            }
+            loaded = true
+        }
     }
 
     suspend fun save(prefs: NetworkPreferences) {
         prefs.validate()
         saveMutex.withLock {
-            val preferences = storage
-                ?: throw AppTextException(AppText.of(R.string.err_route_not_initialized))
             withContext(Dispatchers.IO) {
+                ensureLoaded()
+                val preferences = storage
+                    ?: throw AppTextException(AppText.of(R.string.err_route_not_initialized))
                 if (!preferences.edit().putString("preferences", json.encodeToString(prefs)).commit()) {
                     throw AppTextIOException(AppText.of(R.string.err_route_save_failed))
                 }
-                current.value = prefs
+                synchronized(loadLock) {
+                    userSaved = true
+                    current.value = prefs
+                }
             }
         }
     }
 
     fun client(base: OkHttpClient, service: String): OkHttpClient {
+        ensureLoaded()
         val mode = current.value.modeFor(service)
         val builder = base.newBuilder()
         if (mode == "SYSTEM") {

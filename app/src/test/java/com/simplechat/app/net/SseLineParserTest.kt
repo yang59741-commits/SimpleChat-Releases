@@ -170,4 +170,62 @@ class SseLineParserTest {
         assertEquals(null, parser.parseErrorMessage(null))
         assertEquals(null, parser.parseErrorMessage("   "))
     }
+
+    @Test
+    fun `gateway citations retain their assigned order across batches and merge late metadata`() {
+        fun sources(data: String): List<WebSource> {
+            val result = parser.parseEvent("sources", data) as SseLineParser.Result.Events
+            return result.events.filterIsInstance<StreamEvent.BlockStart>()
+                .map { it.block }.filterIsInstance<ReplyBlock.SearchResult>().single().results
+        }
+        val urls = (1..14).map { "https://www.example.com/$it" }
+        val first = urls.joinToString(",") { """{"url":"$it"}""" }
+        val rows = sources("""{"sources":[{"url":"http://unsafe.test"},{"url":"https://user@unsafe.test"},$first,{"url":"${urls[1]}","title":"second"}]}""")
+        assertEquals(urls, rows.map { it.url })
+        assertEquals("second", rows[1].title)
+        assertEquals(null, rows[1].siteName)
+        val last = "https://another.test/15"
+        val updated = sources("""{"sources":[{"url":"${urls[1]}","title":"replacement","siteName":"Publisher","snippet":"summary"},{"url":"$last"}]}""")
+        assertEquals(urls + last, updated.map { it.url })
+        assertEquals("second", updated[1].title)
+        assertEquals("Publisher", updated[1].siteName)
+        assertEquals("summary", updated[1].snippet)
+        assertEquals(null, rows[1].snippet)
+    }
+
+    @Test
+    fun `missing tool call delta index defaults to 0 and extra_content is preserved`() {
+        val result = parser.parse(
+            """data: {"choices":[{"index":0,"delta":{"tool_calls":[{"id":"call-0","function":{"name":"read_memories","arguments":""},"extra_content":{"google":{"thought_signature":"sig-xyz"}}}]}}]}""",
+        ) as SseLineParser.Result.Events
+        val delta = (result.events.single() as StreamEvent.ToolCallDelta).delta
+        assertEquals(0, delta.index)
+        assertEquals("call-0", delta.id)
+        assertEquals("read_memories", delta.function?.name)
+        assertEquals("", delta.function?.arguments)
+        assertEquals("sig-xyz", delta.extraContent?.get("google")?.let { it as? kotlinx.serialization.json.JsonObject }?.get("thought_signature")?.let { it as? kotlinx.serialization.json.JsonPrimitive }?.content)
+    }
+
+    @Test
+    fun `indexless parallel calls retain distinct slots and an ambiguous continuation fails`() {
+        val first = events("""data: {"choices":[{"delta":{"tool_calls":[{"id":"a","function":{"name":"read_memories"}},{"id":"b","function":{"name":"save_memory"}}]}}]}""")
+        assertEquals(listOf(0, 1), first.filterIsInstance<StreamEvent.ToolCallDelta>().map { it.delta.index })
+        val second = events("""data: {"choices":[{"delta":{"tool_calls":[{"id":"b","function":{"arguments":"{}"}}]}}]}""")
+        assertEquals(1, (second.single() as StreamEvent.ToolCallDelta).delta.index)
+        val unknown = events("""data: {"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"{}"}}]}}]}""")
+        assertTrue(unknown.single() is StreamEvent.Error)
+    }
+
+    @Test
+    fun `blank finish_reason is treated as null and does not mask tool_calls`() {
+        val blankFinish = parser.parse(
+            """data: {"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":""}]}""",
+        ) as SseLineParser.Result.Events
+        assertEquals(null, blankFinish.finishReason)
+
+        val toolFinish = parser.parse(
+            """data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""",
+        ) as SseLineParser.Result.Events
+        assertEquals("tool_calls", toolFinish.finishReason)
+    }
 }

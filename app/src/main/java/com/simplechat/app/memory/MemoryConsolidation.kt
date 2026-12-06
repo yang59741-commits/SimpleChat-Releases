@@ -41,7 +41,7 @@ internal object MemoryConsolidation {
         "严格规则：\n" +
         "1. 绝不凭空编造未出现过的新事实，不丢失原有有效细节。\n" +
         "2. pinned=true 的核心置顶记忆禁止直接 drop；若需合并，必须把 pinned 条目作为 keep_id 保留。\n" +
-        "3. 如果当前记忆已经清晰无明显重复，直接返回 {\"ops\":[]}。\n" +
+        "3. 不删除待提醒条目，也不合并提醒时间不同的两条待办。如果当前记忆已经清晰无明显重复，直接返回 {\"ops\":[]}。\n" +
         "4. 仅输出一个 JSON 对象，不要输出任何额外解释，格式如下：\n" +
         "{\"ops\":[" +
         "{\"op\":\"merge\",\"keep_id\":\"主条目id\",\"drop_ids\":[\"被合并的旧id\"],\"topic\":\"合并后话题\",\"category\":\"preference|profile|goal|agreement\",\"content\":\"合并后的完整内容(1-500字)\",\"reason\":\"简短原因\"}," +
@@ -58,6 +58,9 @@ internal object MemoryConsolidation {
                     put("topic", entry.topic)
                     put("category", entry.category)
                     put("pinned", entry.pinned)
+                    if (MemoryReminderTime.isPendingReminder(entry)) {
+                        put("remind_at", MemoryReminderTime.formatDateTime(requireNotNull(entry.remindAt)))
+                    }
                     if (entry.updatedAt >= MemorySelection.MIN_DISPLAY_EPOCH_MS) {
                         put("updated_at", MemorySelection.formatDate(entry.updatedAt))
                     }
@@ -91,18 +94,36 @@ internal object MemoryConsolidation {
                     val keep = byId[keepId] ?: continue
                     val drops = dropIds.mapNotNull(byId::get)
                     if (drops.size != dropIds.size) continue
+                    if (drops.any { it.pinned }) continue
                     val allIds = listOf(keepId) + dropIds
                     if (allIds.any { it in touched }) continue
                     val newContent = cleanSafeContent(opObj.str("content")) ?: continue
                     if (updatedById.values.any { it.id !in allIds && MemoryRules.key(it.content) == MemoryRules.key(newContent) }) continue
                     val newTopic = cleanSafeTopic(opObj.str("topic")) ?: keep.topic
                     val newCategory = opObj.str("category")?.takeIf { it in MemoryRules.CATEGORIES } ?: keep.category
-                    val preservePinned = keep.pinned || drops.any { it.pinned }
+                    val allEntries = listOf(keep) + drops
+                    val pendingTimes = allEntries
+                        .filter { MemoryReminderTime.isPendingReminder(it) }
+                        .mapNotNull { it.remindAt }
+                        .distinct()
+                    if (pendingTimes.size > 1) continue
+                    val preservedRemindAt = pendingTimes.singleOrNull() ?: keep.remindAt
+                    val preservedSourceConv = keep.sourceConversationId.ifBlank {
+                        allEntries.firstOrNull { it.sourceConversationId.isNotBlank() }?.sourceConversationId.orEmpty()
+                    }
+                    val preservedSourceMsg = allEntries.firstOrNull {
+                        it.sourceConversationId == preservedSourceConv && it.sourceMessageId.isNotBlank()
+                    }?.sourceMessageId.orEmpty()
+                    val preservedCreatedAt = allEntries.map { it.createdAt }.filter { it > 0L }.minOrNull() ?: keep.createdAt
                     val merged = keep.copy(
                         content = newContent,
                         topic = newTopic,
                         category = newCategory,
-                        pinned = preservePinned,
+                        remindAt = preservedRemindAt,
+                        remindedAt = if (pendingTimes.isEmpty()) keep.remindedAt else null,
+                        sourceConversationId = preservedSourceConv,
+                        sourceMessageId = preservedSourceMsg,
+                        createdAt = preservedCreatedAt,
                         updatedAt = now,
                     )
                     updatedById[keepId] = merged
@@ -149,7 +170,7 @@ internal object MemoryConsolidation {
                     if (id in touched) continue
                     val existing = byId[id] ?: continue
                     // Never allow unmerged drop of user-pinned core memories.
-                    if (existing.pinned) continue
+                    if (existing.pinned || MemoryReminderTime.isPendingReminder(existing)) continue
                     updatedById.remove(id)
                     touched += id
                     changes += Change(
@@ -186,12 +207,72 @@ internal object MemoryConsolidation {
     private fun JsonObject.str(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
 
+    private val FENCED_JSON = Regex("""```(?:json)?\s*([\s\S]*?)```""", RegexOption.IGNORE_CASE)
+
     internal fun extractJsonObject(raw: String): JsonObject? {
         val trimmed = raw.trim()
-        runCatching { Json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()?.let { return it }
-        val start = trimmed.indexOf('{')
-        val end = trimmed.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return runCatching { Json.parseToJsonElement(trimmed.substring(start, end + 1)) as? JsonObject }.getOrNull()
+        if (trimmed.isEmpty()) return null
+        parseJsonObjectOrNull(trimmed)?.let { return it }
+
+        for (match in FENCED_JSON.findAll(trimmed)) {
+            val block = match.groupValues[1].trim()
+            parseJsonObjectOrNull(block)?.let { return it }
+            scanBalancedJsonObjects(block)?.let { return it }
+        }
+
+        return scanBalancedJsonObjects(trimmed)
+    }
+
+    private fun parseJsonObjectOrNull(candidate: String): JsonObject? =
+        runCatching { Json.parseToJsonElement(candidate) as? JsonObject }.getOrNull()
+
+    private fun scanBalancedJsonObjects(text: String): JsonObject? {
+        var i = 0
+        val n = text.length
+        var fallback: JsonObject? = null
+        while (i < n) {
+            if (text[i] == '{') {
+                val end = findMatchingBrace(text, i)
+                if (end > i) {
+                    val parsed = parseJsonObjectOrNull(text.substring(i, end + 1))
+                    if (parsed != null) {
+                        if ("ops" in parsed || "candidates" in parsed) return parsed
+                        if (fallback == null) fallback = parsed
+                        i = end + 1
+                        continue
+                    }
+                }
+            }
+            i++
+        }
+        return fallback
+    }
+
+    private fun findMatchingBrace(text: String, openIndex: Int): Int {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in openIndex until text.length) {
+            val ch = text[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return i
+                    }
+                }
+            }
+        }
+        return -1
     }
 }

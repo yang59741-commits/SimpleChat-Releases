@@ -1,61 +1,132 @@
 package com.simplechat.app.ui.markdown
 
 import android.util.Log
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import com.hrm.latex.parser.LatexParser
 import com.hrm.latex.renderer.Latex
+import com.hrm.latex.renderer.measure.LatexDimensions
+import com.hrm.latex.renderer.measure.LatexMeasurerState
 import com.hrm.latex.renderer.measure.rememberLatexMeasurer
 import com.hrm.latex.renderer.model.LatexConfig
+import com.hrm.latex.renderer.model.LatexFontFamilies
 import com.hrm.latex.renderer.model.LatexTheme
+import com.simplechat.app.ui.chat.preferHorizontalScroll
+import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
+import com.simplechat.app.ui.theme.SimpleChatTypography
 import com.simplechat.app.ui.theme.WenKai
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal val LocalFormulaRenderer = staticCompositionLocalOf<FormulaRenderer?> { null }
+internal val LocalFormulaRenderer = compositionLocalOf<FormulaRenderer?> { null }
 
-internal class PreparedFormula(val inline: InlineTextContent?)
+/** Optional override for inline horizontal-scroll fade edges when Markdown sits on a custom surface. */
+internal val LocalFormulaFadeColor = compositionLocalOf<Color?> { null }
+
+internal class PreparedFormula(
+    val inline: InlineTextContent?,
+    val failed: Boolean = false,
+)
+
+/** Extra wrapper padding and final box dimensions computed from [LatexDimensions]. */
+internal data class FormulaBoxMetrics(
+    val canvasWidthPx: Float,
+    val canvasHeightPx: Float,
+    val extraLeftPx: Float,
+    val extraTopPx: Float,
+    val extraRightPx: Float,
+    val extraBottomPx: Float,
+    val baselinePx: Float,
+)
+
+private const val FormulaCacheMaxEntries = 256
+private const val FormulaLogTag = "FormulaRendering"
+internal const val MathAxisHeightRatio = 0.25f
 
 /** Each instance owns one library measurer and one rendering environment. The parser, text
  * measurer and internal layout caches are mutable, so only one worker may use them at a time. */
-internal class FormulaRenderer(
-    private val worker: Mutex = Mutex(),
-    private val measure: (String, Boolean) -> InlineTextContent?,
+internal class FormulaRenderer private constructor(
+    private val worker: Mutex,
+    internal val darkTheme: Boolean,
+    private val render: (tex: String, display: Boolean, inkColor: Color?) -> PreparedFormula,
 ) {
-    private data class Key(val tex: String, val display: Boolean)
+    constructor(
+        worker: Mutex = Mutex(),
+        measure: (String, Boolean) -> InlineTextContent?,
+    ) : this(
+        worker = worker,
+        darkTheme = false,
+        render = { tex, display, _ -> PreparedFormula(measure(tex, display)) },
+    )
+
+    private data class Key(
+        val tex: String,
+        val display: Boolean,
+        val inkColorArgb: Int?,
+    )
+
     private val cache = LinkedHashMap<Key, PreparedFormula>(16, 0.75f, true)
 
-    fun cached(tex: String, display: Boolean): PreparedFormula? =
-        synchronized(cache) { cache[Key(tex, display)] }
+    fun cached(tex: String, display: Boolean, inkColor: Color? = null): PreparedFormula? =
+        synchronized(cache) { cache[Key(tex, display, inkColor?.toArgb())] }
 
-    suspend fun prepare(tex: String, display: Boolean): PreparedFormula {
-        cached(tex, display)?.let { return it }
+    suspend fun prepare(tex: String, display: Boolean, inkColor: Color? = null): PreparedFormula {
+        cached(tex, display, inkColor)?.let { return it }
+        val key = Key(tex, display, inkColor?.toArgb())
         return withContext(Dispatchers.Default) {
             worker.withLock {
-                cached(tex, display) ?: PreparedFormula(measure(tex, display)).also { prepared ->
+                cached(tex, display, inkColor) ?: render(tex, display, inkColor).also { prepared ->
                     synchronized(cache) {
-                        if (cache.size >= 128) cache.remove(cache.keys.first())
-                        cache[Key(tex, display)] = prepared
+                        if (cache.size >= FormulaCacheMaxEntries) cache.remove(cache.keys.first())
+                        cache[key] = prepared
                     }
                 }
             }
@@ -67,6 +138,218 @@ internal class FormulaRenderer(
             is MathPart.Display -> prepare(part.tex, display = true)
             is MathPart.Prose -> part.formulas.values.forEach { prepare(it, display = false) }
         }
+    }
+
+    companion object {
+        internal fun create(
+            worker: Mutex = Mutex(),
+            darkTheme: Boolean,
+            render: (tex: String, display: Boolean, inkColor: Color?) -> PreparedFormula,
+        ): FormulaRenderer = FormulaRenderer(worker, darkTheme, render)
+    }
+}
+
+internal fun isKatexFontsReady(fontFamilies: LatexFontFamilies): Boolean =
+    fontFamilies.mainBytes != null &&
+        fontFamilies.mathBytes != null &&
+        fontFamilies.size1Bytes != null &&
+        fontFamilies.size2Bytes != null
+
+/**
+ * Formats TeX source so `latex-renderer` enters `MathStyle.TEXT` for inline formulas and
+ * `MathStyle.DISPLAY` for display equations.
+ *
+ * `LatexConfig` in `latex-renderer:1.7.3` has no `mathStyle` field and defaults top-level
+ * documents to `MathStyle.DISPLAY`. Wrapping inline TeX in `$...$` parses into a single
+ * `LatexNode.InlineMath` group that renders in `MathStyle.TEXT` while preserving `MathSpacing`
+ * across all siblings (compact inline fractions, side limits on `\sum`/`\prod`/`\lim`, and
+ * compact `KaTeX_Size1` integrals). Falls back to `\textstyle` if [tex] contains an unescaped `$`
+ * or `%` comment, or ends with an odd run of backslashes.
+ */
+internal fun styledLatexSource(tex: String, display: Boolean): String {
+    val trimmed = tex.trim()
+    if (trimmed.isEmpty() || display) return trimmed
+    if (hasUnescapedChar(trimmed, '$') || hasUnescapedChar(trimmed, '%') || endsWithOddBackslashes(trimmed)) {
+        return "\\textstyle $trimmed"
+    }
+    return "$$trimmed$"
+}
+
+private fun hasUnescapedChar(text: String, target: Char): Boolean {
+    var escaped = false
+    for (ch in text) {
+        if (escaped) {
+            escaped = false
+        } else if (ch == '\\') {
+            escaped = true
+        } else if (ch == target) {
+            return true
+        }
+    }
+    return false
+}
+
+private fun endsWithOddBackslashes(text: String): Boolean {
+    var count = 0
+    var index = text.lastIndex
+    while (index >= 0 && text[index] == '\\') {
+        count++
+        index--
+    }
+    return count % 2 == 1
+}
+
+internal fun hasSlantedRightRisk(tex: String): Boolean =
+    "\\int" in tex || "\\iint" in tex || "\\iiint" in tex || "\\oint" in tex || '^' in tex || '_' in tex
+
+internal fun buildFormulaConfig(
+    fontSize: TextUnit,
+    inkColor: Color,
+    darkTheme: Boolean,
+    fontFamilies: LatexFontFamilies? = null,
+): LatexConfig = LatexConfig(
+    fontSize = fontSize,
+    theme = if (darkTheme) {
+        LatexTheme.dark(inkColor, Color.Transparent)
+    } else {
+        LatexTheme.light(inkColor, Color.Transparent)
+    },
+    fontFamilies = fontFamilies,
+)
+
+/**
+ * Computes wrapper padding around the library's pre-measured canvas (`dimensions.widthPx` ×
+ * `dimensions.heightPx`, baseline at `dimensions.baselinePx`):
+ * - For inline formulas, centers the TeX math axis (`baselinePx - 0.25 * fontSizePx`) on the
+ *   vertical midpoint of the `InlineTextContent` `Placeholder` (`PlaceholderVerticalAlign.TextCenter`),
+ *   so superscripts (`x^2`), subscripts (`b_{k+1}`), fractions, summations, and integrals align on
+ *   the same baseline without clipping.
+ * - For display formulas, adds generous horizontal/vertical ink bleed so slanted `\int`, `\sum`
+ *   limits, and tall fractions never clip at scroll container edges.
+ */
+internal fun computeFormulaBoxMetrics(
+    dimensions: LatexDimensions,
+    fontSizePx: Float,
+    display: Boolean,
+    slantedRightRisk: Boolean = false,
+): FormulaBoxMetrics {
+    val baseWidth = dimensions.widthPx.coerceAtLeast(0f)
+    val baseHeight = dimensions.heightPx.coerceAtLeast(0f)
+    val safeFont = fontSizePx.coerceAtLeast(1f)
+    val slantedExtraRight = if (slantedRightRisk) maxOf(0.12f * safeFont, 3f) else 0f
+
+    if (display) {
+        val extraLeft = maxOf(0.06f * safeFont, 2f)
+        val extraRight = maxOf(0.08f * safeFont, 2f) + slantedExtraRight
+        val extraVertical = maxOf(0.06f * safeFont, 2f)
+        return FormulaBoxMetrics(
+            canvasWidthPx = baseWidth + extraLeft + extraRight,
+            canvasHeightPx = baseHeight + extraVertical * 2f,
+            extraLeftPx = extraLeft,
+            extraTopPx = extraVertical,
+            extraRightPx = extraRight,
+            extraBottomPx = extraVertical,
+            baselinePx = extraVertical + dimensions.baselinePx,
+        )
+    }
+
+    val axisHeightPx = safeFont * MathAxisHeightRatio
+    val maxAxisDrift = baseHeight + safeFont
+    val axisY = (dimensions.baselinePx - axisHeightPx).coerceIn(-maxAxisDrift, maxAxisDrift)
+    val aboveAxis = axisY
+    val belowAxis = baseHeight - axisY
+    val halfHeight = maxOf(aboveAxis, belowAxis)
+    val extraTop = (halfHeight - aboveAxis).coerceAtLeast(0f)
+    val extraBottom = (halfHeight - belowAxis).coerceAtLeast(0f)
+    val extraLeft = 0f
+    val extraRight = maxOf(0.04f * safeFont, 1f) + slantedExtraRight
+
+    return FormulaBoxMetrics(
+        canvasWidthPx = baseWidth + extraLeft + extraRight,
+        canvasHeightPx = baseHeight + extraTop + extraBottom,
+        extraLeftPx = extraLeft,
+        extraTopPx = extraTop,
+        extraRightPx = extraRight,
+        extraBottomPx = extraBottom,
+        baselinePx = extraTop + dimensions.baselinePx,
+    )
+}
+
+internal fun wrapFormulaInlineContent(
+    baseInline: InlineTextContent,
+    styledTex: String,
+    metrics: FormulaBoxMetrics,
+    density: Density,
+): InlineTextContent {
+    val placeholder = Placeholder(
+        width = with(density) { metrics.canvasWidthPx.toSp() },
+        height = with(density) { metrics.canvasHeightPx.toSp() },
+        placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+    )
+    val startDp = with(density) { metrics.extraLeftPx.toDp() }
+    val topDp = with(density) { metrics.extraTopPx.toDp() }
+    val endDp = with(density) { metrics.extraRightPx.toDp() }
+    val bottomDp = with(density) { metrics.extraBottomPx.toDp() }
+    return InlineTextContent(placeholder) {
+        Box(
+            modifier = Modifier.absolutePadding(
+                left = startDp,
+                top = topDp,
+                right = endDp,
+                bottom = bottomDp,
+            ),
+        ) {
+            baseInline.children(styledTex)
+        }
+    }
+}
+
+// The library returns null both for a zero-ink document and for parse/layout errors.
+internal fun unmeasuredDisplayHasDiagnostics(tex: String): Boolean =
+    LatexParser().parseWithDiagnostics(tex).hasDiagnostics
+
+private fun renderPreparedFormula(
+    tex: String,
+    display: Boolean,
+    fontSize: TextUnit,
+    inkColor: Color,
+    answerColor: Color,
+    darkTheme: Boolean,
+    measurerDarkFlag: Boolean,
+    measurer: LatexMeasurerState,
+    density: Density,
+): PreparedFormula {
+    return try {
+        val styledTex = styledLatexSource(emphasizeBoxedResults(tex, answerColor), display)
+        if (styledTex.isEmpty()) return PreparedFormula(inline = null, failed = false)
+        val config = buildFormulaConfig(
+            fontSize = fontSize,
+            inkColor = inkColor,
+            darkTheme = darkTheme,
+        )
+        // `LatexTheme.light/dark(inkColor, Transparent)` is a Fixed theme, so formula ink and
+        // background strictly follow `LocalIsDarkTheme` / `inkColor`. Passing `measurerDarkFlag`
+        // (matched to Compose's system dark flag) prevents `toInlineTextContent` inside
+        // `latex-renderer:1.7.3` from triggering an unsynchronized UI-thread remeasure when
+        // app theme and Android system dark mode differ.
+        val baseInline = measurer.inlineContent(styledTex, config, measurerDarkFlag)
+            ?: return PreparedFormula(inline = null, failed = display && unmeasuredDisplayHasDiagnostics(styledTex))
+        val dimensions = measurer.measure(styledTex, config, measurerDarkFlag)
+            ?: return PreparedFormula(inline = baseInline, failed = false)
+        val fontSizePx = with(density) { fontSize.toPx() }
+        val metrics = computeFormulaBoxMetrics(
+            dimensions = dimensions,
+            fontSizePx = fontSizePx,
+            display = display,
+            slantedRightRisk = hasSlantedRightRisk(tex),
+        )
+        PreparedFormula(
+            inline = wrapFormulaInlineContent(baseInline, styledTex, metrics, density),
+            failed = false,
+        )
+    } catch (failure: RuntimeException) {
+        Log.w(FormulaLogTag, "Unable to measure LaTeX formula", failure)
+        PreparedFormula(inline = null, failed = true)
     }
 }
 
@@ -91,60 +374,281 @@ internal fun ProvideFormulaRendering(content: @Composable () -> Unit) {
 @Composable
 private fun rememberFormulaRenderer(): FormulaRenderer {
     val scheme = MaterialTheme.colorScheme
+    val answerColor = LocalChatColors.current.sayText
+    val darkTheme = LocalIsDarkTheme.current
+    // Read ONLY to match `toInlineTextContent`'s internal system-dark check and prevent
+    // unsynchronized UI-thread remeasurement; all ink & theme colors derive from `darkTheme`.
     val systemDark = isSystemInDarkTheme()
-    val inline = remember(scheme.onSurface) {
-        LatexConfig(fontSize = LatexFontSize, theme = LatexTheme.light(scheme.onSurface, Color.Transparent))
+    val density = LocalDensity.current
+    val defaultConfig = remember(scheme.onSurface, darkTheme, InlineFormulaFontSize) {
+        buildFormulaConfig(
+            fontSize = InlineFormulaFontSize,
+            inkColor = scheme.onSurface,
+            darkTheme = darkTheme,
+        )
     }
-    val display = rememberDisplayConfig()
-    // This starts the library's shared KaTeX font loader. Its completion, density/font scale,
-    // resolver and layout direction all invalidate the library measurer and this result cache.
-    val measurer = rememberLatexMeasurer(inline)
-    // A colour or font update can replace the result cache while the previous environment
-    // finishes a measurement using the same underlying Compose TextMeasurer.
+    // Starts the library's shared KaTeX TTF loader and returns a new `LatexMeasurerState`
+    // whenever KaTeX bytes publish, or density/fontScale, resolver, layoutDirection, or theme changes.
+    val measurer = rememberLatexMeasurer(defaultConfig)
+    // A colour, theme, density, or KaTeX font publication can replace the renderer cache while a
+    // previous measurement finishes on the shared underlying Compose TextMeasurer / LayoutUtils.
     val worker = remember { Mutex() }
-    return remember(measurer, display, inline, systemDark) {
-        FormulaRenderer(worker) { tex, block -> measurer.inlineContent(tex, if (block) display else inline, systemDark) }
+    return remember(
+        measurer,
+        density,
+        scheme.onSurface,
+        answerColor,
+        darkTheme,
+        systemDark,
+        InlineFormulaFontSize,
+        DisplayFormulaFontSize,
+        AnswerFormulaFontSize,
+    ) {
+        val defaultInkColor = scheme.onSurface
+        FormulaRenderer.create(
+            worker = worker,
+            darkTheme = darkTheme,
+        ) { tex, display, inkColor ->
+            val answer = isAnswerFormula(tex)
+            renderPreparedFormula(
+                tex = tex,
+                display = display || answer,
+                fontSize = when {
+                    answer -> AnswerFormulaFontSize
+                    display -> DisplayFormulaFontSize
+                    else -> InlineFormulaFontSize
+                },
+                inkColor = inkColor ?: defaultInkColor,
+                answerColor = answerColor,
+                darkTheme = darkTheme,
+                measurerDarkFlag = systemDark,
+                measurer = measurer,
+                density = density,
+            )
+        }
     }
 }
 
-@Composable
-private fun rememberDisplayConfig(): LatexConfig {
-    val scheme = MaterialTheme.colorScheme
-    return remember(scheme) { LatexConfig(fontSize = LatexFontSize, theme = LatexTheme.material3(scheme)) }
+private val DisplayFormulaShape = RoundedCornerShape(8.dp)
+private val DisplayFormulaHorizontalPadding = 8.dp
+private val DisplayFormulaVerticalPadding = 4.dp
+private val FormulaScrollFadeMaxWidth = 20.dp
+internal const val InlineFormulaOverflowTolerancePx = 1f
+
+internal fun ScrollState.hasHorizontalOverflow(): Boolean = maxValue in 1 until Int.MAX_VALUE
+
+internal fun formulaScrollFadeWidthPx(
+    remainingScrollPx: Int,
+    viewportWidthPx: Float,
+    maxFadePx: Float,
+): Float {
+    if (remainingScrollPx <= 0 || viewportWidthPx <= 0f || maxFadePx <= 0f) return 0f
+    return minOf(maxFadePx, viewportWidthPx * 0.25f, remainingScrollPx * 1.5f)
+}
+
+internal fun clampedInlineFormulaWidthPx(
+    naturalWidthPx: Float,
+    maxWidthPx: Float,
+): Float? {
+    if (!maxWidthPx.isFinite() || maxWidthPx <= 0f) return null
+    if (naturalWidthPx <= maxWidthPx + InlineFormulaOverflowTolerancePx) return null
+    return maxWidthPx
+}
+
+private fun Modifier.formulaHorizontalFades(
+    scrollState: ScrollState,
+    fadeColor: Color,
+    enabled: () -> Boolean = { true },
+): Modifier = drawWithCache {
+    val maxFade = FormulaScrollFadeMaxWidth.toPx()
+    val fadeWidth = minOf(maxFade, size.width * 0.25f)
+    val leftBrush = if (fadeWidth > 0f) {
+        Brush.horizontalGradient(
+            colors = listOf(fadeColor, Color.Transparent),
+            startX = 0f,
+            endX = fadeWidth,
+        )
+    } else null
+    val rightBrush = if (fadeWidth > 0f) {
+        Brush.horizontalGradient(
+            colors = listOf(Color.Transparent, fadeColor),
+            startX = 0f,
+            endX = fadeWidth,
+        )
+    } else null
+    onDrawWithContent {
+        drawContent()
+        if (!enabled() || fadeWidth <= 0f || leftBrush == null || rightBrush == null) return@onDrawWithContent
+        if (!scrollState.hasHorizontalOverflow()) return@onDrawWithContent
+        val leftFade = formulaScrollFadeWidthPx(scrollState.value, size.width, maxFade)
+        if (leftFade > 0f) {
+            if (leftFade >= fadeWidth - 0.5f) {
+                drawRect(brush = leftBrush, topLeft = Offset.Zero, size = Size(fadeWidth, size.height))
+            } else {
+                scale(scaleX = leftFade / fadeWidth, scaleY = 1f, pivot = Offset.Zero) {
+                    drawRect(brush = leftBrush, topLeft = Offset.Zero, size = Size(fadeWidth, size.height))
+                }
+            }
+        }
+        val rightFade = formulaScrollFadeWidthPx(scrollState.maxValue - scrollState.value, size.width, maxFade)
+        if (rightFade > 0f) {
+            translate(left = size.width - rightFade, top = 0f) {
+                if (rightFade >= fadeWidth - 0.5f) {
+                    drawRect(brush = rightBrush, topLeft = Offset.Zero, size = Size(fadeWidth, size.height))
+                } else {
+                    scale(scaleX = rightFade / fadeWidth, scaleY = 1f, pivot = Offset.Zero) {
+                        drawRect(brush = rightBrush, topLeft = Offset.Zero, size = Size(fadeWidth, size.height))
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun constrainInlineFormula(
+    content: InlineTextContent,
+    maxWidthPx: Float,
+    density: Density,
+    fadeColor: Color,
+    centeredAnswer: Boolean = false,
+): InlineTextContent {
+    val naturalWidthPx = with(density) { content.placeholder.width.toPx() }
+    val clampedWidthPx = clampedInlineFormulaWidthPx(naturalWidthPx, maxWidthPx)
+    if (clampedWidthPx == null && !centeredAnswer) return content
+    if (!maxWidthPx.isFinite() || maxWidthPx <= 0f) return content
+    val clampedPlaceholder = Placeholder(
+        width = with(density) { maxWidthPx.toSp() },
+        height = content.placeholder.height,
+        placeholderVerticalAlign = content.placeholder.placeholderVerticalAlign,
+    )
+    if (clampedWidthPx == null) {
+        // A full line keeps the answer centered within its paragraph, list item or table cell.
+        return InlineTextContent(clampedPlaceholder) { alternateText ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content.children(alternateText) }
+        }
+    }
+    return InlineTextContent(clampedPlaceholder) { alternateText ->
+        val scrollState = rememberScrollState()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .formulaHorizontalFades(scrollState, fadeColor),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .preferHorizontalScroll { scrollState.hasHorizontalOverflow() }
+                    .horizontalScroll(scrollState, enabled = scrollState.hasHorizontalOverflow()),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                content.children(alternateText)
+            }
+        }
+    }
+}
+
+internal fun constrainInlineFormulaMap(
+    entries: Map<String, InlineTextContent>,
+    maxWidthPx: Float,
+    density: Density,
+    fadeColor: Color,
+    answerTokens: Set<Char> = emptySet(),
+): Map<String, InlineTextContent> {
+    if (entries.isEmpty() || !maxWidthPx.isFinite() || maxWidthPx <= 0f) return entries
+    var changed = false
+    val constrained = LinkedHashMap<String, InlineTextContent>(entries.size)
+    for ((key, value) in entries) {
+        val updated = constrainInlineFormula(value, maxWidthPx, density, fadeColor, key.singleOrNull() in answerTokens)
+        if (updated !== value) changed = true
+        constrained[key] = updated
+    }
+    return if (changed) constrained else entries
 }
 
 @Composable
-internal fun rememberFormulaInlineContent(formulas: Map<Char, String>): Map<String, InlineTextContent> {
+internal fun rememberFormulaInlineContent(
+    formulas: Map<Char, String>,
+    emphasizedTokens: Set<Char> = emptySet(),
+    emphasizedColor: Color? = null,
+): Map<String, InlineTextContent> {
     val renderer = LocalFormulaRenderer.current ?: rememberFormulaRenderer()
-    var entries by remember(renderer, formulas) {
-        mutableStateOf(formulas.mapNotNull { (id, tex) ->
-            renderer.cached(tex, false)?.inline?.let { id.toString() to it }
-        }.toMap())
+    fun inkFor(id: Char): Color? = if (id in emphasizedTokens) emphasizedColor else null
+    var entries by remember(renderer, formulas, emphasizedTokens, emphasizedColor) {
+        mutableStateOf(
+            formulas.mapNotNull { (id, tex) ->
+                renderer.cached(tex, display = false, inkColor = inkFor(id))?.inline?.let { id.toString() to it }
+            }.toMap(),
+        )
     }
-    if (entries.size != formulas.size) LaunchedEffect(renderer, formulas) {
-        val prepared = formulas.mapNotNull { (id, tex) ->
-            renderer.prepare(tex, false).inline?.let { id.toString() to it }
-        }.toMap()
-        if (entries != prepared) entries = prepared
+    // Only the local map publishes content to this composition. A background warm-up may
+    // finish after its initial snapshot and before this effect starts.
+    if (entries.size < formulas.size) {
+        LaunchedEffect(renderer, formulas, emphasizedTokens, emphasizedColor) {
+            val prepared = formulas.mapNotNull { (id, tex) ->
+                renderer.prepare(tex, display = false, inkColor = inkFor(id)).inline?.let { id.toString() to it }
+            }.toMap()
+            if (entries != prepared) entries = prepared
+        }
     }
     return entries
 }
 
 @Composable
 internal fun DisplayFormula(tex: String, modifier: Modifier) {
+    val answer = remember(tex) { isAnswerFormula(tex) }
+    val fontSize = if (answer) AnswerFormulaFontSize else DisplayFormulaFontSize
     val renderer = LocalFormulaRenderer.current ?: rememberFormulaRenderer()
-    var result by remember(renderer, tex) { mutableStateOf(renderer.cached(tex, true)) }
-    if (result == null) LaunchedEffect(renderer, tex) { result = renderer.prepare(tex, true) }
-    Box(modifier, propagateMinConstraints = true) {
-        val prepared = result
-        when {
-            prepared == null -> {
-                // Latex 1.7.3 draws an empty document with 0.10 em canvas padding on each edge vertically.
-                val height = with(LocalDensity.current) { (LatexFontSize.toPx() * 0.20f).toDp() }
-                Spacer(Modifier.fillMaxWidth().height(height).background(MaterialTheme.colorScheme.surface))
+    var result by remember(renderer, tex) { mutableStateOf(renderer.cached(tex, display = true)) }
+    if (result == null) LaunchedEffect(renderer, tex) { result = renderer.prepare(tex, display = true) }
+    val scrollState = key(tex) { rememberScrollState() }
+    val prepared = result
+    val surfaceColor = if (answer) Color.Transparent else MaterialTheme.colorScheme.surface
+    val fadeColor = if (answer) LocalFormulaFadeColor.current ?: LocalChatColors.current.aiBubble else surfaceColor
+    val fallbackInkColor = MaterialTheme.colorScheme.onSurface
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(DisplayFormulaShape)
+            .background(surfaceColor)
+            .formulaHorizontalFades(scrollState, fadeColor) { prepared != null },
+    ) {
+        val minContentWidth = if (constraints.hasBoundedWidth) maxWidth else 0.dp
+        // Measuring the empty loading placeholder as scroll content would clamp a restored offset to zero.
+        val scrolling = if (prepared == null) Modifier else Modifier
+            .preferHorizontalScroll { scrollState.hasHorizontalOverflow() }
+            .horizontalScroll(scrollState, enabled = scrollState.hasHorizontalOverflow())
+        Box(Modifier.fillMaxWidth().then(scrolling)) {
+            Box(
+                modifier = Modifier
+                    .widthIn(min = minContentWidth)
+                    .padding(
+                        horizontal = DisplayFormulaHorizontalPadding,
+                        vertical = DisplayFormulaVerticalPadding,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    prepared == null || tex.isBlank() -> {
+                        val height = with(LocalDensity.current) { (fontSize.toPx() * 0.20f).toDp() }
+                        Spacer(Modifier.height(height))
+                    }
+                    prepared.inline == null && !prepared.failed -> {
+                        // Preserve the native display path for valid zero-width or zero-height
+                        // constructs, including labels and standalone spacing.
+                        val answerColor = LocalChatColors.current.sayText
+                        val source = remember(tex, answerColor) { emphasizeBoxedResults(tex, answerColor) }
+                        Latex(source, config = buildFormulaConfig(fontSize, fallbackInkColor, renderer.darkTheme))
+                    }
+                    prepared.inline == null -> {
+                        Text(
+                            text = tex,
+                            style = SimpleChatTypography.bodyLarge.copy(fontSize = if (answer) fontSize else InlineFormulaFontSize),
+                            color = fallbackInkColor,
+                        )
+                    }
+                    else -> prepared.inline.children(tex)
+                }
             }
-            prepared.inline == null -> Latex(tex, config = rememberDisplayConfig())
-            else -> prepared.inline.children(tex)
         }
     }
 }

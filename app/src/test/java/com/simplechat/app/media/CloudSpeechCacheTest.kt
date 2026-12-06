@@ -113,7 +113,7 @@ class CloudSpeechCacheTest {
             ttlMillis = CloudSpeechCache.DEFAULT_TTL_MS,
             clock = { now },
         )
-        val config = MediaConfig(speechApiKey = "sk-secret", speakerId = "S_alie", speechRate = 0)
+        val config = MediaConfig(speechApiKey = "sk-secret", speakerId = "S_voice", speechRate = 0)
         val audio = byteArrayOf(11, 22, 33, 44)
 
         assertNull(cache.get(config, "你好，今天过得怎么样？"))
@@ -164,7 +164,7 @@ class CloudSpeechCacheTest {
             maxBytes = 15L,
             clock = { now },
         )
-        val config = MediaConfig(speakerId = "S_alie")
+        val config = MediaConfig(speakerId = "S_voice")
 
         cache.put(config, "oldest", ByteArray(6) { 1 })
         now += 1_000L

@@ -139,7 +139,7 @@ object ChatArchive {
         put("presets", backup.presets.size)
         put("documents", documentCount)
         backup.memory?.let { put("memories", it.entries.size) }
-        backup.checkIn?.let {
+        backup.medication?.let {
             put("checkIns", it.checkIns.size)
             put("rewardImages", it.reward.images.size)
         }

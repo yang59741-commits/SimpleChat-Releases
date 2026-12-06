@@ -142,6 +142,16 @@ object AppIcons {
         }
     }
 
+    /** 每日事宜打卡：带勾选标记的日历卡片（Lucide: calendar-check）。 */
+    val TabMedication: ImageVector by lazy {
+        vector("TabMedication") {
+            svgStroke("M8 2 V6 M16 2 V6")
+            svgStroke("M5 4 H19 A2 2 0 0 1 21 6 V20 A2 2 0 0 1 19 22 H5 A2 2 0 0 1 3 20 V6 A2 2 0 0 1 5 4 Z")
+            svgStroke("M3 10 H21")
+            svgStroke("M9 16 L11 18 L15 14")
+        }
+    }
+
     /** 生图：相框。 */
     val TabImage: ImageVector by lazy {
         vector("TabImage") {
@@ -228,6 +238,24 @@ object AppIcons {
                 moveTo(8.668f, 3.01f)
                 arcTo(6f, 6f, 0f, false, true, 18f, 8f)
                 curveToRelative(0f, 2.687f, 0.77f, 4.653f, 1.707f, 6.05f)
+            }
+        }
+    }
+
+    /** 每日事宜打卡（Lucide: calendar-check，保留符号名以兼容既有调用方）。 */
+    val Pill: ImageVector by lazy {
+        vector("Pill") {
+            stroke {
+                moveTo(8f, 2f)
+                verticalLineTo(6f)
+                moveTo(16f, 2f)
+                verticalLineTo(6f)
+                roundRect(3f, 4f, 18f, 18f, 2f)
+                moveTo(3f, 10f)
+                horizontalLineTo(21f)
+                moveTo(9f, 16f)
+                lineTo(11f, 18f)
+                lineTo(15f, 14f)
             }
         }
     }
@@ -654,6 +682,108 @@ object AppIcons {
                 arcToRelative(2f, 2f, 0f, true, true, -4f, 0f)
                 close()
             }
+        }
+    }
+
+    /** 小黑板 + 粉笔：用于时间胶囊周刊整理/装订按钮。 */
+    val Chalkboard: ImageVector by lazy {
+        vector("Chalkboard") {
+            svgStroke("M14 4.5 H5 A2 2 0 0 0 3 6.5 V15.5 H21 V10.5")
+            svgStroke("M2 15.5 H22")
+            svgStroke("M8 15.5 L6.2 20.5")
+            svgStroke("M16 15.5 L17.8 20.5")
+            svgStroke("M6.5 9.5 H10.5")
+            svgStroke("M6.5 12.5 H9.5")
+            svgStroke("M13.0 10.6 L18.8 4.8 L20.4 6.4 L14.6 12.2 Z")
+        }
+    }
+
+    /** 一张纸 + 一支笔：用于记忆整理、划词提问等文字整理入口。 */
+    val NotePen: ImageVector by lazy {
+        vector("NotePen") {
+            svgStroke("M14 3 H6 A2 2 0 0 0 4 5 V19 A2 2 0 0 0 6 21 H16 A2 2 0 0 0 18 19 V14.5")
+            svgStroke("M7.5 8.5 H12.5")
+            svgStroke("M7.5 12.5 H10.5")
+            svgStroke("M7.5 16.5 H13")
+            svgStroke("M18.4 4.1 A1.7 1.7 0 0 1 20.8 6.5 L14.2 13.1 L11.2 13.9 L12.0 10.9 Z")
+        }
+    }
+
+    /** 折角贴纸：用于做贴纸/贴纸收藏。 */
+    val Sticker: ImageVector by lazy {
+        vector("Sticker") {
+            svgStroke("M15 21 H5 A2 2 0 0 1 3 19 V5 A2 2 0 0 1 5 3 H19 A2 2 0 0 1 21 5 V15 Z")
+            svgStroke("M15 21 V17 A2 2 0 0 1 17 15 H21")
+            svgStroke("M9 10 H9.01")
+            svgStroke("M15 10 H15.01")
+            svgStroke("M9.5 13.8 C10.3 14.9 12.2 15.1 13.3 14.2")
+        }
+    }
+
+    /** 手账本：用于图片收进手账菜单。 */
+    val JournalBook: ImageVector by lazy {
+        vector("JournalBook") {
+            svgStroke("M5 3 H18 A2 2 0 0 1 20 5 V19 A2 2 0 0 1 18 21 H5 A1 1 0 0 1 4 20 V4 A1 1 0 0 1 5 3 Z")
+            svgStroke("M8 3 V21")
+            svgStroke("M13 3 V10 L15 8.5 L17 10 V3")
+        }
+    }
+
+    /** 画笔 + 油墨板：用于生图确认与奖励图绘制。 */
+    val Brush: ImageVector by lazy {
+        vector("Brush") {
+            svgStroke("M13.0 5.8 A7.6 7.6 0 1 0 12.2 20.4 C13.6 20.2 14.1 19.0 13.6 17.9 C13.1 16.8 14.0 15.8 15.3 15.8 H16.7 A2.0 2.0 0 0 0 18.6 13.6")
+            svgStroke("M7.6 9.6 H7.61")
+            svgStroke("M6.0 13.2 H6.01")
+            svgStroke("M8.0 17.2 H8.01")
+            svgStroke("M19.8 3.2 A1.45 1.45 0 0 1 21.85 5.25 L15.2 11.9 L13.15 9.85 Z")
+            svgStroke("M13.15 9.85 C11.8 10.3 11.1 11.4 10.9 12.8 C10.7 13.8 10.0 14.4 9.0 14.7 C10.3 15.7 12.4 15.8 13.9 14.7 C14.9 13.9 15.3 12.9 15.2 11.9")
+        }
+    }
+
+    /** 太阳花边丝带奖章：用于打卡庆祝、连签里程碑与奖励封签。 */
+    val Award: ImageVector by lazy {
+        vector("Award") {
+            svgStroke(
+                "M10.12 4.27 A2.05 2.05 0 0 1 13.88 4.27 " +
+                    "A2.05 2.05 0 0 1 16.53 6.92 " +
+                    "A2.05 2.05 0 0 1 16.53 10.68 " +
+                    "A2.05 2.05 0 0 1 13.88 13.33 " +
+                    "A2.05 2.05 0 0 1 10.12 13.33 " +
+                    "A2.05 2.05 0 0 1 7.47 10.68 " +
+                    "A2.05 2.05 0 0 1 7.47 6.92 " +
+                    "A2.05 2.05 0 0 1 10.12 4.27 Z",
+            )
+            svgStroke("M12 11.4 A2.6 2.6 0 1 0 12 6.2 A2.6 2.6 0 1 0 12 11.4 Z")
+            svgStroke("M8.8 14.0 L7.2 21.2 L12.0 18.8 L16.8 21.2 L15.2 14.0")
+        }
+    }
+
+    /** 通知铃铛（Lucide: bell）：用于实时状态通知。 */
+    val Bell: ImageVector by lazy {
+        vector("Bell") {
+            svgStroke("M10.27 21 A2 2 0 0 0 13.73 21")
+            svgStroke("M3.26 15.33 A1 1 0 0 0 4 17 H20 A1 1 0 0 0 20.74 15.33 C19.41 13.96 18 12.5 18 8 A6 6 0 0 0 6 8 C6 12.5 4.59 13.96 3.26 15.33 Z")
+        }
+    }
+
+    /** 云朵 + 空白对话气泡：用于「到点由云端生成问候语」开关。 */
+    val CloudChat: ImageVector by lazy {
+        vector("CloudChat") {
+            // 左后方蓬松三瓣云朵，收口贴合气泡左侧与右上肩，过蜡笔抖动后仍严丝合缝
+            svgStroke("M10.0 14.6 H5.9 A3.6 3.6 0 0 1 5.2 7.5 A5.1 5.1 0 0 1 15.0 6.8 A3.9 3.9 0 0 1 20.69 12.07")
+            // 右前方空白对话气泡（与底部 TabChat 同一套方圆气泡语言，内部留白）
+            svgStroke("M10.0 13.6 A2.0 2.0 0 0 1 12.0 11.6 H19.4 A2.0 2.0 0 0 1 21.4 13.6 V17.2 A2.0 2.0 0 0 1 19.4 19.2 H13.3 L10.0 21.6 Z")
+        }
+    }
+
+    /** 双向切换箭头（Lucide: arrow-left-right）：用于换模型重答。 */
+    val SwitchArrows: ImageVector by lazy {
+        vector("SwitchArrows") {
+            svgStroke("M8 4 L4 8 L8 12")
+            svgStroke("M4 8 H20")
+            svgStroke("M16 12 L20 16 L16 20")
+            svgStroke("M20 16 H4")
         }
     }
 

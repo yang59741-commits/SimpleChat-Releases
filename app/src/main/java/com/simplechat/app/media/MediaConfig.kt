@@ -12,6 +12,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -38,6 +40,8 @@ const val DefaultEmbeddingDimensions = 512
 data class MediaConfig(
     val imageBaseUrl: String = "https://ark.cn-beijing.volces.com/api/v3",
     val imageApiKey: String = "",
+    val imageApiKey2: String = "",
+    val imageActiveKeySlot: Int = 0,
     val imageModel: String = "doubao-seedream-5-5-261028",
     val asrBaseUrl: String = "",
     val asrApiKey: String = "",
@@ -79,6 +83,27 @@ data class MediaConfig(
     val embeddingSignature: String
         get() = "${embeddingBaseUrl.trim().trimEnd('/')}|${embeddingModel.trim()}|${embeddingDimensions.coerceIn(64, 2048)}"
 
+    /** 按当前选择的账号优先排序的生图 API Key 列表（去空、去重），用于主用与自动回退。 */
+    fun imageApiKeys(): List<String> {
+        val ordered = if (imageActiveKeySlot == 1) listOf(imageApiKey2, imageApiKey) else listOf(imageApiKey, imageApiKey2)
+        return ordered.map(String::trim).filter(String::isNotEmpty).distinct()
+    }
+
+    internal fun normalizedImageConfig(): MediaConfig =
+        copy(imageActiveKeySlot = if (imageActiveKeySlot == 1) 1 else 0)
+
+    internal fun validateImageKeys() {
+        imageApiKeys().forEach { key ->
+            mediaRequire(key.all { it.code in 32..126 }, R.string.media_err_key_format)
+        }
+    }
+
+    val effectiveImageApiKey: String
+        get() = imageApiKeys().firstOrNull().orEmpty()
+
+    val hasImageApiKey: Boolean
+        get() = effectiveImageApiKey.isNotBlank()
+
     fun webSearchKeys(): List<String> {
         if (searchApiKeys.size > 4) throw AppTextException(R.string.web_err_too_many_keys)
         return (listOf(searchApiKey) + searchApiKeys).map(String::trim).filter(String::isNotEmpty).distinct()
@@ -95,52 +120,82 @@ data class MediaConfig(
     }
 }
 
-class MediaConfigStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences("simplechat_media", Context.MODE_PRIVATE)
-    private val settingsStore = SettingsStore(context.applicationContext)
+class MediaConfigStore(
+    context: Context,
+    settingsStore: SettingsStore? = null,
+) {
+    private val appContext = context.applicationContext
+    private val preferences by lazy { appContext.getSharedPreferences("simplechat_media", Context.MODE_PRIVATE) }
+    private val settingsStoreLazy: Lazy<SettingsStore> =
+        if (settingsStore != null) lazyOf(settingsStore) else lazy { SettingsStore(appContext) }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val cacheLock = Any()
 
-    val flow: Flow<MediaConfig> = callbackFlow {
-        fun publish() {
-            try {
-                val encrypted = preferences.getString("config", null)
-                val config = if (encrypted == null) MediaConfig() else {
-                    val plain = SecretBox.decrypt(encrypted)
-                    check(plain.isNotEmpty()) // 解密出空串：交给下面的 catch 统一报「无法读取」
-                    json.decodeFromString<MediaConfig>(plain)
-                }
-                trySend(config)
-            } catch (_: Exception) {
-                close(AppTextException(R.string.media_err_config_unreadable))
+    // 仿照 MemoryStore 按密文键控内存缓存，避免每次 .first() 重复读 prefs + Keystore 解密 + JSON 解析。
+    @Volatile
+    private var cachedConfig: Pair<String?, MediaConfig>? = null
+
+    private fun readConfig(): MediaConfig {
+        val encrypted = preferences.getString("config", null)
+        cachedConfig?.let { (cachedCipher, config) ->
+            if (cachedCipher == encrypted) return config
+        }
+        return synchronized(cacheLock) {
+            val latestEncrypted = preferences.getString("config", null)
+            cachedConfig?.let { (cachedCipher, config) ->
+                if (cachedCipher == latestEncrypted) return@synchronized config
             }
+            val resolved = if (latestEncrypted == null) {
+                MediaConfig()
+            } else {
+                val plain = SecretBox.decrypt(latestEncrypted)
+                check(plain.isNotEmpty()) // 解密出空串：交给外层统一报「无法读取」
+                json.decodeFromString<MediaConfig>(plain).normalizedImageConfig()
+            }
+            cachedConfig = latestEncrypted to resolved
+            resolved
         }
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "config") publish()
-        }
-        preferences.registerOnSharedPreferenceChangeListener(listener)
-        publish()
-        awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    suspend fun save(config: MediaConfig, chatProfileId: String? = null) = withContext(Dispatchers.IO) {
-        config.webSearchKeys()
-        if (config.embeddingApiKey.isNotBlank()) {
-            mediaRequire(config.embeddingModel.isNotBlank(), R.string.media_err_chat_model)
-            mediaRequire(config.embeddingApiKey.trim().all { it.code in 32..126 }, R.string.media_err_key_format)
-            MediaApi.secureUrl(config.embeddingBaseUrl)
+    val flow: Flow<MediaConfig> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "config" || key == null) trySend(Unit)
         }
-        val chatUrl = if (config.chatApiKey.isNotBlank()) {
-            mediaRequire(config.chatModel.isNotBlank(), R.string.media_err_chat_model)
-            mediaRequire(config.chatApiKey.trim().all { it.code in 32..126 }, R.string.media_err_chat_key_format)
-            MediaApi.secureUrl(config.chatBaseUrl).trimEnd('/')
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        trySend(Unit)
+        awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.map {
+        try {
+            readConfig()
+        } catch (_: Exception) {
+            throw AppTextException(R.string.media_err_config_unreadable)
+        }
+    }.flowOn(Dispatchers.IO)
+
+    suspend fun save(config: MediaConfig, chatProfileId: String? = null) = withContext(Dispatchers.IO) {
+        val normalized = config.normalizedImageConfig()
+        normalized.webSearchKeys()
+        normalized.validateImageKeys()
+        if (normalized.embeddingApiKey.isNotBlank()) {
+            mediaRequire(normalized.embeddingModel.isNotBlank(), R.string.media_err_chat_model)
+            mediaRequire(normalized.embeddingApiKey.trim().all { it.code in 32..126 }, R.string.media_err_key_format)
+            MediaApi.secureUrl(normalized.embeddingBaseUrl)
+        }
+        val chatUrl = if (normalized.chatApiKey.isNotBlank()) {
+            mediaRequire(normalized.chatModel.isNotBlank(), R.string.media_err_chat_model)
+            mediaRequire(normalized.chatApiKey.trim().all { it.code in 32..126 }, R.string.media_err_chat_key_format)
+            MediaApi.secureUrl(normalized.chatBaseUrl).trimEnd('/')
         } else null
-        val encrypted = SecretBox.encrypt(json.encodeToString(config))
+        val encrypted = SecretBox.encrypt(json.encodeToString(normalized))
             ?: mediaError(R.string.media_err_encrypt)
         if (chatProfileId != null) {
-            settingsStore.saveProfileConnection(chatProfileId, chatUrl ?: config.chatBaseUrl,
-                config.chatApiKey, config.chatModel)
+            settingsStoreLazy.value.saveProfileConnection(chatProfileId, chatUrl ?: normalized.chatBaseUrl,
+                normalized.chatApiKey, normalized.chatModel)
         }
-        mediaRequire(preferences.edit().putString("config", encrypted).commit(), R.string.media_err_config_save)
+        synchronized(cacheLock) {
+            mediaRequire(preferences.edit().putString("config", encrypted).commit(), R.string.media_err_config_save)
+            cachedConfig = encrypted to normalized
+        }
     }
 
     suspend fun importJson(text: String): MediaConfig {
@@ -149,8 +204,9 @@ class MediaConfigStore(context: Context) {
             json.decodeFromString<MediaConfig>(text)
         } catch (_: Exception) {
             mediaError(R.string.media_err_config_json)
-        }
+        }.normalizedImageConfig()
         config.webSearchKeys()
+        config.validateImageKeys()
         return config
     }
 }

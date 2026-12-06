@@ -153,6 +153,55 @@ class DoubaoVoiceCallLifecycleTest {
         assertEquals(listOf("user-1" to null, "user-1" to null), commits.toList())
     }
 
+    @Test fun staleMuteActionAfterHangupCannotStartAnotherCall() {
+        connect()
+        onMain {
+            controller.hangUp()
+            controller.toggleMute()
+            assertEquals(RealtimeCallStatus.IDLE, controller.status)
+        }
+        assertTrue(sockets.isEmpty())
+    }
+
+    @Test fun rejectedPhotoInjectionReconnectsWithoutOpeningAMutedMicrophone() {
+        val first = connect()
+        onMain {
+            controller.toggleMute()
+            controller.onBackgrounded()
+            assertTrue(controller.injectVisualObservation("a test drawing", "photo-1", "Delivered"))
+        }
+        val rejected = requireNotNull(first.photoEventId.get())
+        first.event("""{"type":"error","error":{"event_id":"$rejected","message":"unsupported"}}""")
+        val second = requireNotNull(sockets.poll(8, TimeUnit.SECONDS)) { "No fallback connection" }
+        second.open()
+        second.event("""{"type":"session.created"}""")
+        await("muted replacement session") { controller.status == RealtimeCallStatus.MUTED }
+        assertTrue(!audioThreadAlive("RealtimeAudioIn"))
+        assertMicrophoneReleased()
+        onMain { controller.onForegrounded() }
+        assertEquals(RealtimeCallStatus.MUTED, controller.status)
+        onMain { controller.resume() }
+        await("explicit unmute") { controller.status == RealtimeCallStatus.ACTIVE && audioThreadAlive("RealtimeAudioIn") }
+    }
+
+    @Test fun dialingAgainClearsPreviousTranscriptsAndDuration() {
+        val first = connect()
+        first.event("""{"type":"conversation.item.input_audio_transcription.completed","item_id":"q1","text":"prior question"}""")
+        first.event("""{"type":"response.output_text.done","question_id":"q1","response_id":"r1","text":"prior answer"}""")
+        await("transcripts and elapsed time") {
+            controller.lastUserText == "prior question" && controller.lastAssistantText == "prior answer" &&
+                controller.elapsedSeconds > 0
+        }
+        onMain {
+            controller.hangUp()
+            controller.start()
+            assertEquals("", controller.lastUserText)
+            assertEquals("", controller.lastAssistantText)
+            assertEquals(0, controller.elapsedSeconds)
+            assertEquals(0L, controller.connectedAtEpochMs)
+        }
+    }
+
     @Test fun hangingUpCommitsQueuedFinalTurnsOnceAndInOrder() {
         val socket = connect()
         val hangup = FutureTask<Unit> {
@@ -236,6 +285,7 @@ class DoubaoVoiceCallLifecycleTest {
 
     private class LocalSocket(private val handshake: Request, private val listener: WebSocketListener) : WebSocket {
         val resumes = AtomicInteger()
+        val photoEventId = AtomicReference<String?>()
         fun open() {
             listener.onOpen(this, Response.Builder().request(handshake).protocol(Protocol.HTTP_1_1)
                 .code(101).message("Switching Protocols").build())
@@ -244,8 +294,10 @@ class DoubaoVoiceCallLifecycleTest {
         override fun request() = handshake
         override fun queueSize() = 0L
         override fun send(text: String): Boolean {
-            if (Json.parseToJsonElement(text).jsonObject.getValue("type").jsonPrimitive.content == RealtimeControl.RESUME.eventType) {
-                resumes.incrementAndGet()
+            val frame = Json.parseToJsonElement(text).jsonObject
+            when (frame.getValue("type").jsonPrimitive.content) {
+                RealtimeControl.RESUME.eventType -> resumes.incrementAndGet()
+                "conversation.item.create" -> photoEventId.set(frame.getValue("event_id").jsonPrimitive.content)
             }
             return true
         }

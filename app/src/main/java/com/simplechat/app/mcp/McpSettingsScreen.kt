@@ -1,0 +1,450 @@
+package com.simplechat.app.mcp
+
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.simplechat.app.R
+import com.simplechat.app.data.Res
+import com.simplechat.app.data.userMessage
+import com.simplechat.app.ui.common.AppConfirmDialog
+import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.common.JournalDialog
+import com.simplechat.app.ui.common.JournalDialogAction
+import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.SoftShape
+import com.simplechat.app.ui.settings.RowDivider
+import com.simplechat.app.ui.settings.SettingsActionRow
+import com.simplechat.app.ui.settings.SettingsCard
+import com.simplechat.app.ui.settings.SettingsSectionLabel
+import com.simplechat.app.ui.theme.LocalChatColors
+import kotlinx.coroutines.launch
+
+/**
+ * 设置 → Remote MCP 工具配置页。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun McpSettingsPage(
+    store: McpStore,
+    client: McpClient,
+) {
+    val servers by store.servers.collectAsState()
+    val scope = rememberCoroutineScope()
+    val colors = LocalChatColors.current
+
+    var editingServer by remember { mutableStateOf<McpServerConfig?>(null) }
+    var creatingNew by remember { mutableStateOf(false) }
+    var deletingServer by remember { mutableStateOf<McpServerConfig?>(null) }
+    var syncing by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var pendingPermission by remember { mutableStateOf<McpServerConfig?>(null) }
+    val context = LocalContext.current
+    val lanPermission = "android.permission.ACCESS_LOCAL_NETWORK"
+    fun needsPermission() = Build.VERSION.SDK_INT >= 37 &&
+        context.checkSelfPermission(lanPermission) != PackageManager.PERMISSION_GRANTED
+    var failedSyncs by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var statusById by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    fun startSync(server: McpServerConfig) {
+        if (syncing[server.id] == server.connectionVersion) return
+        syncing = syncing + (server.id to server.connectionVersion)
+        failedSyncs = failedSyncs - server.id
+        statusById = statusById - server.id
+        scope.launch {
+            client.syncTools(server).fold(
+                onSuccess = { tools ->
+                    if (store.updateTools(server, tools)) {
+                        statusById = statusById + (server.id to Res.get(R.string.mcp_sync_ok, tools.size))
+                    }
+                },
+                onFailure = { error ->
+                    if (store.servers.value.any { it.id == server.id && it.connectionVersion == server.connectionVersion }) {
+                        failedSyncs = failedSyncs + server.id
+                        statusById = statusById + (server.id to Res.get(R.string.mcp_sync_failed, error.userMessage()))
+                    }
+                },
+            )
+            if (syncing[server.id] == server.connectionVersion) syncing = syncing - server.id
+        }
+    }
+
+    val requestLan = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val server = pendingPermission
+        pendingPermission = null
+        if (server != null && store.servers.value.any { it.id == server.id && it.connectionVersion == server.connectionVersion }) {
+            if (granted) startSync(server)
+            else {
+                failedSyncs = failedSyncs + server.id
+                statusById = statusById + (server.id to Res.get(R.string.mcp_lan_denied))
+            }
+        }
+    }
+    fun syncServer(server: McpServerConfig, requestLocal: Boolean = McpProtocol.isLanAddress(server.url)) {
+        if (requestLocal && needsPermission()) {
+            if (pendingPermission == null) {
+                pendingPermission = server
+                requestLan.launch(lanPermission)
+            }
+        } else startSync(server)
+    }
+
+    SettingsSectionLabel(stringResource(R.string.mcp_section_title))
+
+    Text(
+        text = stringResource(R.string.mcp_intro_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
+    )
+
+    SettingsCard {
+        SettingsActionRow(
+            icon = AppIcons.Add,
+            label = stringResource(R.string.mcp_add_server),
+            hint = stringResource(R.string.mcp_add_server_hint),
+            onClick = { creatingNew = true },
+        )
+    }
+
+    if (servers.isNotEmpty()) {
+        Spacer(Modifier.size(16.dp))
+        SettingsSectionLabel(stringResource(R.string.mcp_configured_servers))
+        SettingsCard {
+            servers.forEachIndexed { index, server ->
+                if (index > 0) RowDivider(inset = 16.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = server.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = server.url,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Switch(
+                            checked = server.enabled,
+                            onCheckedChange = { store.setEnabled(server.id, it) },
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(colors.fieldBackground)
+                                .clickable(enabled = syncing[server.id] != server.connectionVersion) { syncServer(server) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            if (syncing[server.id] == server.connectionVersion) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 1.8.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = AppIcons.Refresh,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.mcp_test_and_sync),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
+                        Text(
+                            text = stringResource(R.string.mcp_tools_count, server.tools.size),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+
+                        IconCircleButton(
+                            icon = AppIcons.Edit,
+                            contentDescription = stringResource(R.string.action_edit),
+                            onClick = { editingServer = server },
+                            size = 28.dp,
+                            iconSize = 15.dp,
+                            tint = colors.processText,
+                        )
+                        IconCircleButton(
+                            icon = AppIcons.Trash,
+                            contentDescription = stringResource(R.string.action_delete),
+                            onClick = { deletingServer = server },
+                            size = 28.dp,
+                            iconSize = 15.dp,
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+
+                    statusById[server.id]?.let { note ->
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    if (server.id in failedSyncs && needsPermission() && syncing[server.id] == null) {
+                        Text(
+                            text = stringResource(R.string.mcp_lan_retry),
+                            modifier = Modifier.clickable { syncServer(server, requestLocal = true) },
+                            color = colors.sayText,
+                        )
+                    }
+                    if (server.tools.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            server.tools.take(12).forEach { tool ->
+                                Text(
+                                    text = tool.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.sayText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(colors.capsuleSelected)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                            if (server.tools.size > 12) {
+                                Text(
+                                    text = "+${server.tools.size - 12}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (creatingNew || editingServer != null) {
+        val target = editingServer
+        McpServerEditorDialog(
+            initial = target,
+            onDismiss = {
+                creatingNew = false
+                editingServer = null
+            },
+            onSave = { name, url, token ->
+                val saved = runCatching {
+                    store.upsert(
+                        id = target?.id,
+                        name = name,
+                        url = url,
+                        apiToken = token,
+                        enabled = target?.enabled ?: true,
+                    )
+                }.getOrElse { return@McpServerEditorDialog Res.get(R.string.mcp_save_failed) }
+                creatingNew = false
+                editingServer = null
+                syncServer(saved)
+                null
+            },
+        )
+    }
+
+    deletingServer?.let { target ->
+        AppConfirmDialog(
+            title = stringResource(R.string.mcp_delete_title),
+            message = stringResource(R.string.mcp_delete_body, target.name),
+            confirmText = stringResource(R.string.action_delete),
+            destructive = true,
+            onDismiss = { deletingServer = null },
+            onConfirm = {
+                store.remove(target.id)
+                deletingServer = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun McpServerEditorDialog(
+    initial: McpServerConfig?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, url: String, token: String) -> String?,
+) {
+    val colors = LocalChatColors.current
+    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
+    var url by remember(initial) { mutableStateOf(initial?.url.orEmpty()) }
+    var token by remember(initial) { mutableStateOf(initial?.apiToken.orEmpty()) }
+    var tokenOrigin by remember(initial) { mutableStateOf(initial?.url.orEmpty()) }
+    val endpointToken = token.takeIf { McpProtocol.sameOrigin(url.trim(), tokenOrigin) }.orEmpty()
+    var error by remember { mutableStateOf<String?>(null) }
+
+    JournalDialog(onDismissRequest = onDismiss) {
+        Text(
+            text = stringResource(if (initial == null) R.string.mcp_add_server else R.string.mcp_edit_server),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.size(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            McpField(
+                label = stringResource(R.string.mcp_field_name),
+                value = name,
+                placeholder = stringResource(R.string.mcp_field_name_placeholder),
+                onChange = { name = it },
+            )
+            McpField(
+                label = stringResource(R.string.mcp_field_url),
+                value = url,
+                placeholder = "https://mcp.example.com/mcp",
+                onChange = {
+                    url = it
+                    error = null
+                },
+            )
+            McpField(
+                label = stringResource(R.string.mcp_field_token),
+                value = endpointToken,
+                placeholder = stringResource(R.string.mcp_field_token_placeholder),
+                secret = true,
+                onChange = { tokenOrigin = url.trim(); token = it },
+            )
+            error?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
+            JournalDialogAction(text = stringResource(R.string.action_cancel), onClick = onDismiss)
+            JournalDialogAction(
+                text = stringResource(R.string.action_save),
+                primary = true,
+                onClick = {
+                    val trimmedUrl = url.trim()
+                    if (!McpProtocol.isValidServerUrl(trimmedUrl)) {
+                        error = Res.get(R.string.mcp_invalid_url)
+                    } else {
+                        error = onSave(name.trim(), trimmedUrl, endpointToken.trim())
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun McpField(
+    label: String,
+    value: String,
+    placeholder: String,
+    secret: Boolean = false,
+    onChange: (String) -> Unit,
+) {
+    val colors = LocalChatColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(SoftShape)
+                .background(colors.fieldBackground)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.placeholder,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}

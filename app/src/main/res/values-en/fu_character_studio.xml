@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Character Studio (Entry & Title) ─────────────────── -->
+    <string name="fu_studio_section">Character Studio</string>
+    <string name="fu_studio_title">Character &amp; Style Studio</string>
+    <string name="fu_studio_entry_subtitle">Avatars · 6 splash moods · Drawer icons · Chat stickers</string>
+    <string name="fu_studio_entry_with_hint">Character &amp; Style Studio (Splash &amp; Drawer)</string>
+    <string name="fu_studio_entry_count">%1$d customized</string>
+    <string name="fu_studio_entry_default">Default</string>
+    <string name="fu_studio_intro">Upload a character reference photo, pair it with the built-in crayon-journal style guide and your own image model, and generate or upload matching avatars, splash medallions, drawer portraits, and chat stickers.</string>
+
+    <!-- ── Character Reference Card ─────────────────────────── -->
+    <string name="fu_studio_ref_section">Character Reference</string>
+    <string name="fu_studio_ref_title">Reference Photo</string>
+    <string name="fu_studio_ref_hint">Stored locally on device and attached when you draw with AI to keep hairstyle, features, and accessories consistent.</string>
+    <string name="fu_studio_ref_empty">No reference photo yet (text-only drawing also works)</string>
+    <string name="fu_studio_ref_pick">Pick Reference</string>
+    <string name="fu_studio_ref_change">Change Reference</string>
+    <string name="fu_studio_ref_clear">Clear Reference</string>
+    <string name="fu_studio_ref_saved">Reference photo saved</string>
+    <string name="fu_studio_ref_cleared">Reference photo cleared</string>
+    <string name="fu_studio_ref_failed">Could not read the selected image</string>
+
+    <!-- ── My Image Model Card ──────────────────────────────── -->
+    <string name="fu_studio_model_section">My Image Model</string>
+    <string name="fu_studio_model_label">Image Model</string>
+    <string name="fu_studio_model_endpoint">Endpoint</string>
+    <string name="fu_studio_model_key_ready">API Key ready</string>
+    <string name="fu_studio_model_key_missing">API Key not set</string>
+    <string name="fu_studio_model_manage">Manage Image Model</string>
+    <string name="fu_studio_model_configure">Configure Image Model</string>
+    <string name="fu_studio_model_footnote">Fu chat public edition ships with zero built-in keys. AI drawing always uses the endpoint and API key you configure under Services &amp; Models.</string>
+    <string name="fu_studio_need_model_key">Please configure your own image generation API key under Services &amp; Models first</string>
+
+    <!-- ── Master Style Prompt Card ─────────────────────────── -->
+    <string name="fu_studio_style_section">Master Style Prompt</string>
+    <string name="fu_studio_style_badge_default">Crayon Journal Default</string>
+    <string name="fu_studio_style_badge_custom">Customized</string>
+    <string name="fu_studio_style_copy">Copy</string>
+    <string name="fu_studio_style_edit">Edit</string>
+    <string name="fu_studio_style_reset">Reset Default</string>
+    <string name="fu_studio_style_edit_title">Edit Master Style Prompt</string>
+    <string name="fu_studio_style_edit_hint">Automatically prepended to each category and slot prompt. Leave empty to restore the default crayon-journal art style.</string>
+    <string name="fu_studio_style_copied">Style prompt copied</string>
+    <string name="fu_studio_style_saved">Custom style prompt saved</string>
+    <string name="fu_studio_style_reset_done">Default crayon-journal style restored</string>
+
+    <!-- ── Four Asset Categories ────────────────────────────── -->
+    <string name="fu_studio_workshop_section">Asset Workshop</string>
+    <string name="fu_studio_cat_avatar">Avatars</string>
+    <string name="fu_studio_cat_splash">Splash</string>
+    <string name="fu_studio_cat_drawer">Drawer</string>
+    <string name="fu_studio_cat_sticker">Stickers</string>
+
+    <string name="fu_studio_cat_avatar_desc">Used in the chat header, profile card, voice call, and splash finale. When a night avatar is set, it switches automatically between 22:00 and 06:00.</string>
+    <string name="fu_studio_cat_splash_desc">6 expressive medallions that pop out during the cold-start intro animation. Unset slots display warm crayon-journal emblems.</string>
+    <string name="fu_studio_cat_drawer_desc">6 themed mini-portraits rotated across conversations in the history drawer without adjacent repeats. Unset slots show clean pastel journal initials.</string>
+    <string name="fu_studio_cat_sticker_desc">8 everyday chat sticker presets. Generated or uploaded stickers are added directly to your custom sticker library for both you and the assistant.</string>
+
+    <string name="fu_studio_prompt_preview_label">Category Prompt Preview</string>
+    <string name="fu_studio_copy_category_prompt">Copy Category Prompt</string>
+    <string name="fu_studio_copy_slot_prompt">Copy Slot Prompt</string>
+    <string name="fu_studio_prompt_copied">Prompt copied</string>
+
+    <!-- ── Single-Slot & Batch Actions ──────────────────────── -->
+    <string name="fu_studio_ai_draw">AI Draw &amp; Apply</string>
+    <string name="fu_studio_ai_draw_sticker">AI Draw &amp; Add</string>
+    <string name="fu_studio_upload">Upload</string>
+    <string name="fu_studio_clear_slot">Reset</string>
+    <string name="fu_studio_status_applied">Applied</string>
+    <string name="fu_studio_status_placeholder">Placeholder</string>
+    <string name="fu_studio_status_in_library">In Library</string>
+    <string name="fu_studio_status_not_added">Not Added</string>
+
+    <string name="fu_studio_batch_avatar">Draw Day &amp; Night Avatars with My Model</string>
+    <string name="fu_studio_batch_splash">Draw All 6 Splash Moods with My Model</string>
+    <string name="fu_studio_batch_drawer">Draw All 6 Drawer Portraits with My Model</string>
+    <string name="fu_studio_batch_sticker">Draw 8 Chat Stickers with My Model</string>
+    <string name="fu_studio_preview_splash">Preview Splash</string>
+
+    <string name="fu_studio_progress_single">Drawing "%1$s"…</string>
+    <string name="fu_studio_progress_batch">Drawing (%1$d/%2$d): %3$s…</string>
+    <string name="fu_studio_cancelled">Drawing cancelled</string>
+    <string name="fu_studio_slot_applied">Applied "%1$s"</string>
+    <string name="fu_studio_sticker_added">Added "%1$s" to sticker library</string>
+    <string name="fu_studio_slot_cleared">Restored "%1$s" to placeholder</string>
+    <string name="fu_studio_batch_done">Batch complete: %1$d/%2$d succeeded</string>
+    <string name="fu_studio_batch_partial">Batch finished: %1$d/%2$d succeeded, %3$d failed</string>
+    <string name="fu_studio_draw_failed">Failed to draw "%1$s": %2$s</string>
+    <string name="fu_studio_sticker_count_tip">%1$d custom stickers in your library. Open the sticker picker in chat to use or manage them.</string>
+
+    <!-- ── Slot Labels & Subtitles ──────────────────────────── -->
+    <string name="fu_slot_avatar_day">Day Avatar</string>
+    <string name="fu_slot_avatar_day_sub">06:00–22:00 · Bright waving smile</string>
+    <string name="fu_slot_avatar_night">Night Avatar</string>
+    <string name="fu_slot_avatar_night_sub">22:00–06:00 · Cozy goodnight look</string>
+
+    <string name="fu_slot_splash_bliss">Joyful Smile</string>
+    <string name="fu_slot_splash_bliss_sub">Splash 1 · Warm cream</string>
+    <string name="fu_slot_splash_pout">Playful Pout</string>
+    <string name="fu_slot_splash_pout_sub">Splash 2 · Sky blue</string>
+    <string name="fu_slot_splash_shock">Surprised</string>
+    <string name="fu_slot_splash_shock_sub">Splash 3 · Soft moss</string>
+    <string name="fu_slot_splash_shy">Shy Blush</string>
+    <string name="fu_slot_splash_shy_sub">Splash 4 · Rose tint</string>
+    <string name="fu_slot_splash_sleepy">Sleepy Doze</string>
+    <string name="fu_slot_splash_sleepy_sub">Splash 5 · Lavender</string>
+    <string name="fu_slot_splash_wink">Cheeky Wink</string>
+    <string name="fu_slot_splash_wink_sub">Splash 6 · Soft peach</string>
+
+    <string name="fu_slot_drawer_1">Reading Notes</string>
+    <string name="fu_slot_drawer_1_sub">Drawer 1 · Open book</string>
+    <string name="fu_slot_drawer_2">Deep Thought</string>
+    <string name="fu_slot_drawer_2_sub">Drawer 2 · Chin rest</string>
+    <string name="fu_slot_drawer_3">Cheerful Wave</string>
+    <string name="fu_slot_drawer_3_sub">Drawer 3 · Friendly hello</string>
+    <string name="fu_slot_drawer_4">Tea Break</string>
+    <string name="fu_slot_drawer_4_sub">Drawer 4 · Cozy mug</string>
+    <string name="fu_slot_drawer_5">Starry Night</string>
+    <string name="fu_slot_drawer_5_sub">Drawer 5 · Moon &amp; stars</string>
+    <string name="fu_slot_drawer_6">Journaling</string>
+    <string name="fu_slot_drawer_6_sub">Drawer 6 · Sketchbook &amp; pen</string>
+
+    <string name="fu_sticker_laugh">Big Laugh</string>
+    <string name="fu_sticker_hug">Warm Hug</string>
+    <string name="fu_sticker_heart">Heart Like</string>
+    <string name="fu_sticker_cheer">Cheer On</string>
+    <string name="fu_sticker_curious">Curious Tilt</string>
+    <string name="fu_sticker_shy">Shy Blush</string>
+    <string name="fu_sticker_pout">Pouty Eyes</string>
+    <string name="fu_sticker_goodnight">Goodnight</string>
+
+    <!-- ── Reset All ────────────────────────────────────────── -->
+    <string name="fu_studio_reset_all">Reset All Custom Character Assets</string>
+    <string name="fu_studio_reset_all_hint">Clears reference photo, day/night avatars, 6 splash moods, 6 drawer portraits, and restores the default style prompt (keeps chat stickers).</string>
+    <string name="fu_studio_reset_confirm_title">Reset all character assets?</string>
+    <string name="fu_studio_reset_confirm_body">This will remove your reference photo, day/night avatars, 6 splash moods, and 6 drawer portraits, and restore the default style prompt. Saved chat stickers remain in your sticker library.</string>
+    <string name="fu_studio_reset_confirm_action">Reset All</string>
+    <string name="fu_studio_reset_done">All custom character assets reset</string>
+
+    <!-- ── About Fu chat (Public Edition) ───────────────────── -->
+    <string name="fu_about_edition_badge">Public Edition</string>
+    <string name="fu_about_tagline">A native crayon-journal AI chat client. Zero built-in keys — all providers, chats, and custom character assets stay local on your device.</string>
+    <string name="fu_about_releases_url">Public Releases</string>
+</resources>

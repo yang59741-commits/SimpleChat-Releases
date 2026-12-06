@@ -1,9 +1,11 @@
 package com.simplechat.app.balance
 
+import androidx.compose.runtime.Immutable
 import java.io.IOException
 import java.math.BigDecimal
 import java.time.Instant
 
+@Immutable
 data class MonetwlBalance(
     val credits: BigDecimal,
     val yuan: BigDecimal,
@@ -14,6 +16,7 @@ enum class BalanceError {
     INVALID_TOKEN, AUTH, RATE_LIMIT, NETWORK, SERVICE, INVALID_RESPONSE, STORAGE,
 }
 
+@Immutable
 data class BalanceUiState<T>(
     val configured: Boolean = false,
     val autoRefresh: Boolean = true,

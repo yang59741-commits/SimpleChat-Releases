@@ -36,7 +36,7 @@ class DoubaoRealtimeProtocolTest {
         }
         val raw = DoubaoRealtimeProtocol.buildSessionCreateJson(
             speakerId = "S_my_normal_voice",
-            instructions = "你是阿烈，温柔简短聊天。",
+            instructions = "你是 Fu，温柔简短聊天。",
             history = history,
             eventId = "evt-1",
         )
@@ -45,7 +45,7 @@ class DoubaoRealtimeProtocolTest {
         assertEquals("session.create", root["type"]?.jsonPrimitive?.content)
         val session = root["session"]!!.jsonObject
         assertEquals("1.2.6.1", session["model"]?.jsonPrimitive?.content)
-        assertEquals("你是阿烈，温柔简短聊天。", session["instructions"]?.jsonPrimitive?.content)
+        assertEquals("你是 Fu，温柔简短聊天。", session["instructions"]?.jsonPrimitive?.content)
         val audio = session["audio"]!!.jsonObject
         val inputFmt = audio["input"]!!.jsonObject["format"]!!.jsonObject
         assertEquals("pcm", inputFmt["type"]?.jsonPrimitive?.content)
@@ -147,8 +147,8 @@ class DoubaoRealtimeProtocolTest {
     fun `extractDialogContext keeps last 10 complete pairs and strips stickers`() {
         val messages = buildList {
             for (i in 1..12) {
-                add(UiMessage("u$i", MessageRole.USER, "问题 $i [[sticker:alie_happy]]"))
-                add(UiMessage("a$i", MessageRole.ASSISTANT, "回答 $i [[sticker:alie_hug]]", status = MessageStatus.DONE))
+                add(UiMessage("u$i", MessageRole.USER, "问题 $i [[sticker:custom_happy]]"))
+                add(UiMessage("a$i", MessageRole.ASSISTANT, "回答 $i [[sticker:custom_hug]]", status = MessageStatus.DONE))
             }
             add(UiMessage("u_err", MessageRole.USER, "失败的问题"))
             add(UiMessage("a_err", MessageRole.ASSISTANT, "出错了", status = MessageStatus.ERROR))

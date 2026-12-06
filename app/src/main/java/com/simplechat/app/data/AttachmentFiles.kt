@@ -57,10 +57,22 @@ object AttachmentFiles {
         return runCatching { file.readBytes() }.getOrNull()
     }
 
+    /** 校验并返回落盘附件对应的只读文件句柄（沿用 canonical 路径边界校验，零越权风险）。 */
+    fun resolveFile(context: Context, attachment: Attachment): File? {
+        if (!attachment.isStored) return null
+        val file = storedFile(context, attachment.path) ?: return null
+        return file.takeIf { it.isFile }
+    }
+
+    @Volatile
+    internal var onFileDeleted: ((String) -> Unit)? = null
+
     /** 删除落盘文件（消息 / 会话被删时调用）。 */
     fun delete(context: Context, name: String?) {
         val file = storedFile(context, name, chatOwned = true) ?: return
-        if (file.isFile) file.delete()
+        if (file.isFile && file.delete()) {
+            name?.let { onFileDeleted?.invoke(it) }
+        }
     }
 
     /**

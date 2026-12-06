@@ -89,6 +89,76 @@ class ProcessAnimationsTest {
     }
 
     @Test
+    fun coffeeSteamFrame_loopsSeamlessly_staysInRange_andStaggers() {
+        for (i in 0 until CoffeeSteamCount) {
+            val start = coffeeSteamFrame(i, 0f)
+            val end = coffeeSteamFrame(i, 1f)
+            assertEquals(start.alpha, end.alpha, eps)
+            assertEquals(start.rise, end.rise, eps)
+            assertEquals(start.segStart, end.segStart, eps)
+            assertEquals(start.segEnd, end.segEnd, eps)
+            var peakAlpha = 0f
+            for (k in 0..50) {
+                val f = coffeeSteamFrame(i, k / 50f)
+                assertTrue("alpha $i = ${f.alpha}", f.alpha in 0f..1f)
+                assertTrue("rise $i = ${f.rise}", f.rise in 0f..1f)
+                assertTrue("seg $i = ${f.segStart}..${f.segEnd}", f.segStart in 0f..1f && f.segEnd in 0f..1f)
+                assertTrue("segStart < segEnd at ${k / 50f}", f.segStart < f.segEnd)
+                peakAlpha = maxOf(peakAlpha, f.alpha)
+            }
+            assertTrue("热气应当有明显的淡入高峰", peakAlpha > 0.9f)
+        }
+        // 第 0 缕在局部起点完全透明，避免循环跳变
+        assertEquals(0f, coffeeSteamFrame(0, 0f).alpha, eps)
+        // 相邻两缕错峰 1/3 周期
+        val a = coffeeSteamFrame(0, 0.25f)
+        val b = coffeeSteamFrame(1, 0.25f + 1f / CoffeeSteamCount)
+        assertEquals(a.alpha, b.alpha, eps)
+        assertEquals(a.rise, b.rise, eps)
+        assertNotEquals(a.rise, coffeeSteamFrame(1, 0.25f).rise, eps)
+    }
+
+    @Test
+    fun quillWritingFrame_loopsSeamlessly_staysInRange_andMoves() {
+        val start = quillWritingFrame(0f)
+        val end = quillWritingFrame(1f)
+        assertEquals(start.angleDeg, end.angleDeg, eps)
+        assertEquals(start.dx, end.dx, eps)
+        assertEquals(start.dy, end.dy, eps)
+        assertEquals(start.inkAlpha, end.inkAlpha, eps)
+
+        var minAngle = Float.POSITIVE_INFINITY
+        var maxAngle = Float.NEGATIVE_INFINITY
+        var minDx = Float.POSITIVE_INFINITY
+        var maxDx = Float.NEGATIVE_INFINITY
+        var minDy = Float.POSITIVE_INFINITY
+        var maxDy = Float.NEGATIVE_INFINITY
+        var minInk = Float.POSITIVE_INFINITY
+        var maxInk = Float.NEGATIVE_INFINITY
+
+        for (i in 0..200) {
+            val f = quillWritingFrame(i / 200f)
+            assertTrue("角度不该超过 ±10.5°: ${f.angleDeg}", f.angleDeg in -10.5f..10.5f)
+            assertTrue("横向微移不该超过 ±1.6: ${f.dx}", f.dx in -1.6f..1.6f)
+            assertTrue("纵向落笔不该超过 ±1.2: ${f.dy}", f.dy in -1.2f..1.2f)
+            assertTrue("墨点透明度应在 0.5..1.0: ${f.inkAlpha}", f.inkAlpha in 0.5f..1.0f)
+            minAngle = minOf(minAngle, f.angleDeg)
+            maxAngle = maxOf(maxAngle, f.angleDeg)
+            minDx = minOf(minDx, f.dx)
+            maxDx = maxOf(maxDx, f.dx)
+            minDy = minOf(minDy, f.dy)
+            maxDy = maxOf(maxDy, f.dy)
+            minInk = minOf(minInk, f.inkAlpha)
+            maxInk = maxOf(maxInk, f.inkAlpha)
+        }
+
+        assertTrue("羽毛笔应有明显左右轻摆: $minAngle..$maxAngle", maxAngle - minAngle > 12f)
+        assertTrue("笔尖应有横向书写位移: $minDx..$maxDx", maxDx - minDx > 1.8f)
+        assertTrue("笔尖应有纵向落笔起伏: $minDy..$maxDy", maxDy - minDy > 1.4f)
+        assertTrue("墨点应随落笔产生明暗呼吸: $minInk..$maxInk", maxInk - minInk > 0.35f)
+    }
+
+    @Test
     fun thinkingColors_followTheme_andShimmerContrastsWithLabel() {
         val primary = Color(0xFF4D6BFE)
         val light = thinkingColors(primary, dark = false)

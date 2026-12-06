@@ -357,14 +357,16 @@ fun Modifier.crayonBorder(
 ): Modifier {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
-    val border = remember(shape, color, width, seed, wobble, growing, density, direction) {
+    val growingRef = remember { booleanArrayOf(growing) }
+    growingRef[0] = growing
+    val border = remember(shape, color, width, seed, wobble, density, direction) {
         val ink = CrayonInk(color.toArgb())
         var edges: CrayonBorderEdges? = null
         Modifier.drawWithCache {
             val stroke = width.toPx()
             val inset = stroke / 2f + 0.5.dp.toPx()
             val inner = Size(max(0f, size.width - 2 * inset), max(0f, size.height - 2 * inset))
-            val segmented = growing || size.height > 160.dp.toPx()
+            val segmented = growingRef[0] || edges != null || size.height > 160.dp.toPx()
             // Outline.Rounded allocates an asymmetric corner path that the edge masks never use.
             val sketchRound = if (segmented && shape is SketchShape) shape.roundRect(inner, direction, density) else null
             val outline = if (sketchRound == null) shape.createOutline(inner, direction, density) else null
@@ -494,7 +496,9 @@ fun Modifier.crayonPressable(
                 Modifier
             },
         )
-        .background(background, shape)
+        .then(
+            if (background != Color.Transparent) Modifier.crayonFill(background, shape) else Modifier,
+        )
         .then(if (borderWidth > 0.dp) Modifier.crayonBorder(shape, borderColor, borderWidth, seed, wobble) else Modifier)
     return if (onLongClick != null) {
         base.combinedClickable(
@@ -560,7 +564,11 @@ fun Modifier.dashedBorder(shape: Shape, color: Color, width: Dp = 1.8.dp, dash: 
         }
     }
 
-/** 横向虚线分隔（demo 的 `border-top: 2px dashed var(--line)`）。 */
+/**
+ * 横向虚线分隔（demo 的 `border-top: 2px dashed var(--line)`）。
+ *
+ * 直接以等距圆角胶囊绘制，避免 `PathEffect.dashPathEffect` 每帧在 Skia 里生成大量路径段。
+ */
 @Composable
 fun DashedDivider(
     modifier: Modifier = Modifier,
@@ -568,13 +576,50 @@ fun DashedDivider(
     width: Dp = 2.dp,
 ) {
     androidx.compose.foundation.Canvas(modifier.fillMaxWidth().height(width)) {
-        drawLine(
-            color = color,
-            start = Offset(0f, size.height / 2),
-            end = Offset(size.width, size.height / 2),
-            strokeWidth = size.height,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-        )
+        val dashPx = 6.dp.toPx()
+        val gapPx = 4.dp.toPx()
+        val step = dashPx + gapPx
+        val r = CornerRadius(size.height / 2f, size.height / 2f)
+        var x = 0f
+        while (x < size.width) {
+            val w = min(dashPx, size.width - x)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(x, 0f),
+                size = Size(w, size.height),
+                cornerRadius = r,
+            )
+            x += step
+        }
+    }
+}
+
+/**
+ * 为 [SketchShape] 复用分段/整框 `ALPHA_8` 遮罩填充，避免不对称四角圆角每帧触发 `PathStencilCoverOp`；
+ * 普通形状退回标准 [background]。
+ */
+internal fun Modifier.crayonFill(color: Color, shape: Shape): Modifier {
+    if (shape !is SketchShape) return background(color, shape)
+    return drawWithCache {
+        val ink = CrayonInk(color.toArgb())
+        val round = shape.roundRect(size, layoutDirection, this)
+        val cap = CrayonCapGeometry.from(round)
+        val edges = CrayonBorderMasks.fillEdges(cap, round.height)
+        if (edges != null) {
+            onDrawBehind {
+                drawIntoCanvas { edges.draw(it.nativeCanvas, 0f, 0f, round.height, ink) }
+            }
+        } else {
+            val mask = CrayonBorderMasks.fill(round, size) { Path().apply { addRoundRect(round) } }
+            if (mask != null) {
+                onDrawBehind {
+                    drawIntoCanvas { mask.draw(it.nativeCanvas, 0f, 0f, ink) }
+                }
+            } else {
+                val outline = Outline.Rounded(round)
+                onDrawBehind { drawOutline(outline, color) }
+            }
+        }
     }
 }
 
@@ -589,12 +634,50 @@ fun Modifier.hardShadow(
     color: Color = LocalChatColors.current.hardShadow,
     offsetX: Dp = 3.dp,
     offsetY: Dp = 4.dp,
-): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val dx = offsetX.toPx()
-    val dy = offsetY.toPx()
-    onDrawBehind {
-        translate(dx, dy) { drawOutline(outline, color) }
+    cacheMask: Boolean = true,
+): Modifier {
+    val localEdgesRef = remember(shape) { arrayOfNulls<CrayonFillEdges>(1) }
+    return drawWithCache {
+        val dx = offsetX.toPx()
+        val dy = offsetY.toPx()
+        if (shape is SketchShape) {
+            val round = shape.roundRect(size, layoutDirection, this)
+            val cap = CrayonCapGeometry.from(round)
+            val edges = if (CrayonFillEdges.canSegment(cap, round.height)) {
+                if (cacheMask) {
+                    CrayonBorderMasks.fillEdges(cap, round.height)
+                } else {
+                    localEdgesRef[0]?.takeIf { it.matches(cap) }
+                        ?: CrayonFillEdges.create(cap)?.also { localEdgesRef[0] = it }
+                }
+            } else null
+            if (edges != null) {
+                val ink = CrayonInk(color.toArgb())
+                onDrawBehind {
+                    drawIntoCanvas { edges.draw(it.nativeCanvas, dx, dy, round.height, ink) }
+                }
+            } else {
+                val mask = if (cacheMask) {
+                    CrayonBorderMasks.fill(round, size) { Path().apply { addRoundRect(round) } }
+                } else null
+                if (mask != null) {
+                    val ink = CrayonInk(color.toArgb())
+                    onDrawBehind {
+                        drawIntoCanvas { mask.draw(it.nativeCanvas, dx, dy, ink) }
+                    }
+                } else {
+                    val outline = Outline.Rounded(round)
+                    onDrawBehind {
+                        translate(dx, dy) { drawOutline(outline, color) }
+                    }
+                }
+            }
+        } else {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            onDrawBehind {
+                translate(dx, dy) { drawOutline(outline, color) }
+            }
+        }
     }
 }
 
@@ -605,11 +688,45 @@ internal fun Modifier.hardShadow(
     color: Color = LocalChatColors.current.hardShadow,
     offset: Density.() -> IntOffset,
 ): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    onDrawBehind {
-        val delta = offset()
-        if (delta.x != 0 || delta.y != 0) {
-            translate(delta.x.toFloat(), delta.y.toFloat()) { drawOutline(outline, color) }
+    if (shape is SketchShape) {
+        val round = shape.roundRect(size, layoutDirection, this)
+        val cap = CrayonCapGeometry.from(round)
+        val edges = CrayonBorderMasks.fillEdges(cap, round.height)
+        if (edges != null) {
+            val ink = CrayonInk(color.toArgb())
+            onDrawBehind {
+                val delta = offset()
+                if (delta.x != 0 || delta.y != 0) {
+                    drawIntoCanvas { edges.draw(it.nativeCanvas, delta.x.toFloat(), delta.y.toFloat(), round.height, ink) }
+                }
+            }
+        } else {
+            val mask = CrayonBorderMasks.fill(round, size) { Path().apply { addRoundRect(round) } }
+            if (mask != null) {
+                val ink = CrayonInk(color.toArgb())
+                onDrawBehind {
+                    val delta = offset()
+                    if (delta.x != 0 || delta.y != 0) {
+                        drawIntoCanvas { mask.draw(it.nativeCanvas, delta.x.toFloat(), delta.y.toFloat(), ink) }
+                    }
+                }
+            } else {
+                val outline = Outline.Rounded(round)
+                onDrawBehind {
+                    val delta = offset()
+                    if (delta.x != 0 || delta.y != 0) {
+                        translate(delta.x.toFloat(), delta.y.toFloat()) { drawOutline(outline, color) }
+                    }
+                }
+            }
+        }
+    } else {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        onDrawBehind {
+            val delta = offset()
+            if (delta.x != 0 || delta.y != 0) {
+                translate(delta.x.toFloat(), delta.y.toFloat()) { drawOutline(outline, color) }
+            }
         }
     }
 }
@@ -636,6 +753,7 @@ internal object PaperGrain {
     private const val TileSize = 96
     private var light: Bitmap? = null
     private var dark: Bitmap? = null
+    private val brushes = HashMap<Pair<Boolean, Float>, ShaderBrush>(4)
 
     /** 启动后在后台线程预生成日夜两张纸纹小图，避免首次切换深浅色时在主线程同步算噪声。 */
     fun warmAll() {
@@ -643,15 +761,18 @@ internal object PaperGrain {
         tile(dark = true)
     }
 
+    @Synchronized
     fun brush(dark: Boolean, density: Float): ShaderBrush {
+        val key = dark to density
+        brushes[key]?.let { return it }
         val bitmap = tile(dark)
-        return object : ShaderBrush() {
-            override fun createShader(size: Size): Shader =
-                BitmapShader(bitmap, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT).apply {
-                    // 一个颗粒约 1/1.5 dp：设备像素级的颗粒在高分屏上细得看不见
-                    setLocalMatrix(Matrix().apply { setScale(density / 1.5f, density / 1.5f) })
-                }
+        val shader = BitmapShader(bitmap, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT).apply {
+            // 一个颗粒约 1/1.5 dp：设备像素级的颗粒在高分屏上细得看不见
+            setLocalMatrix(Matrix().apply { setScale(density / 1.5f, density / 1.5f) })
         }
+        return object : ShaderBrush() {
+            override fun createShader(size: Size): Shader = shader
+        }.also { brushes[key] = it }
     }
 
     @Synchronized

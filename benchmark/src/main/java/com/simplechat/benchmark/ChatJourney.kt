@@ -2,6 +2,7 @@ package com.simplechat.benchmark
 
 import android.content.ComponentName
 import android.content.Intent
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.benchmark.macro.MacrobenchmarkScope
@@ -62,6 +63,21 @@ internal fun fixtureServer() = MockWebServer().apply {
 
 private fun UiDevice.requireObject(selector: BySelector, timeout: Long = Timeout) =
     checkNotNull(wait(Until.findObject(selector), timeout)) { "Missing benchmark UI: $selector" }
+
+private fun waitForCondition(timeoutMs: Long, stepMs: Long = 50L, condition: () -> Boolean): Boolean {
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    while (SystemClock.uptimeMillis() < deadline) {
+        if (condition()) return true
+        SystemClock.sleep(stepMs)
+    }
+    return condition()
+}
+
+internal fun MacrobenchmarkScope.awaitChatReady() {
+    device.requireObject(By.desc("Chat history").pkg(Target))
+    device.requireObject(By.clazz("android.widget.EditText").pkg(Target))
+    device.waitForIdle()
+}
 
 internal fun MacrobenchmarkScope.seed(port: Int) {
     // Each measured iteration starts from an identical branch in a separate package.
@@ -125,4 +141,136 @@ internal fun MacrobenchmarkScope.sendAndAwait(marker: String) {
     check(device.wait(Until.gone(By.desc("Stop generating")), 60_000))
     device.findObject(By.desc("Scroll to bottom"))?.click()
     device.requireObject(By.textContains(marker))
+}
+
+private fun MacrobenchmarkScope.clickBottomTab(label: String) {
+    val selector = By.desc(label).pkg(Target)
+    device.requireObject(selector)
+    // A message can also expose a More button. Choose the visible item in the bottom bar.
+    val bounds = device.findObjects(selector).map { it.visibleBounds }
+        .filter { !it.isEmpty && it.centerY() > device.displayHeight * 3 / 4 }
+        .maxByOrNull { it.centerY() }
+    checkNotNull(bounds) { "Missing bottom tab: $label" }
+    check(device.click(bounds.centerX(), bounds.centerY()))
+}
+
+/** Focuses the composer EditText to raise the IME, optionally types sample text, then dismisses it cleanly. */
+internal fun MacrobenchmarkScope.toggleIme(cycles: Int = 2, typeSample: Boolean = false) {
+    val editorSelector = By.clazz("android.widget.EditText").pkg(Target)
+    val initialEditor = device.requireObject(editorSelector)
+    val initialBottom = initialEditor.visibleBounds.bottom
+    repeat(cycles) { cycle ->
+        device.requireObject(editorSelector).click()
+        val imeRaised = waitForCondition(timeoutMs = 1_500L) {
+            device.findObject(editorSelector)?.visibleBounds?.let { it.bottom < initialBottom - 80 } == true
+        }
+        device.waitForIdle(500L)
+        if (typeSample && cycle == 0) {
+            device.executeShellCommand("input text hello")
+            device.waitForIdle(300L)
+            device.findObject(editorSelector)?.text = ""
+            device.waitForIdle(300L)
+        }
+        if (imeRaised) {
+            device.pressBack()
+            waitForCondition(timeoutMs = 1_500L) {
+                device.findObject(editorSelector)?.visibleBounds?.let { it.bottom >= initialBottom - 40 } == true
+            }
+            device.waitForIdle(500L)
+        }
+    }
+}
+
+/** Expands and collapses the main composer panels (thinking, stats, attachments, stickers) with fault tolerance. */
+internal fun MacrobenchmarkScope.exerciseInputPanels() {
+    fun toggleOptionalPanel(
+        openSelector: BySelector,
+        closeSelector: BySelector = openSelector,
+        settleSelector: BySelector? = null,
+        extraAction: (() -> Unit)? = null,
+    ) {
+        val openButton = device.wait(Until.findObject(openSelector), 2_000L) ?: return
+        openButton.click()
+        if (settleSelector != null) {
+            device.wait(Until.hasObject(settleSelector), 2_000L)
+        }
+        device.waitForIdle(500L)
+        extraAction?.invoke()
+        device.wait(Until.findObject(closeSelector), 2_000L)?.click()
+        device.waitForIdle(500L)
+    }
+
+    toggleOptionalPanel(
+        openSelector = By.textStartsWith("Think ·").pkg(Target),
+        settleSelector = By.text("Thinking level").pkg(Target),
+    )
+    toggleOptionalPanel(
+        openSelector = By.desc("Context usage").pkg(Target),
+    )
+    toggleOptionalPanel(
+        openSelector = By.desc("More options (attachments and settings)").pkg(Target),
+        closeSelector = By.desc("Collapse more options").pkg(Target),
+    )
+    toggleOptionalPanel(
+        openSelector = By.desc("Character stickers").pkg(Target),
+        settleSelector = By.text("Assistant stickers").pkg(Target),
+        extraAction = {
+            device.findObject(By.text("Recent").pkg(Target))?.let {
+                it.click()
+                device.waitForIdle(300L)
+            }
+            device.findObject(By.textStartsWith("Character stickers").pkg(Target))?.let {
+                it.click()
+                device.waitForIdle(300L)
+            }
+        },
+    )
+}
+
+internal fun MacrobenchmarkScope.visitMoreAndReturn() {
+    val chat = By.desc("Chat history").pkg(Target)
+    val settings = By.text("Import config file").pkg(Target)
+    clickBottomTab("More")
+    device.requireObject(settings)
+    check(device.wait(Until.gone(chat), Timeout))
+    clickBottomTab("Chat")
+    device.requireObject(chat)
+    check(device.wait(Until.gone(settings), Timeout))
+}
+
+/** Exercises all bottom navigation tabs (Memory, Check-in, More) and returns to Chat. */
+internal fun MacrobenchmarkScope.visitTabsAndReturn(includeZineSubTab: Boolean = false) {
+    val chat = By.desc("Chat history").pkg(Target)
+    val memory = By.text("Long-term memory").pkg(Target)
+    val checkIn = By.text("Daily check-in").pkg(Target)
+    val settings = By.text("Import config file").pkg(Target)
+
+    clickBottomTab("Memory")
+    device.requireObject(memory)
+    device.wait(Until.gone(chat), 3_000L)
+    if (includeZineSubTab) {
+        device.findObject(By.textStartsWith("Weekly Zine").pkg(Target))?.let { zineTab ->
+            zineTab.click()
+            device.wait(Until.hasObject(By.text("Weekly Zine").pkg(Target)), 3_000L)
+            device.waitForIdle(500L)
+        }
+        device.findObject(By.textStartsWith("Memories").pkg(Target))?.let { libTab ->
+            libTab.click()
+            device.wait(Until.hasObject(memory), 3_000L)
+            device.waitForIdle(500L)
+        }
+    }
+
+    clickBottomTab("Check-in")
+    device.requireObject(checkIn)
+    device.wait(Until.gone(memory), 3_000L)
+
+    clickBottomTab("More")
+    device.requireObject(settings)
+    device.wait(Until.gone(checkIn), 3_000L)
+
+    clickBottomTab("Chat")
+    device.requireObject(chat)
+    device.wait(Until.gone(settings), 3_000L)
+    device.waitForIdle(500L)
 }

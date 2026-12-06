@@ -104,6 +104,20 @@ class EmbeddingConsentTest {
         assertTrue(endpoint.bodies.none { "MEMORY-FIXTURE" in it })
     }
 
+    @Test fun clearingConversationVectorsKeepsMemoriesAndClearingAllEmptiesTheCache() = fixture {
+        addConversations(1)
+        memories.value = memories.value.copy(enabled = true)
+        index.syncNow()
+        val signature = config.value.embeddingSignature
+        val memoryKeys = memories.value.entries.mapTo(mutableSetOf()) { "mem:${it.id}" }
+        index.clearConversations()
+        assertEquals(memoryKeys, vectors.storedHashes(signature).keys)
+        assertEquals(memoryKeys.size, index.cachedCount.value)
+        index.clearAll()
+        assertEquals(0, vectors.count(signature))
+        assertEquals(0, index.cachedCount.value)
+    }
+
     @Test fun disablingMemoryCancelsItsBatchAndLetsChatIndexingFinish() = fixture {
         addConversations(1)
         memories.value = memories.value.copy(enabled = true)
@@ -117,6 +131,24 @@ class EmbeddingConsentTest {
         }
         assertEquals(1, endpoint.bodies.count { "MEMORY-FIXTURE" in it })
         assertEquals(setOf("sum:c0"), vectors.storedHashes(config.value.embeddingSignature).keys)
+    }
+
+    @Test fun pausingTheConversationCancelsItsOverflowQuery() = fixture {
+        memories.value = memories.value.copy(enabled = true)
+        index.syncNow()
+        endpoint.holdNext.set(true)
+        coroutineScope {
+            val scores = async {
+                index.scoreMemoriesForOverflow(memories.value.entries, "sensitive fixture", 8_000, conversationId = "chat")
+            }
+            endpoint.waiting.expectSignal()
+            memories.value = memories.value.copy(pausedConversationIds = setOf("chat"))
+            endpoint.cancelled.expectSignal()
+            assertTrue(scores.await().isEmpty())
+        }
+        val previousRequests = endpoint.bodies.size
+        index.scoreMemoriesForOverflow(memories.value.entries, "paused follow-up", conversationId = "chat")
+        assertEquals(previousRequests, endpoint.bodies.size)
     }
 
     @Test fun disablingServiceCancelsAnActiveBackgroundBackfill() = fixture {

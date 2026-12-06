@@ -1,16 +1,10 @@
 package com.simplechat.app.data
 
-import com.simplechat.app.db.DraftEntity
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * 草稿落库前的归一规则。
- *
- * 两条都是"不能悄悄出错"的那类：空草稿要**删行**（否则会攒一堆空壳），
- * 超长草稿要**截尾**（否则一次异常粘贴会把落库拖慢）。
- */
 class DraftTest {
 
     @Test
@@ -29,18 +23,20 @@ class DraftTest {
     }
 
     @Test
-    fun `oversized draft is truncated to the cap`() {
-        val huge = "a".repeat(DraftEntity.MaxChars + 5_000)
-        val stored = draftForStorage(huge)
-        assertEquals(DraftEntity.MaxChars, stored?.length)
-        // 截的是**尾巴**，开头那段用户最可能还要用
-        assertEquals("a", stored?.first().toString())
+    fun `large draft is stored in full including trailing whitespace`() {
+        val huge = "a".repeat(100_000) + "🌱后半段  "
+        assertEquals(huge, draftForStorage(huge))
     }
 
     @Test
-    fun `draft exactly at the cap is not touched`() {
-        val exact = "b".repeat(DraftEntity.MaxChars)
-        assertEquals(exact, draftForStorage(exact))
+    fun `large draft restores Unicode spanning chunks and embedded NULs`() = runBlocking {
+        val draft = "x".repeat(256 * 1024 - 1) + "🌱\u0000正文".repeat(230_000) + " END "
+        val bytes = draft.encodeToByteArray()
+        val restored = readDraftText { offset, size ->
+            val start = offset - 1
+            bytes.copyOfRange(start, minOf(start + size, bytes.size))
+        }
+        assertEquals(draft, restored)
     }
 
     // ── 待用标题 ─────────────────────────────────────────

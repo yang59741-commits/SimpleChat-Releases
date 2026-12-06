@@ -1,0 +1,4 @@
+<resources>
+    <string name="draft_wait_offline_voice">请等语音识别完成后再发送。正在录音时，可点语音按钮结束。</string>
+    <string name="draft_wait_webpage">正在读取网页。请稍后发送，或先关闭网页提取。</string>
+</resources>

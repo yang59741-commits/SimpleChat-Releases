@@ -24,7 +24,10 @@ sealed interface StreamEvent {
     data class RequestCacheUsage(
         val promptTokens: Int? = null,
         val cacheHitTokens: Int? = null,
-    ) : StreamEvent
+    ) : StreamEvent {
+        /** 可选的缓存写入计数（例如 Anthropic `cache_creation_input_tokens`），不改变结构相等性。 */
+        var cacheWriteTokens: Int? = null
+    }
 
     /** 正常结束（收到 `data: [DONE]` 或 finish_reason）。 */
     data object Done : StreamEvent
@@ -44,7 +47,7 @@ sealed interface StreamEvent {
     //
     // 两类事件并存，消费方按需取用：只认 Content 的长文路径行为完全不变。
 
-    /** 一个内容块开始。服务端工具块是原子的 —— 开始时内容就已经完整。 */
+    /** 一个内容块开始。原生搜索参数可能在后续分片中到达。 */
     data class BlockStart(val index: Int, val block: ReplyBlock) : StreamEvent
 
     /** 正文增量，[index] 是**本次响应**里的块序号（不是落库后的下标）。 */
@@ -60,7 +63,7 @@ sealed interface StreamEvent {
     data class CitationDelta(val index: Int, val citation: Citation) : StreamEvent
 
     /** 内容块结束。 */
-    data class BlockStop(val index: Int) : StreamEvent
+    data class BlockStop(val index: Int, val completedSearchQueries: List<String>? = null) : StreamEvent
 
     /** 服务端生成的会话标题（仅首轮且请求了 `title.enabled` 时下发）。 */
     data class Title(val text: String) : StreamEvent

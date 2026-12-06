@@ -68,6 +68,8 @@ internal fun BalancePage(
     currencyMode: DeepSeekCurrencyMode,
     onCurrencyModeChange: (DeepSeekCurrencyMode) -> Unit,
     onConfigureDeepSeek: () -> Unit,
+    database: com.simplechat.app.db.AppDatabase? = null,
+    tokenLedgerStore: com.simplechat.app.balance.TokenLedgerStore? = null,
 ) {
     val state by controller.state.collectAsState()
     val deepSeekState by deepSeek.state.collectAsState()
@@ -94,19 +96,27 @@ internal fun BalancePage(
 
     QuotaSection(monetwl = state, deepSeek = deepSeekState, deepSeekCurrency = deepSeekCurrency, snapshots = snapshots)
 
-    SettingsSectionLabel(stringResource(R.string.balance_accounts))
+    if (database != null && tokenLedgerStore != null) {
+        TokenLedgerSection(database = database, ledgerStore = tokenLedgerStore)
+    }
+
+    SettingsSectionLabel(
+        text = stringResource(R.string.balance_accounts),
+        help = stringResource(R.string.balance_account_note),
+    )
     SettingsCard {
         DeepSeekAccountSection(state = deepSeekState, currency = deepSeekCurrency, onConfigure = onConfigureDeepSeek)
         RowDivider(20.dp)
         MonetwlAccountSection(state)
     }
-    SettingsFootnote(stringResource(R.string.balance_account_note))
 
-    SettingsSectionLabel(stringResource(R.string.balance_currency_section))
+    SettingsSectionLabel(
+        text = stringResource(R.string.balance_currency_section),
+        help = stringResource(R.string.balance_currency_note),
+    )
     SettingsCard {
         DeepSeekCurrencyRow(mode = currencyMode, resolved = deepSeekCurrency, onChange = onCurrencyModeChange)
     }
-    SettingsFootnote(stringResource(R.string.balance_currency_note))
 
     SettingsSectionLabel(stringResource(R.string.balance_updates))
     SettingsCard {
@@ -126,7 +136,10 @@ internal fun BalancePage(
         )
     }
 
-    SettingsSectionLabel(stringResource(R.string.balance_token))
+    SettingsSectionLabel(
+        text = stringResource(R.string.balance_token),
+        help = stringResource(R.string.balance_token_note),
+    )
     SettingsCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(AppIcons.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
@@ -135,7 +148,6 @@ internal fun BalancePage(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(stringResource(R.string.balance_token_note), style = MaterialTheme.typography.bodySmall, color = LocalChatColors.current.processText)
         }
         RowDivider(16.dp)
         BalanceAction(

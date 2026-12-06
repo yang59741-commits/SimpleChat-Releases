@@ -21,5 +21,8 @@ class MemorySourceLineTest {
         assertTrue("【记忆：m2】\n" in text)
         assertFalse("【记忆：m2】（来源会话" in text)
         assertTrue("不要在回答中输出" in text)
+        assertTrue("按照约定" in text)
+        assertTrue("引用标记本身已表明出处" in text)
+        assertFalse("【记忆：M1】" in text || "【记忆：M2】" in text)
     }
 }

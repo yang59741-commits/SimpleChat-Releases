@@ -140,6 +140,7 @@ internal fun AppUpdateRow() {
                 },
                 hint = available?.notes?.trim()?.takeIf { it.isNotEmpty() },
                 enabled = task == UpdateTask.IDLE,
+                collapseLongHint = false,
                 onClick = {
                     if (readyVersion != null) {
                         runTask(UpdateTask.INSTALL) { installCached(requestPermission) }

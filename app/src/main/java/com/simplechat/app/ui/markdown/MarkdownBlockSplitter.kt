@@ -43,7 +43,10 @@ internal data class MarkdownBlock(
 }
 
 internal fun finalMarkdownBlocks(raw: String): List<MarkdownBlock> =
-    splitMarkdownBlocks(normalizeSoftBreaks(normalizeHtml(raw)))
+    finalMarkdownBlocks(raw, markdownImageAlt)
+
+internal fun finalMarkdownBlocks(raw: String, imageAlt: () -> String): List<MarkdownBlock> =
+    splitMarkdownBlocks(normalizeSoftBreaks(normalizeHtml(raw, imageAlt)))
 
 /** Seal unambiguous paragraph boundaries as complete lines arrive. References can use
  * definitions from later paragraphs, so documents with definitions take the full path. */
@@ -73,8 +76,9 @@ internal class StreamingMarkdownNormalizer {
         var boundary = rawStart
         while (end >= 0) {
             val line = raw.substring(lineStart, end)
-            if (lineStart > rawStart && fence == null && line.firstOrNull()?.isLetter() == true &&
-                (previousLine.isBlank() || ('<' !in previousLine && softParagraphBreak(previousLine, line)))
+            val afterBlankLine = previousLine.isBlank()
+            if (lineStart > rawStart && fence == null && isSafeSealStart(line, afterBlankLine) &&
+                (afterBlankLine || ('<' !in previousLine && '|' !in previousLine && '|' !in line && softParagraphBreak(previousLine, "x")))
             ) {
                 boundary = lineStart
             }
@@ -84,14 +88,28 @@ internal class StreamingMarkdownNormalizer {
             end = raw.indexOf('\n', lineStart)
         }
         if (boundary > rawStart) {
-            // The next paragraph begins with a letter. Keep exactly the separators that
-            // the full pass produces, including a possible leading blank line.
+            // The next paragraph starts with a non-continuation opener. Keep exactly the
+            // separators that the full pass produces, including a possible leading blank line.
             val prefix = normalizeSoftBreaks(normalizeHtml(raw.substring(rawStart, boundary) + "x")).dropLast(1)
             stable += splitMarkdownBlocks(prefix).map { it.copy(start = it.start + normalizedStart) }
             normalizedStart += prefix.length
             rawStart = boundary
         }
         return stable + finalMarkdownBlocks(raw.substring(rawStart)).map { it.copy(start = it.start + normalizedStart) }
+    }
+
+    private fun isSafeSealStart(line: String, afterBlankLine: Boolean): Boolean {
+        val first = line.firstOrNull() ?: return false
+        if (first.isLetter()) return true
+        if (first == '#') return true
+        if (line.startsWith("**") || line.startsWith("__")) return true
+        if (first in "「『“‘（【《〈〔") return true
+        if (afterBlankLine) {
+            if (line.startsWith("~~") || first == '"' || first == '(' || first == '>' || fenceMarkerOf(line) != null) {
+                return true
+            }
+        }
+        return false
     }
 }
 
@@ -172,7 +190,8 @@ private fun mergeSameFamily(blocks: List<MarkdownBlock>, source: String): List<M
 private fun sameFamily(a: String, b: String): Boolean {
     val fa = firstMeaningfulLine(a)
     val fb = firstMeaningfulLine(b)
-    return (isListMarker(fa) && isListMarker(fb)) || (isTableRow(fa) && isTableRow(fb))
+    return (isListMarker(fa) && isListMarker(fb)) || (isTableRow(fa) && isTableRow(fb) &&
+        (a.lineSequence().any { tableDelimiterColumns(it) > 0 } || b.lineSequence().any { tableDelimiterColumns(it) > 0 }))
 }
 
 private fun firstMeaningfulLine(text: String): String =

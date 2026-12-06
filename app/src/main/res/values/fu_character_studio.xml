@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── 角色形象与画风工坊（入口与标题） ────────────────── -->
+    <string name="fu_studio_section">角色工坊</string>
+    <string name="fu_studio_title">角色形象与画风工坊</string>
+    <string name="fu_studio_entry_subtitle">主头像 · 开屏 6 表情 · 侧边栏形象 · 聊天贴纸</string>
+    <string name="fu_studio_entry_with_hint">角色形象与画风工坊（含开屏与侧边栏）</string>
+    <string name="fu_studio_entry_count">已定制 %1$d 项</string>
+    <string name="fu_studio_entry_default">未定制</string>
+    <string name="fu_studio_intro">上传一张想要的人物参考图，结合当前蜡笔手账画风提示词与你自己配置的生图模型，一键绘制或本地上传应用到主头像、开屏动画、侧边历史栏与聊天贴纸。</string>
+
+    <!-- ── 人物参考图卡片 ───────────────────────────────────── -->
+    <string name="fu_studio_ref_section">人物参考图</string>
+    <string name="fu_studio_ref_title">主角形象参考</string>
+    <string name="fu_studio_ref_hint">仅保存在本机，AI 绘制时附带给你的生图模型以保持同一人物的发型、五官与配饰一致。</string>
+    <string name="fu_studio_ref_empty">尚未选择参考图（也可不传图纯文字绘制）</string>
+    <string name="fu_studio_ref_pick">选择参考图</string>
+    <string name="fu_studio_ref_change">更换参考图</string>
+    <string name="fu_studio_ref_clear">清除参考图</string>
+    <string name="fu_studio_ref_saved">已保存人物参考图</string>
+    <string name="fu_studio_ref_cleared">已清除人物参考图</string>
+    <string name="fu_studio_ref_failed">无法读取所选图片，请换一张重试</string>
+
+    <!-- ── 我的生图模型卡片 ─────────────────────────────────── -->
+    <string name="fu_studio_model_section">我的生图模型</string>
+    <string name="fu_studio_model_label">图像模型</string>
+    <string name="fu_studio_model_endpoint">接口地址</string>
+    <string name="fu_studio_model_key_ready">已配置密钥</string>
+    <string name="fu_studio_model_key_missing">未配置密钥</string>
+    <string name="fu_studio_model_manage">切换 / 管理生图模型</string>
+    <string name="fu_studio_model_configure">前往配置生图模型</string>
+    <string name="fu_studio_model_footnote">Fu chat 公开版不内置任何密钥；AI 绘制完全使用你在「服务与模型 → 图像生成」中填写的端点与 API Key。</string>
+    <string name="fu_studio_need_model_key">请先在「服务与模型 → 图像生成」中填写你自己的生图 API Key</string>
+
+    <!-- ── 画风总纲提示词卡片 ───────────────────────────────── -->
+    <string name="fu_studio_style_section">画风总纲提示词</string>
+    <string name="fu_studio_style_badge_default">蜡笔手账默认</string>
+    <string name="fu_studio_style_badge_custom">已自定义</string>
+    <string name="fu_studio_style_copy">一键复制</string>
+    <string name="fu_studio_style_edit">编辑自定义</string>
+    <string name="fu_studio_style_reset">恢复默认画风</string>
+    <string name="fu_studio_style_edit_title">编辑画风总纲提示词</string>
+    <string name="fu_studio_style_edit_hint">将自动拼接在每个种类与表情槽位的具体描述之前；留空则恢复当前蜡笔手账默认画风。</string>
+    <string name="fu_studio_style_copied">已复制画风提示词</string>
+    <string name="fu_studio_style_saved">已保存自定义画风提示词</string>
+    <string name="fu_studio_style_reset_done">已恢复默认蜡笔手账画风提示词</string>
+
+    <!-- ── 四大种类工坊区 ───────────────────────────────────── -->
+    <string name="fu_studio_workshop_section">素材工坊</string>
+    <string name="fu_studio_cat_avatar">主头像</string>
+    <string name="fu_studio_cat_splash">开屏动画</string>
+    <string name="fu_studio_cat_drawer">侧边栏</string>
+    <string name="fu_studio_cat_sticker">聊天贴纸</string>
+
+    <string name="fu_studio_cat_avatar_desc">聊天顶栏、角色名片、语音通话与开屏压轴主角共用主头像；配置夜间头像后，22:00–06:00 会自动切换为夜间陪伴版。</string>
+    <string name="fu_studio_cat_splash_desc">冷启动开屏动画依次弹出的 6 枚表情圆章。未配置的槽位会自动显示温暖的手账蜡笔装饰徽记。</string>
+    <string name="fu_studio_cat_drawer_desc">侧边历史记录栏的 6 枚主题小头像，自动为不同会话轮换展示且同屏去重；未配置时自动展示柔和的手账色块圆章。</string>
+    <string name="fu_studio_cat_sticker_desc">8 种日常高频聊天表情贴纸。绘制或上传后直接落盘进「我的角色贴纸库」，聊天表情面板与助手回发表情立刻可用。</string>
+
+    <string name="fu_studio_prompt_preview_label">本类提示词示例</string>
+    <string name="fu_studio_copy_category_prompt">复制本类提示词</string>
+    <string name="fu_studio_copy_slot_prompt">复制此项提示词</string>
+    <string name="fu_studio_prompt_copied">已复制提示词</string>
+
+    <!-- ── 单槽与批量操作 ───────────────────────────────────── -->
+    <string name="fu_studio_ai_draw">AI 绘制并应用</string>
+    <string name="fu_studio_ai_draw_sticker">AI 绘制并入库</string>
+    <string name="fu_studio_upload">本地上传</string>
+    <string name="fu_studio_clear_slot">恢复占位</string>
+    <string name="fu_studio_status_applied">已应用</string>
+    <string name="fu_studio_status_placeholder">默认占位</string>
+    <string name="fu_studio_status_in_library">已入贴纸库</string>
+    <string name="fu_studio_status_not_added">待添加</string>
+
+    <string name="fu_studio_batch_avatar">用我的生图模型一键绘制日/夜头像</string>
+    <string name="fu_studio_batch_splash">用我的生图模型一键绘制开屏 6 表情</string>
+    <string name="fu_studio_batch_drawer">用我的生图模型一键绘制侧边栏 6 形象</string>
+    <string name="fu_studio_batch_sticker">用我的生图模型一键绘制 8 张常用贴纸</string>
+    <string name="fu_studio_preview_splash">预览开屏动画</string>
+
+    <string name="fu_studio_progress_single">正在绘制「%1$s」…</string>
+    <string name="fu_studio_progress_batch">正在批量绘制（%1$d/%2$d）：%3$s…</string>
+    <string name="fu_studio_cancelled">已取消绘制</string>
+    <string name="fu_studio_slot_applied">已应用「%1$s」</string>
+    <string name="fu_studio_sticker_added">已将「%1$s」加入聊天贴纸库</string>
+    <string name="fu_studio_slot_cleared">已恢复「%1$s」为默认占位</string>
+    <string name="fu_studio_batch_done">批量绘制完成：成功 %1$d/%2$d</string>
+    <string name="fu_studio_batch_partial">批量绘制结束：成功 %1$d/%2$d，失败 %3$d 项</string>
+    <string name="fu_studio_draw_failed">绘制「%1$s」失败：%2$s</string>
+    <string name="fu_studio_sticker_count_tip">当前贴纸库共 %1$d 张自定义贴纸，可在聊天输入栏表情面板中查看与管理。</string>
+
+    <!-- ── 槽位名称与副标题 ─────────────────────────────────── -->
+    <string name="fu_slot_avatar_day">日间主头像</string>
+    <string name="fu_slot_avatar_day_sub">06:00–22:00 · 元气微笑招手</string>
+    <string name="fu_slot_avatar_night">夜间主头像</string>
+    <string name="fu_slot_avatar_night_sub">22:00–06:00 · 柔和晚安陪伴</string>
+
+    <string name="fu_slot_splash_bliss">开心眯眼笑</string>
+    <string name="fu_slot_splash_bliss_sub">开屏圆章 1 · 暖黄底</string>
+    <string name="fu_slot_splash_pout">鼓嘴嘟腮</string>
+    <string name="fu_slot_splash_pout_sub">开屏圆章 2 · 天空蓝底</string>
+    <string name="fu_slot_splash_shock">惊讶瞪眼</string>
+    <string name="fu_slot_splash_shock_sub">开屏圆章 3 · 苔藓绿底</string>
+    <string name="fu_slot_splash_shy">害羞捂脸</string>
+    <string name="fu_slot_splash_shy_sub">开屏圆章 4 · 柔粉底</string>
+    <string name="fu_slot_splash_sleepy">困倦打盹</string>
+    <string name="fu_slot_splash_sleepy_sub">开屏圆章 5 · 淡紫底</string>
+    <string name="fu_slot_splash_wink">俏皮眨眼</string>
+    <string name="fu_slot_splash_wink_sub">开屏圆章 6 · 暖杏底</string>
+
+    <string name="fu_slot_drawer_1">阅读笔记</string>
+    <string name="fu_slot_drawer_1_sub">侧边栏 1 · 捧书翻阅</string>
+    <string name="fu_slot_drawer_2">托腮思考</string>
+    <string name="fu_slot_drawer_2_sub">侧边栏 2 · 灵感沉思</string>
+    <string name="fu_slot_drawer_3">元气挥手</string>
+    <string name="fu_slot_drawer_3_sub">侧边栏 3 · 热情问候</string>
+    <string name="fu_slot_drawer_4">捧杯休憩</string>
+    <string name="fu_slot_drawer_4_sub">侧边栏 4 · 温暖茶歇</string>
+    <string name="fu_slot_drawer_5">夜晚星光</string>
+    <string name="fu_slot_drawer_5_sub">侧边栏 5 · 星月陪伴</string>
+    <string name="fu_slot_drawer_6">手账记录</string>
+    <string name="fu_slot_drawer_6_sub">侧边栏 6 · 提笔写记</string>
+
+    <string name="fu_sticker_laugh">开心大笑</string>
+    <string name="fu_sticker_hug">张臂抱抱</string>
+    <string name="fu_sticker_heart">比心点赞</string>
+    <string name="fu_sticker_cheer">加油打气</string>
+    <string name="fu_sticker_curious">歪头疑惑</string>
+    <string name="fu_sticker_shy">害羞脸红</string>
+    <string name="fu_sticker_pout">委屈巴巴</string>
+    <string name="fu_sticker_goodnight">晚安困困</string>
+
+    <!-- ── 全部重置 ─────────────────────────────────────────── -->
+    <string name="fu_studio_reset_all">重置全部自定义角色素材</string>
+    <string name="fu_studio_reset_all_hint">清空参考图、主头像、开屏 6 表情、侧边栏 6 形象并恢复默认画风提示词（不影响已入库的聊天贴纸）。</string>
+    <string name="fu_studio_reset_confirm_title">重置全部角色素材？</string>
+    <string name="fu_studio_reset_confirm_body">将清除你上传或绘制的人物参考图、日/夜主头像、开屏 6 表情和侧边栏 6 形象，并恢复默认画风提示词。已保存的聊天贴纸会保留在贴纸库中。</string>
+    <string name="fu_studio_reset_confirm_action">确认重置</string>
+    <string name="fu_studio_reset_done">已重置全部角色素材</string>
+
+    <!-- ── 关于 Fu chat（公开版补充文案） ───────────────────── -->
+    <string name="fu_about_edition_badge">公开版</string>
+    <string name="fu_about_tagline">蜡笔手账风格原生 AI 聊天客户端。零内置密钥，所有服务配置、聊天记录与自定义角色素材均保存在本机。</string>
+    <string name="fu_about_releases_url">公开版发布页</string>
+</resources>

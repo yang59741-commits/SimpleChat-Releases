@@ -1,0 +1,445 @@
+package com.simplechat.app.ui.chat
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
+import android.os.Looper
+import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.AttachmentFiles
+import com.simplechat.app.data.PersonalArchive
+import com.simplechat.app.media.ImageOptions
+import com.simplechat.app.media.MediaApi
+import com.simplechat.app.media.MediaConfig
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Base64
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class CustomStickerRecord(
+    val id: String,
+    val label: String,
+    val file: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val sceneHint: String = "",
+) {
+    fun toAlieSticker(): AlieSticker = AlieSticker(
+        id = id,
+        label = label,
+        englishLabel = label,
+        medication = false,
+        customFile = file,
+        sceneHint = sceneHint,
+    )
+}
+
+typealias CustomSticker = CustomStickerRecord
+
+@Serializable
+data class BackupCustomStickers(
+    val stickers: List<CustomStickerRecord> = emptyList(),
+)
+
+@Serializable
+private data class CustomStickerBundle(
+    val version: Int = 1,
+    val stickers: List<CustomStickerRecord> = emptyList(),
+)
+
+/**
+ * 自制手账贴纸库：`filesDir/custom-stickers/stickers.json` + 带手账白边的透明 PNG。
+ *
+ * 写入或加载后自动注册到 [AlieStickers]，支持用户在表情面板里发、也支持助手在聊天中回发。
+ */
+class CustomStickerStore(filesDir: File) {
+
+    constructor(context: Context) : this(context.applicationContext.filesDir)
+
+    val dir: File = File(filesDir, DIR_NAME)
+    private val stateFile: File = File(dir, "stickers.json")
+    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    @Volatile
+    private var loaded = false
+    @Volatile
+    private var pendingWriteJob: Job? = null
+    private val _flow = MutableStateFlow<List<CustomStickerRecord>>(emptyList())
+    val flow: StateFlow<List<CustomStickerRecord>> = _flow.asStateFlow()
+
+    init {
+        persistScope.launch(Dispatchers.IO) { ensureLoaded() }
+    }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            val items = loadFromDisk()
+            _flow.value = items
+            syncToRegistry(items)
+            loaded = true
+        }
+    }
+
+    fun read(): List<CustomStickerRecord> {
+        ensureLoaded()
+        return _flow.value
+    }
+
+    /** 判断附件图像是否已经带有透明通道（无需再走一次透明重提）。 */
+    suspend fun isAlreadyTransparent(context: Context, image: Attachment): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val inline = AttachmentFiles.materialize(context, image)
+            val bytes = Base64.getDecoder().decode(inline.data)
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching false
+            try { MediaApi.hasTransparentPixels(bmp) } finally { bmp.recycle() }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * 一键铸造透明贴纸：
+     * - 已经是透明底 PNG → 直接加柔和手账白边入库（零额外生图费）；
+     * - 普通不透明图 → 自动调 Seedream 5.5 `background="transparent"` 透明重提主体后再加白边入库。
+     */
+    suspend fun mintFromAttachment(
+        context: Context,
+        image: Attachment,
+        label: String,
+        mediaApi: MediaApi,
+        config: MediaConfig,
+        onExtracted: suspend (model: String, estimatedCostFen: Int) -> Unit = { _, _ -> },
+    ): CustomStickerRecord = withContext(Dispatchers.IO) {
+        val inline = AttachmentFiles.materialize(context, image)
+        val rawBytes = Base64.getDecoder().decode(inline.data)
+        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            ?: error("Unable to decode image for sticker")
+        val alreadyTransparent = try {
+            MediaApi.hasTransparentPixels(decoded)
+        } finally {
+            decoded.recycle()
+        }
+        val sourceBytes = if (alreadyTransparent) {
+            rawBytes
+        } else {
+            val extracted = mediaApi.generateImage(
+                config = config,
+                prompt = EXTRACT_STICKER_PROMPT,
+                references = listOf(inline),
+                options = extractOptions,
+            )
+            val cost = ImageOptions.estimatedCostFen(1, options = extractOptions, model = ImageOptions.pricingModel(config), output = extracted)
+            onExtracted(config.imageModel, cost)
+            Base64.getDecoder().decode(extracted.data)
+        }
+        saveProcessedPng(label = label, pngBytes = sourceBytes, addOutline = true)
+    }
+
+    /**
+     * 直接保存绘制或上传的角色贴纸 [Bitmap] 到本地贴纸库，并同步更新内存流与 [AlieStickers]。
+     * - 若带透明通道：保留主体透明轮廓并添加柔和手账白边；
+     * - 若为不透明图：居中裁切缩放为圆角手账贴纸并包裹手账白边。
+     */
+    suspend fun addBitmapSticker(
+        bitmap: Bitmap,
+        label: String,
+        sceneHint: String = "",
+    ): Result<CustomSticker> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(bitmap.width > 0 && bitmap.height > 0) { "贴纸图像尺寸无效" }
+            val cleanLabel = label.trim().ifBlank { "角色贴纸" }.take(16)
+            val cleanHint = sceneHint.trim().take(64)
+            val id = buildStickerId()
+            val fileName = "$id.png"
+            dir.mkdirs()
+            val processed = if (MediaApi.hasTransparentPixels(bitmap)) {
+                addJournalWhiteOutline(bitmap)
+            } else {
+                formatOpaqueStickerBitmap(bitmap)
+            }
+            val finalBytes = try {
+                ByteArrayOutputStream().use { out ->
+                    check(processed.compress(Bitmap.CompressFormat.PNG, 100, out))
+                    out.toByteArray()
+                }
+            } finally {
+                if (processed !== bitmap) processed.recycle()
+            }
+            File(dir, fileName).writeBytes(finalBytes)
+            val record = CustomStickerRecord(
+                id = id,
+                label = cleanLabel,
+                file = fileName,
+                sceneHint = cleanHint,
+            )
+            synchronized(this@CustomStickerStore) {
+                ensureLoaded()
+                val next = _flow.value.filterNot { it.id == id } + record
+                persist(next)
+            }
+            clearStickerBitmapCache()
+            record
+        }
+    }
+
+    /** 纯文件落盘入口（便于本地与 JVM 单元测试直接验证）。 */
+    fun saveProcessedPng(
+        label: String,
+        pngBytes: ByteArray,
+        addOutline: Boolean = true,
+        idOverride: String? = null,
+    ): CustomStickerRecord {
+        val cleanLabel = label.trim().ifBlank { "自制贴纸" }.take(16)
+        val id = idOverride?.takeIf { SAFE_ID.matches(it) } ?: buildStickerId()
+        val fileName = "$id.png"
+        dir.mkdirs()
+        val finalBytes = if (addOutline) {
+            val decoded = BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.size) ?: error("无法读取贴纸图片")
+            try {
+                require(MediaApi.hasTransparentPixels(decoded)) { "图片未包含透明背景" }
+                val outlined = addJournalWhiteOutline(decoded)
+                try {
+                    ByteArrayOutputStream().use { out ->
+                        check(outlined.compress(Bitmap.CompressFormat.PNG, 100, out))
+                        out.toByteArray()
+                    }
+                } finally {
+                    outlined.recycle()
+                }
+            } finally {
+                decoded.recycle()
+            }
+        } else {
+            pngBytes
+        }
+        File(dir, fileName).writeBytes(finalBytes)
+        val record = CustomStickerRecord(id = id, label = cleanLabel, file = fileName)
+        synchronized(this) {
+            ensureLoaded()
+            val next = _flow.value.filterNot { it.id == id } + record
+            persist(next)
+        }
+        return record
+    }
+
+    fun delete(id: String) = synchronized(this) {
+        ensureLoaded()
+        val current = _flow.value
+        val target = current.firstOrNull { it.id == id } ?: return@synchronized
+        val next = current.filterNot { it.id == id }
+        val toDelete = if (isImageName(target.file) && next.none { it.file == target.file }) {
+            listOf(File(dir, target.file))
+        } else {
+            emptyList()
+        }
+        persist(next, toDelete)
+        clearStickerBitmapCache()
+    }
+
+    fun snapshotForBackup(): BackupCustomStickers? {
+        ensureLoaded()
+        val items = _flow.value.filter { PersonalArchive.isSafeName(it.file) && File(dir, it.file).isFile }
+        return if (items.isEmpty()) null else BackupCustomStickers(items)
+    }
+
+    fun restore(incoming: BackupCustomStickers): Int = synchronized(this) {
+        ensureLoaded()
+        val current = _flow.value
+        val existingIds = current.mapTo(HashSet()) { it.id }
+        val additions = incoming.stickers.filter { item ->
+            SAFE_ID.matches(item.id) &&
+                item.label.isNotBlank() &&
+                isImageName(item.file) && File(dir, item.file).isFile && existingIds.add(item.id)
+        }
+        if (additions.isNotEmpty()) {
+            persist(current + additions)
+        }
+        additions.size
+    }
+
+    /** 把不透明图裁成居中正方形圆角手账贴纸，并绕一圈奶油白边（#FFFDF7）与透明留白。 */
+    private fun formatOpaqueStickerBitmap(source: Bitmap): Bitmap {
+        val canvasSize = STICKER_CANVAS_EDGE
+        val pad = 16f
+        val borderPx = 11f
+        val outerRadius = 80f
+        val innerInset = pad + borderPx
+        val innerSize = (canvasSize - innerInset * 2f).roundToInt().coerceAtLeast(1)
+        val innerRadius = (outerRadius - borderPx).coerceAtLeast(16f)
+
+        val side = min(source.width, source.height).coerceAtLeast(1)
+        val cropX = (source.width - side) / 2
+        val cropY = (source.height - side) / 2
+        val result = Bitmap.createBitmap(canvasSize, canvasSize, Bitmap.Config.ARGB_8888)
+        var cropped: Bitmap? = null
+        var scaled: Bitmap? = null
+        try {
+            val square = if (cropX == 0 && cropY == 0 && source.width == side && source.height == side) {
+                source
+            } else {
+                Bitmap.createBitmap(source, cropX, cropY, side, side).also { cropped = it }
+            }
+            val fg = if (square.width == innerSize && square.height == innerSize) {
+                square
+            } else {
+                Bitmap.createScaledBitmap(square, innerSize, innerSize, true).also { scaled = it }
+            }
+            val canvas = Canvas(result)
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#FFFDF7")
+                style = Paint.Style.FILL
+            }
+            val outerRect = RectF(pad, pad, canvasSize - pad, canvasSize - pad)
+            canvas.drawRoundRect(outerRect, outerRadius, outerRadius, borderPaint)
+
+            val innerRect = RectF(innerInset, innerInset, canvasSize - innerInset, canvasSize - innerInset)
+            val clipPath = Path().apply {
+                addRoundRect(innerRect, innerRadius, innerRadius, Path.Direction.CW)
+            }
+            canvas.save()
+            canvas.clipPath(clipPath)
+            val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(fg, innerInset, innerInset, fgPaint)
+            canvas.restore()
+        } finally {
+            scaled?.let { if (it !== source && it !== cropped) it.recycle() }
+            cropped?.let { if (it !== source) it.recycle() }
+        }
+        return result
+    }
+
+    /** 给透明主体绕一圈柔和的手账奶油白边（#FFFDF7），再叠回清晰前景。 */
+    private fun addJournalWhiteOutline(source: Bitmap): Bitmap {
+        val canvasSize = STICKER_CANVAS_EDGE
+        val borderPx = 11f
+        val innerMax = canvasSize - (borderPx * 2f + 16f)
+        val scale = innerMax / max(source.width, source.height).coerceAtLeast(1)
+        val dstW = (source.width * scale).roundToInt().coerceAtLeast(1)
+        val dstH = (source.height * scale).roundToInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(source, dstW, dstH, true)
+        val result = Bitmap.createBitmap(canvasSize, canvasSize, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(result)
+            val left = (canvasSize - dstW) / 2f
+            val top = (canvasSize - dstH) / 2f
+            val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = PorterDuffColorFilter(Color.parseColor("#FFFDF7"), PorterDuff.Mode.SRC_IN)
+            }
+            val steps = 16
+            for (i in 0 until steps) {
+                val angle = 2.0 * PI * i / steps
+                val dx = (cos(angle) * borderPx).toFloat()
+                val dy = (sin(angle) * borderPx).toFloat()
+                canvas.drawBitmap(scaled, left + dx, top + dy, outlinePaint)
+            }
+            val innerRing = borderPx * 0.55f
+            for (i in 0 until 8) {
+                val angle = 2.0 * PI * i / 8
+                canvas.drawBitmap(
+                    scaled,
+                    left + (cos(angle) * innerRing).toFloat(),
+                    top + (sin(angle) * innerRing).toFloat(),
+                    outlinePaint,
+                )
+            }
+            val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(scaled, left, top, fgPaint)
+        } finally {
+            if (scaled !== source) scaled.recycle()
+        }
+        return result
+    }
+
+    private fun buildStickerId(): String {
+        val suffix = java.util.UUID.randomUUID().toString().replace("-", "").take(8).lowercase(Locale.US)
+        return "custom_$suffix"
+    }
+
+    @Synchronized
+    private fun loadFromDisk(): List<CustomStickerRecord> {
+        if (!stateFile.isFile) return emptyList()
+        return runCatching {
+            json.decodeFromString(CustomStickerBundle.serializer(), stateFile.readText(Charsets.UTF_8))
+                .stickers
+                .filter { SAFE_ID.matches(it.id) && isImageName(it.file) && File(dir, it.file).isFile }
+                .distinctBy { it.id }
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    private fun persist(records: List<CustomStickerRecord>, filesToDelete: List<File> = emptyList()) {
+        loaded = true
+        _flow.value = records
+        syncToRegistry(records)
+        if (isMainThread()) {
+            pendingWriteJob = persistScope.launch {
+                writeToDisk(records, filesToDelete)
+            }
+        } else {
+            val previous = pendingWriteJob
+            if (previous?.isActive == true) {
+                runBlocking { previous.join() }
+            }
+            writeToDisk(records, filesToDelete)
+        }
+    }
+
+    private fun writeToDisk(records: List<CustomStickerRecord>, filesToDelete: List<File>) {
+        dir.mkdirs()
+        val tmp = File(dir, "stickers.json.tmp")
+        val text = json.encodeToString(CustomStickerBundle(stickers = records))
+        tmp.writeText(text, Charsets.UTF_8)
+        if (!tmp.renameTo(stateFile)) {
+            stateFile.writeText(text, Charsets.UTF_8)
+            tmp.delete()
+        }
+        filesToDelete.forEach { runCatching { it.delete() } }
+    }
+
+    private fun isMainThread(): Boolean = try {
+        Looper.getMainLooper()?.thread === Thread.currentThread()
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun syncToRegistry(records: List<CustomStickerRecord>) {
+        AlieStickers.setCustomStickers(records.map { it.toAlieSticker() })
+    }
+
+    companion object {
+        fun isImageName(name: String): Boolean = PersonalArchive.isSafeName(name) &&
+            (name.endsWith(".png", ignoreCase = true) || name.endsWith(".webp", ignoreCase = true))
+
+        internal val extractOptions = ImageOptions(size = "2048x2048", watermark = false, transparent = true)
+        const val DIR_NAME = "custom-stickers"
+        private const val STICKER_CANVAS_EDGE = 512
+        private val SAFE_ID = Regex("custom_[a-z0-9_]{3,24}")
+        private const val EXTRACT_STICKER_PROMPT =
+            "完整保留图1中的主体角色或核心物件与表情动作，抠出干净完整的手账贴纸主体，纯透明背景，不要任何多余背景或文字水印，构图居中完整不裁边。"
+    }
+}

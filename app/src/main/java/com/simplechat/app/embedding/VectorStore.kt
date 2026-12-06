@@ -31,6 +31,7 @@ internal interface VectorStorage {
     fun deleteKeys(signature: String, itemKeys: Collection<String>)
     fun deleteOtherSignatures(keepSignature: String)
     fun deleteConversation(conversationId: String)
+    fun clearConversations()
     fun clearAll()
     fun search(
         signature: String,
@@ -41,6 +42,7 @@ internal interface VectorStorage {
         since: Long? = null,
         until: Long? = null,
         limit: Int = 60,
+        eligibleRefIds: Set<String>? = null,
     ): List<VectorHit>
     fun scoreConversationMessages(
         signature: String,
@@ -169,7 +171,14 @@ internal class SqliteVectorStore(context: Context) :
 
     override fun deleteConversation(conversationId: String) {
         if (conversationId.isBlank()) return
-        writableDatabase.execSQL("DELETE FROM embeddings WHERE conversationId = ?", arrayOf(conversationId))
+        writableDatabase.execSQL(
+            "DELETE FROM embeddings WHERE conversationId = ? AND kind != ?",
+            arrayOf(conversationId, KIND_MEMORY),
+        )
+    }
+
+    override fun clearConversations() {
+        writableDatabase.execSQL("DELETE FROM embeddings WHERE kind != ?", arrayOf(KIND_MEMORY))
     }
 
     override fun clearAll() {
@@ -185,6 +194,7 @@ internal class SqliteVectorStore(context: Context) :
         since: Long?,
         until: Long?,
         limit: Int,
+        eligibleRefIds: Set<String>?,
     ): List<VectorHit> {
         if (signature.isBlank() || kinds.isEmpty() || limit <= 0 || queryVector.size <= 4) return emptyList()
         val placeholders = kinds.joinToString(",") { "?" }
@@ -198,6 +208,8 @@ internal class SqliteVectorStore(context: Context) :
             args.toTypedArray(),
         ).use { cursor ->
             while (cursor.moveToNext()) {
+                val refId = cursor.getString(3)
+                if (eligibleRefIds != null && refId !in eligibleRefIds) continue
                 val convId = cursor.getString(2)
                 if (excludeConversationId.isNotEmpty() && convId == excludeConversationId) continue
                 val kind = cursor.getString(1)
@@ -208,7 +220,7 @@ internal class SqliteVectorStore(context: Context) :
                 val score = VectorQuantizer.cosine(queryVector, cursor.getBlob(5))
                 if (score < minScore) continue
                 if (heap.size < limit || score > heap.peek()!!.score) {
-                    heap.offer(VectorHit(cursor.getString(0), kind, convId, cursor.getString(3), createdAt, score))
+                    heap.offer(VectorHit(cursor.getString(0), kind, convId, refId, createdAt, score))
                     if (heap.size > limit) heap.poll()
                 }
             }
@@ -279,7 +291,16 @@ internal class InMemoryVectorStore : VectorStorage {
     @Synchronized
     override fun deleteConversation(conversationId: String) {
         data.values.forEach { bucket ->
-            bucket.entries.removeIf { it.value.conversationId == conversationId }
+            bucket.entries.removeIf {
+                it.value.conversationId == conversationId && it.value.kind != SqliteVectorStore.KIND_MEMORY
+            }
+        }
+    }
+
+    @Synchronized
+    override fun clearConversations() {
+        data.values.forEach { bucket ->
+            bucket.entries.removeIf { it.value.kind != SqliteVectorStore.KIND_MEMORY }
         }
     }
 
@@ -298,10 +319,12 @@ internal class InMemoryVectorStore : VectorStorage {
         since: Long?,
         until: Long?,
         limit: Int,
+        eligibleRefIds: Set<String>?,
     ): List<VectorHit> {
         val bucket = data[signature] ?: return emptyList()
         return bucket.values.asSequence()
             .filter { it.kind in kinds }
+            .filter { eligibleRefIds == null || it.refId in eligibleRefIds }
             .filter { excludeConversationId.isEmpty() || it.conversationId != excludeConversationId }
             .filter {
                 it.kind != SqliteVectorStore.KIND_USER ||

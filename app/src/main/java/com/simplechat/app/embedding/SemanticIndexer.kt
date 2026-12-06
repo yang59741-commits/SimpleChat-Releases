@@ -2,9 +2,11 @@ package com.simplechat.app.embedding
 
 import com.simplechat.app.data.SearchIndexer
 import com.simplechat.app.db.AppDatabase
+import com.simplechat.app.db.SemanticWatermarkRow
 import com.simplechat.app.media.MediaConfig
 import com.simplechat.app.memory.MemoryEntry
 import com.simplechat.app.memory.MemoryState
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,14 +53,27 @@ class SemanticIndexer internal constructor(
     private val api: EmbeddingApi,
     private val configFlow: Flow<MediaConfig>,
 ) {
+    private data class SourceWatermark(
+        val signature: String,
+        val memoryEnabled: Boolean,
+        val memoryFingerprint: Int,
+        val db: SemanticWatermarkRow,
+    )
+
     private val memoryEnabled = memoryStates.map { it.enabled }
     private val mutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var scheduledJob: Job? = null
+    private val dirty = AtomicBoolean(true)
+    @Volatile private var lastCleanWatermark: SourceWatermark? = null
     @Volatile private var backoffUntilMs: Long = 0L
 
     private val _cachedCount = MutableStateFlow(0)
     val cachedCount: StateFlow<Int> = _cachedCount.asStateFlow()
+
+    fun markDirty() {
+        dirty.set(true)
+    }
 
     suspend fun refreshCachedCount(): Int = withContext(Dispatchers.IO) {
         val cfg = runCatching { configFlow.first() }.getOrNull()
@@ -73,6 +88,7 @@ class SemanticIndexer internal constructor(
 
     /** 触发后台防抖增量同步（450ms 合并突发写入）。 */
     fun request() {
+        dirty.set(true)
         synchronized(this) {
             scheduledJob?.cancel()
             scheduledJob = scope.launch {
@@ -93,17 +109,37 @@ class SemanticIndexer internal constructor(
     /** 设置页手动触发：清除冷却并同步全量待更新项，异常原样抛给界面提示。 */
     suspend fun syncNow(): SemanticSyncReport = withContext(Dispatchers.IO) {
         backoffUntilMs = 0L
+        dirty.set(true)
+        lastCleanWatermark = null
         syncInternal(maxBatches = Int.MAX_VALUE, throwOnError = true)
     }
 
     suspend fun deleteConversations(ids: Collection<String>) = withContext(Dispatchers.IO) {
-        ids.forEach { runCatching { vectorStore.deleteConversation(it) } }
-        refreshCachedCount()
+        if (ids.isEmpty()) return@withContext
+        mutex.withLock {
+            dirty.set(true)
+            lastCleanWatermark = null
+            ids.forEach { runCatching { vectorStore.deleteConversation(it) } }
+            refreshCachedCount()
+        }
+    }
+
+    suspend fun clearConversations() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            dirty.set(true)
+            lastCleanWatermark = null
+            runCatching { vectorStore.clearConversations() }
+            refreshCachedCount()
+        }
     }
 
     suspend fun clearAll() = withContext(Dispatchers.IO) {
-        runCatching { vectorStore.clearAll() }
-        _cachedCount.value = 0
+        mutex.withLock {
+            dirty.set(true)
+            lastCleanWatermark = null
+            vectorStore.clearAll()
+            _cachedCount.value = 0
+        }
     }
 
     internal suspend fun syncInternal(maxBatches: Int, throwOnError: Boolean): SemanticSyncReport = mutex.withLock {
@@ -121,6 +157,13 @@ class SemanticIndexer internal constructor(
 
     private suspend fun syncConfigured(config: MediaConfig, maxBatches: Int, throwOnError: Boolean): SemanticSyncReport? {
         val signature = config.embeddingSignature
+        val watermark = currentWatermark(signature)
+        if (!throwOnError && !dirty.get() && watermark == lastCleanWatermark) {
+            val total = _cachedCount.value.takeIf { it > 0 } ?: vectorStore.count(signature).also { _cachedCount.value = it }
+            return SemanticSyncReport(totalCached = total, updated = 0)
+        }
+        // Clear dirty before scanning so concurrent writes arriving during sync re-mark dirty safely.
+        dirty.set(false)
         val desired = collectDesiredItems()
         val existing = vectorStore.storedHashes(signature)
 
@@ -133,20 +176,40 @@ class SemanticIndexer internal constructor(
         var updatedCount = 0
         // Revoking automatic memory must cancel its HTTP request without interrupting chat indexing.
         val (memories, conversations) = changed.partition { it.kind == SqliteVectorStore.KIND_MEMORY }
-        val batches = (memories.chunked(EmbeddingApi.BATCH_SIZE) + conversations.chunked(EmbeddingApi.BATCH_SIZE)).take(maxBatches)
+        val allBatches = memories.chunked(EmbeddingApi.BATCH_SIZE) + conversations.chunked(EmbeddingApi.BATCH_SIZE)
+        var incomplete = allBatches.size > maxBatches
+        val batches = allBatches.take(maxBatches)
         for (batch in batches) {
             val vectors = try {
-                if (!sameEmbeddingConnection(config, configFlow.first())) return null
+                if (!sameEmbeddingConnection(config, configFlow.first())) {
+                    dirty.set(true)
+                    lastCleanWatermark = null
+                    return null
+                }
                 if (batch.first().kind == SqliteVectorStore.KIND_MEMORY) {
-                    memoryEnabled.whileAllowed { api.embedDocuments(config, batch.map { it.text }) } ?: continue
+                    val embedded = memoryEnabled.whileAllowed { api.embedDocuments(config, batch.map { it.text }) }
+                    if (embedded == null) {
+                        incomplete = true
+                        continue
+                    }
+                    embedded
                 } else {
                     api.embedDocuments(config, batch.map { it.text })
                 }
             } catch (c: CancellationException) {
+                dirty.set(true)
+                lastCleanWatermark = null
                 throw c
             } catch (e: Exception) {
+                incomplete = true
                 backoffUntilMs = System.currentTimeMillis() + ERROR_BACKOFF_MS
-                if (throwOnError) throw e else break
+                if (throwOnError) {
+                    dirty.set(true)
+                    lastCleanWatermark = null
+                    throw e
+                } else {
+                    break
+                }
             }
             val entries = batch.mapIndexed { idx, candidate ->
                 VectorEntry(
@@ -168,7 +231,32 @@ class SemanticIndexer internal constructor(
         }
         val total = vectorStore.count(signature)
         _cachedCount.value = total
+        if (incomplete) {
+            dirty.set(true)
+            lastCleanWatermark = null
+        } else {
+            lastCleanWatermark = watermark
+        }
         return SemanticSyncReport(totalCached = total, updated = updatedCount)
+    }
+
+    private suspend fun currentWatermark(signature: String): SourceWatermark {
+        val memState = memoryStates.first()
+        var memHash = memState.entries.size
+        if (memState.enabled) {
+            for (entry in memState.entries) {
+                memHash = 31 * memHash + entry.id.hashCode()
+                memHash = 31 * memHash + entry.topic.hashCode()
+                memHash = 31 * memHash + entry.content.hashCode()
+                memHash = 31 * memHash + entry.updatedAt.hashCode()
+            }
+        }
+        return SourceWatermark(
+            signature = signature,
+            memoryEnabled = memState.enabled,
+            memoryFingerprint = memHash,
+            db = db.conversationDao().semanticWatermark(),
+        )
     }
 
     /**
@@ -185,8 +273,9 @@ class SemanticIndexer internal constructor(
         if (!config.hasEmbedding || query.isBlank()) return@withContext emptyList()
         val signature = config.embeddingSignature
 
-        // Query-time quick catch-up: at most 1 batch within 600ms if mutex is free, never blocking search on large backfills.
-        if (System.currentTimeMillis() >= backoffUntilMs && !mutex.isLocked) {
+        // Query-time quick catch-up: skip full scan when source watermark & dirty flag are clean.
+        val needsCatchUp = dirty.get() || runCatching { currentWatermark(signature) != lastCleanWatermark }.getOrDefault(true)
+        if (needsCatchUp && System.currentTimeMillis() >= backoffUntilMs && !mutex.isLocked) {
             withTimeoutOrNull(600L) {
                 try { syncInternal(maxBatches = 1, throwOnError = false) }
                 catch (c: CancellationException) { throw c }
@@ -264,16 +353,25 @@ class SemanticIndexer internal constructor(
         entries: List<MemoryEntry>,
         query: String,
         timeoutMs: Long = 1200L,
+        conversationId: String = "",
     ): Map<String, Float> = withContext(Dispatchers.IO) {
         if (entries.isEmpty() || query.isBlank()) return@withContext emptyMap()
         val config = runCatching { configFlow.first() }.getOrNull() ?: return@withContext emptyMap()
         if (!config.hasEmbedding) return@withContext emptyMap()
         val signature = config.embeddingSignature
+
+        val allowed = memoryStates.map { state -> state.enabled && conversationId !in state.pausedConversationIds }
+        // Bounded catch-up sync for missing/updated mem:* entries before scoring so recent writes are recallable.
+        if (System.currentTimeMillis() >= backoffUntilMs) {
+            withTimeoutOrNull(MEMORY_CATCH_UP_TIMEOUT_MS) {
+                catchUpMemoryVectors(config, entries, allowed)
+            }
+        }
         if (vectorStore.count(signature) == 0) return@withContext emptyMap()
 
         val queryVec = withTimeoutOrNull(timeoutMs) {
             try {
-                memoryEnabled.whileAllowed { whileConfigured(config) { api.embedQuery(config, query) } }
+                allowed.whileAllowed { whileConfigured(config) { api.embedQuery(config, query) } }
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
@@ -281,13 +379,75 @@ class SemanticIndexer internal constructor(
             }
         } ?: return@withContext emptyMap()
 
+        val entryIds = entries.mapTo(HashSet(entries.size)) { it.id }
         vectorStore.search(
             signature = signature,
             queryVector = queryVec,
             kinds = MEMORY_KINDS,
             minScore = MIN_MEMORY_SCORE,
-            limit = entries.size,
+            limit = entryIds.size,
+            eligibleRefIds = entryIds,
         ).associate { it.refId to it.score }
+    }
+
+    private suspend fun catchUpMemoryVectors(config: MediaConfig, entries: List<MemoryEntry>, allowed: Flow<Boolean>) {
+        if (!mutex.tryLock()) return
+        try {
+            allowed.whileAllowed {
+                whileConfigured(config) {
+                    val signature = config.embeddingSignature
+                    val desired = LinkedHashMap<String, DesiredItem>(entries.size)
+                    for (entry in entries) {
+                        val text = EmbeddingText.forMemory(entry.topic, entry.content)
+                        if (text.isEmpty()) continue
+                        val key = "mem:${entry.id}"
+                        desired[key] = DesiredItem(
+                            itemKey = key,
+                            kind = SqliteVectorStore.KIND_MEMORY,
+                            conversationId = entry.sourceConversationId,
+                            refId = entry.id,
+                            createdAt = entry.updatedAt,
+                            text = text,
+                            contentHash = VectorQuantizer.contentHash(text),
+                        )
+                    }
+                    if (desired.isEmpty()) return@whileConfigured
+                    val existing = vectorStore.storedHashes(signature)
+                    val changed = desired.values.filter { existing[it.itemKey] != it.contentHash }
+                    if (changed.isEmpty()) return@whileConfigured
+                    var updated = 0
+                    for (batch in changed.chunked(EmbeddingApi.BATCH_SIZE)) {
+                        val vectors = try {
+                            if (!sameEmbeddingConnection(config, configFlow.first())) return@whileConfigured
+                            api.embedDocuments(config, batch.map { it.text })
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (_: Exception) {
+                            backoffUntilMs = System.currentTimeMillis() + ERROR_BACKOFF_MS
+                            break
+                        }
+                        val vectorEntries = batch.mapIndexed { idx, candidate ->
+                            VectorEntry(
+                                itemKey = candidate.itemKey,
+                                kind = candidate.kind,
+                                conversationId = candidate.conversationId,
+                                refId = candidate.refId,
+                                createdAt = candidate.createdAt,
+                                contentHash = candidate.contentHash,
+                                vector = vectors[idx],
+                            )
+                        }
+                        vectorStore.upsertBatch(signature, vectorEntries)
+                        updated += vectorEntries.size
+                    }
+                    if (updated > 0) {
+                        _cachedCount.value = vectorStore.count(signature)
+                    }
+                }
+            }
+        } finally {
+            mutex.unlock()
+        }
     }
 
     private data class DesiredItem(
@@ -380,6 +540,7 @@ class SemanticIndexer internal constructor(
         const val QUERY_TIMEOUT_MS = 1800L
         const val MIN_CONVERSATION_SCORE = 0.34f
         const val MIN_MEMORY_SCORE = 0.30f
+        private const val MEMORY_CATCH_UP_TIMEOUT_MS = 400L
         private const val ERROR_BACKOFF_MS = 30_000L
         private val CONVERSATION_KINDS = setOf(SqliteVectorStore.KIND_SUMMARY, SqliteVectorStore.KIND_USER)
         private val MEMORY_KINDS = setOf(SqliteVectorStore.KIND_MEMORY)

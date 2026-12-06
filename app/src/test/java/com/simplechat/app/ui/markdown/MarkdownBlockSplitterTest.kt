@@ -208,4 +208,32 @@ class MarkdownBlockSplitterTest {
         val blocks = split("甲\n\n乙\n\n丙\n\n丁")
         assertEquals(blocks.size, blocks.map { it.key }.toSet().size)
     }
+
+    @Test fun finalAndStreamedMathTablesKeepHeadersCellsAndSurroundingParagraphs() {
+        for (border in listOf("", "|")) for (newline in listOf("\n", "\r\n")) {
+            val table = listOf("a | b", "--- | ---", "x² = 1 | y² = 2").joinToString(newline) { border + it + border }
+            val input = "Intro:" + newline + table + newline + "After." + newline + "Next."
+            val prose = markdownMathParts(input).single() as MathPart.Prose
+            val blocks = finalMarkdownBlocks(prose.text)
+            assertEquals(4, blocks.size)
+            assertEquals("Intro:", blocks[0].text)
+            assertEquals("After.", blocks[2].text)
+            assertEquals("Next.", blocks[3].text)
+            val parser = org.intellij.markdown.parser.MarkdownParser(org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor())
+            assertTrue(parser.buildMarkdownTreeFromString(blocks[1].text).children.any {
+                it.type == org.intellij.markdown.flavours.gfm.GFMElementTypes.TABLE
+            })
+            assertEquals(2, prose.formulas.size)
+            val stream = StreamingMarkdownNormalizer()
+            for (end in 1..prose.text.length) {
+                val prefix = prose.text.take(end)
+                assertEquals(prefix, finalMarkdownBlocks(prefix), stream.blocks(prefix))
+            }
+        }
+    }
+
+    @Test fun plainPipesAndAbsoluteValuesDoNotJoinParagraphs() {
+        val lines = listOf("|absolute|", "|another|", "use A | B", "either | or", "A | B", "--- | --- | ---")
+        assertEquals(lines, finalMarkdownBlocks(lines.joinToString("\n")).map { it.text })
+    }
 }

@@ -1,5 +1,10 @@
 package com.simplechat.app.ui.chat
 
+import androidx.compose.ui.graphics.Color
+import com.simplechat.app.ui.markdown.FormulaRenderer
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -11,6 +16,21 @@ class MarkdownWarmCandidatesTest {
         content = "reply $id",
         status = if (streaming) MessageStatus.STREAMING else MessageStatus.DONE,
     )
+
+    @Test
+    fun warmsTheVisibleFormulaVariantsEvenWhenDifferentRepliesSharePlaceholderText() = runBlocking {
+        val renderer = FormulaRenderer { _, _ -> null }
+        val messages = listOf(
+            assistant("a").copy(content = "**\\(x^2\\)** and \\(y^2\\)"),
+            assistant("b").copy(content = "**\\(z^2\\)** and \\(w^2\\)"),
+        )
+        assertEquals(1, warmChatMarkdown(messages, renderer = renderer, emphasizedColor = Color.Red))
+        for (tex in listOf("x^2", "z^2")) {
+            assertNotNull(renderer.cached(tex, display = false, inkColor = Color.Red))
+            assertNull(renderer.cached(tex, display = false))
+        }
+        for (tex in listOf("y^2", "w^2")) assertNotNull(renderer.cached(tex, display = false))
+    }
 
     private fun user(id: String) = UiMessage(
         id = id,

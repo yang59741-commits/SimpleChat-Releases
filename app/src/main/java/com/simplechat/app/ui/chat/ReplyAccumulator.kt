@@ -25,6 +25,9 @@ class ReplyAccumulator {
     // 序号复用时，之前收到的增量仍属于原来的块。
     private val pendingText = mutableMapOf<Int, StringBuilder>()
     private var snapshot: List<ReplyBlock>? = null
+    // 签名、引用和计时会更新块快照，已经拼好的文字仍可复用。
+    private var cachedAnswer: String? = ""
+    private var cachedThinking: String? = ""
 
     val blocks: List<ReplyBlock>
         get() {
@@ -46,19 +49,30 @@ class ReplyAccumulator {
     val answer: String
         get() {
             flushText()
-            return buildString {
-                for (block in currentBlocks) if (block is ReplyBlock.Text) append(block.text)
-            }
+            return cachedAnswer ?: joinedText { (it as? ReplyBlock.Text)?.text }.also { cachedAnswer = it }
         }
 
     /** 思维链（所有 thinking 块按序拼接）。 */
     val thinking: String
         get() {
             flushText()
-            return buildString {
-                for (block in currentBlocks) if (block is ReplyBlock.Thinking) append(block.thinking)
+            return cachedThinking ?: joinedText { (it as? ReplyBlock.Thinking)?.thinking }.also { cachedThinking = it }
+        }
+
+    private inline fun joinedText(select: (ReplyBlock) -> String?): String {
+        var first = ""
+        var combined: StringBuilder? = null
+        for (block in currentBlocks) {
+            val text = select(block) ?: continue
+            if (text.isEmpty()) continue
+            when {
+                combined != null -> combined.append(text)
+                first.isEmpty() -> first = text
+                else -> combined = StringBuilder(first.length + text.length).append(first).append(text)
             }
         }
+        return combined?.toString() ?: first
+    }
 
     /**
      * 续写：以已有回复开局，新事件往**后面**接。
@@ -71,6 +85,8 @@ class ReplyAccumulator {
         currentBlocks.addAll(existing)
         pendingText.clear()
         snapshot = null
+        cachedAnswer = null
+        cachedThinking = null
         indexOf.clear()
         stopReason = null
     }
@@ -80,6 +96,11 @@ class ReplyAccumulator {
             is StreamEvent.BlockStart -> {
                 indexOf[event.index] = currentBlocks.size
                 currentBlocks.add(event.block.withStart(now))
+                when (val block = event.block) {
+                    is ReplyBlock.Text -> if (block.text.isNotEmpty()) cachedAnswer = null
+                    is ReplyBlock.Thinking -> if (block.thinking.isNotEmpty()) cachedThinking = null
+                    else -> Unit
+                }
                 snapshot = null
             }
 
@@ -104,6 +125,11 @@ class ReplyAccumulator {
             }
 
             is StreamEvent.BlockStop -> {
+                event.completedSearchQueries?.let { queries ->
+                    update(event.index) { block ->
+                        if (block is ReplyBlock.ToolUse) block.copy(queries = queries) else block
+                    }
+                }
                 indexOf.remove(event.index)?.let { finishThinking(it, now) }
             }
 
@@ -170,9 +196,14 @@ class ReplyAccumulator {
         if (pendingText.isEmpty()) return
         for ((at, delta) in pendingText) {
             when (val block = currentBlocks[at]) {
-                is ReplyBlock.Text -> currentBlocks[at] = block.copy(text = block.text + delta)
-                is ReplyBlock.Thinking ->
+                is ReplyBlock.Text -> {
+                    currentBlocks[at] = block.copy(text = block.text + delta)
+                    cachedAnswer = null
+                }
+                is ReplyBlock.Thinking -> {
                     currentBlocks[at] = block.copy(thinking = block.thinking + delta)
+                    cachedThinking = null
+                }
                 else -> error("Only text and thinking blocks have buffered deltas")
             }
         }

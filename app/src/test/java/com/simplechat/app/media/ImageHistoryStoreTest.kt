@@ -19,6 +19,16 @@ class ImageHistoryStoreTest {
     )
     private fun bytes(image: Attachment) = File(root, "attachments/${image.path}").readText()
 
+    @Test fun `unreadable history fails backup and merge without overwriting existing data`() = runBlocking {
+        val metadata = File(root, "image-history/history.json")
+        metadata.parentFile!!.mkdirs()
+        val original = """{"version":2,"records":[]}"""
+        metadata.writeText(original)
+        assertTrue(runCatching { store().snapshotForBackup() }.isFailure)
+        assertTrue(runCatching { store().restoreRecords(listOf(ImageGeneration(prompt = "restore"))) }.isFailure)
+        assertEquals(original, metadata.readText())
+    }
+
     @Test fun `legacy version one history loads without chat linkage fields`() = runBlocking {
         val metadata = File(root, "image-history/history.json")
         metadata.parentFile!!.mkdirs()
@@ -40,6 +50,7 @@ class ImageHistoryStoreTest {
         val completed = history.complete(started.id, image("generated", 2048, 1024), 17)
         val restored = store().load().single()
         assertEquals(completed, restored)
+        assertEquals("chat", restored.usageSource)
         assertEquals(original.prompt, restored.prompt)
         assertEquals(1234L, restored.createdAt)
         assertEquals("chat", restored.sourceConversationId)

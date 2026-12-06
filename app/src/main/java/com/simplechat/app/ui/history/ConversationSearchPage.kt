@@ -49,6 +49,10 @@ import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.theme.LocalChatColors
+import kotlinx.coroutines.delay
+
+/** demo `.search.sk`：输入框底色 + 手绘圆角 + 蜡笔描边。抽成文件级常量，避免重组重复创建。 */
+private val SearchFieldShape = SketchShape(16.dp to 16.dp, 18.dp to 18.dp, 15.dp to 15.dp, 19.dp to 19.dp)
 
 /**
  * 全屏搜索页。
@@ -74,7 +78,11 @@ fun ConversationSearchPage(
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    // 等抽屉向全屏揭开过半后再请求焦点拉起输入法，避免与 300ms 展开转场首帧争抢渲染预算
+    LaunchedEffect(Unit) {
+        delay(150L)
+        runCatching { focusRequester.requestFocus() }
+    }
 
     Column(
         modifier = modifier
@@ -109,13 +117,11 @@ fun ConversationSearchPage(
                 )
             }
 
-            // demo `.search.sk`：输入框底色 + 手绘圆角 + 蜡笔描边
-            val searchShape = SketchShape(16.dp to 16.dp, 18.dp to 18.dp, 15.dp to 15.dp, 19.dp to 19.dp)
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .background(colors.fieldBackground, searchShape)
-                    .crayonBorder(searchShape, seed = 9)
+                    .background(colors.fieldBackground, SearchFieldShape)
+                    .crayonBorder(SearchFieldShape, seed = 9)
                     .padding(horizontal = 14.dp, vertical = FieldThickness),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

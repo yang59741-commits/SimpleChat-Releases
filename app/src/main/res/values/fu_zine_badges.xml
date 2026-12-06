@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Fu chat 每周手账周刊：占位徽章与徽章定制工坊 ──────── -->
+    <string name="zine_badge_settings_sub">定时装订、四季手账徽章与徽章定制工坊</string>
+    <string name="zine_badge_sunday_time">周日 %1$s</string>
+    <string name="zine_badge_stat_stamps">打卡印章</string>
+    <string name="zine_badge_page2_stamps_title">七日每日打卡印章</string>
+    <string name="zine_badge_medal_by">%1$s 盖下的周度满勤徽章</string>
+    <string name="zine_badge_default_label">手账星印</string>
+    <string name="zine_badge_arc_full">★ %1$d/%2$d 满勤 ★</string>
+    <string name="zine_badge_arc_privacy">%1$d/%2$d 满勤</string>
+    <string name="zine_badge_arc_progress">%1$d/%2$d 打卡</string>
+
+    <!-- 四季与满勤徽章槽位名称 -->
+    <string name="zine_badge_slot_attendance">满勤主徽章</string>
+    <string name="zine_badge_slot_attendance_hint">居中五角星或荣誉徽记（可加细月桂枝与小星芒）</string>
+    <string name="zine_badge_season_spring">春日花芽</string>
+    <string name="zine_badge_season_spring_hint">舒展嫩芽或五瓣小花单色印章剪影</string>
+    <string name="zine_badge_season_summer">夏日晴阳</string>
+    <string name="zine_badge_season_summer_hint">手绘暖阳与长短交替太阳光芒</string>
+    <string name="zine_badge_season_autumn">秋日枫叶</string>
+    <string name="zine_badge_season_autumn_hint">简洁五裂枫叶与清晰叶脉手绘剪影</string>
+    <string name="zine_badge_season_winter">冬日星雪</string>
+    <string name="zine_badge_season_winter_hint">六角雪花晶体或冬夜星芒印记</string>
+
+    <string name="zine_badge_season_auto_hint">当前跟随每期周刊所属季节自动选印；轻点上方任一季节徽章可锁定统一使用。</string>
+    <string name="zine_badge_season_locked_hint">已锁定统一季节徽章；再次轻点可恢复按季节自动切换。</string>
+
+    <!-- 周报徽章定制工坊 -->
+    <string name="zine_badge_studio_title">周报徽章定制工坊</string>
+    <string name="zine_badge_studio_sub">内置单色暖棕炭色（#4A3C35）蜡笔橡胶印章画风提示词，支持本地上传或用你自己的生图模型一键绘制 5 枚周报徽章。</string>
+    <string name="zine_badge_prompt_card_title">周报徽章制作提示词</string>
+    <string name="zine_badge_prompt_card_desc">忠实还原手账单色粗颗粒蜡笔/橡胶印章质感：深暖棕炭色（#4A3C35）、微细纸纹飞白、主体居中清晰剪影、纯白底、无文字无杂框。</string>
+    <string name="zine_badge_prompt_guide_title">构图建议（满勤主徽章 &amp; 四季徽章）</string>
+    <string name="zine_badge_prompt_guide_body">• 满勤主徽章：居中五角星、月桂荣誉印或个人代表图标\n• 春日花芽：嫩芽或五瓣小花剪影\n• 夏日晴阳：手绘暖阳与短长光芒\n• 秋日枫叶：简洁五裂枫叶与叶脉\n• 冬日星雪：六角雪花晶体或冬夜星芒</string>
+    <string name="zine_badge_prompt_placeholder">输入或微调徽章制作画风提示词…</string>
+    <string name="zine_badge_prompt_copy">一键复制</string>
+    <string name="zine_badge_prompt_copied">已复制周报徽章制作提示词</string>
+    <string name="zine_badge_prompt_save">保存提示词</string>
+    <string name="zine_badge_prompt_saved">已保存自定义徽章提示词</string>
+    <string name="zine_badge_prompt_reset">恢复默认</string>
+    <string name="zine_badge_prompt_reset_done">已恢复默认手账印章提示词</string>
+
+    <!-- 生图模型状态 & 可选参考图 -->
+    <string name="zine_badge_model_ready">已连接你的生图模型：%1$s</string>
+    <string name="zine_badge_model_missing">未配置生图 Key：请前往「设置 → 服务与模型 → 图像生成」填写你自己的 API Key，即可一键绘制；也可直接本地上传图片。</string>
+    <string name="zine_badge_ref_title">可选参考图（用于 AI 绘制）</string>
+    <string name="zine_badge_ref_empty">未选参考图（默认按提示词纯文生图）</string>
+    <string name="zine_badge_ref_selected">已选 1 张参考图，绘制时将参考其轮廓与元素</string>
+    <string name="zine_badge_ref_pick">选参考图</string>
+    <string name="zine_badge_ref_clear">移除</string>
+
+    <!-- 5 个槽位操作 -->
+    <string name="zine_badge_slots_title">5 枚周报徽章槽位</string>
+    <string name="zine_badge_status_custom">自定义图</string>
+    <string name="zine_badge_status_placeholder">蜡笔占位</string>
+    <string name="zine_badge_action_upload">本地上传</string>
+    <string name="zine_badge_action_generate">AI 绘制</string>
+    <string name="zine_badge_action_generating">绘制中…</string>
+    <string name="zine_badge_action_restore">恢复占位符</string>
+    <string name="zine_badge_uploaded">已更新「%1$s」徽章并立刻生效</string>
+    <string name="zine_badge_upload_failed">导入「%1$s」徽章失败，请换一张图片重试</string>
+    <string name="zine_badge_generated">已绘制并应用「%1$s」徽章</string>
+    <string name="zine_badge_generate_failed">绘制「%1$s」失败：%2$s</string>
+    <string name="zine_badge_need_key_toast">请先到「设置 → 服务与模型 → 图像生成」填写你自己的 API Key</string>
+    <string name="zine_badge_restored">已将「%1$s」恢复为手账蜡笔占位符</string>
+</resources>

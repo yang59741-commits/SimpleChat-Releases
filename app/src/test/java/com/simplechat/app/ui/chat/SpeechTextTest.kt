@@ -14,6 +14,15 @@ import org.junit.Test
 class SpeechTextTest {
 
     @Test
+    fun `read-aloud handles alternate citation spelling and speaks ordinary link labels`() {
+        for (stageDirections in listOf(true, false)) {
+            assertEquals("正文。普通 M1", prepareForSpeech("正文。[[来源：１；２]]【【３】】普通 [M1](https://example.test)", filterStageDirections = stageDirections))
+            assertEquals("读 记忆：举例", prepareForSpeech("读 [记忆：举例](https://example.test)", filterStageDirections = stageDirections))
+            assertEquals("例 [M1]。", prepareForSpeech("例 `[M1]`。", filterStageDirections = stageDirections))
+        }
+    }
+
+    @Test
     fun `web citation badges and legacy markers are not spoken`() {
         assertEquals("消息属实。", prepareForSpeech("消息属实。[1][2][citation:3][⁴](https://example.com)[₅](#cite-5)[ ₆ ](https://example.com)"))
         assertEquals("见 官方文档 第二节", prepareForSpeech("见 [官方文档](https://example.com)[1] 第二节"))

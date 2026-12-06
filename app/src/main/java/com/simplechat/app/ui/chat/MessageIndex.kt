@@ -7,9 +7,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,48 +20,66 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputEventHandler
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
+import com.simplechat.app.data.BranchLabelStore
+import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppShadow
+import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.common.JournalDialog
+import com.simplechat.app.ui.common.JournalDialogAction
+import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -104,11 +125,13 @@ private val IndexPanelShape = RoundedCornerShape(topStart = 16.dp, bottomStart =
  * 只有 [rect] 参与判断 —— bounds 由布局回调写入，读它的是手势处理器（不是组合），
  * 不需要是快照状态。
  */
-internal class HorizontalScrollRegion {
+internal class HorizontalScrollRegion(
+    var active: () -> Boolean = { true },
+) {
     /** 没布局过就是 [Rect.Zero]，`contains` 恒假 —— 正是要的。 */
     var bounds: Rect = Rect.Zero
 
-    fun contains(rootPoint: Offset): Boolean = bounds.contains(rootPoint)
+    fun contains(rootPoint: Offset): Boolean = active() && bounds.contains(rootPoint)
 }
 
 /** 消息区内所有能横滚的块。手势处理器按落点查它，落在里面就让位（§34.4）。 */
@@ -124,10 +147,12 @@ internal val HorizontalScrollRegions = mutableListOf<HorizontalScrollRegion>()
  * 试不上（把索引手势一关，代码立刻就能横滚，对照实验见 §34 的实现记录）。
  *
  * 所以改成按**落点**判：手指按下时落在登记过的横滚区域里，这次手势整段让给它。
+ * [active] 为 false 时（例如短公式并未溢出、实际不可横滚）不截断消息索引手势。
  */
 @Composable
-internal fun Modifier.preferHorizontalScroll(): Modifier {
-    val region = remember { HorizontalScrollRegion() }
+internal fun Modifier.preferHorizontalScroll(active: () -> Boolean = { true }): Modifier {
+    val region = remember { HorizontalScrollRegion(active) }
+    region.active = active
     DisposableEffect(region) {
         HorizontalScrollRegions.add(region)
         onDispose { HorizontalScrollRegions.remove(region) }
@@ -143,67 +168,103 @@ internal fun Modifier.preferHorizontalScroll(): Modifier {
  * 自己写而不是用 `Modifier.draggable` —— 后者抢内层横滚（见 [preferHorizontalScroll]）。
  * 只认越过分步的水平拖动，所以**不碰**点击（AI＝看元信息、用户＝编辑）与长按菜单。
  */
-internal fun Modifier.messageIndexDrag(state: MessageIndexDragState): Modifier = composed {
-    var origin by remember { mutableStateOf(Offset.Zero) }
+internal fun Modifier.messageIndexDrag(state: MessageIndexDragState): Modifier =
+    this then MessageIndexDragElement(state)
 
-    onGloballyPositioned { origin = it.boundsInRoot().topLeft }
-        .pointerInput(state) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val rootPoint = origin + down.position
+private data class MessageIndexDragElement(
+    val state: MessageIndexDragState,
+) : ModifierNodeElement<MessageIndexDragNode>() {
+    override fun create(): MessageIndexDragNode = MessageIndexDragNode(state)
 
-                if (HorizontalScrollRegions.any { it.contains(rootPoint) }) {
-                    // 这次手势交给底下的横滚 —— **完全不等事件**，别挡着它
-                    return@awaitEachGesture
-                }
+    override fun update(node: MessageIndexDragNode) {
+        node.update(state)
+    }
 
-                val tracker = VelocityTracker()
-                tracker.addPosition(down.uptimeMillis, down.position)
+    override fun InspectorInfo.inspectableProperties() {
+        name = "messageIndexDrag"
+        properties["state"] = state
+    }
+}
 
-                val slop = viewConfiguration.touchSlop
-                var acc = 0f
-                var claimed = false
+private class MessageIndexDragNode(
+    private var state: MessageIndexDragState,
+) : DelegatingNode(), GlobalPositionAwareModifierNode {
+    /** 根坐标原点以普通字段维护，避免布局回传写入快照状态。 */
+    private var origin: Offset = Offset.Zero
 
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (change.changedToUpIgnoreConsumed()) break
-                    if (change.isConsumed) break
+    private val pointerInputNode = delegate(
+        SuspendingPointerInputModifierNode(
+            PointerInputEventHandler {
+                awaitEachGesture {
+                    val currentState = state
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val rootPoint = origin + down.position
 
-                    val dx = change.positionChange().x
-                    tracker.addPosition(change.uptimeMillis, change.position)
-
-                    if (!claimed) {
-                        acc += dx
-                        /*
-                         * 面板**收起时只认左滑**。
-                         *
-                         * 右滑是会话抽屉的（左边缘右滑开抽屉）—— 这里一认就会把抽屉吃掉：
-                         * 本层不是 `scrollable`，不参与嵌套滚动，消费了就谁也拿不回去。
-                         * 所以右滑整段让出去，一个字节都不消费。
-                         */
-                        if (state.revealed <= 0f && acc > 0f) break
-                        if (abs(acc) >= slop) {
-                            claimed = true
-                            change.consume()
-                            state.onDragDelta(acc - if (acc > 0f) slop else -slop)
-                        }
-                    } else {
-                        change.consume()
-                        state.onDragDelta(dx)
+                    if (HorizontalScrollRegions.any { it.contains(rootPoint) }) {
+                        // 这次手势交给底下的横滚 —— **完全不等事件**，别挡着它
+                        return@awaitEachGesture
                     }
-                }
 
-                /*
-                 * 只有**真接管过**才算松手。
-                 *
-                 * 否则在遮罩上点一下也会走到 `onDragStopped`，而此刻面板是全开的
-                 * （位移 0 ≥ 25% 阈值）→ 落位回"留下"，刚被遮罩点掉的面板又被拉回来。
-                 * 实测现象就是"点空白处关不掉"。
-                 */
-                if (claimed) state.onDragStopped(tracker.calculateVelocity().x)
-            }
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+
+                    val slop = viewConfiguration.touchSlop
+                    var acc = 0f
+                    var claimed = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUpIgnoreConsumed()) break
+                        if (change.isConsumed) break
+
+                        val dx = change.positionChange().x
+                        tracker.addPosition(change.uptimeMillis, change.position)
+
+                        if (!claimed) {
+                            acc += dx
+                            /*
+                             * 面板**收起时只认左滑**。
+                             *
+                             * 右滑是会话抽屉的（左边缘右滑开抽屉）—— 这里一认就会把抽屉吃掉：
+                             * 本层不是 `scrollable`，不参与嵌套滚动，消费了就谁也拿不回去。
+                             * 所以右滑整段让出去，一个字节都不消费。
+                             */
+                            if (currentState.revealed <= 0f && acc > 0f) break
+                            if (abs(acc) >= slop) {
+                                claimed = true
+                                change.consume()
+                                currentState.onDragDelta(acc - if (acc > 0f) slop else -slop)
+                            }
+                        } else {
+                            change.consume()
+                            currentState.onDragDelta(dx)
+                        }
+                    }
+
+                    /*
+                     * 只有**真接管过**才算松手。
+                     *
+                     * 否则在遮罩上点一下也会走到 `onDragStopped`，而此刻面板是全开的
+                     * （位移 0 ≥ 25% 阈值）→ 落位回"留下"，刚被遮罩点掉的面板又被拉回来。
+                     * 实测现象就是"点空白处关不掉"。
+                     */
+                    if (claimed) currentState.onDragStopped(tracker.calculateVelocity().x)
+                }
+            },
+        ),
+    )
+
+    fun update(newState: MessageIndexDragState) {
+        if (state !== newState) {
+            state = newState
+            pointerInputNode.resetPointerInputHandler()
         }
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        origin = coordinates.boundsInRoot().topLeft
+    }
 }
 
 // ── 状态 ─────────────────────────────────────────────────
@@ -300,9 +361,12 @@ fun MessageIndexOverlay(
     listState: LazyListState,
     onJump: (MessageIndexEntry) -> Unit,
     modifier: Modifier = Modifier,
+    branchTree: BranchTreeSnapshot? = null,
+    onRequestBranchTree: () -> Unit = {},
+    onSwitchBranch: (String) -> Unit = {},
+    onRenameBranch: (messageId: String, label: String?) -> Unit = { _, _ -> },
 ) {
     val colors = LocalChatColors.current
-    val density = LocalDensity.current
 
     /*
      * 面板自己的滚动位置。
@@ -311,6 +375,10 @@ fun MessageIndexOverlay(
      * 中段，高亮那条往往在视野之外 —— 索引等于白开。
      */
     val indexListState = rememberLazyListState()
+    val treeListState = rememberLazyListState()
+    // 0 = 消息索引, 1 = 迷你分支树
+    var activeTab by remember { mutableIntStateOf(0) }
+    var renamingNode by remember { mutableStateOf<BranchTreeNode?>(null) }
 
     /*
      * 当前所在的那条 = 视口顶部那条所属的最近一条用户消息。
@@ -329,14 +397,31 @@ fun MessageIndexOverlay(
         }
     }
 
-    BoxWithConstraints(
-        modifier = modifier,
-    ) {
-        // 面板宽度由约束算出来 —— 收起时面板不组合，不能靠量
-        val panelWidthPx = with(density) { (maxWidth * IndexWidthFraction).toPx() }
-        SideEffect { state.panelWidthPx = panelWidthPx }
+    LaunchedEffect(state.isOpen, activeTab) {
+        if (state.isOpen) onRequestBranchTree()
+    }
 
-        if (state.revealed > 0f) {
+    renamingNode?.let { node ->
+        BranchLabelRenameDialog(
+            initial = node.customLabel.orEmpty(),
+            onDismiss = { renamingNode = null },
+            onSave = { next ->
+                onRenameBranch(node.id, next)
+                renamingNode = null
+            },
+        )
+    }
+
+    val panelVisible by remember(state) {
+        derivedStateOf { state.revealed > 0f }
+    }
+
+    Box(
+        modifier = modifier.onSizeChanged { size ->
+            state.panelWidthPx = size.width * IndexWidthFraction
+        },
+    ) {
+        if (panelVisible) {
             /*
              * 遮罩。透明度跟展开度走，写在 `graphicsLayer` 里 —— 拖动一帧改一次，
              * 写进组合状态会让这一层连带 LazyColumn 每帧重组。
@@ -349,13 +434,13 @@ fun MessageIndexOverlay(
                     .clickable { state.collapse() },
             )
 
-            Box(
+            Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
                     .fillMaxWidth(IndexWidthFraction)
                     // 跟手：露出多少就挪进来多少
-                    .offset { IntOffset((panelWidthPx - state.revealed).roundToInt(), 0) }
+                    .offset { IntOffset((state.panelWidthPx - state.revealed).roundToInt(), 0) }
                     .shadow(
                         elevation = AppShadow.RaisedElevation,
                         shape = IndexPanelShape,
@@ -364,74 +449,313 @@ fun MessageIndexOverlay(
                         spotColor = AppShadow.RaisedSpot,
                     )
                     .clip(IndexPanelShape)
-                    .background(colors.card),
+                    .background(colors.card)
+                    .statusBarsPadding(),
             ) {
-                if (entries.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.msg_index_no_messages),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.placeholder,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(Space.Inline),
+                // ── 顶部页签：消息索引 / 分支树 ──
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Space.Inline, vertical = 10.dp)
+                        .clip(PillShape)
+                        .background(colors.fieldBackground)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    IndexPanelTab(
+                        label = stringResource(R.string.msg_index_tab_index),
+                        selected = activeTab == 0,
+                        onClick = { activeTab = 0 },
+                        modifier = Modifier.weight(1f),
                     )
-                } else {
-                    /*
-                     * 面板一露出就把列表滚到**当前那条**（§34.4）。
-                     *
-                     * 写在 `revealed > 0` 这一支里，效果就是"跟着面板一起出现" ——
-                     * 拖动跟手的第一帧就已经在正确的位置，而不是等松手落位才跳一下。
-                     * 面板开着时消息区被遮罩挡着滚不动，`currentId` 不会变，
-                     * 所以不需要跟着实时走。
-                     */
-                    LaunchedEffect(currentId, entries) {
-                        val index = entries.indexOfFirst { it.id == currentId }
-                        if (index >= 0) indexListState.scrollToItem(index)
-                    }
-                    LazyColumn(
-                        state = indexListState,
-                        contentPadding = PaddingValues(vertical = IndexEdgePadding),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(items = entries, key = { it.id }) { entry ->
-                            MessageIndexRow(
-                                entry = entry,
-                                current = entry.id == currentId,
-                                onClick = { onJump(entry) },
-                            )
-                        }
-                    }
+                    val forkSuffix = branchTree?.takeIf { it.hasBranches }?.let { " (${it.forkPointCount})" }.orEmpty()
+                    IndexPanelTab(
+                        label = stringResource(R.string.msg_index_tab_tree) + forkSuffix,
+                        selected = activeTab == 1,
+                        onClick = {
+                            activeTab = 1
+                            onRequestBranchTree()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
 
-                /*
-                 * 上下边缘渐隐（§34.2「文字在消失处渐隐」）。
-                 *
-                 * 用面板底色蒙一层，文字是**淡进面板**的，不是被一条硬边切断 ——
-                 * 与消息区底部那段渐变同一套做法。
-                 */
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(IndexFadeHeight)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(colors.card, colors.card.copy(alpha = 0f)),
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (activeTab == 0) {
+                        if (entries.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.msg_index_no_messages),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.placeholder,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(Space.Inline),
+                            )
+                        } else {
+                            LaunchedEffect(currentId, entries) {
+                                val index = entries.indexOfFirst { it.id == currentId }
+                                if (index >= 0) indexListState.scrollToItem(index)
+                            }
+                            LazyColumn(
+                                state = indexListState,
+                                contentPadding = PaddingValues(top = 8.dp, bottom = IndexEdgePadding),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(items = entries, key = { it.id }) { entry ->
+                                    MessageIndexRow(
+                                        entry = entry,
+                                        current = entry.id == currentId,
+                                        onClick = { onJump(entry) },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val nodes = branchTree?.nodes.orEmpty()
+                        if (nodes.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.msg_index_no_messages),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.placeholder,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(Space.Inline),
+                            )
+                        } else {
+                            LazyColumn(
+                                state = treeListState,
+                                contentPadding = PaddingValues(top = 4.dp, bottom = IndexEdgePadding),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(items = nodes, key = { it.id }) { node ->
+                                    BranchTreeRowItem(
+                                        node = node,
+                                        onSelect = {
+                                            state.collapse()
+                                            onSwitchBranch(node.id)
+                                        },
+                                        onRename = { renamingNode = node },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(IndexFadeHeight)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(colors.card.copy(alpha = 0f), colors.card),
+                                ),
                             ),
-                        ),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(IndexFadeHeight)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(colors.card.copy(alpha = 0f), colors.card),
-                            ),
-                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IndexPanelTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalChatColors.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(PillShape)
+            .background(if (selected) colors.card else colors.fieldBackground)
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun BranchTreeRowItem(
+    node: BranchTreeNode,
+    onSelect: () -> Unit,
+    onRename: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    val indent = (node.branchDepth * 14).dp
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Space.Gap + indent, end = Space.Gap, top = 2.dp, bottom = 2.dp),
+    ) {
+        if (node.branchDepth > 0) {
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(34.dp)
+                    .background(
+                        if (node.onActivePath) MaterialTheme.colorScheme.primary
+                        else colors.divider,
+                        RoundedCornerShape(1.dp),
+                    ),
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .weight(1f)
+                .clip(SoftShape)
+                .background(if (node.onActivePath) colors.fieldBackground else colors.card)
+                .clickable(onClick = onSelect)
+                .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = if (node.role == MessageRole.USER) {
+                            stringResource(R.string.branch_role_user, node.turnNumber)
+                        } else {
+                            stringResource(R.string.branch_role_assistant)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (node.onActivePath) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (node.isForkChoice) {
+                        Text(
+                            text = "${node.variantIndex + 1}/${node.siblingCount}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = colors.sayText,
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(colors.capsuleSelected)
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                    node.customLabel?.let { tag ->
+                        Text(
+                            text = tag,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                    node.model?.let { model ->
+                        Text(
+                            text = model.substringAfterLast('/'),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = colors.placeholder,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Text(
+                    text = node.preview.ifBlank { stringResource(R.string.branch_empty_preview) },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (node.onActivePath) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            IconCircleButton(
+                icon = AppIcons.Edit,
+                contentDescription = stringResource(R.string.branch_rename_title),
+                onClick = onRename,
+                size = 26.dp,
+                iconSize = 13.dp,
+                tint = colors.placeholder,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BranchLabelRenameDialog(
+    initial: String,
+    onDismiss: () -> Unit,
+    onSave: (String?) -> Unit,
+) {
+    val colors = LocalChatColors.current
+    var text by remember(initial) { mutableStateOf(initial) }
+    JournalDialog(onDismissRequest = onDismiss) {
+        Text(
+            text = stringResource(R.string.branch_rename_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = stringResource(R.string.branch_rename_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 10.dp),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(SoftShape)
+                .background(colors.fieldBackground)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            if (text.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.branch_rename_placeholder),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.placeholder,
+                )
+            }
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it.take(BranchLabelStore.MAX_LABEL_LENGTH) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
+            JournalDialogAction(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+            JournalDialogAction(
+                text = stringResource(R.string.action_save),
+                primary = true,
+                onClick = { onSave(text.trim().takeIf { it.isNotEmpty() }) },
+            )
         }
     }
 }

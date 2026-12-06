@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -43,18 +44,23 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppShadow
+import com.simplechat.app.ui.common.ChatComposerPill
 import com.simplechat.app.ui.common.ContainerShape
-import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.VoiceBars
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.markdown.MarkdownText
-import com.simplechat.app.ui.settings.SettingsTopBar
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.simplechat.app.R
+import com.simplechat.app.ui.common.TopBarCircleButton
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.ProcessTextStyle
 import com.simplechat.app.ui.theme.TabularNumbers
@@ -64,26 +70,42 @@ import com.simplechat.app.ui.theme.TabularNumbers
  *
  * 它们原先用的是 Material 默认件（IconButton、Surface 气泡、OutlinedTextField、Checkbox），
  * 和主对话页、设置页摆在一起像是两个 App。这里统一换成主界面已有的那一套：
- * - 顶栏 = 设置子页顶栏；
+ * - 生图顶栏与主对话页共用蜡笔圆钮；
  * - 用户消息 = 主对话页同款气泡；助手消息不套气泡，正文直接铺开；
- * - 输入区 = 可含参考图的生图手账卡，语音备用输入沿用原卡片；
+ * - 输入区 = 可含参考图的聊天输入胶囊，语音备用输入沿用原卡片；
  * - 空态 = 主对话页同款「品牌色线性图标 + 一句话」。
  */
-
-/** 底部操作钮的边长：与主输入栏第二行按钮同高。 */
-internal val ActionSize = 40.dp
 
 /** 呼吸一个来回的半程时长。比进度环慢一些 —— 是"还在进行"，不是"在忙"。 */
 private const val PulseMs = 900
 
-/** 顶栏：与设置子页是同一个（自带状态栏留白）。[action] 是右端的操作（如「新对话」）。 */
+/** 生图顶栏：圆钮与主聊天共用，自带状态栏留白。[action] 是右端的操作（如「新对话」）。 */
 @Composable
 internal fun ConversationHeader(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null) {
-    SettingsTopBar(title = title, onBack = onBack, action = action)
+    Row(
+        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        TopBarCircleButton(AppIcons.ChevronLeft, stringResource(R.string.action_back), onBack)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f).semantics { heading() },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (action != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                action()
+            }
+        }
+    }
 }
 
 /**
- * 顶栏右端的圆形操作钮：与左边的返回钮同一个 36dp 灰底圆，两头对称。
+ * 语音页顶栏内的 36dp 灰底操作钮。
  * [enabled] 为 false 时图标退成占位色、不响应点击。
  */
 @Composable
@@ -259,41 +281,7 @@ internal fun ConversationStatus(
 }
 
 /**
- * 发送 / 停止：与主输入栏的发送键同形 —— 40dp 正圆。
- *
- * - 可点且 [prominent]：品牌色实心 + 白色图标，这一屏此刻最该按的那个；
- * - 可点但不突出：灰底 + 正文色图标。录音时「停止」退到这一档，把主色让给「结束并发送」；
- * - 不可点：灰底 + 占位色图标。
- */
-@Composable
-internal fun ConversationAction(
-    icon: ImageVector,
-    label: String,
-    enabled: Boolean = true,
-    prominent: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val filled = enabled && prominent
-    IconCircleButton(
-        icon = icon,
-        contentDescription = label,
-        onClick = onClick,
-        size = ActionSize,
-        // 实心方块比箭头"重"，同尺寸会显得大一号 —— 与主输入栏一样收小一档
-        iconSize = if (icon == AppIcons.Stop) 18.dp else 22.dp,
-        enabled = enabled,
-        background = if (filled) MaterialTheme.colorScheme.primary else colors.fieldBackground,
-        tint = when {
-            !enabled -> colors.placeholder
-            filled -> Color.White
-            else -> MaterialTheme.colorScheme.onSurface
-        },
-    )
-}
-
-/**
- * 底部输入卡片：与主输入栏是同一张 —— 上面输入，下面一排按钮（[controls]）。
+ * 语音备用输入卡片：上面输入，下面一排按钮（[controls]）。
  *
  * String 版本是语音聊天的备用输入。
  */
@@ -309,7 +297,7 @@ internal fun ConversationComposer(
     controls: @Composable RowScope.() -> Unit,
 ) {
     val colors = LocalChatColors.current
-    ComposerCard(modifier = modifier, journal = false, header = header, controls = controls) {
+    ComposerCard(modifier = modifier, header = header, controls = controls) {
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
@@ -341,22 +329,35 @@ internal fun ConversationComposer(
     /** 宿主要在弹窗关掉后把焦点（与键盘）还给输入框时传；不传就不管焦点。 */
     focusRequester: FocusRequester? = null,
     header: (@Composable ColumnScope.() -> Unit)? = null,
-    controls: @Composable RowScope.() -> Unit,
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    ComposerCard(modifier = modifier, journal = true, header = header, controls = controls) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            enabled = enabled,
-            modifier = if (focusRequester != null) ComposerFieldModifier.focusRequester(focusRequester) else ComposerFieldModifier,
-            textStyle = composerTextStyle(),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            maxLines = 6,
-            decorationBox = { inner ->
-                ComposerDecoration(value.text.isEmpty(), placeholder, placeholderColor ?: colors.placeholder, inner)
-            },
-        )
+    ChatComposerPill(modifier.padding(horizontal = 14.dp)) {
+        header?.invoke(this)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            leading()
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp, max = 160.dp)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+                textStyle = composerTextStyle().copy(fontSize = 16.sp, lineHeight = 23.sp),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                maxLines = 6,
+                decorationBox = { inner ->
+                    Box(Modifier.padding(horizontal = 2.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                        ComposerDecoration(value.text.isEmpty(), placeholder, placeholderColor ?: colors.placeholder, inner)
+                    }
+                },
+            )
+            trailing()
+        }
     }
 }
 
@@ -389,37 +390,24 @@ private fun ComposerDecoration(empty: Boolean, placeholder: String, placeholderC
 @Composable
 private fun ComposerCard(
     modifier: Modifier,
-    journal: Boolean,
     header: (@Composable ColumnScope.() -> Unit)?,
     controls: @Composable RowScope.() -> Unit,
     field: @Composable () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val card = if (journal) {
-        Modifier
-            .fillMaxWidth()
-            .wrapContentWidth()
-            .widthIn(max = Space.ContentMaxWidth)
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .hardShadow(SketchShapes.Card)
-            .background(colors.card, SketchShapes.Card)
-            .crayonBorder(SketchShapes.Card, seed = 3, wobble = 0.6f)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .shadow(
-                elevation = AppShadow.PanelElevation,
-                shape = ContainerShape,
-                clip = false,
-                ambientColor = AppShadow.PanelAmbient,
-                spotColor = AppShadow.PanelSpot,
-            )
-            .clip(ContainerShape)
-            .background(colors.card)
-            .border(1.dp, colors.outline, ContainerShape)
-    }
+    val card = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp)
+        .shadow(
+            elevation = AppShadow.PanelElevation,
+            shape = ContainerShape,
+            clip = false,
+            ambientColor = AppShadow.PanelAmbient,
+            spotColor = AppShadow.PanelSpot,
+        )
+        .clip(ContainerShape)
+        .background(colors.card)
+        .border(1.dp, colors.outline, ContainerShape)
     Column(
         modifier = modifier.then(card).padding(horizontal = 16.dp, vertical = 12.dp),
     ) {

@@ -19,15 +19,23 @@ import com.simplechat.app.data.import.DeepSeekHistory
 import com.simplechat.app.data.import.ExternalBackup
 import com.simplechat.app.data.archive.ChatArchive
 import com.simplechat.app.media.SpeechTableSummaryCache
+import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.ui.chat.ConversationMode
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipFile
 import com.simplechat.app.ui.chat.MessageRole
 import com.simplechat.app.ui.chat.MessageStatus
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.UiMessage
+import com.simplechat.app.ui.chat.legacyConversationCitations
+import com.simplechat.app.ui.chat.localCitationTitleMatches
+import com.simplechat.app.ui.chat.localReferences
+import com.simplechat.app.ui.chat.memoryMutations
+import com.simplechat.app.ui.chat.thinkingSeconds
+import com.simplechat.app.ui.chat.withoutAssistantCitations
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -40,12 +48,21 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
 
-/**
- * 落库前的归一：空文本返回 `null`（= 删行、不留空壳），超长**截尾**到
- * [DraftEntity.MaxChars]（只截落库的那份，界面上照旧）。
- */
-internal fun draftForStorage(text: String): String? =
-    if (text.isEmpty()) null else text.take(DraftEntity.MaxChars)
+internal fun draftForStorage(text: String): String? = text.ifEmpty { null }
+
+/** SQLite 按字节切片，全部拼回后再解码，以保留跨片的多字节字符及正文中的 NUL。 */
+internal suspend fun readDraftText(readChunk: suspend (Int, Int) -> ByteArray?): String? {
+    val chunkSize = 256 * 1024
+    val first = readChunk(1, chunkSize) ?: return null
+    if (first.size < chunkSize) return first.decodeToString()
+    val bytes = ByteArrayOutputStream()
+    bytes.write(first)
+    do {
+        val chunk = checkNotNull(readChunk(bytes.size() + 1, chunkSize))
+        bytes.write(chunk)
+    } while (chunk.size == chunkSize)
+    return bytes.toString(Charsets.UTF_8.name())
+}
 
 /**
  * 待用标题的归一：`trim` 之后为空 / 全空白一律当**没起过名**。
@@ -71,6 +88,7 @@ class ChatRepository(
         db.messageDao().findExistingId(id) != null
     },
     internal val semanticIndexer: com.simplechat.app.embedding.SemanticIndexer? = null,
+    private val branchLabelStore: BranchLabelStore? = null,
 ) {
 
     private val conversations = db.conversationDao()
@@ -96,6 +114,8 @@ class ChatRepository(
     suspend fun setReplyUnseen(id: String, unseen: Boolean) = conversations.setReplyUnseen(id, unseen)
 
     fun observeConversations(): Flow<List<ConversationEntity>> = conversations.observeAll()
+
+    fun observeConversationIds(): Flow<List<String>> = conversations.observeAllIds()
 
     /**
      * 观察**单个会话**。
@@ -193,6 +213,7 @@ class ChatRepository(
         systemPrompt: String? = null,
         enabledPresetIds: List<String> = emptyList(),
         title: String = Res.get(R.string.conversation_default_title),
+        pauseMemory: (suspend (String) -> Unit)? = null,
     ): String = db.withTransaction {
         val now = System.currentTimeMillis()
         val id = UUID.randomUUID().toString()
@@ -209,6 +230,7 @@ class ChatRepository(
             ),
         )
         writePresetLinks(id, enabledPresetIds)
+        pauseMemory?.invoke(id)
         id
     }
 
@@ -265,6 +287,16 @@ class ChatRepository(
     suspend fun setPinned(id: String, pinned: Boolean) =
         conversations.setPinned(id, pinned, if (pinned) System.currentTimeMillis() else null)
 
+    suspend fun setPinned(ids: List<String>, pinned: Boolean) {
+        if (ids.isEmpty()) return
+        val pinnedAt = if (pinned) System.currentTimeMillis() else null
+        db.withTransaction {
+            ids.chunked(900).forEach { batch ->
+                conversations.setPinnedAll(batch, pinned, pinnedAt)
+            }
+        }
+    }
+
     suspend fun deleteConversations(ids: List<String>) {
         /*
          * 落盘图片的路径从**引用表**查，不读 `messages.attachments` ——
@@ -282,6 +314,43 @@ class ChatRepository(
             }
         }
         semanticIndexer?.deleteConversations(ids)
+        val container = (context.applicationContext as? com.simplechat.app.App)?.container
+        if (ids.isNotEmpty()) {
+            withContext(NonCancellable) {
+                container?.imageGenerationController?.deleteByConversationIds(ids.toSet())
+                removePausedMemoryConversations(ids, container)
+            }
+        }
+    }
+
+    private suspend fun removePausedMemoryConversations(
+        ids: Collection<String>,
+        container: com.simplechat.app.AppContainer?,
+    ) {
+        if (ids.isEmpty()) return
+        if (personal != null) {
+            personal.removePausedConversations(ids)
+        } else {
+            try {
+                container?.memoryStore?.removePausedConversations(ids)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private suspend fun clearPausedMemoryConversations(container: com.simplechat.app.AppContainer?) {
+        if (personal != null) {
+            personal.clearPausedConversations()
+        } else {
+            try {
+                container?.memoryStore?.clearPausedConversations()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private class AttachmentChanges {
@@ -367,45 +436,94 @@ class ChatRepository(
      * - 只复制**当前选中的那一版**，不搬兄弟版本；新会话里全是单版本
      * - 消息 id 全部重挂（沿用旧 id 会撞主键），`parentId` 重新串成一条新链
      * - 会话级设置（模式 / Provider / 模型 / 系统提示词 / 挂载的预设）一并复制
-     * - **压缩摘要不复制**：被它盖住的原文本来就在复制范围内，摘要是多余的
+     * - 落入分叉路径内的压缩摘要随新消息 id 重映射一并复制（分叉点之后或其他分支的摘要自动跳过）
      * - 消息**保留原始 `createdAt`**：它记录的是"这些话什么时候写的"，
      *   重盖时间戳会让历史失真（树序本来也不依赖时间）
      *
      * @return 新会话 id；目标不在活跃路径上时返回 null
      */
-    suspend fun forkConversation(fromMessageId: String): String? = db.withTransaction {
-        val source = messages.findById(fromMessageId) ?: return@withTransaction null
-        val origin = conversations.findById(source.conversationId) ?: return@withTransaction null
+    suspend fun forkConversation(
+        fromMessageId: String,
+        settledReplies: Map<String, UiMessage> = emptyMap(),
+    ): String? {
+        var originId: String? = null
+        val newId = db.withTransaction {
+            val source = messages.findById(fromMessageId) ?: return@withTransaction null
+            val origin = conversations.findById(source.conversationId) ?: return@withTransaction null
+            originId = origin.id
 
-        val path = MessageTree.pathTo(messages.getAllFor(source.conversationId), fromMessageId)
-        if (path.isEmpty()) return@withTransaction null
+            val path = MessageTree.pathTo(messages.getAllFor(source.conversationId), fromMessageId)
+            if (path.isEmpty()) return@withTransaction null
 
-        val now = System.currentTimeMillis()
-        val newId = UUID.randomUUID().toString()
+            val now = System.currentTimeMillis()
+            val forkedId = UUID.randomUUID().toString()
 
-        conversations.upsert(
-            ConversationEntity(
-                id = newId,
-                title = forkedTitle(origin.title),
-                mode = origin.mode,
-                imageChat = origin.imageChat,
-                provider = origin.provider,
-                model = origin.model,
-                systemPrompt = origin.systemPrompt,
-                pinned = false,
-                pinnedAt = null,
-                createdAt = now,
-                updatedAt = now,
-            ),
-        )
-        val forked = MessageTree.forkMessages(path, conversationId = newId) {
-            UUID.randomUUID().toString()
+            conversations.upsert(
+                ConversationEntity(
+                    id = forkedId,
+                    title = forkedTitle(origin.title),
+                    mode = origin.mode,
+                    imageChat = origin.imageChat,
+                    provider = origin.provider,
+                    model = origin.model,
+                    systemPrompt = origin.systemPrompt,
+                    pinned = false,
+                    pinnedAt = null,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            val forkPath = path.map { row ->
+                val reply = settledReplies[row.id] ?: return@map row
+                row.copy(
+                    content = reply.content,
+                    reasoning = reply.reasoning,
+                    status = reply.status.toStorage(),
+                    errorMessage = reply.errorMessage,
+                    thinkingMs = reply.reasoningSeconds?.let { seconds ->
+                        // Loaded messages truncate milliseconds; live replies round them for display.
+                        row.thinkingMs?.takeIf { it / 1000 == seconds || thinkingSeconds(it) == seconds }
+                            ?: seconds * 1000
+                    },
+                    ttftMs = reply.ttftMs,
+                    tps = reply.tps,
+                    timeline = ReplyBlocks.encode(reply.timeline),
+                    stopReason = reply.stopReason,
+                )
+            }
+            val forked = MessageTree.forkMessages(forkPath, conversationId = forkedId) {
+                UUID.randomUUID().toString()
+            }.map { entity ->
+                val cleanedTimeline = stripMemoryMutationsForFork(entity.timeline)
+                if (cleanedTimeline == entity.timeline) entity else entity.copy(timeline = cleanedTimeline)
+            }
+            messages.upsertAll(forked)
+            registerAttachmentPaths(forkedId, forked.flatMap { it.storedPaths() }.toSet())
+            writePresetLinks(forkedId, getEnabledPresetIds(origin.id))
+            val oldToNew = forkPath.zip(forked).associate { (old, new) -> old.id to new.id }
+            forkCompactions(
+                compactions = compactionDao.getFor(origin.id),
+                newConversationId = forkedId,
+                oldToNewMessageId = oldToNew,
+            ) { UUID.randomUUID().toString() }.forEach { compactionDao.upsert(it) }
+
+            // Commit the fork only after its memory preference is safely stored.
+            personal?.inheritConversationPause(origin.id, forkedId)
+            forkedId
+        } ?: return null
+
+        val sourceId = originId
+        if (sourceId != null && branchLabelStore != null) {
+            copyConversationOverridesForFork(
+                originConversationId = sourceId,
+                forkedConversationId = newId,
+                getContextCap = branchLabelStore::contextCapFor,
+                getCompactionMode = branchLabelStore::compactionModeFor,
+                setContextCap = branchLabelStore::setConversationContextCap,
+                setCompactionMode = branchLabelStore::setConversationCompactionMode,
+            )
         }
-        messages.upsertAll(forked)
-        registerAttachmentPaths(newId, forked.flatMap { it.storedPaths() }.toSet())
-        writePresetLinks(newId, getEnabledPresetIds(origin.id))
-
-        newId
+        return newId
     }
 
     /**
@@ -438,46 +556,90 @@ class ChatRepository(
 
     /** 当前对话：从根沿 active 走到底。 */
     suspend fun loadActivePath(conversationId: String): List<UiMessage> {
-        val all = loadMessagesSafely(conversationId)
+        val pathRows = messages.pathRows(conversationId)
+        if (pathRows.isEmpty()) return emptyList()
+        val activeIds = activeIdsFromPathRows(pathRows)
+        if (activeIds.isEmpty()) return emptyList()
+        val counts = MessageTree.siblingCountsOf(pathRows.map { it.parentId })
+        val rawEntities = if (activeIds.size < pathRows.size) {
+            loadMessagesByIdsSafely(activeIds)
+        } else {
+            loadMessagesSafely(conversationId)
+        }
         /*
-         * 映射放到后台线程。
-         *
-         * `toUi()` 要解 timeline / attachments 两段 JSON 并构造字符串，几百条消息
-         * 累计是几十毫秒级的活 —— 在调用方（主线程）上做，正好卡在"侧边栏收起来"
-         * 那段动画里，看起来就是动画一卡、然后内容才出现。
+         * 映射与字符计数预热放到后台线程：
+         * `toUi()` 要解 timeline / attachments 两段 JSON 并构造字符串；同时顺手预热
+         * `UiMessage` 的懒字符计数，让切会话首帧主线程的 `baseContextMetrics` 降至 O(1)。
          */
         val loaded = withContext(Dispatchers.Default) {
-            val counts = MessageTree.siblingCounts(all)
-            MessageTree.activePath(all).map { entity ->
-                entity.toUi().copy(variantCount = counts[entity.parentId] ?: 1)
+            val byId = rawEntities.associateBy { it.id }
+            activeIds.mapNotNull { id ->
+                val entity = byId[id] ?: return@mapNotNull null
+                entity.toUi().copy(variantCount = counts[entity.parentId] ?: 1).also { ui ->
+                    ui.contentTokenCounts
+                    if (ui.attachments.isNotEmpty()) {
+                        ui.allAttachmentTokensFor(com.simplechat.app.net.TokenizerFamily.DEEPSEEK)
+                    }
+                }
             }
         }
+        val needsLegacyResolution = loaded.any { message ->
+            message.role == MessageRole.ASSISTANT &&
+                message.content.contains("会话") &&
+                localReferences(message.timeline).isEmpty()
+        }
+        if (!needsLegacyResolution) return loaded
         // Older replies stored conversation citations as plain text without source receipts.
         // Resolve only the explicitly cited IDs off the main thread, caching lookups to avoid N+1 repeats.
         return withContext(Dispatchers.IO) {
             val messageCache = HashMap<String, MessageEntity?>()
             val conversationCache = HashMap<String, ConversationEntity?>()
             loaded.map { message ->
-                if (!message.content.contains("会话")) return@map message
-                val existing = com.simplechat.app.ui.chat.localReferences(message.timeline)
-                val restored = com.simplechat.app.ui.chat.LocalCitationPattern.findAll(message.content).toList().mapNotNull { match ->
-                    if (match.groupValues[1] != "会话") return@mapNotNull null
-                    val value = match.groupValues[2]
-                    val marker = LEGACY_CITATION_MESSAGE_MARKER.find(value) ?: return@mapNotNull null
-                    val id = marker.groupValues[1].trim()
-                    if (existing.any { it.kind == "conversation" && it.id == id }) return@mapNotNull null
+                if (message.role != MessageRole.ASSISTANT || !message.content.contains("会话")) return@map message
+                if (localReferences(message.timeline).isNotEmpty()) return@map message
+                val restored = legacyConversationCitations(message.content).mapNotNull { (title, id) ->
                     val row = messageCache.getOrPut(id) { messages.findById(id) } ?: return@mapNotNull null
                     if (row.conversationId == conversationId || row.excluded || row.status !in setOf("DONE", "STOPPED")) return@mapNotNull null
                     val conversation = conversationCache.getOrPut(row.conversationId) {
                         conversations.findById(row.conversationId)
                     } ?: return@mapNotNull null
-                    com.simplechat.app.net.LocalReference("conversation", id, conversation.title, row.content.take(1100), row.conversationId)
+                    if (!localCitationTitleMatches(conversation.title, title)) return@mapNotNull null
+                    LocalReference("conversation", id, conversation.title, row.content.take(1100), row.conversationId)
                 }.distinctBy { it.id }
                 if (restored.isEmpty()) message else message.copy(
                     timeline = message.timeline + ReplyBlock.Text("", localReferences = restored),
                 )
             }
         }
+    }
+
+    private fun activeIdsFromPathRows(rows: List<com.simplechat.app.db.MessagePathRow>): List<String> {
+        val firstActiveByParent = HashMap<String, com.simplechat.app.db.MessagePathRow>(rows.size)
+        for (row in rows) {
+            if (row.active) firstActiveByParent.putIfAbsent(row.parentId, row)
+        }
+        val out = ArrayList<String>()
+        val visited = HashSet<String>()
+        var parentId = MessageEntity.ROOT_PARENT
+        while (true) {
+            val next = firstActiveByParent[parentId] ?: return out
+            if (!visited.add(next.id)) return out
+            out.add(next.id)
+            parentId = next.id
+        }
+    }
+
+    private suspend fun loadMessagesByIdsSafely(ids: List<String>): List<MessageEntity> {
+        val result = ArrayList<MessageEntity>(ids.size)
+        for (chunk in ids.chunked(500)) {
+            val loaded = runCatching { messages.findByIds(chunk) }
+                .getOrElse { error ->
+                    if (error !is SQLiteBlobTooBigException) throw error
+                    messages.findByIdsCapped(chunk, CappedAttachmentsChars)
+                }
+            result.addAll(loaded)
+        }
+        return result
     }
 
     /**
@@ -599,18 +761,108 @@ class ChatRepository(
             semanticIndexer?.request()
         }
 
+    private fun expectedImageMessageStatus(status: com.simplechat.app.media.ImageGenerationStatus): String = when (status) {
+        com.simplechat.app.media.ImageGenerationStatus.RUNNING -> MessageStatus.STREAMING
+        com.simplechat.app.media.ImageGenerationStatus.SUCCEEDED -> MessageStatus.DONE
+        com.simplechat.app.media.ImageGenerationStatus.FAILED -> MessageStatus.ERROR
+        else -> MessageStatus.STOPPED
+    }.toStorage()
+
+    /**
+     * 冷启历史生图批量过滤：仅筛选 DB 中尚未同步一致的记录（例如上次崩溃恢复的 `RUNNING→INTERRUPTED`
+     * 或缺失结果附件/状态未对齐的条目），避免冷启对全部已完成历史逐条开写事务与触碰 FTS/列表排序。
+     */
+    internal suspend fun filterUnsyncedImageGenerations(
+        records: List<com.simplechat.app.media.ImageGeneration>,
+    ): List<com.simplechat.app.media.ImageGeneration> = withContext(Dispatchers.IO) {
+        val candidates = records.filter { it.resultMessageId.isNotBlank() && it.sourceConversationId.isNotBlank() }
+        if (candidates.isEmpty()) return@withContext emptyList()
+        val msgById = candidates.map { it.resultMessageId }.distinct().chunked(500)
+            .flatMap { messages.imageSyncStatesByIds(it) }
+            .associateBy { it.id }
+        val convById = candidates.map { it.sourceConversationId }.distinct().chunked(500)
+            .flatMap { conversations.findByIds(it) }
+            .associateBy { it.id }
+        candidates.filter { record ->
+            val msg = msgById[record.resultMessageId] ?: return@filter false
+            if (msg.conversationId != record.sourceConversationId) return@filter false
+            val conv = convById[record.sourceConversationId]
+            val needsClassify = record.managedReply &&
+                msg.parentId == record.sourceMessageId &&
+                msg.variantIndex == 0 &&
+                conv != null &&
+                conv.imageChat == null
+            val imageName = "generated-${record.id}"
+            val needsImage = record.image != null && (
+                msg.attachmentsLen > 65536 ||
+                    !msg.attachmentsPreview.contains("\"name\":\"$imageName\"")
+                )
+            val expectedStatus = expectedImageMessageStatus(record.status)
+            val expectedError = record.error.ifBlank { null }
+            val needsMessageUpdate = record.managedReply && (
+                msg.status != expectedStatus ||
+                    msg.content != record.prompt ||
+                    msg.errorMessage != expectedError ||
+                    msg.reasoning != null ||
+                    msg.stopReason != null ||
+                    msg.ttftMs != null ||
+                    msg.tps != null ||
+                    msg.thinkingMs != null
+                )
+            needsClassify || needsImage || needsMessageUpdate
+        }
+    }
+
     /** Delivers into an existing message only; history and chat own independent image files. */
     suspend fun applyImageGeneration(record: com.simplechat.app.media.ImageGeneration) = withContext(Dispatchers.IO) {
         if (record.resultMessageId.isBlank() || record.sourceConversationId.isBlank()) return@withContext
+        val imageName = "generated-${record.id}"
+        val expectedStatus = expectedImageMessageStatus(record.status)
+        val expectedError = record.error.ifBlank { null }
+
+        // 先做只读快检：历史记录若已与 DB 完全一致则直接 no-op，不开写事务、不触碰 FTS 与会话 updatedAt。
+        val snapshot = messages.findById(record.resultMessageId) ?: return@withContext
+        if (snapshot.conversationId != record.sourceConversationId) return@withContext
+        val snapshotAttachments = Attachments.decode(snapshot.attachments)
+        val snapshotNeedsImage = record.image != null && snapshotAttachments.none { it.name == imageName }
+        val snapshotNeedsMessage = record.managedReply && (
+            snapshot.status != expectedStatus ||
+                snapshot.content != record.prompt ||
+                snapshot.errorMessage != expectedError ||
+                snapshot.reasoning != null ||
+                snapshot.stopReason != null ||
+                snapshot.ttftMs != null ||
+                snapshot.tps != null ||
+                snapshot.thinkingMs != null
+            )
+        val snapshotMayClassify = record.managedReply &&
+            snapshot.parentId == record.sourceMessageId &&
+            snapshot.variantIndex == 0
+        val snapshotNeedsClassify = if (snapshotMayClassify) {
+            val conv = conversations.findById(record.sourceConversationId)
+            if (conv != null && conv.imageChat == null) {
+                val src = messages.findById(record.sourceMessageId)
+                src != null && src.conversationId == record.sourceConversationId &&
+                    src.parentId == MessageEntity.ROOT_PARENT &&
+                    src.variantIndex == 0 &&
+                    src.role == "user"
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+        if (!snapshotNeedsClassify && !snapshotNeedsImage && !snapshotNeedsMessage) return@withContext
+
         db.withTransaction {
             val message = messages.findById(record.resultMessageId) ?: return@withTransaction
             if (message.conversationId != record.sourceConversationId) return@withTransaction
+            var mutatedMessage = false
             // 重放旧的面板记录时，也能识别首轮失败或中断、没有结果图的会话。
             if (record.managedReply && message.parentId == record.sourceMessageId && message.variantIndex == 0) {
                 conversations.classifyFirstMessage(record.sourceConversationId, record.sourceMessageId, true)
             }
             val existing = Attachments.decode(message.attachments)
-            val imageName = "generated-${record.id}"
             val image = record.image
             if (image != null && existing.none { it.name == imageName }) {
                 val inline = AttachmentFiles.materialize(context, image)
@@ -620,29 +872,52 @@ class ChatRepository(
                 val owned = inline.copy(name = imageName, data = "", path = path)
                 messages.updateAttachments(message.id, Attachments.encode(existing + owned))
                 attachmentRefs.upsertAll(listOf(AttachmentRefEntity(path, message.conversationId)))
+                mutatedMessage = true
             }
-            if (record.managedReply) {
-                val status = when (record.status) {
-                    com.simplechat.app.media.ImageGenerationStatus.RUNNING -> MessageStatus.STREAMING
-                    com.simplechat.app.media.ImageGenerationStatus.SUCCEEDED -> MessageStatus.DONE
-                    com.simplechat.app.media.ImageGenerationStatus.FAILED -> MessageStatus.ERROR
-                    else -> MessageStatus.STOPPED
-                }
+            val needsFinish = record.managedReply && (
+                message.status != expectedStatus ||
+                    message.content != record.prompt ||
+                    message.errorMessage != expectedError ||
+                    message.reasoning != null ||
+                    message.stopReason != null ||
+                    message.ttftMs != null ||
+                    message.tps != null ||
+                    message.thinkingMs != null
+                )
+            if (needsFinish) {
                 messages.finish(
                     id = message.id,
                     content = record.prompt,
                     reasoning = null,
-                    status = status.toStorage(),
-                    error = record.error.ifBlank { null },
+                    status = expectedStatus,
+                    error = expectedError,
                     ttftMs = null,
                     tps = null,
                     thinkingMs = null,
                     timeline = message.timeline,
                     stopReason = null,
                 )
+                mutatedMessage = true
             }
-            conversations.touch(message.conversationId, System.currentTimeMillis())
+            if (mutatedMessage) {
+                conversations.touch(message.conversationId, System.currentTimeMillis())
+            }
         }
+    }
+
+    /**
+     * 兜底查找某生图会话里最早的一张助手生成图片附件（覆盖分支副本、备份恢复或图库记录已删的会话）。
+     */
+    suspend fun findFirstGeneratedImageAttachment(conversationId: String): Attachment? = withContext(Dispatchers.IO) {
+        val ids = runCatching { messages.earliestAssistantAttachmentMessageIds(conversationId) }.getOrDefault(emptyList())
+        for (id in ids) {
+            val raw = runCatching { messages.findById(id)?.attachments }.getOrNull() ?: continue
+            val decoded = Attachments.decode(raw)
+            val generated = decoded.firstOrNull { it.isImage && it.name.startsWith("generated-") }
+                ?: decoded.firstOrNull { it.isImage }
+            if (generated != null) return@withContext generated
+        }
+        null
     }
 
     /** 新建一条 streaming 状态的 assistant，挂在 [parentId] 下。 */
@@ -650,7 +925,7 @@ class ChatRepository(
         conversationId: String,
         parentId: String,
         model: String? = null,
-    ): String =
+    ): String = db.withTransaction {
         addSibling(
             conversationId = conversationId,
             parentId = parentId,
@@ -660,6 +935,17 @@ class ChatRepository(
             status = MessageStatus.STREAMING,
             model = model,
         ).id
+    }
+
+    internal suspend fun hasImageReply(conversationId: String, sourceId: String, replyId: String): Boolean {
+        val reply = messages.findById(replyId) ?: return false
+        return reply.conversationId == conversationId && reply.parentId == sourceId && reply.role == "assistant"
+    }
+
+    internal suspend fun beginImageVariant(record: com.simplechat.app.media.ImageGeneration): String? = db.withTransaction {
+        if (!hasImageReply(record.sourceConversationId, record.sourceMessageId, record.resultMessageId)) return@withTransaction null
+        beginAssistantMessage(record.sourceConversationId, record.sourceMessageId)
+    }
 
     /** 流式 checkpoint。调用频率由 ViewModel 控制在 ~1.5s（§4.4）。 */
     suspend fun checkpoint(
@@ -689,8 +975,8 @@ class ChatRepository(
      *
      * 与 [resetForRetry] 相对：那个是"这次请求重来"，这个是"接着上一次写"。
      */
-    suspend fun resumeStreaming(id: String) =
-        messages.resumeStreaming(id, MessageStatus.STREAMING.toStorage())
+    suspend fun resumeStreaming(prefix: UiMessage) =
+        messages.resumeStreaming(prefix.id, prefix.content, prefix.reasoning, ReplyBlocks.encode(prefix.timeline))
 
     suspend fun finishMessage(
         id: String,
@@ -703,14 +989,16 @@ class ChatRepository(
         thinkingMs: Long? = null,
         timeline: List<ReplyBlock> = emptyList(),
         stopReason: String? = null,
+        tokensIn: Int? = null,
+        tokensOut: Int? = null,
         conversationId: String,
         unseen: Boolean,
     ) {
         db.withTransaction {
             messages.finish(id, content, reasoning, status.toStorage(), errorMessage, ttftMs, tps,
-                thinkingMs, ReplyBlocks.encode(timeline), stopReason)
+                thinkingMs, ReplyBlocks.encode(timeline), stopReason, tokensIn, tokensOut)
             touchConversation(conversationId)
-            conversations.setReplyUnseen(conversationId, unseen)
+            if (unseen) conversations.setReplyUnseen(conversationId, true)
         }
         searchIndexer.request()
         semanticIndexer?.request()
@@ -725,6 +1013,8 @@ class ChatRepository(
     suspend fun resolveDanglingStreams(conversationId: String, activeReplyIds: List<String> = emptyList()) =
         messages.resolveDanglingStreams(conversationId, MessageStatus.STOPPED.toStorage(), activeReplyIds)
 
+    suspend fun stopDanglingReply(id: String) = messages.stopDanglingReply(id)
+
     /**
      * 删除一条消息 —— **连同它的整棵子树**。
      *
@@ -733,13 +1023,15 @@ class ChatRepository(
      * 免得路径断在半途、后面全部不显示。
      */
     suspend fun deleteMessage(messageId: String) {
+        var removedIds: Set<String> = emptySet()
         withAttachmentCleanup { files ->
             val node = messages.findById(messageId) ?: return@withAttachmentCleanup
             val all = messages.getAllFor(node.conversationId)
-            val removedIds = MessageTree.subtreeIds(all, messageId).toHashSet()
-            val (removed, remaining) = all.partition { it.id in removedIds }
-            files.deletedMessages += removedIds
-            removedIds.chunked(900).forEach { messages.deleteByIds(it) }
+            val subtree = MessageTree.subtreeIds(all, messageId).toHashSet()
+            removedIds = subtree
+            val (removed, remaining) = all.partition { it.id in subtree }
+            files.deletedMessages += subtree
+            subtree.chunked(900).forEach { messages.deleteByIds(it) }
             files.released += removed.flatMap { it.storedPaths() }
             if (files.released.isNotEmpty()) {
                 attachmentRefs.clear(node.conversationId)
@@ -752,6 +1044,10 @@ class ChatRepository(
                 }
             }
         }
+        val imageController = (context.applicationContext as? com.simplechat.app.App)?.container?.imageGenerationController
+        if (imageController != null && removedIds.isNotEmpty()) {
+            withContext(NonCancellable) { imageController.deleteByMessageIds(removedIds) }
+        }
     }
 
     /** 切到某个版本。同一个父亲下只有它会 `active = 1`。 */
@@ -762,6 +1058,10 @@ class ChatRepository(
         val changes = MessageTree.branchesToActivate(messages.pathRows(conversationId), messageId)
         for (row in changes) messages.activate(row.id, conversationId, row.parentId)
     }
+
+    /** 迷你分支树用：加载当前会话全部节点（含所有分支）的轻量预览行。 */
+    suspend fun loadBranchTreeRows(conversationId: String): List<com.simplechat.app.db.BranchTreeRow> =
+        messages.branchTreeRows(conversationId)
 
     /**
      * 在 [parentId] 下追加一个新版本并立即激活它。
@@ -780,7 +1080,21 @@ class ChatRepository(
         ttftMs: Long? = null,
         tps: Float? = null,
         thinkingMs: Long? = null,
+        timeline: List<ReplyBlock> = emptyList(),
     ): UiMessage = db.withTransaction {
+        // 仅编辑助手正文时保留该轮的本地引用与记忆变动回执（以纯回执载体块形式保存，正文仍以新 content 为准）。
+        val preservedTimeline = when {
+            timeline.isNotEmpty() -> timeline
+            role == MessageRole.ASSISTANT -> {
+                val previousTimeline = messages.findActiveAssistantTimeline(conversationId, parentId)
+                val previousBlocks = ReplyBlocks.decode(previousTimeline)
+                val refs = localReferences(previousBlocks)
+                val mutations = memoryMutations(previousBlocks)
+                if (refs.isEmpty() && mutations.isEmpty()) emptyList()
+                else listOf(ReplyBlock.Text("", localReferences = refs, memoryMutations = mutations))
+            }
+            else -> emptyList()
+        }
         val entity = addSibling(
             conversationId = conversationId,
             parentId = parentId,
@@ -799,7 +1113,7 @@ class ChatRepository(
             ttftMs = ttftMs,
             tps = tps,
             thinkingMs = thinkingMs,
-            timeline = null,
+            timeline = ReplyBlocks.encode(preservedTimeline),
             stopReason = null,
         )
         toUiWithCounts(conversationId, messages.findById(entity.id)!!)
@@ -871,10 +1185,13 @@ class ChatRepository(
 
     /** 串行读取某个父亲下当前激活的版本。 */
     suspend fun activeMessageAt(conversationId: String, parentId: String): UiMessage? {
-        // 同样走兜底：这条路径也在"点开会话"的链路上，超大行一样会崩
-        val all = loadMessagesSafely(conversationId)
-        val node = all.firstOrNull { it.parentId == parentId && it.active } ?: return null
-        val count = MessageTree.siblingCounts(all)[parentId] ?: 1
+        // 精准单行索引查询 + 超大行截断兜底，避免全量加载整会话。
+        val node = runCatching { messages.findActiveChild(conversationId, parentId) }
+            .getOrElse { error ->
+                if (error !is SQLiteBlobTooBigException) throw error
+                messages.findActiveChildCapped(conversationId, parentId, CappedAttachmentsChars)
+            } ?: return null
+        val count = messages.countSiblings(conversationId, parentId).coerceAtLeast(1)
         return node.toUi().copy(variantCount = count)
     }
 
@@ -949,6 +1266,22 @@ class ChatRepository(
 
     suspend fun deleteCompaction(id: String) = compactionDao.delete(id)
 
+    suspend fun compactionScopeFor(
+        conversationId: String,
+        pathMessageIds: List<String>,
+        inheritedScope: String? = null,
+    ): String = MessageTree.compactionScopeFor(messages.pathRows(conversationId), pathMessageIds, inheritedScope)
+
+    suspend fun isCompactionSharedWithOtherBranch(
+        conversationId: String,
+        anchorId: String,
+        activePathIds: Set<String>,
+    ): Boolean = MessageTree.isAnchorSharedWithOtherBranch(
+        all = messages.pathRows(conversationId),
+        anchorId = anchorId,
+        activePathIds = activePathIds,
+    )
+
     // ── 未发送的输入草稿 ──────────────────────────────────
 
     /**
@@ -956,41 +1289,31 @@ class ChatRepository(
      *
      * @return 没有草稿返回 `null`（调用方据此把输入框留空）。
      */
-    suspend fun findDraft(key: String): String? = drafts.find(key)?.text
+    suspend fun findDraft(key: String): String? = db.withTransaction {
+        readDraftText { offset, size -> drafts.readTextChunk(key, offset, size) }
+    }
 
     /** 「新对话」的待用标题。 */
-    suspend fun findDraftTitle(key: String): String? = drafts.find(key)?.title
+    suspend fun findDraftTitle(key: String): String? = drafts.findTitle(key)
 
-    /**
-     * 落草稿。
-     *
-     * - **空文本删行**（连同待用标题一起没有了才删）；
-     * - 超长**截尾**到 [DraftEntity.MaxChars] —— 只影响落库的那一份，界面上照旧。
-     */
-    suspend fun saveDraft(key: String, text: String) = mutateDraft(key) {
-        it.copy(text = draftForStorage(text).orEmpty(), updatedAt = System.currentTimeMillis())
+    suspend fun saveDraft(key: String, text: String) = db.withTransaction {
+        val title = drafts.findTitle(key)
+        val body = draftForStorage(text)
+        if (body == null && title == null) drafts.clear(key)
+        else drafts.upsert(DraftEntity(key, body.orEmpty(), System.currentTimeMillis(), title))
     }
 
     /** 记下「新对话」的待用标题；空 / 空白即清掉。 */
-    suspend fun saveDraftTitle(key: String, title: String?) = mutateDraft(key) {
-        it.copy(title = titleForStorage(title), updatedAt = System.currentTimeMillis())
+    suspend fun saveDraftTitle(key: String, title: String?) = db.withTransaction {
+        val normalized = titleForStorage(title)
+        val now = System.currentTimeMillis()
+        val updated = drafts.updateTitle(key, normalized, now)
+        if (normalized == null) drafts.clearIfEmpty(key)
+        else if (updated == 0) drafts.upsert(DraftEntity(key, "", now, normalized))
+        Unit
     }
 
     suspend fun clearDraft(key: String) = drafts.clear(key)
-
-    /**
-     * 行内两样东西（草稿正文 + 待用标题）共用一行，所以写入一律走这里 ——
-     * 否则 `upsert` 整行覆盖会把另一样悄悄抹掉。两样都空就删行。
-     */
-    private suspend fun mutateDraft(key: String, transform: (DraftEntity) -> DraftEntity) {
-        val current = drafts.find(key) ?: DraftEntity(key, "", System.currentTimeMillis())
-        val next = transform(current)
-        if (next.text.isEmpty() && next.title == null) {
-            drafts.clear(key)
-        } else {
-            drafts.upsert(next)
-        }
-    }
 
     /** 验收用：现存草稿条数。 */
     suspend fun draftCount(): Int = drafts.count()
@@ -1011,7 +1334,9 @@ class ChatRepository(
         withContext(NonCancellable) {
             tableSummaryCache.clear()
             cache.clear()
-            semanticIndexer?.clearAll()
+            semanticIndexer?.clearConversations()
+            container?.imageGenerationController?.clearAll()
+            clearPausedMemoryConversations(container)
         }
     }
 
@@ -1026,7 +1351,7 @@ class ChatRepository(
 
     /**
      * 导出为 **ZIP 归档**：`manifest.json` + `backup.json` + 每个会话的 Markdown 文稿，
-     * 外加长期记忆、每日打卡与奖励图（照片作为 `personal/` 下的独立条目）。
+     * 外加长期记忆、每日事宜打卡与奖励图（照片作为 `personal/` 下的独立条目）。
      *
      * 会话部分与 [exportBackup] 是**同一份数据**的两种形态 —— 消息、附件、预设、分支一个不少，
      * 只是多了压缩外壳与可读文稿。图省事少写一套模型的收益在于：
@@ -1035,15 +1360,30 @@ class ChatRepository(
      * 直接流式写进 [out]（写完关闭）：带几百张打卡照片时整包可能上百 MB。
      */
     suspend fun exportArchive(out: java.io.OutputStream) {
-        val checkIn = personal?.checkInSnapshot()
-        val backup = fullBackup().copy(memory = personal?.memorySnapshot(), checkIn = checkIn)
+        val medication = personal?.medicationSnapshot()
+        val zine = personal?.zineSnapshot()
+        val imageHistory = personal?.imageHistorySnapshot()
+        val visualVault = personal?.visualVaultSnapshot()
+        val customStickers = personal?.customStickersSnapshot()
+        val backup = fullBackup().copy(
+            memory = personal?.memorySnapshot(),
+            medication = medication,
+            zine = zine,
+            imageHistory = imageHistory,
+            visualVault = visualVault,
+            customStickers = customStickers,
+        )
         val documents = conversations.getAllRaw().mapIndexed { index, row ->
             ChatArchive.Document(
                 fileName = ChatArchive.documentName(index + 1, row.title),
                 markdown = exportConversationMarkdown(row.id).orEmpty(),
             )
         }.filter { it.markdown.isNotBlank() }
-        val extras = checkIn?.let { personal?.archiveFiles(it) }.orEmpty()
+        val extras = (medication?.let(personal::archiveFiles).orEmpty()) +
+            (zine?.let(personal::zineArchiveFiles).orEmpty()) +
+            (imageHistory?.let(personal::imageHistoryArchiveFiles).orEmpty()) +
+            (visualVault?.let(personal::visualVaultArchiveFiles).orEmpty()) +
+            (customStickers?.let(personal::customStickersArchiveFiles).orEmpty())
         withContext(Dispatchers.IO) { ChatArchive.write(backup, documents, out, extras) }
     }
 
@@ -1051,6 +1391,8 @@ class ChatRepository(
     private suspend fun fullBackup(): BackupFile {
         val messageByConversation = messages.getAllRaw().groupBy { it.conversationId }
         val presetByConversation = conversationPresets.getAllRaw()
+            .groupBy { it.conversationId }
+        val compactionByConversation = compactionDao.getAllRaw()
             .groupBy { it.conversationId }
 
         return BackupFile(
@@ -1062,6 +1404,9 @@ class ChatRepository(
                         .orEmpty()
                         .sortedBy { it.sortOrder }
                         .map { it.presetId },
+                    compactions = compactionByConversation[row.id].orEmpty(),
+                    contextCapOverride = branchLabelStore?.contextCapFor(row.id),
+                    compactionModeOverride = branchLabelStore?.compactionModeFor(row.id),
                 )
             },
             presets = presets.getAll().map { it.toBackup() },
@@ -1076,16 +1421,24 @@ class ChatRepository(
      */
     suspend fun exportConversation(conversationId: String): String? {
         val row = conversations.findById(conversationId) ?: return null
+        val exported = row.toBackup(
+            messages = messages.getAllFor(conversationId).withInlineAttachments(),
+            presetIds = conversationPresets.getFor(conversationId)
+                .sortedBy { it.sortOrder }
+                .map { it.presetId },
+            compactions = compactionDao.getFor(conversationId),
+            contextCapOverride = branchLabelStore?.contextCapFor(row.id),
+            compactionModeOverride = branchLabelStore?.compactionModeFor(row.id),
+        )
+        // 单会话导出剥除本地记忆/跨会话回执与记忆变动记录，避免夹带整库隐私记忆与 previousEntry/evidence。
+        val sanitized = exported.copy(
+            messages = exported.messages.map { message ->
+                message.copy(timeline = stripPrivateMemoryReceipts(message.timeline))
+            },
+        )
         val file = BackupFile(
             exportedAt = System.currentTimeMillis(),
-            conversations = listOf(
-                row.toBackup(
-                    messages = messages.getAllFor(conversationId).withInlineAttachments(),
-                    presetIds = conversationPresets.getFor(conversationId)
-                        .sortedBy { it.sortOrder }
-                        .map { it.presetId },
-                ),
-            ),
+            conversations = listOf(sanitized),
             // 单会话导出**不带全局预设** —— 导入方的预设库里未必有这些 id，
             // 带过去只会制造一堆孤儿项
             presets = emptyList(),
@@ -1130,8 +1483,9 @@ class ChatRepository(
                 appendLine()
                 appendLine("**${Res.get(if (message.role == MessageRole.USER) R.string.export_role_me else R.string.export_role_ai)}**")
                 appendLine()
-                if (message.content.isNotBlank()) {
-                    appendLine(message.content.trim())
+                val body = message.withoutAssistantCitations().trim()
+                if (body.isNotBlank()) {
+                    appendLine(body)
                 }
                 /*
                  * 附件也带出来。
@@ -1174,7 +1528,8 @@ class ChatRepository(
             for (message in path) {
                 appendLine()
                 appendLine(Res.get(if (message.role == MessageRole.USER) R.string.export_role_me else R.string.export_role_ai))
-                if (message.content.isNotBlank()) appendLine(message.content)
+                val body = message.withoutAssistantCitations()
+                if (body.isNotBlank()) appendLine(body)
                 for (attachment in message.attachments) {
                     if (attachment.isImage) {
                         appendLine(Res.get(R.string.export_image_attachment, attachment.name, attachment.width, attachment.height))
@@ -1196,12 +1551,11 @@ class ChatRepository(
      * 预设**两种模式都不删本地已有项**，只按 id 覆盖 —— 预设是用户长期积累的资产，
      * 不该因为恢复一份旧备份就被清掉。
      */
-    suspend fun importBackup(text: String, mode: ImportMode): ImportReport =
-        importParsed(backupJson.decodeFromString<BackupFile>(text).also {
-            if (it.format != BackupFile.FORMAT) {
-                throw AppTextException(R.string.err_not_our_backup, it.format)
-            }
-        }, mode)
+    suspend fun importBackup(text: String, mode: ImportMode): ImportReport {
+        val file = backupJson.decodeFromString<BackupFile>(text)
+        if (file.format != BackupFile.FORMAT) throw AppTextException(R.string.err_not_our_backup, file.format)
+        return importExternal(ExternalBackup.Parsed(ExternalBackup.Source.SIMPLE_CHAT, file), mode).first
+    }
 
     /**
      * 从**任意**备份文件导入：认得本应用的 JSON，也认得 Chatbox 的 ZIP / JSON。
@@ -1216,7 +1570,18 @@ class ChatRepository(
         bytes: ByteArray,
         scratchDir: File,
         mode: ImportMode,
-    ): Pair<ImportReport, String> = importExternal(ExternalBackup.parse(bytes, scratchDir), mode)
+    ): Pair<ImportReport, String> {
+        if (!ExternalBackup.isZip(bytes)) return importExternal(ExternalBackup.parse(bytes, scratchDir), mode)
+        return withContext(Dispatchers.IO) {
+            val archive = File.createTempFile("personal-import-", ".zip", scratchDir)
+            try {
+                archive.writeBytes(bytes)
+                importExternal(archive, scratchDir, mode)
+            } finally {
+                archive.delete()
+            }
+        }
+    }
 
     /**
      * 从**磁盘上的文件**导入 —— 大文件（几百 MB 的 DeepSeek 导出）必须走这条。
@@ -1283,6 +1648,7 @@ class ChatRepository(
             if (report.conversations == 0 && report.alreadyPresent == 0 && report.failed == 0) {
                 throw AppTextException(R.string.err_no_sessions)
             }
+            if (report.conversations > 0) semanticIndexer?.request()
             return report to importSummary(
                 sourceName = Res.get(R.string.backup_source_deepseek),
                 report = report,
@@ -1380,6 +1746,9 @@ class ChatRepository(
         mode: ImportMode,
         archive: ArchiveEntryReader? = null,
     ): Pair<ImportReport, String> {
+        val remappedConversations = LinkedHashMap<String, String>()
+        val remappedMessages = LinkedHashMap<String, String>()
+        val importedConversationIds = mutableSetOf<String>()
         val report = importStream(
             conversationsSeq = parsed.file.conversations.asSequence(),
             presetsToWrite = parsed.file.presets,
@@ -1387,11 +1756,25 @@ class ChatRepository(
             expected = parsed.expected,
             failures = parsed.failures,
             droppedImages = parsed.droppedImages,
+            onConversationWritten = { write ->
+                write.overrideRestore?.let { restore ->
+                    restore.replacedConversationId?.let(importedConversationIds::remove)
+                    importedConversationIds += restore.conversationId
+                }
+                write.idRemap?.let { remap ->
+                    remappedConversations[remap.oldConversationId] = remap.newConversationId
+                    remappedMessages.putAll(remap.messageIds)
+                }
+            },
         )
         // 个人数据与会话的导入模式无关：永远只补不删，本机已有的为准（见 PersonalBackup）
-        val personalSummary = if (parsed.source == ExternalBackup.Source.SIMPLE_CHAT && personal != null) {
-            personal.restore(parsed.file, archive).summary()
-        } else ""
+        val personalReport = if (parsed.source == ExternalBackup.Source.SIMPLE_CHAT && personal != null) {
+            personal.restore(parsed.file, archive, remappedConversations, remappedMessages, importedConversationIds)
+        } else null
+        if (report.conversations > 0 || (personalReport?.memoriesAdded ?: 0) > 0) {
+            semanticIndexer?.request()
+        }
+        val personalSummary = personalReport?.summary().orEmpty()
         return report to importSummary(
             sourceName = Res.get(parsed.source.nameRes),
             report = report,
@@ -1409,7 +1792,9 @@ class ChatRepository(
      * 不该因为恢复一份旧备份就被清掉。
      */
     suspend fun importParsed(file: BackupFile, mode: ImportMode): ImportReport =
-        importStream(file.conversations.asSequence(), file.presets, mode, expected = file.conversations.size)
+        importStream(file.conversations.asSequence(), file.presets, mode, expected = file.conversations.size).also {
+            if (it.conversations > 0) semanticIndexer?.request()
+        }
 
     /**
      * **流式**导入：逐批取会话、逐批写库。
@@ -1434,12 +1819,14 @@ class ChatRepository(
         expected: Int? = null,
         failures: List<ImportFailure> = emptyList(),
         droppedImages: Int = 0,
+        onConversationWritten: (ConversationWrite) -> Unit = {},
     ): ImportReport {
         var alreadyPresent = 0
         var importedMessages = 0
         var importedConversations = 0
         var preservedTitleConflicts = 0
         val writeFailures = mutableListOf<ImportFailure>()
+        val removedConversationIds = mutableSetOf<String>()
 
         /*
          * 同名判定要反复用（每个会话一次），先取一份标题快照。
@@ -1455,6 +1842,22 @@ class ChatRepository(
                 importedConversations++
                 importedMessages += outcome.messages
                 if (outcome.preservedTitleConflict) preservedTitleConflicts++
+                onConversationWritten(outcome)
+                outcome.overrideRestore?.let { restore ->
+                    restore.replacedConversationId?.let { removedConversationIds += it }
+                    removedConversationIds.remove(restore.conversationId)
+                    branchLabelStore?.let { store ->
+                        applyImportedConversationOverrides(
+                            conversationId = restore.conversationId,
+                            replacedConversationId = restore.replacedConversationId,
+                            mode = restore.mode,
+                            contextCapOverride = restore.contextCapOverride,
+                            compactionModeOverride = restore.compactionModeOverride,
+                            setContextCap = store::setConversationContextCap,
+                            setCompactionMode = store::setConversationCompactionMode,
+                        )
+                    }
+                }
             }
         }
 
@@ -1510,6 +1913,10 @@ class ChatRepository(
         }
         flush()
 
+        if (removedConversationIds.isNotEmpty()) {
+            val container = (context.applicationContext as? com.simplechat.app.App)?.container
+            removePausedMemoryConversations(removedConversationIds, container)
+        }
         if (presetsToWrite.isNotEmpty()) {
             db.withTransaction {
                 for (preset in presetsToWrite) {
@@ -1608,10 +2015,26 @@ class ChatRepository(
                 Res.get(R.string.import_fail_item, Res.get(reason.labelRes()), count)
             }
 
+    private data class ConversationOverrideRestore(
+        val conversationId: String,
+        val replacedConversationId: String?,
+        val mode: ImportMode,
+        val contextCapOverride: Int?,
+        val compactionModeOverride: String?,
+    )
+
+    private data class ConversationIdRemap(
+        val oldConversationId: String,
+        val newConversationId: String,
+        val messageIds: Map<String, String>,
+    )
+
     private data class ConversationWrite(
         val messages: Int = 0,
         val skipped: Boolean = false,
         val preservedTitleConflict: Boolean = false,
+        val overrideRestore: ConversationOverrideRestore? = null,
+        val idRemap: ConversationIdRemap? = null,
     )
 
     private suspend fun writeConversation(
@@ -1622,6 +2045,8 @@ class ChatRepository(
     ): ConversationWrite {
         var conversation = raw
         var preservedTitleConflict = false
+        var replacedConversationId: String? = null
+        var idRemap: ConversationIdRemap? = null
 
         when (mode) {
             ImportMode.MERGE -> {
@@ -1635,6 +2060,7 @@ class ChatRepository(
                 preservedTitleConflict = matchingId != null && otherWithTitle != null
                 val clash = matchingId ?: otherWithTitle
                 if (clash != null) {
+                    replacedConversationId = clash
                     files.released += attachmentRefs.pathsOf(clash)
                     files.deletedMessages += messages.idsInConversations(listOf(clash))
                     deleteConversationRecords(clash)
@@ -1652,9 +2078,17 @@ class ChatRepository(
                         suffix = Res.get(R.string.conversation_fork_suffix),
                         suffixN = { n -> Res.get(R.string.conversation_fork_suffix_n, n) },
                     )
-                    conversation = conversation
+                    val remapped = conversation
                         .copy(title = title)
                         .withFreshIds("${conversation.id}~${System.currentTimeMillis()}")
+                    idRemap = ConversationIdRemap(
+                        oldConversationId = raw.id,
+                        newConversationId = remapped.id,
+                        messageIds = raw.messages.zip(remapped.messages)
+                            .mapNotNull { (old, new) -> old.id.takeIf { it.isNotBlank() }?.to(new.id) }
+                            .toMap(),
+                    )
+                    conversation = remapped
                 }
             }
         }
@@ -1690,6 +2124,18 @@ class ChatRepository(
         // 恢复挂载的预设（顺序有意义：拼接顺序会影响模型对主次的判断）
         writePresetLinks(conversation.id, conversation.enabledPresetIds)
 
+        // 只读 ID 校验覆盖锚点和分支范围，超大消息的正文可能装不进 CursorWindow。
+        if (conversation.compactions.isNotEmpty()) {
+            val validMessageIds = messages.idsInConversations(listOf(conversation.id)).toHashSet()
+            val importedCompactions = prepareImportedCompactions(
+                conversationId = conversation.id,
+                compactions = conversation.compactions,
+                validMessageIds = validMessageIds,
+                findOwnerConversationId = compactionDao::findConversationId,
+            )
+            importedCompactions.forEach { compactionDao.upsert(it) }
+        }
+
         /*
          * 登记落盘图片的引用。
          *
@@ -1697,7 +2143,18 @@ class ChatRepository(
          * 那一列的大 JSON（读它会撞 CursorWindow）。
          */
         registerAttachmentPaths(conversation.id, paths)
-        return ConversationWrite(messages = written, preservedTitleConflict = preservedTitleConflict)
+        return ConversationWrite(
+            messages = written,
+            preservedTitleConflict = preservedTitleConflict,
+            overrideRestore = ConversationOverrideRestore(
+                conversationId = conversation.id,
+                replacedConversationId = replacedConversationId,
+                mode = mode,
+                contextCapOverride = conversation.contextCapOverride,
+                compactionModeOverride = conversation.compactionModeOverride,
+            ),
+            idRemap = idRemap,
+        )
     }
     /**
      * 删掉一条会话及其附属记录 —— 「覆盖同名」用。
@@ -1706,6 +2163,7 @@ class ChatRepository(
      * 所以要手动清：留着就是一条指向已不存在会话的死数据。
      */
     private suspend fun deleteConversationRecords(id: String) {
+        compactionDao.deleteForConversation(id)
         conversations.delete(id)
         drafts.clearAll(listOf(id))
         attachmentRefs.clear(id)
@@ -1777,4 +2235,3 @@ private const val MaxFailedTitlesInSummary = 3
 private const val CappedAttachmentsChars = 400_000
 
 /** 历史纯文本会话引用中的消息 ID 片段，预编译避免每次加载会话重复创建正则对象。 */
-private val LEGACY_CITATION_MESSAGE_MARKER = Regex("[；;]\\s*消息[：:]\\s*([^；;]+)$")
