@@ -437,16 +437,6 @@ fun ChatScreen(
     val parentTabActive = LocalTabActive.current
     val overlayOpen = mediaPanelOpen || voiceChatOpen
     val chatLayerActive = parentTabActive && !overlayOpen
-    if (chatLayerActive) vm.pendingSticker?.let { proposal ->
-        key(proposal.id) {
-            StickerConfirmationDialog(
-                proposal = proposal,
-                submitting = vm.isSubmittingImage,
-                onConfirm = { vm.confirmPendingImageProposal(proposal.replyMessageId) },
-                onDismiss = { vm.dismissPendingImageProposal(proposal.replyMessageId) },
-            )
-        }
-    }
 
     /*
      * 返回键：**先收界面上的临时状态，最后才轮到退出 App**。

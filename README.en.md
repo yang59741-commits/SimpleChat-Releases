@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.3.0-public/Fu-chat-1.3.0-public.apk) · [v1.3.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.3.0-public)
+[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.3.1-public/Fu-chat-1.3.1-public.apk) · [v1.3.1-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.3.1-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -37,7 +37,7 @@ Good for:
 
 - **Crayon-journal UI & deep 120Hz performance tuning**: Hand-drawn crayon borders, paper grain textures, and light/dark themes built natively in Jetpack Compose, tuned end to end for high-refresh screens — zero-lag IME transitions, instant tab switching with preserved state, uncompressed `mmap` TTF font loading, Startup DEX optimization, and tiered bitmap/AST caches.
 - **Switch characters in one step.** Preview a local image in More → Character Studio and apply it to the avatar, splash, drawer and built-in stickers. Restore individual images at any time. Your custom stickers stay in the library.
-- **Create a sticker in chat.** Tell a tool-capable model what you would like to see, even indirectly. When it suggests a new sticker, review the prompt and confirm before the app sends anything to your image provider. The result appears in the same reply and in your custom sticker collection. Built-in stickers guide the style. Character references guide identity only.
+- **Create a sticker in chat.** Try telling a tool-capable model “I wish I had a sticker of you waving.” The model suggests a short name such as “Wave.” A bar above the message box shows the name, reference count and cost information without interrupting typing. Only **Draw one** sends the prompt and references to your image provider. Choose **Not now** or send another message to skip the offer. The finished sticker appears in the original reply and is saved under the same name in Custom. Built-in stickers guide the style. Character references guide identity only.
 - **Weekly Zine & Badge Customization**: Automatically or manually binds each week's chat topics, new memories, daily check-in stamps, and voice highlights into a time-capsule zine with 2x long-poster export and one-tap privacy redaction. Ships with illustrated journal badges and built-in stamp style prompts in Zine settings so you can upload or generate custom seasonal and full-week attendance badges with your own image model.
 - **Daily goals.** After finishing or skipping the Check-in tour, choose water, exercise or reading, or enter your own goal. Pick your own time. If you skip setup, check-in opens at 09:00 with reminders off. Change the time, reminders or chat behavior later under Daily Goal. Existing entries are preserved.
 - **Multi-Provider BYOK (Zero Bundled Keys)**: Save and switch freely among multiple OpenAI-compatible endpoints plus DeepSeek and OpenCode Go presets; the official DeepSeek endpoint also supports the **Anthropic-compatible extended channel** (smart web search, link reading, and inline `[ⁿ]` citations). Balance monitoring and the local Token Ledger use only user-provided read-only credentials or pure on-device accounting.

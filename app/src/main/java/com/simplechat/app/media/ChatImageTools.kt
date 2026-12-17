@@ -138,8 +138,9 @@ class ChatImageTools private constructor(
             append("用户本轮表达了隐式生图或继续微调意向。调用 generate_image 不会立即扣费，而是向用户展示「手账确认便签卡」，等待用户点击落笔。")
         }
         if (sticker != null) {
-            append("本轮用户想新绘聊天表情。调用 generate_image 只会准备一张候选，等用户在确认窗同意后才开画。不要以现成 [[sticker:id]] 替代。")
-            append("用 sticker_label 给它取简短的情绪或动作名。不要宣称已经开始绘制或已存入表情库，不要要求文字回复来确认。")
+            append("本轮用户想新绘聊天表情。调用 generate_image 只会准备一张候选，等用户在输入框上方点『画一张』才开画。不要以现成 [[sticker:id]] 替代。")
+            append("用 sticker_label 取名。$CHAT_STICKER_NAME_GUIDE")
+            append("不要宣称已经开始绘制或已存入表情库，不要要求文字回复来确认。")
             append("应用会按情绪自动补原生样图。prompt 只描述动作、神态、道具及用户明确要求的细节，默认半身、方形、透明背景，人物身份由应用提供，请勿擅自指定物种或毛色。")
             append("不要自加服饰、场景、画风词或图号。除非用户指定原图或素材卡，请省略参考图标识。")
         }
@@ -189,7 +190,8 @@ class ChatImageTools private constructor(
                         putJsonObject("prompt") { put("type", "string"); put("description", "完整、可直接用于生图的中文或双语提示词") }
                         if (sticker != null) putJsonObject("sticker_label") {
                             put("type", "string")
-                            put("description", "自制表情的短名称，如害羞递心、困困打哈欠")
+                            put("description", CHAT_STICKER_NAME_GUIDE)
+                            put("maxLength", 10)
                         }
                         putJsonObject("sketch_note") { put("type", "string"); put("description", "一句简短温暖的中文构图速记（15–28字，画图等待期间展示）") }
                         putJsonObject("reference_id") {
@@ -221,7 +223,8 @@ class ChatImageTools private constructor(
                             put("description", "用户提到今天当地天气时设为 true，自动融入实时天气氛围")
                         }
                     }
-                    put("required", JsonArray(listOf(JsonPrimitive("prompt"))))
+                    val required = if (sticker == null) listOf("prompt") else listOf("prompt", "sticker_label")
+                    put("required", JsonArray(required.map(::JsonPrimitive)))
                     put("additionalProperties", false)
                 }
             }))
@@ -355,10 +358,9 @@ class ChatImageTools private constructor(
                 sourceConversationId = proposalContext.first,
                 sourceMessageId = proposalContext.second,
                 replyMessageId = proposalContext.third,
-                stickerLabel = if (sticker == null) "" else {
-                    (args["sticker_label"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
-                        .orEmpty().ifBlank { sketchNote.ifBlank { prompt } }.take(16)
-                },
+                stickerLabel = if (sticker == null) "" else chatStickerName(
+                    (args["sticker_label"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
+                ),
             )
             onPendingProposal.invoke(proposal)
             val pendingReceipt = buildJsonObject {

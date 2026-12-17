@@ -52,6 +52,7 @@ import com.simplechat.app.notes.NoteDeleteUndoBatch
 import com.simplechat.app.notes.PendingNoteProposal
 import com.simplechat.app.notes.StickyNote
 import com.simplechat.app.settings.assistant.SettingsTriggerParser
+import com.simplechat.app.ui.LocalTabActive
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SketchShape
@@ -268,6 +269,9 @@ internal fun ChatComposerArea(
                         }
                     },
                     whenIdle = {
+                        val sticker = if (LocalTabActive.current && !compact && panel == InputPanelState.NONE && editId == null) {
+                            vm.pendingSticker
+                        } else null
                         when {
                             webBanner != null -> webBanner()
                             imageToolNotice != null -> {
@@ -282,6 +286,12 @@ internal fun ChatComposerArea(
                                 batch = noteDeleteUndoBatch,
                                 onUndo = onUndoNoteDeleteBatch,
                                 onExpire = onDismissNoteDeleteUndo,
+                            )
+                            sticker != null -> StickerConfirmationBar(
+                                proposal = sticker,
+                                submitting = vm.isSubmittingImage,
+                                onConfirm = { vm.confirmPendingImageProposal(sticker.replyMessageId) },
+                                onDismiss = { vm.dismissPendingImageProposal(sticker.replyMessageId) },
                             )
                             pendingNoteProposals.isNotEmpty() && !vm.isStreaming && !voiceChatOpen ->
                                 PendingStickyNoteBar(

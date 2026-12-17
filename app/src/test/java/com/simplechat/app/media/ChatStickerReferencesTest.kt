@@ -3,6 +3,7 @@ package com.simplechat.app.media
 import com.simplechat.app.data.Attachment
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
@@ -112,6 +113,40 @@ class ChatStickerReferencesTest {
         assertFalse("私有备注" in request.prompt || "严格参考" in request.prompt)
         assertTrue(request.vaultLabels.isEmpty())
         assertEquals("挥手", request.userPrompt)
+    }
+
+    @Test fun onlyStickerGenerationRequestsRequireAnIndependentLabel() {
+        fun parameters(text: String) = ChatImageTools.enhanced(
+            userText = text, slots = emptyMap(), hasRecentImage = false,
+            stickerLoader = { id, png -> image(id, png) },
+            onPendingProposal = { pending = it },
+            generate = { error("Unexpected generation") },
+        ).definitions.single().function.getValue("parameters").jsonObject
+        val stickerSchema = parameters(sticker)
+        assertEquals(listOf("prompt", "sticker_label"), stickerSchema.getValue("required").jsonArray.map { it.jsonPrimitive.content })
+        assertTrue("sticker_label" in stickerSchema.getValue("properties").jsonObject)
+        val ordinary = parameters("画一幅肖像，保持表情")
+        assertEquals(listOf("prompt"), ordinary.getValue("required").jsonArray.map { it.jsonPrimitive.content })
+        assertFalse("sticker_label" in ordinary.getValue("properties").jsonObject)
+    }
+
+    @Test fun labelNeverFallsBackToThePromptOrSketchAndStillRequiresConfirmation() = runBlocking {
+        val action = "含着泪花，双手揪住衣角"
+        for ((label, expected) in listOf(
+            null to "新表情", "帮我画一张委屈的表情包" to "新表情", "挥" to "新表情",
+            " 委屈 " to "委屈", "递爱心" to "递爱心", "Wave" to "Wave", "Two words" to "新表情",
+        )) {
+            pending = null
+            val naming = label?.let { ",\"sticker_label\":\"$it\"" }.orEmpty()
+            val args = """{"prompt":"$action","sketch_note":"心情速记"$naming}"""
+            assertEquals("pending_confirmation", submit(args = args))
+            val proposal = requireNotNull(pending)
+            assertEquals(expected, proposal.stickerLabel)
+            assertEquals(action, proposal.userPrompt)
+            assertTrue(proposal.prompt.endsWith(action))
+            assertEquals("心情速记", proposal.sketchNote)
+            assertNull(generated)
+        }
     }
 
     @Test fun stickerOffersOneConfirmationInsteadOfDirectionsOrDirectGeneration() = runBlocking {

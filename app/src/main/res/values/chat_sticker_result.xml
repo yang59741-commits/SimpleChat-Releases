@@ -1,8 +1,8 @@
 <resources>
-    <string name="chat_sticker_confirm_title">画一张新表情吗？</string>
-    <string name="chat_sticker_confirm_body">确认后，将使用你配置的生图模型，发送 %1$d 张参考图。画好的表情会显示在这条回复里，并自动加入「自制」。</string>
-    <string name="chat_sticker_charge_unknown">生图服务可能收费，具体金额以服务商账单为准。</string>
-    <string name="chat_sticker_charge_estimate">预计费用 ¥%1$.2f，实际金额以服务商账单为准。</string>
+    <string name="chat_sticker_confirm_title">画一张「%1$s」吗？</string>
+    <string name="chat_sticker_confirm_body">发送 %1$d 张参考图，画好后自动加入「自制」</string>
+    <string name="chat_sticker_charge_unknown">生图可能收费</string>
+    <string name="chat_sticker_charge_estimate">预计 ¥%1$.2f</string>
     <string name="chat_sticker_confirm">画一张</string>
     <string name="chat_sticker_cancel">先不画</string>
     <string name="chat_sticker_drawing">正在画表情…</string>

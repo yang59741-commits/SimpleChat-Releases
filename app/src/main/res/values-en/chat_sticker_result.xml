@@ -1,8 +1,8 @@
 <resources>
-    <string name="chat_sticker_confirm_title">Draw a new sticker?</string>
-    <string name="chat_sticker_confirm_body">Your configured image model will receive the prompt and any reference images (%1$d). The sticker will appear in this reply and be saved to Custom automatically.</string>
-    <string name="chat_sticker_charge_unknown">Your image service may charge for this request.</string>
-    <string name="chat_sticker_charge_estimate">Estimated cost ¥%1$.2f. Your provider determines the final charge.</string>
+    <string name="chat_sticker_confirm_title">Draw a “%1$s” sticker?</string>
+    <string name="chat_sticker_confirm_body">Send %1$d reference images and save the result to Custom.</string>
+    <string name="chat_sticker_charge_unknown">Charges may apply</string>
+    <string name="chat_sticker_charge_estimate">Est. ¥%1$.2f</string>
     <string name="chat_sticker_confirm">Draw one</string>
     <string name="chat_sticker_cancel">Not now</string>
     <string name="chat_sticker_drawing">Drawing a sticker…</string>

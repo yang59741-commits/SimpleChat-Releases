@@ -50,7 +50,60 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatStickerConfirmationTest {
-    @Test fun cancellationNeverDrawsAndConfirmationDrawsOnceInTheSameReply() = runBlocking {
+    @Test fun cancellationNeverDrawsAndConfirmationDrawsOnceInTheSameReply() = withStickerChat { vm, conversation, draws, library, repo ->
+        suspend fun waitForOffer(): String {
+            await {
+                assertNull(vm.banner)
+                assertNull(vm.messages.lastOrNull()?.errorMessage)
+                !vm.isStreaming && vm.pendingSticker != null
+            }
+            val offer = requireNotNull(vm.pendingSticker)
+            assertEquals(vm.messages.last().id, offer.replyMessageId)
+            assertEquals("挥手", offer.stickerLabel)
+            assertEquals(0, draws.get())
+            assertTrue(library.read().isEmpty())
+            return offer.replyMessageId
+        }
+        vm.send("要是有张笑着挥挥手的就好了")
+        val ignored = waitForOffer()
+        vm.send("帮我画一个挥手打招呼的表情包")
+        val cancelled = waitForOffer()
+        assertTrue(ignored != cancelled)
+        vm.confirmPendingImageProposal(ignored)
+        vm.dismissPendingImageProposal(cancelled)
+        assertNull(vm.pendingSticker)
+        vm.confirmPendingImageProposal(cancelled)
+        vm.send("帮我画一张挥手的表情包")
+        val accepted = waitForOffer()
+        vm.confirmPendingImageProposal(accepted)
+        vm.confirmPendingImageProposal(accepted)
+        await {
+            val msg = vm.messages.last()
+            msg.imageGeneration?.status == ImageGenerationStatus.SUCCEEDED && msg.attachments.size == 1
+        }
+        assertNull(vm.pendingSticker)
+        assertTrue(vm.messages.last().imageGeneration!!.isChatSticker)
+        assertEquals("挥手", library.read().single().label)
+        assertEquals(1, draws.get())
+        val path = repo.loadActivePath(conversation)
+        assertTrue(path.single { it.id == ignored }.attachments.isEmpty())
+        assertTrue(path.single { it.id == cancelled }.attachments.isEmpty())
+        val last = path.last()
+        assertEquals(accepted, last.id)
+        assertEquals("等你决定。", last.content)
+        assertEquals(1, last.attachments.size)
+    }
+
+    @Test fun barKeepsKeyboardAndDraftWhileOfferingBothChoices() = withStickerChat { vm, conversation, draws, library, _ ->
+        withContext(Dispatchers.IO) { StickerConfirmationBarUiTest().exercise(vm, conversation) }
+        await { vm.messages.last().imageGeneration?.status == ImageGenerationStatus.SUCCEEDED }
+        assertEquals("挥手", library.read().single().label)
+        assertEquals(1, draws.get())
+    }
+
+    private fun withStickerChat(
+        exercise: suspend (ChatViewModel, String, AtomicInteger, CustomStickerStore, ChatRepository) -> Unit,
+    ) = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as App
         val name = "sticker-confirm-${UUID.randomUUID()}"
         val files = File(app.cacheDir, name).apply { mkdirs() }
@@ -110,7 +163,7 @@ class ChatStickerConfirmationTest {
                 val wire = JSONObject(Buffer().also { req.body!!.writeTo(it) }.readUtf8())
                 val messages = wire.getJSONArray("messages")
                 val frames = when (val step = round.incrementAndGet()) {
-                    1, 3 -> {
+                    1, 3, 5 -> {
                         val implicit = step == 1
                         val tool = if (implicit) "propose_chat_sticker" else "generate_image"
                         check(wire.getJSONArray("tools").toString().contains(tool))
@@ -118,7 +171,7 @@ class ChatStickerConfirmationTest {
                             .put(if (implicit) "label" else "sticker_label", "挥手")
                         call(tool, args.toString())
                     }
-                    2, 4 -> {
+                    2, 4, 6 -> {
                         check(messages.getJSONObject(messages.length() - 1).getString("content").contains("pending_confirmation"))
                         stream(JSONObject().put("content", "等你决定。"), "stop")
                     }
@@ -139,41 +192,7 @@ class ChatStickerConfirmationTest {
                 await { vm.activeProfileId == profile && vm.settings.model.id == model }
                 vm.openConversation(conversation)
                 await { !vm.switching && vm.currentConversationId == conversation }
-                suspend fun waitForOffer(): String {
-                    await {
-                        assertNull(vm.banner)
-                        assertNull(vm.messages.lastOrNull()?.errorMessage)
-                        !vm.isStreaming && vm.pendingSticker != null
-                    }
-                    val offer = requireNotNull(vm.pendingSticker)
-                    assertEquals(vm.messages.last().id, offer.replyMessageId)
-                    assertEquals(0, draws.get())
-                    assertTrue(library.read().isEmpty())
-                    return offer.replyMessageId
-                }
-                vm.send("要是有张笑着挥挥手的就好了")
-                val cancelled = waitForOffer()
-                vm.dismissPendingImageProposal(cancelled)
-                assertNull(vm.pendingSticker)
-                vm.confirmPendingImageProposal(cancelled)
-                vm.send("帮我画一张挥手的表情包")
-                val accepted = waitForOffer()
-                vm.confirmPendingImageProposal(accepted)
-                vm.confirmPendingImageProposal(accepted)
-                await {
-                    val msg = vm.messages.last()
-                    msg.imageGeneration?.status == ImageGenerationStatus.SUCCEEDED && msg.attachments.size == 1
-                }
-                assertNull(vm.pendingSticker)
-                assertTrue(vm.messages.last().imageGeneration!!.isChatSticker)
-                assertEquals("挥手", library.read().single().label)
-                assertEquals(1, draws.get())
-                val path = repo.loadActivePath(conversation)
-                assertTrue(path.single { it.id == cancelled }.attachments.isEmpty())
-                val last = path.last()
-                assertEquals(accepted, last.id)
-                assertEquals("等你决定。", last.content)
-                assertEquals(1, last.attachments.size)
+                exercise(vm, conversation, draws, library, repo)
             }
         } finally {
             scope.coroutineContext.job.cancelAndJoin()

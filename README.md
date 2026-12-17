@@ -4,7 +4,7 @@
 
 **中文 | [English](README.en.md)**
 
-[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.3.0-public/Fu-chat-1.3.0-public.apk) · [v1.3.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.3.0-public)
+[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.3.1-public/Fu-chat-1.3.1-public.apk) · [v1.3.1-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.3.1-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## 简介
@@ -37,7 +37,7 @@
 
 - **蜡笔手账视觉 + 120Hz 深度性能优化**：原生 Jetpack Compose 打造手绘蜡笔描边、纸纹质感与日夜主题，针对高刷屏做了全链路调优——IME 键盘升降零滞后、主 Tab 瞬切保活、字体资源 `mmap` 零压缩直读、Startup DEX 启动优化与多级位图/AST 缓存。
 - **一键换角色**　在「更多 → 角色形象与画风工坊」预览并应用一张本地图片，头像、开屏、侧边栏和内置表情会一起更新。可随时恢复分项显示，原有素材和自制表情都保留。
-- **聊天生成表情**　使用支持工具调用的模型时，可以直接说「要是有一张捂脸偷笑的就好了」。模型识别意向后会先问你，点「画一张」才会将动作和参考图发送给你配置的生图服务。结果出现在原回复里，自动加入「自制」。画风参考原生表情，角色图只用于核对形象。
+- **聊天生成表情**　使用支持工具调用的模型时，试着说「要是有一张捂脸偷笑的就好了」。模型会为表情取个短名，例如「偷笑」。输入框上方的确认条会显示名字、参考图数量和费用提示，你可以继续打字。只有点「画一张」才会将动作和参考图发送给生图服务。点「先不画」或直接发送下一条消息都会放弃这次提议。成图会显示在原回复里，并以同一个短名加入「自制」。画风参考原生表情，角色图只用于核对形象。
 - **每周手账周刊 & 徽章定制**：每周自动或手动将聊天主题、新增记忆、每日打卡印章与语音碎片装订成时间胶囊周刊，支持导出高清长图（带一键分享脱敏模式）。内置手账徽章，周报设置中内置印章画风提示词，支持上传图片或用自己的生图模型定制四季徽章与满勤主徽章。
 - **每日目标**　首次看完或跳过打卡教学后，可以点「喝水」「运动」「阅读」或填写自己的目标，再选打卡时间。若选择稍后设置，每天从 09:00 开放打卡，默认不发提醒。之后可在「每日目标」修改时间、提醒和聊天联动，保留已有记录。
 - **多服务商 BYOK（零内置密钥）**：支持保存并随时切换多套 OpenAI 兼容端点与 DeepSeek / OpenCode Go 预设；DeepSeek 官方端点支持 **Anthropic 兼容扩展通道**（联网搜索 / 链接阅读 / 正文 `[ⁿ]` 引用角标）。余额与本地 Token 账本均由用户自配只读凭据或在纯本机统计，仓库零硬编码密钥。

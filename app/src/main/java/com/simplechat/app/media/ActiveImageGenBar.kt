@@ -120,7 +120,8 @@ internal fun ActiveImageGenBar(
             stringResource(if (failed) R.string.studio_failed_bar else R.string.imagegen_done_bar)
         } else {
             val seconds = rememberElapsedSeconds(tickMs = 1000L, startedAt = active.createdAt)
-            val snippet = (active.sketchNote.ifBlank { active.prompt }).trim().take(12)
+            val snippet = if (active.isChatSticker) active.stickerLabel
+            else (active.sketchNote.ifBlank { active.prompt }).trim().take(12)
             stringResource(R.string.imagegen_running_bar, snippet, seconds)
         }
         Text(

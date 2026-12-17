@@ -626,10 +626,9 @@ class ChatViewModel(
 
     internal val pendingSticker: com.simplechat.app.media.PendingImageProposal?
         get() {
-            if (switching || pendingImageProposals.isEmpty()) return null
-            return messages.asReversed().firstNotNullOfOrNull { message ->
-                pendingImageProposals[message.id]?.takeIf { it.isChatSticker && it.sourceConversationId == currentConversationId }
-            }
+            if (switching || pendingImageProposals.isEmpty() || submitting || isStreaming) return null
+            val latest = messages.lastOrNull() ?: return null
+            return pendingImageProposals[latest.id]?.takeIf { it.isChatSticker && it.sourceConversationId == currentConversationId }
         }
 
     fun confirmPendingImageProposal(replyId: String) {
@@ -641,6 +640,7 @@ class ChatViewModel(
                 imageGenerationController.awaitReady()
                 val exists = repository.hasImageReply(proposal.sourceConversationId, proposal.sourceMessageId, replyId)
                 if (pendingImageProposals[replyId] !== proposal) return@launch
+                if (proposal.isChatSticker && pendingSticker !== proposal) return@launch
                 if (!exists || proposal.sourceConversationId != currentConversationId || messages.none { it.id == replyId }) {
                     dismissPendingImageProposal(replyId)
                     return@launch
@@ -3741,6 +3741,7 @@ class ChatViewModel(
             val turnStartedPaused = isMemoryPaused(conversationId)
             val turnSuggestions = mutableListOf<VoiceMemoryExtractor.Candidate>()
             val turnNoteProposals = mutableListOf<PendingNoteProposal>()
+            var turnSticker: com.simplechat.app.media.PendingImageProposal? = null
             val recalledOrUpdatedMemoryIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
             var turnSemanticScores: Map<String, Float> = emptyMap()
             var followPlanDiscussion = false
@@ -3955,8 +3956,12 @@ class ChatViewModel(
                 }
                 val offerImage: (com.simplechat.app.media.PendingImageProposal) -> Unit = { proposal ->
                     if (turnActive()) {
-                        pendingImageProposals[replyId] = proposal
-                        updateReply { it.copy(pendingImageProposal = proposal) }
+                        if (proposal.isChatSticker) {
+                            turnSticker = proposal
+                        } else {
+                            pendingImageProposals[replyId] = proposal
+                            updateReply { it.copy(pendingImageProposal = proposal) }
+                        }
                     }
                 }
                 val imageTools = if (imageTurn != null) com.simplechat.app.media.ChatImageTools.enhanced(
@@ -4566,6 +4571,10 @@ class ChatViewModel(
                         tokensIn = recordedPromptTokens,
                         tokensOut = recordedCompletionTokens,
                     )
+                    // 输入区只为已保存的最新回复提供确认，取消或已被下一轮替代的回复不再弹出。
+                    if (replySaved && status == MessageStatus.DONE && replies[conversationId] === reply) {
+                        turnSticker?.let { pendingImageProposals[replyId] = it }
+                    }
                     replies.release(claim)
                 }
             }
@@ -4687,6 +4696,8 @@ class ChatViewModel(
             }
         }
 
+        pendingImageProposals.values.firstOrNull { it.isChatSticker && it.sourceConversationId == conversationId }
+            ?.let { pendingImageProposals.remove(it.replyMessageId) }
         replies.begin(claim, reply)
         if (prefix == null) startBackgroundTask()
         updateReply {

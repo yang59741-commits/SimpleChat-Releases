@@ -59,6 +59,20 @@ class ChatStickerSuggestionTest {
         assertEquals(listOf("委屈递心" to "耷拉耳朵，委屈巴巴地双手递出爱心"), proposals)
     }
 
+    @Test fun implicitProposalsKeepTheActionButOnlyUseShortIndependentNames() = runBlocking {
+        val action = "耷拉耳朵，双手递出爱心"
+        for ((label, expected) in listOf(
+            "挥手" to "挥手", "递爱心" to "递爱心", "Wave" to "Wave", "Blissfully" to "Blissfully",
+            "Blissfullyy" to "新表情", "Waving hands" to "新表情", "要是有张委屈巴巴递爱心的就好了" to "新表情",
+        )) {
+            val proposals = mutableListOf<Pair<String, String>>()
+            val tool = ChatStickerSuggestion { short, prompt -> proposals += short to prompt }
+            val args = """{"label":"$label","prompt":"$action"}"""
+            assertEquals("pending_confirmation", status(tool.execute(name, args)))
+            assertEquals(listOf(expected to action), proposals)
+        }
+    }
+
     @Test fun parallelCallsCannotSubmitTwoCandidates() = runBlocking {
         var submitted = 0
         val tool = ChatStickerSuggestion { _, _ ->
