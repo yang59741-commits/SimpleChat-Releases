@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -328,6 +329,7 @@ internal fun ConversationComposer(
     placeholderColor: Color? = null,
     /** 宿主要在弹窗关掉后把焦点（与键盘）还给输入框时传；不传就不管焦点。 */
     focusRequester: FocusRequester? = null,
+    onFocused: (() -> Unit)? = null,
     header: (@Composable ColumnScope.() -> Unit)? = null,
     leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit,
@@ -346,7 +348,8 @@ internal fun ConversationComposer(
                 onValueChange = onValueChange,
                 enabled = enabled,
                 modifier = Modifier.weight(1f).heightIn(min = 44.dp, max = 160.dp)
-                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (onFocused != null) Modifier.onFocusChanged { if (it.isFocused) onFocused() } else Modifier),
                 textStyle = composerTextStyle().copy(fontSize = 16.sp, lineHeight = 23.sp),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 maxLines = 6,

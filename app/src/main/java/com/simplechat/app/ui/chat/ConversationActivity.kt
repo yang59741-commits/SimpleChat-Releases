@@ -138,7 +138,7 @@ internal class ReplyRegistry(private val writeLock: Mutex = Mutex()) {
 
         reply.stopped = true
         settle(claim, currentConversationId, messages) {
-            it.copy(status = MessageStatus.STOPPED, historyLookupStatus = null)
+            it.copy(status = MessageStatus.STOPPED, historyLookupStatus = null, memoryToolStatus = null, mcpToolStatus = null)
         }
         reply.imageToolId?.let(onStopImage)
         val job = reply.job
@@ -149,7 +149,7 @@ internal class ReplyRegistry(private val writeLock: Mutex = Mutex()) {
                 if (job != null && !job.isCompleted) withTimeoutOrNull(graceMs) { job.join() }
                 writeIfOwned(claim) {
                     // Cancellation can publish the final buffered text during the grace period.
-                    val stopped = reply.message.copy(status = MessageStatus.STOPPED, historyLookupStatus = null)
+                    val stopped = reply.message.copy(status = MessageStatus.STOPPED, historyLookupStatus = null, memoryToolStatus = null, mcpToolStatus = null)
                     updateMessage(claim, currentConversationId, messages) { stopped }
                     claim.savingStoppedReply = true
                     try {

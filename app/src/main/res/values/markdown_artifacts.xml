@@ -1,0 +1,8 @@
+<resources>
+    <string name="artboard_export_html">导出 HTML</string>
+    <string name="artboard_exported">画板已导出</string>
+    <string name="artboard_share_image">分享图片</string>
+    <string name="artboard_external_blocked">已拦截外部资源：%1$s</string>
+    <string name="artboard_script_error">画板脚本：%1$s</string>
+    <string name="artboard_page_message">画板提示</string>
+</resources>

@@ -113,7 +113,7 @@ class CloudSpeechCacheTest {
             ttlMillis = CloudSpeechCache.DEFAULT_TTL_MS,
             clock = { now },
         )
-        val config = MediaConfig(speechApiKey = "sk-secret", speakerId = "S_voice", speechRate = 0)
+        val config = MediaConfig(speechApiKey = "sk-secret", speakerId = "S_alie", speechRate = 0)
         val audio = byteArrayOf(11, 22, 33, 44)
 
         assertNull(cache.get(config, "你好，今天过得怎么样？"))
@@ -164,7 +164,7 @@ class CloudSpeechCacheTest {
             maxBytes = 15L,
             clock = { now },
         )
-        val config = MediaConfig(speakerId = "S_voice")
+        val config = MediaConfig(speakerId = "S_alie")
 
         cache.put(config, "oldest", ByteArray(6) { 1 })
         now += 1_000L
@@ -195,25 +195,27 @@ class CloudSpeechCacheTest {
     }
 
     @Test
-    fun `speechParts splits long replies along sentence boundaries under 200 chars`() {
+    fun `speechParts splits long replies along sentence boundaries under 300 chars`() {
         val sentence = "这是一句用来验证朗读分段上限的完整中文句子，确保每段不会太长导致后半段声音发虚。"
         val longText = sentence.repeat(20)
         val parts = speechParts(longText)
-        assertEquals(200, MAX_SPEECH_PART_CHARS)
-        assertTrue(parts.size >= 5)
+        assertEquals(300, FIRST_SPEECH_PART_CHARS)
+        assertEquals(300, MAX_SPEECH_PART_CHARS)
+        assertTrue(parts.size >= 3)
         assertTrue(parts.first().length <= FIRST_SPEECH_PART_CHARS)
         assertTrue(parts.all { it.length <= MAX_SPEECH_PART_CHARS })
         assertTrue(parts.dropLast(1).all { it.endsWith("。") })
 
-        // 不超过 200 字的中短回复保持单段，不拆出多余请求
-        val medium = sentence.repeat(5)
-        assertEquals(200, medium.length)
+        // 不超过 300 字的回复保持单段，不拆成 120 + 180 的多余请求
+        val medium = sentence.repeat(7) + "一二三四五六七八九十，一二三四五六七八。"
+        assertEquals(300, medium.length)
         assertEquals(listOf(medium), speechParts(medium))
 
-        // 超过 200 字的长回复拆成首段 ≤ 120 字 + 后续每段 ≤ 200 字，维持平稳语速节奏
-        val justOver = sentence.repeat(6)
+        // 超过 300 字的长回复按句界拆分，且首段不再压短到 120 字
+        val justOver = sentence.repeat(8)
         val overParts = speechParts(justOver)
-        assertTrue(overParts.size >= 2)
+        assertEquals(2, overParts.size)
+        assertEquals(280, overParts.first().length)
         assertTrue(overParts.first().length <= FIRST_SPEECH_PART_CHARS)
         assertTrue(overParts.all { it.length <= MAX_SPEECH_PART_CHARS })
     }
@@ -245,8 +247,8 @@ class CloudSpeechCacheTest {
         // 纯标点碎片不会单独发往云端合成
         assertTrue(speechParts("……”——~~~").isEmpty())
         assertEquals(listOf("正常句子。"), speechParts("正常句子。\n\n***", maxChars = 6, firstMaxChars = 6))
-        // 13×9 = 117（首段 ≤ 120）+ 22×9 = 198（次段 ≤ 200），使 `\n\n***` 正好落在段界之后
-        val longWithTrailingSymbols = "正常句子内容铺垫。".repeat(35) + "\n\n***"
+        // 33×9 = 297（单段 ≤ 300），使 `\n\n***` 正好落在段界之后被过滤
+        val longWithTrailingSymbols = "正常句子内容铺垫。".repeat(33) + "\n\n***"
         val symbolParts = speechParts(longWithTrailingSymbols)
         assertTrue(symbolParts.all { hasSpeakableContent(it) })
         assertFalse(symbolParts.last().contains("***"))

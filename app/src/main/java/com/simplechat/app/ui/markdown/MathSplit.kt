@@ -485,6 +485,9 @@ private fun inlineClose(content: String, open: Int, limit: Int = content.length)
             // Currency guard: "$5 和 $10", "$5 + $10", "$100 - $200" where both "$" precede digits.
             val nextAfterClose = content.getOrNull(i + 1)
             val startsWithDigit = trimmed.first().isDigit()
+            if (startsWithDigit && nextAfterClose?.isLetter() == true && CURRENCY_PROSE.containsMatchIn(trimmed)) {
+                return REJECTED_DOLLAR
+            }
             if (startsWithDigit && nextAfterClose != null && nextAfterClose.isDigit()) return REJECTED_DOLLAR
 
             if (startsWithDigit && hasTrailingSpace && !hasLeadingSpace &&
@@ -502,6 +505,8 @@ private fun inlineClose(content: String, open: Int, limit: Int = content.length)
     }
     return -1
 }
+
+private val CURRENCY_PROSE = Regex("""^\d+(?:[.,]\d+)?\s+[A-Za-z]{2,}\b""")
 
 private fun isValidSpacedInlineMath(trimmed: String): Boolean {
     if (trimmed.isEmpty()) return false
@@ -768,7 +773,7 @@ internal class StreamingMathSplitter {
             onFormula = null,
             precomputedLiterals = tailLiterals,
         )
-        return combineWithTail(content, tailSegs).also { lastParts = it }
+        return normalizeListContinuations(combineWithTail(content, tailSegs)).also { lastParts = it }
     }
 
     private fun nextAvailableToken(fromCode: Int): Int {
@@ -891,7 +896,7 @@ internal fun markdownMathParts(content: String): List<MathPart> {
     if (parts.none { it is ContentSegment.Formula }) return listOf(MathPart.Prose(content, emptyMap()))
     val reserved = content.filter { it in '\uE000'..'\uF8FF' }.toSet()
     val tokens = ('\uE000'..'\uF8FF').asSequence().filterNot { it in reserved }.iterator()
-    return buildList {
+    return normalizeListContinuations(buildList {
         val prose = StringBuilder()
         val formulas = mutableMapOf<Char, String>()
         fun flush() {
@@ -923,6 +928,35 @@ internal fun markdownMathParts(content: String): List<MathPart> {
             }
         }
         flush()
+    })
+}
+
+/** A display equation splits a list item into separate Markdown roots. Remove the old
+ * list indent from its continuation while retaining the extra indent of actual code. */
+private fun normalizeListContinuations(parts: List<MathPart>): List<MathPart> {
+    if (parts.size < 3) return parts
+    var indent = 0
+    return parts.mapIndexed { index, part ->
+        if (part is MathPart.Display) {
+            val before = (parts.getOrNull(index - 1) as? MathPart.Prose)?.text
+            if (before != null && before.isNotBlank()) {
+                val start = before.lineSequence().toList().asReversed()
+                    .firstOrNull { it.isNotBlank() && (LIST_ITEM_LINE.matches(it) || !it.startsWith(' ')) }
+                indent = if (start != null && LIST_ITEM_LINE.matches(start)) {
+                    val openerIndent = before.substringAfterLast('\n')
+                    if (openerIndent.isNotEmpty() && openerIndent.all { it == ' ' }) openerIndent.length else 4
+                } else 0
+            }
+            part
+        } else if (part is MathPart.Prose && indent > 0 && parts.getOrNull(index - 1) is MathPart.Display) {
+            val prefix = " ".repeat(indent)
+            val normalized = part.text.splitToSequence('\n').mapIndexed { lineIndex, line ->
+                if (lineIndex == 0 || line.isBlank() || indent == 0) line
+                else if (line.startsWith(prefix)) line.removePrefix(prefix)
+                else { indent = 0; line }
+            }.joinToString("\n")
+            if (normalized == part.text) part else MathPart.Prose(normalized, part.formulas)
+        } else part
     }
 }
 

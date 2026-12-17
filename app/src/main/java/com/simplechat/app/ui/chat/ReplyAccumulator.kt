@@ -139,7 +139,7 @@ class ReplyAccumulator {
 
             // OpenAI 通道的增量事件不走这个累加器；流量到了这里说明通道配错，忽略即可
             is StreamEvent.Content, is StreamEvent.Reasoning, is StreamEvent.Usage, is StreamEvent.RequestCacheUsage,
-            StreamEvent.Done, is StreamEvent.Error, is StreamEvent.ToolCallDelta,
+            StreamEvent.Done, StreamEvent.KeyRotated, is StreamEvent.Error, is StreamEvent.ToolCallDelta,
             is StreamEvent.HistoryStatus -> Unit
         }
     }

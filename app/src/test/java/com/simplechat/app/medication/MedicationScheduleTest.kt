@@ -14,25 +14,26 @@ import org.junit.Test
 class MedicationScheduleTest {
 
     private val zone = ZoneId.of("Asia/Shanghai")
+    private val evening = LocalTime.of(22, 0)
 
     private fun at(day: Int, hour: Int, minute: Int, second: Int = 0) =
         ZonedDateTime.of(2026, 11, day, hour, minute, second, 0, zone)
 
     @Test
-    fun `before 22_12 the next trigger is tonight`() {
-        assertEquals(at(17, 22, 12), MedicationSchedule.nextTrigger(at(17, 9, 0)))
+    fun `before the default start the next trigger is this morning`() {
+        assertEquals(at(17, 9, 0), MedicationSchedule.nextTrigger(at(17, 8, 59)))
     }
 
     @Test
-    fun `exactly at or after 22_12 the next trigger is tomorrow`() {
-        assertEquals(at(18, 22, 12), MedicationSchedule.nextTrigger(at(17, 22, 12)))
-        assertEquals(at(18, 22, 12), MedicationSchedule.nextTrigger(at(17, 23, 30)))
+    fun `exactly at or after the default start the next trigger is tomorrow`() {
+        assertEquals(at(18, 9, 0), MedicationSchedule.nextTrigger(at(17, 9, 0)))
+        assertEquals(at(18, 9, 0), MedicationSchedule.nextTrigger(at(17, 23, 30)))
     }
 
     @Test
     fun `next trigger handles month end`() {
         val now = ZonedDateTime.of(2026, 11, 30, 23, 0, 0, 0, zone)
-        assertEquals(ZonedDateTime.of(2026, 12, 1, 22, 12, 0, 0, zone), MedicationSchedule.nextTrigger(now))
+        assertEquals(ZonedDateTime.of(2026, 12, 1, 9, 0, 0, 0, zone), MedicationSchedule.nextTrigger(now))
     }
 
     @Test
@@ -72,40 +73,40 @@ class MedicationScheduleTest {
     }
 
     @Test
-    fun `reminder before the day boundary belongs to the previous dose day`() {
+    fun `reminder before the day boundary belongs to the previous check-in day`() {
         val day = LocalDate.of(2026, 11, 17)
-        assertEquals(at(17, 22, 12), MedicationSchedule.reminderAt(day, at(17, 12, 0)))
+        assertEquals(at(17, 9, 0), MedicationSchedule.reminderAt(day, at(17, 12, 0)))
         assertEquals(at(18, 1, 0), MedicationSchedule.reminderAt(day, at(17, 12, 0), LocalTime.of(1, 0)))
     }
 
     @Test
     fun `not overdue before the reminder time`() {
-        assertFalse(MedicationSchedule.isOverdue(at(17, 22, 11), emptySet()))
+        assertFalse(MedicationSchedule.isOverdue(at(17, 21, 59), emptySet(), evening))
     }
 
     @Test
     fun `overdue from the reminder time until checked in`() {
-        assertTrue(MedicationSchedule.isOverdue(at(17, 22, 12), emptySet()))
-        assertTrue(MedicationSchedule.isOverdue(at(17, 23, 59), emptySet()))
+        assertTrue(MedicationSchedule.isOverdue(at(17, 22, 0), emptySet(), evening))
+        assertTrue(MedicationSchedule.isOverdue(at(17, 23, 59), emptySet(), evening))
         // 过了零点仍是前一天那次打卡
-        assertTrue(MedicationSchedule.isOverdue(at(18, 2, 0), emptySet()))
-        assertFalse(MedicationSchedule.isOverdue(at(17, 23, 0), setOf(LocalDate.of(2026, 11, 17))))
-        assertFalse(MedicationSchedule.isOverdue(at(18, 2, 0), setOf(LocalDate.of(2026, 11, 17))))
+        assertTrue(MedicationSchedule.isOverdue(at(18, 2, 0), emptySet(), evening))
+        assertFalse(MedicationSchedule.isOverdue(at(17, 23, 0), setOf(LocalDate.of(2026, 11, 17)), evening))
+        assertFalse(MedicationSchedule.isOverdue(at(18, 2, 0), setOf(LocalDate.of(2026, 11, 17)), evening))
     }
 
     @Test
     fun `overdue ends when the makeup window closes, not at the day boundary`() {
-        // 默认 12 小时补打卡：17 号 22:12 的每日事宜到 18 号 10:12 为止（含）
-        assertTrue(MedicationSchedule.isOverdue(at(18, 4, 0), emptySet()))
-        assertTrue(MedicationSchedule.isOverdue(at(18, 10, 12), emptySet()))
-        assertFalse(MedicationSchedule.isOverdue(at(18, 10, 13), emptySet()))
-        assertFalse(MedicationSchedule.isOverdue(at(18, 12, 0), emptySet()))
+        // 默认 12 小时补打卡：17 号 22:00 的每日事宜到 18 号 10:00 为止（含）
+        assertTrue(MedicationSchedule.isOverdue(at(18, 4, 0), emptySet(), evening))
+        assertTrue(MedicationSchedule.isOverdue(at(18, 10, 0), emptySet(), evening))
+        assertFalse(MedicationSchedule.isOverdue(at(18, 10, 1), emptySet(), evening))
+        assertFalse(MedicationSchedule.isOverdue(at(18, 12, 0), emptySet(), evening))
     }
 
     @Test
     fun `overdue follows a custom makeup window`() {
-        assertTrue(MedicationSchedule.isOverdue(at(18, 4, 12), emptySet(), graceHours = 6))
-        assertFalse(MedicationSchedule.isOverdue(at(18, 4, 13), emptySet(), graceHours = 6))
+        assertTrue(MedicationSchedule.isOverdue(at(18, 4, 0), emptySet(), evening, graceHours = 6))
+        assertFalse(MedicationSchedule.isOverdue(at(18, 4, 1), emptySet(), evening, graceHours = 6))
     }
 
     @Test
@@ -131,66 +132,66 @@ class MedicationScheduleTest {
     }
 
     @Test
-    fun `check-in is locked until the dose time`() {
-        val dose = MedicationSchedule.currentDose(at(17, 22, 11))
+    fun `check-in is locked until the scheduled time`() {
+        val dose = MedicationSchedule.currentDose(at(17, 21, 59), evening)
         assertFalse(dose.open)
         assertEquals(LocalDate.of(2026, 11, 17), dose.day)
-        assertEquals(at(17, 22, 12), dose.opensAt)
-        assertEquals(at(18, 10, 12), dose.closesAt)
-        // 前一天补打卡时限（10:12）一过，白天就一直锁着，等的是今天这一次
-        assertFalse(MedicationSchedule.currentDose(at(17, 11, 0)).open)
+        assertEquals(at(17, 22, 0), dose.opensAt)
+        assertEquals(at(18, 10, 0), dose.closesAt)
+        // 前一天补打卡时限（10:00）一过，白天就一直锁着，等的是今天这一次
+        assertFalse(MedicationSchedule.currentDose(at(17, 11, 0), evening).open)
         // 时限之前白天还是前一天的补打卡期：开着，记在 16 号
-        val makeup = MedicationSchedule.currentDose(at(17, 9, 0))
+        val makeup = MedicationSchedule.currentDose(at(17, 9, 0), evening)
         assertTrue(makeup.open)
         assertEquals(LocalDate.of(2026, 11, 16), makeup.day)
     }
 
     @Test
-    fun `check-in opens exactly at the dose time`() {
-        val dose = MedicationSchedule.currentDose(at(17, 22, 12))
+    fun `check-in opens exactly at the scheduled time`() {
+        val dose = MedicationSchedule.currentDose(at(17, 22, 0), evening)
         assertTrue(dose.open)
         assertEquals(LocalDate.of(2026, 11, 17), dose.day)
-        assertEquals(at(17, 22, 12), dose.opensAt)
+        assertEquals(at(17, 22, 0), dose.opensAt)
     }
 
     @Test
-    fun `dose stays open across midnight until the limit, inclusive`() {
-        val last = MedicationSchedule.currentDose(at(18, 10, 12))
+    fun `check-in window stays open across midnight until the limit, inclusive`() {
+        val last = MedicationSchedule.currentDose(at(18, 10, 0), evening)
         assertTrue(last.open)
         assertEquals(LocalDate.of(2026, 11, 17), last.day)
-        assertEquals(at(18, 10, 12), last.closesAt)
+        assertEquals(at(18, 10, 0), last.closesAt)
     }
 
     @Test
-    fun `after the limit the dose is gone and the next one waits`() {
-        val dose = MedicationSchedule.currentDose(at(18, 10, 13))
+    fun `after the limit the check-in window is gone and the next one waits`() {
+        val dose = MedicationSchedule.currentDose(at(18, 10, 1), evening)
         assertFalse(dose.open)
         assertEquals(LocalDate.of(2026, 11, 18), dose.day)
-        assertEquals(at(18, 22, 12), dose.opensAt)
-        assertEquals(at(19, 10, 12), dose.closesAt)
+        assertEquals(at(18, 22, 0), dose.opensAt)
+        assertEquals(at(19, 10, 0), dose.closesAt)
     }
 
     @Test
     fun `a custom makeup window moves the limit`() {
-        assertTrue(MedicationSchedule.currentDose(at(18, 4, 12), graceHours = 6).open)
-        assertFalse(MedicationSchedule.currentDose(at(18, 4, 13), graceHours = 6).open)
+        assertTrue(MedicationSchedule.currentDose(at(18, 4, 0), evening, graceHours = 6).open)
+        assertFalse(MedicationSchedule.currentDose(at(18, 4, 1), evening, graceHours = 6).open)
     }
 
     @Test
     fun `makeup window is clamped to 1 to 24 hours`() {
-        assertTrue(MedicationSchedule.currentDose(at(17, 23, 12), graceHours = 0).open)
-        assertFalse(MedicationSchedule.currentDose(at(17, 23, 13), graceHours = 0).open)
-        // 24 小时：窗口刚好接到下一粒，不重叠 —— 下一粒开放的那一刻就切过去
-        val old = MedicationSchedule.currentDose(at(18, 22, 11), graceHours = 99)
+        assertTrue(MedicationSchedule.currentDose(at(17, 23, 0), evening, graceHours = 0).open)
+        assertFalse(MedicationSchedule.currentDose(at(17, 23, 1), evening, graceHours = 0).open)
+        // 24 小时：窗口刚好接到下一次，不重叠 —— 下一次开放的那一刻就切过去
+        val old = MedicationSchedule.currentDose(at(18, 21, 59), evening, graceHours = 99)
         assertTrue(old.open)
         assertEquals(LocalDate.of(2026, 11, 17), old.day)
-        val next = MedicationSchedule.currentDose(at(18, 22, 12), graceHours = 99)
+        val next = MedicationSchedule.currentDose(at(18, 22, 0), evening, graceHours = 99)
         assertTrue(next.open)
         assertEquals(LocalDate.of(2026, 11, 18), next.day)
     }
 
     @Test
-    fun `morning dose opens at its time and closes twelve hours later`() {
+    fun `morning check-in window opens at its time and closes twelve hours later`() {
         val time = LocalTime.of(8, 0)
         assertFalse(MedicationSchedule.currentDose(at(17, 7, 59), time).open)
         assertTrue(MedicationSchedule.currentDose(at(17, 8, 0), time).open)
@@ -201,7 +202,7 @@ class MedicationScheduleTest {
     }
 
     @Test
-    fun `after-midnight dose belongs to the previous day`() {
+    fun `after-midnight check-in window belongs to the previous day`() {
         val time = LocalTime.of(1, 0)
         val open = MedicationSchedule.currentDose(at(18, 1, 0), time)
         assertTrue(open.open)

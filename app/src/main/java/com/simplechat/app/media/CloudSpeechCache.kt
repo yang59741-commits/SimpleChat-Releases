@@ -27,6 +27,13 @@ class CloudSpeechCache(
 ) {
     private val mutex = Mutex()
 
+    suspend fun contains(config: MediaConfig, text: String): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val file = entryFile(keyFor(config, text))
+            file.isFile && file.length() in 1L..MediaApi.MAX_AUDIO.toLong() && !isExpired(file.lastModified(), clock())
+        }
+    }
+
     suspend fun get(config: MediaConfig, text: String): ByteArray? = withContext(Dispatchers.IO) {
         val key = keyFor(config, text)
         mutex.withLock {

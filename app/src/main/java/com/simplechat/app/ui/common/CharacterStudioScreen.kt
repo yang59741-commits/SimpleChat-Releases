@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -159,8 +160,10 @@ fun CharacterStudioScreen(
     var batchSummary by remember { mutableStateOf<StudioBatchSummary?>(null) }
     var styleEditorOpen by remember { mutableStateOf(false) }
     var resetDialogOpen by remember { mutableStateOf(false) }
+    var batchDialogOpen by remember { mutableStateOf(false) }
+    var savingAppearance by remember { mutableStateOf(false) }
 
-    val isBusy = progress != null
+    val isBusy = progress != null || savingAppearance
     val effectiveStylePrompt = remember(kitState.customStylePrompt, english) {
         CharacterKitPrompts.effectiveStylePrompt(kitState.customStylePrompt, english)
     }
@@ -178,7 +181,8 @@ fun CharacterStudioScreen(
         scope.launch {
             when (target) {
                 StudioUploadTarget.Reference -> {
-                    val ok = kitStore.saveReference(uri)
+                    savingAppearance = true
+                    val ok = try { kitStore.saveReference(uri) } finally { savingAppearance = false }
                     Toast.makeText(
                         context,
                         if (ok) R.string.fu_studio_ref_saved else R.string.fu_studio_ref_failed,
@@ -266,6 +270,17 @@ fun CharacterStudioScreen(
         if (mediaConfig.hasImageApiKey) return true
         Toast.makeText(context, R.string.fu_studio_need_model_key, Toast.LENGTH_LONG).show()
         return false
+    }
+
+    fun clearSlot(slot: CharacterAssetSlot) {
+        scope.launch {
+            val message = if (kitStore.clearSlot(slot)) {
+                context.getString(R.string.fu_studio_slot_cleared, context.getString(slot.labelRes))
+            } else {
+                context.getString(R.string.character_switch_failed)
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun drawSingleSlot(slot: CharacterAssetSlot) {
@@ -465,9 +480,26 @@ fun CharacterStudioScreen(
         SettingsSectionLabel(stringResource(R.string.fu_studio_ref_section))
         ReferencePhotoCard(
             kitStore = kitStore,
+            overrideActive = kitState.overrideVersion > 0L,
             hasReference = kitState.hasReference,
             referenceVersion = kitState.referenceVersion,
-            enabled = !isBusy,
+            enabled = kitState.initialized && !isBusy,
+            onSwitch = { apply ->
+                scope.launch {
+                    savingAppearance = true
+                    val success = try {
+                        if (apply) kitStore.applyReferenceAsOverride() else kitStore.clearOverride()
+                    } finally {
+                        savingAppearance = false
+                    }
+                    val message = when {
+                        !success -> R.string.character_switch_failed
+                        apply -> R.string.character_switch_applied
+                        else -> R.string.character_switch_restored
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            },
             onPick = { launchPicker(StudioUploadTarget.Reference) },
             onClear = {
                 scope.launch {
@@ -547,12 +579,7 @@ fun CharacterStudioScreen(
             stickerCount = customStickers.size,
             onCopyCategoryPrompt = { copyToClipboard(sampleCategoryPrompt, R.string.fu_studio_prompt_copied) },
             onBatchDraw = {
-                when (selectedCategory) {
-                    CharacterAssetCategory.AVATAR -> drawBatchSlots(CharacterAssetSlot.AvatarSlots)
-                    CharacterAssetCategory.SPLASH -> drawBatchSlots(CharacterAssetSlot.SplashSlots)
-                    CharacterAssetCategory.DRAWER -> drawBatchSlots(CharacterAssetSlot.DrawerSlots)
-                    CharacterAssetCategory.STICKER -> drawBatchStickers(CharacterKitPrompts.StickerPresets)
-                }
+                if (ensureImageKeyReady()) batchDialogOpen = true
             },
             onPreviewSplash = onPreviewSplash,
         )
@@ -572,16 +599,7 @@ fun CharacterStudioScreen(
                         busy = isBusy,
                         onAiDraw = { drawSingleSlot(slot) },
                         onUpload = { launchPicker(StudioUploadTarget.Slot(slot)) },
-                        onClear = {
-                            scope.launch {
-                                kitStore.clearSlot(slot)
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.fu_studio_slot_cleared, context.getString(slot.labelRes)),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
+                        onClear = { clearSlot(slot) },
                         onCopyPrompt = {
                             val prompt = CharacterKitPrompts.buildSlotPrompt(
                                 slot = slot,
@@ -606,16 +624,7 @@ fun CharacterStudioScreen(
                         busy = isBusy,
                         onAiDraw = { drawSingleSlot(slot) },
                         onUpload = { launchPicker(StudioUploadTarget.Slot(slot)) },
-                        onClear = {
-                            scope.launch {
-                                kitStore.clearSlot(slot)
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.fu_studio_slot_cleared, context.getString(slot.labelRes)),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
+                        onClear = { clearSlot(slot) },
                         onCopyPrompt = {
                             val prompt = CharacterKitPrompts.buildSlotPrompt(
                                 slot = slot,
@@ -640,16 +649,7 @@ fun CharacterStudioScreen(
                         busy = isBusy,
                         onAiDraw = { drawSingleSlot(slot) },
                         onUpload = { launchPicker(StudioUploadTarget.Slot(slot)) },
-                        onClear = {
-                            scope.launch {
-                                kitStore.clearSlot(slot)
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.fu_studio_slot_cleared, context.getString(slot.labelRes)),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
+                        onClear = { clearSlot(slot) },
                         onCopyPrompt = {
                             val prompt = CharacterKitPrompts.buildSlotPrompt(
                                 slot = slot,
@@ -713,6 +713,22 @@ fun CharacterStudioScreen(
         Spacer(Modifier.height(8.dp))
     }
 
+    if (batchDialogOpen) {
+        val slots = CharacterAssetSlot.entries.filter { it.category == selectedCategory }
+        val stickers = selectedCategory == CharacterAssetCategory.STICKER
+        val count = if (stickers) CharacterKitPrompts.StickerPresets.size else slots.size
+        AppConfirmDialog(
+            title = stringResource(R.string.character_batch_title, stringResource(selectedCategory.labelRes), count),
+            message = stringResource(if (stickers) R.string.character_batch_stickers else R.string.character_batch_slots),
+            confirmText = stringResource(R.string.character_batch_confirm),
+            onDismiss = { batchDialogOpen = false },
+            onConfirm = {
+                batchDialogOpen = false
+                if (stickers) drawBatchStickers(CharacterKitPrompts.StickerPresets) else drawBatchSlots(slots)
+            },
+        )
+    }
+
     // 编辑自定义画风总纲提示词弹窗
     if (styleEditorOpen) {
         StylePromptEditorDialog(
@@ -747,9 +763,9 @@ fun CharacterStudioScreen(
             onConfirm = {
                 resetDialogOpen = false
                 scope.launch {
-                    kitStore.resetAll()
-                    batchSummary = null
-                    Toast.makeText(context, R.string.fu_studio_reset_done, Toast.LENGTH_SHORT).show()
+                    val ok = kitStore.resetAll()
+                    if (ok) batchSummary = null
+                    Toast.makeText(context, if (ok) R.string.fu_studio_reset_done else R.string.character_switch_failed, Toast.LENGTH_SHORT).show()
                 }
             },
         )
@@ -760,6 +776,8 @@ fun CharacterStudioScreen(
 @Composable
 private fun ReferencePhotoCard(
     kitStore: CharacterKitStore,
+    overrideActive: Boolean,
+    onSwitch: (Boolean) -> Unit,
     hasReference: Boolean,
     referenceVersion: Long,
     enabled: Boolean,
@@ -769,8 +787,10 @@ private fun ReferencePhotoCard(
     val colors = LocalChatColors.current
     val previewSize = 96.dp
     val previewPx = with(LocalDensity.current) { previewSize.roundToPx().coerceAtLeast(128) }
-    val refBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = referenceVersion, key2 = previewPx) {
-        value = if (hasReference) kitStore.loadReferenceBitmap(previewPx) else null
+    val refBitmap by key(referenceVersion) {
+        produceState<ImageBitmap?>(initialValue = null, key1 = previewPx) {
+            value = if (hasReference) kitStore.loadReferenceBitmap(previewPx) else null
+        }
     }
 
     SettingsCard {
@@ -858,6 +878,15 @@ private fun ReferencePhotoCard(
                     }
                 }
             }
+        }
+        if (hasReference || overrideActive) {
+            RowDivider()
+            CharacterSwitchControls(
+                active = overrideActive,
+                canApply = refBitmap != null && hasReference,
+                enabled = enabled,
+                onSwitch = onSwitch,
+            )
         }
     }
 }

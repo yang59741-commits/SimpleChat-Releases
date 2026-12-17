@@ -1,0 +1,4 @@
+<resources>
+    <string name="chat_file_import_progress">正在导入文件 %1$d/%2$d</string>
+    <string name="chat_file_skip">跳过此份</string>
+</resources>

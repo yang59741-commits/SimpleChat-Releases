@@ -1,5 +1,7 @@
 package com.simplechat.app
 
+import com.simplechat.app.medication.streakDays
+
 import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
@@ -22,6 +24,7 @@ import com.simplechat.app.data.Res
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.net.ChatApi
+import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.SseClient
 import com.simplechat.app.net.anthropic.AnthropicApi
 import com.simplechat.app.ui.common.ProcessMotion
@@ -90,6 +93,8 @@ class App : Application() {
             // 跨会话检索的全文索引与语义向量索引：升级后的首次回填与上次没追平的积压，都在后台慢慢做。
             container.chatRepository.searchIndexer.request()
             container.semanticIndexer.request()
+            container.appUpdates.startDailyChecks()
+            container.chatRepository.draftStore.cleanOrphanOriginals()
             runThrottledDailyCleanup()
         }
         // 后台预生成日夜两张 96×96 纸纹小图，避免首次切换深浅色时在主线程同步计算噪声。
@@ -104,8 +109,34 @@ class App : Application() {
         val lastCleanupAt = prefs.getLong(KEY_LAST_CLEANUP_AT, 0L)
         if (lastCleanupAt > 0L && now - lastCleanupAt < DAILY_CLEANUP_INTERVAL_MS) return
         container.chatRepository.cleanOrphanAttachments()
+        container.branchLabelStore.pruneOrphans(
+            hasMessage = { container.database.messageDao().findExistingId(it) != null },
+            hasConversation = { container.database.conversationDao().findExistingId(it) != null },
+        )
+        val stale = now - 7L * 24 * 60 * 60 * 1000
+        cacheDir.listFiles().orEmpty().filter {
+            it.isFile && it.lastModified() < stale && (
+                (it.name.startsWith("import-") && it.extension == "bak") ||
+                ((it.name.startsWith("personal-import-") || it.name.startsWith("chatbox-import-")) && it.extension == "zip")
+            )
+        }.forEach { it.delete() }
+        for (name in listOf("captures", "updates")) {
+            java.io.File(cacheDir, name).listFiles().orEmpty().filter { it.isFile && it.lastModified() < stale }.forEach { it.delete() }
+        }
+        val medication = container.medicationStore
+        val reward = container.rewardStore
+        val state = medication.read()
+        val day = com.simplechat.app.medication.MedicationSchedule.currentDose(java.time.ZonedDateTime.now(), state.reminderTime, state.graceHours).day
+        val protect: (String, java.io.File) -> Unit = { name, file -> container.zineStore.preserveExternalImage(name, file) }
+        medication.archiveExpiredPhotos(day, protect)
+        val images = reward.read()
+        val annual = com.simplechat.app.medication.MedicationRetention.planAnnualRewardCleanup(images.images, images.downloadedDays, state.records.keys, day)
+        if (annual.canAutoCleanSilently) reward.deleteImages(annual.candidates, protect)
+        runCatching { container.zineStore.cleanupOrphanFiles() }
         container.speechCache.prune()
         container.speechTableSummaryCache.prune()
+        container.speechCondenseCache.prune()
+        runCatching { container.stickyNoteStore.pruneExpiredRecycleBin() }
         prefs.edit().putLong(KEY_LAST_CLEANUP_AT, now).apply()
     }
 
@@ -182,12 +213,15 @@ class AppContainer(private val app: Application) {
     val json: Json by lazy { ChatApi.defaultJson() }
 
     val httpClient: OkHttpClient by lazy { ChatApi.defaultClient() }
+    internal val appUpdates by lazy { com.simplechat.app.update.AppUpdates(app, httpClient) }
 
     private val sseClient: SseClient by lazy { SseClient(httpClient, json) }
 
     private val anthropicApi: AnthropicApi by lazy { AnthropicApi(httpClient, json) }
 
-    val chatApi: ChatApi by lazy { ChatApi(httpClient, sseClient, anthropicApi, json) }
+    val gatewayKeyPool: GatewayKeyPool by lazy { GatewayKeyPool() }
+
+    val chatApi: ChatApi by lazy { ChatApi(httpClient, sseClient, anthropicApi, json, gatewayKeyPool) }
 
     val settingsStore: SettingsStore by lazy { SettingsStore(app) }
     val branchLabelStore by lazy { com.simplechat.app.data.BranchLabelStore(app) }
@@ -216,6 +250,9 @@ class AppContainer(private val app: Application) {
                 connection.copy(autoRefresh = autoRefresh)
             },
             fetch = DeepSeekBalanceApi(httpClient)::fetch,
+            onSourceKeyChanged = { id ->
+                for (currency in listOf("CNY", "USD")) balanceSnapshots.clear(BalanceAccounts.deepSeek(id, currency))
+            },
             onSuccess = { balance, at, sourceId ->
                 for (currency in balance.balances) {
                     balanceSnapshots.record(
@@ -233,16 +270,39 @@ class AppContainer(private val app: Application) {
             database.messageDao().findExistingId(id) != null
         }
     }
-    internal val speechTableSummarizer by lazy {
+    internal fun speechTableSummarizer(stored: com.simplechat.app.data.StoredSettings) =
         com.simplechat.app.media.FlashSpeechTableSummarizer.fromChatApi(
-            settingsStore = settingsStore,
+            stored = stored,
             chatApi = chatApi,
             openCodeSessionId = openCodeSessionId,
             cache = speechTableSummaryCache,
         )
+    val speechCondenseCache by lazy {
+        com.simplechat.app.media.SpeechCondenseCache.default(app) { id ->
+            database.messageDao().findExistingId(id) != null
+        }
     }
-    val memoryStore by lazy { com.simplechat.app.memory.MemoryStore(app) }
-    val memoryEngine by lazy { com.simplechat.app.memory.MemoryEngine(memoryStore) { semanticIndexer } }
+    internal val speechCondenser by lazy {
+        com.simplechat.app.media.SilentSpeechCondenser.fromChatApi(
+            mediaConfigStore = mediaConfigStore,
+            chatApi = chatApi,
+            openCodeSessionId = openCodeSessionId,
+            cache = speechCondenseCache,
+            onCondensed = { id, segments -> chatRepository.saveMessageDigestFromSpeech(id, segments) },
+            onInvalidated = { id -> database.messageDigestDao().delete(id) },
+        )
+    }
+    val memoryWarehouseStore by lazy { com.simplechat.app.memory.MemoryWarehouseStore(app) }
+    val memoryStore by lazy { com.simplechat.app.memory.MemoryStore(app, memoryWarehouseStore) }
+    val memoryEngine by lazy {
+        com.simplechat.app.memory.MemoryEngine(
+            memoryStore = memoryStore,
+            semanticIndexerProvider = { semanticIndexer },
+            chatApiProvider = { chatApi },
+            openCodeSessionIdProvider = { openCodeSessionId },
+        )
+    }
+    val stickyNoteStore by lazy { com.simplechat.app.notes.StickyNoteStore(app) }
     val medicationStore by lazy { com.simplechat.app.medication.MedicationStore(app) }
 
     val database: AppDatabase by lazy { AppDatabase.build(app) }
@@ -268,13 +328,12 @@ class AppContainer(private val app: Application) {
         com.simplechat.app.media.VisualVaultStore(
             context = app,
             rewardStore = rewardStore,
-            defaultCharacterName = {
-                com.simplechat.app.data.Res.get(R.string.assistant_default_name)
-            },
+            defaultCharacterName = { settingsStore.resolvedAssistantName(app) },
+            characterNameFlow = settingsStore.resolvedAssistantNameFlow(app),
         )
     }
 
-    /** 长期记忆、每日事宜打卡、每周手账周刊、生图历史、视觉素材库与自制贴纸进出备份（导出 / 导入都经 [chatRepository]）。 */
+    /** 长期记忆、便签板、每日打卡、每周手账周刊、生图历史、视觉素材库与自制贴纸进出备份（导出 / 导入都经 [chatRepository]）。 */
     private val personalBackup by lazy {
         com.simplechat.app.data.PersonalBackup(
             context = app,
@@ -286,6 +345,9 @@ class AppContainer(private val app: Application) {
             onImageHistoryRestored = { imageGenerationController.reloadAfterRestore() },
             visualVault = visualVaultStore,
             customStickers = customStickerStore,
+            assets = com.simplechat.app.data.PersonalAssetStore(app, settingsStore, mcpStore, tokenLedgerStore),
+            stickyNotes = stickyNoteStore,
+            warehouse = memoryWarehouseStore,
         )
     }
 
@@ -304,6 +366,7 @@ class AppContainer(private val app: Application) {
             openCodeSessionId = openCodeSessionId,
             scope = imageTaskScope,
             mediaApi = mediaApi,
+            stickyNoteStore = stickyNoteStore,
             onImageGenerated = { model, refCount, costFen ->
                 tokenLedgerStore.appendImage(
                     com.simplechat.app.balance.ImageUsageEntry(
@@ -327,6 +390,9 @@ class AppContainer(private val app: Application) {
             speechTableSummaryCache,
             semanticIndexer,
             branchLabelStore = branchLabelStore,
+            condenseCache = speechCondenseCache,
+            speechCondenser = speechCondenser,
+            stickyNoteStore = stickyNoteStore,
         )
     }
 
@@ -343,6 +409,7 @@ class AppContainer(private val app: Application) {
                 mediaApi.generateImage(config, prompt, references, options)
             },
             onChanged = { record -> chatRepository.applyImageGeneration(record) },
+            saveChatSticker = { image, label -> customStickerStore.saveChatSticker(app, image, label) },
             onSucceeded = { record ->
                 tokenLedgerStore.appendImage(
                     com.simplechat.app.balance.ImageUsageEntry(
@@ -401,7 +468,7 @@ class AppContainer(private val app: Application) {
                 }
             },
             scope = imageTaskScope,
-            checkedDays = { medicationStore.read().records.keys },
+            checkedDays = { medicationStore.read().streakDays },
             weather = { day, place ->
                 // 查那一晚提醒钟点的天气；任何失败都当「没查到」，少一句天气照样画
                 try {
@@ -417,10 +484,27 @@ class AppContainer(private val app: Application) {
             },
         )
     }
-    val weatherApi by lazy { com.simplechat.app.medication.OpenMeteo() }
+    val weatherApi by lazy { com.simplechat.app.medication.OpenMeteo(httpClient) }
 
     /**
      * OpenCode Go 的路由标识（`x-opencode-session`），按安装持久化，冷启动保持稳定。
      */
     val openCodeSessionId: String by lazy { com.simplechat.app.data.SessionIdStore(app).getOrCreate() }
+
+    /** 单一事实源设置目录、脱敏诊断与提案事务执行引擎（按需惰性初始化，零冷启负担）。 */
+    val settingsCatalogEngine: com.simplechat.app.settings.catalog.SettingsCatalogEngine by lazy {
+        com.simplechat.app.settings.catalog.SettingsCatalogExecutor(app, this)
+    }
+
+    /** 独立隔离的「设置助手」控制器（纯内存临时会话，不写入主聊天记录与记忆）。 */
+    val settingsAssistantController: com.simplechat.app.settings.assistant.SettingsAssistantController by lazy {
+        com.simplechat.app.settings.assistant.SettingsAssistantController(
+            engine = settingsCatalogEngine,
+            chatApi = chatApi,
+            settingsStore = settingsStore,
+            openCodeSessionId = openCodeSessionId,
+            tokenLedgerStore = tokenLedgerStore,
+            scope = imageTaskScope,
+        )
+    }
 }

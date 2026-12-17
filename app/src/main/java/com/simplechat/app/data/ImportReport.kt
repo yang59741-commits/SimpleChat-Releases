@@ -43,9 +43,13 @@ data class ImportReport(
     val droppedImages: Int = 0,
     /** 按 id 替换且另有同名会话被保留的导入项数。 */
     val preservedTitleConflicts: Int = 0,
+    val personal: PersonalRestoreReport? = null,
 ) {
     /** 因为"读不下来 / 写不进去"而丢掉的会话数。 */
     val failed: Int get() = failures.size
+
+    val hasLoss: Boolean get() = failed > 0 || droppedImages > 0 || personal?.hasLoss == true ||
+        (expected != null && expected > conversations + alreadyPresent)
 }
 
 /** 一条没能导入的会话（或图片所属的会话）。[reference] 是归档里的会话 id，用于排查。 */

@@ -6,9 +6,10 @@ package com.simplechat.app.system
  */
 enum class ChatStreamPhase(val progress: Int) {
     PREPARING(14),
-    THINKING(32),
+    THINKING(26),
     SEARCHING(52),
     HISTORY_LOOKUP(56),
+    MCP_TOOL(60),
     IMAGE_TOOL(68),
     RESPONDING(84),
 }
@@ -27,6 +28,7 @@ data class ActiveChatTask(
     val updatedAtMs: Long = startedAtMs,
     val detail: String = "",
     val searchSourceCount: Int = 0,
+    val peakProgress: Int = phase.progress,
 )
 
 data class ActiveImageTask(
@@ -34,9 +36,24 @@ data class ActiveImageTask(
     val conversationId: String,
     val prompt: String,
     val startedAtMs: Long,
+    val resultMessageId: String? = null,
 )
 
 enum class LiveTaskKind { CHAT, IMAGE }
+
+/** 与 App 内过程动画同源的实时状态标志，纯枚举便于 JVM 单测校验映射。 */
+enum class LiveStageBadge {
+    COFFEE,
+    SCRIBBLE,
+    SEARCH,
+    HISTORY,
+    QUILL,
+    PALETTE,
+    VOICE_BARS,
+    MIC_OFF,
+    CALL,
+    CHAT_DONE,
+}
 
 /**
  * 合并全部进行中的聊天流式与生图任务后的通知快照。
@@ -54,6 +71,8 @@ data class LiveTaskSummary(
     val detail: String = "",
     val searchSourceCount: Int = 0,
     val elapsedSeconds: Int = 0,
+    val promoted: Boolean = true,
+    val taskId: String = conversationId,
 )
 
 enum class CallLivePhase {
@@ -72,7 +91,7 @@ data class VoiceCallLiveSnapshot(
     val speakerphoneOn: Boolean = true,
 ) {
     val showChronometer: Boolean
-        get() = connectedAtEpochMs > 0L && phase != CallLivePhase.CONNECTING && phase != CallLivePhase.MUTED
+        get() = connectedAtEpochMs > 0L && phase != CallLivePhase.CONNECTING
 }
 
 object LiveUpdatePlanner {
@@ -80,10 +99,34 @@ object LiveUpdatePlanner {
     /** ProgressStyle 的三段结构总长 100：准备/思考(30) + 检索/上色(35) + 生成/细化(35)。 */
     val SEGMENT_LENGTHS = listOf(30, 35, 35)
 
+    /** 与 App 内 `CrayonImageTiles.kt` 保持一致：0-5s 构图中、6-14s 上色中、15s+ 细化中。 */
     fun imageStageForElapsed(elapsedSeconds: Int): ImageGenStage = when {
-        elapsedSeconds < 10 -> ImageGenStage.COMPOSING
-        elapsedSeconds < 22 -> ImageGenStage.COLORING
+        elapsedSeconds < 6 -> ImageGenStage.COMPOSING
+        elapsedSeconds < 15 -> ImageGenStage.COLORING
         else -> ImageGenStage.REFINING
+    }
+
+    fun badgeForTask(summary: LiveTaskSummary): LiveStageBadge = when (summary.kind) {
+        LiveTaskKind.IMAGE -> LiveStageBadge.PALETTE
+        LiveTaskKind.CHAT -> when (summary.chatPhase) {
+            ChatStreamPhase.PREPARING, null -> LiveStageBadge.COFFEE
+            ChatStreamPhase.THINKING -> LiveStageBadge.SCRIBBLE
+            ChatStreamPhase.SEARCHING -> LiveStageBadge.SEARCH
+            ChatStreamPhase.HISTORY_LOOKUP, ChatStreamPhase.MCP_TOOL -> LiveStageBadge.HISTORY
+            ChatStreamPhase.IMAGE_TOOL -> LiveStageBadge.PALETTE
+            ChatStreamPhase.RESPONDING -> LiveStageBadge.QUILL
+        }
+    }
+
+    fun badgeForVoiceCall(phase: CallLivePhase): LiveStageBadge = when (phase) {
+        CallLivePhase.LISTENING, CallLivePhase.SPEAKING -> LiveStageBadge.VOICE_BARS
+        CallLivePhase.MUTED -> LiveStageBadge.MIC_OFF
+        CallLivePhase.CONNECTING, CallLivePhase.CONNECTED -> LiveStageBadge.CALL
+    }
+
+    fun badgeForCompleted(kind: LiveTaskKind): LiveStageBadge = when (kind) {
+        LiveTaskKind.CHAT -> LiveStageBadge.CHAT_DONE
+        LiveTaskKind.IMAGE -> LiveStageBadge.PALETTE
     }
 
     /**
@@ -106,7 +149,7 @@ object LiveUpdatePlanner {
                 kind = LiveTaskKind.CHAT,
                 conversationId = primaryChat.conversationId,
                 taskCount = total,
-                progress = primaryChat.phase.progress,
+                progress = maxOf(primaryChat.phase.progress, primaryChat.peakProgress),
                 startedAtMs = primaryChat.startedAtMs,
                 chatPhase = primaryChat.phase,
                 title = primaryChat.title.trim(),
@@ -122,6 +165,7 @@ object LiveUpdatePlanner {
         return LiveTaskSummary(
             kind = LiveTaskKind.IMAGE,
             conversationId = primaryImage.conversationId,
+            taskId = primaryImage.id,
             taskCount = total,
             progress = stage.progress,
             startedAtMs = primaryImage.startedAtMs,

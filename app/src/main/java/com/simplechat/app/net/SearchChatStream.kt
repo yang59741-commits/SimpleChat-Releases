@@ -1,5 +1,7 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.data.userMessage
+
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -22,6 +24,7 @@ internal class SearchChatStream(
     private val historySearch: (suspend (HistoryQuery) -> String)? = null,
     private val historyRead: (suspend (HistoryReadQuery) -> String)? = null,
     private val memoryTools: MemoryTools? = null,
+    private val terminalText: () -> String = { com.simplechat.app.data.Res.get(com.simplechat.app.R.string.net_tools_finished) },
     /** 不经检索也可直接阅读的会话（本轮记忆条目的来源会话）。 */
     private val historyReadable: () -> Collection<String> = { emptyList() },
 ) {
@@ -70,10 +73,10 @@ internal class SearchChatStream(
             complete(
                 request.copy(
                     messages = messages.toList(),
-                    tools = tools.takeIf { it.isNotEmpty() },
+                    tools = tools.takeIf { it.isNotEmpty() && turn < MAX_TOOL_TURNS },
                     toolChoice = when {
                         tools.isEmpty() -> null
-                        turn == MAX_TOOL_TURNS -> "none"
+                        turn == MAX_TOOL_TURNS -> null
                         else -> "auto"
                     },
                 ),
@@ -82,8 +85,8 @@ internal class SearchChatStream(
                     when (event) {
                         is StreamEvent.ToolCallDelta -> {
                             val delta = event.delta
-                            val index = requireNotNull(delta.index)
-                            require(index in 0..15) { "Too many search tool calls" }
+                            val index = delta.index?.takeIf { it in 0..15 }
+                                ?: throw com.simplechat.app.data.AppTextException(com.simplechat.app.R.string.net_tool_count_limit)
                             val call = calls.getOrPut(index) { PendingCall() }
                             delta.id?.takeIf { it.isNotEmpty() }?.let {
                                 if (call.id.isEmpty()) call.id.append(it)
@@ -95,9 +98,8 @@ internal class SearchChatStream(
                             }
                             delta.function?.arguments?.let { call.arguments.append(it) }
                             delta.extraContent?.let { call.extraContent = it }
-                            require(call.arguments.length <= 16384 && call.id.length <= 256 && call.name.length <= 256) {
-                                "Search tool arguments exceed limit"
-                            }
+                            if (call.arguments.length > 16384 || call.id.length > 256 || call.name.length > 256)
+                                throw com.simplechat.app.data.AppTextException(com.simplechat.app.R.string.net_tool_data_limit)
                         }
                         is StreamEvent.Content -> { text.append(event.text); emit(event) }
                         is StreamEvent.Reasoning -> { reasoning.append(event.text); emit(event) }
@@ -123,7 +125,7 @@ internal class SearchChatStream(
                 return@flow
             }
             if (turn == MAX_TOOL_TURNS) {
-                emit(StreamEvent.Error("工具调用轮数已达上限，模型未完成回答，请缩小问题后重试。", retryable = true))
+                if (text.isBlank()) emit(StreamEvent.Content(terminalText()))
                 emit(StreamEvent.Done)
                 return@flow
             }
@@ -149,7 +151,11 @@ internal class SearchChatStream(
                         val normalizedArgs = call.function.arguments
                         val args = runCatching { Json.parseToJsonElement(normalizedArgs) as? JsonObject }.getOrNull()
                         if (args == null) PlannedCall.Ready(call, MEMORY_INVALID_ARGUMENTS)
-                        else PlannedCall.Memory(call, readOnly = name in READ_ONLY_TOOLS, arguments = normalizedArgs)
+                        else PlannedCall.Memory(
+                            call,
+                            readOnly = name in READ_ONLY_TOOLS || memoryTools?.isReadOnly(name) == true,
+                            arguments = normalizedArgs,
+                        )
                     }
                     name in HistoryToolRunner.NAMES -> PlannedCall.History(call)
                     name != "web_search" -> PlannedCall.Ready(call, "未提供此工具。")
@@ -179,9 +185,9 @@ internal class SearchChatStream(
                 }
             }
 
-            suspend fun handleWebSearchResult(item: PlannedCall.WebSearch, outcome: List<WebSource>?): String {
-                if (outcome != null) seenQueries += normalizeSearchQuery(item.query)
-                val sources = outcome.orEmpty()
+            suspend fun handleWebSearchResult(item: PlannedCall.WebSearch, outcome: SearchOutcome): String {
+                if (outcome.error == null) seenQueries += normalizeSearchQuery(item.query)
+                val sources = outcome.sources
                 var remainingNew = (MAX_TOTAL_SOURCES - allSources.size).coerceAtLeast(0)
                 val deliveredSources = buildList {
                     for (source in sources) {
@@ -206,6 +212,7 @@ internal class SearchChatStream(
                             results = deliveredSources,
                             failed = sources.isEmpty(),
                             gatewayOrder = GatewaySourceOrder(searchOrderId, deliveredIndexes),
+                            failureDetail = outcome.error,
                         ),
                     ),
                 )
@@ -260,7 +267,7 @@ internal class SearchChatStream(
                     }
                     try {
                         coroutineScope {
-                            val webCompletions = Channel<Pair<Int, List<WebSource>?>>(Channel.UNLIMITED)
+                            val webCompletions = Channel<Pair<Int, SearchOutcome>>(Channel.UNLIMITED)
                             var pendingWeb = 0
                             val textJobs = linkedMapOf<Int, Deferred<String>>()
                             planned.forEachIndexed { idx, item ->
@@ -386,13 +393,15 @@ internal class SearchChatStream(
         }
     }
 
-    private suspend fun runSearch(query: String): List<WebSource>? {
+    private data class SearchOutcome(val sources: List<WebSource>, val error: String? = null)
+
+    private suspend fun runSearch(query: String): SearchOutcome {
         val batch = try {
             search?.invoke(query).orEmpty()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            return null
+        } catch (error: Exception) {
+            return SearchOutcome(emptyList(), error.userMessage())
         }
         val sources = linkedMapOf<String, WebSource>()
         for (source in batch) {
@@ -400,7 +409,7 @@ internal class SearchChatStream(
             if (existing != null) sources[source.url] = existing.fillMissingFrom(source)
             else if (sources.size < WebSearchApi.MAX_RESULTS) sources[source.url] = source
         }
-        return sources.values.toList()
+        return SearchOutcome(sources.values.toList())
     }
 
     private sealed interface PlannedCall {
@@ -421,7 +430,7 @@ internal class SearchChatStream(
     }
 
     private sealed interface BatchSignal {
-        data class WebDone(val idx: Int, val outcome: List<WebSource>?) : BatchSignal
+        data class WebDone(val idx: Int, val outcome: SearchOutcome) : BatchSignal
         data class Status(val stage: String) : BatchSignal
         data object NonWebFinished : BatchSignal
     }

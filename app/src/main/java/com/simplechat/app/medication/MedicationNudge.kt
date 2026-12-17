@@ -35,6 +35,7 @@ data class MedicationStatus(
     val reminderTime: LocalTime,
     val record: MedicationRecord?,
     val projectName: String = "",
+    val privacyEnabled: Boolean = false,
 )
 
 /**
@@ -60,10 +61,11 @@ object MedicationNudge {
             day = day,
             // 到点了、还在补打卡时限内、这一次没打：时限一过这次作废，不再拦聊天
             overdue = dose.open && day !in days,
-            streak = MedicationSchedule.streak(days, day),
+            streak = MedicationSchedule.streak(state.streakDays, day),
             reminderTime = state.reminderTime,
             record = state.records[day],
-            projectName = state.projectName.trim(),
+            projectName = state.visibleGoal,
+            privacyEnabled = state.privacyEnabled,
         )
     }
 
@@ -83,7 +85,7 @@ object MedicationNudge {
         if (!status.active) return null
         if (status.overdue) return overduePrompt(status)
         val record = status.record ?: return null
-        if (record.at == praisedAt || nowMillis - record.at !in 0..PRAISE_WINDOW_MS) return null
+        if (record.selfReported || record.at == praisedAt || nowMillis - record.at !in 0..PRAISE_WINDOW_MS) return null
         return praisePrompt(status, record)
     }
 
@@ -94,7 +96,7 @@ object MedicationNudge {
      */
 
     private fun overduePrompt(status: MedicationStatus): String {
-        val task = status.projectName.trim()
+        val task = if (status.privacyEnabled) "" else status.projectName.trim()
         val opening = if (task.isNotEmpty()) {
             "Today's daily task (\"$task\") check-in is open"
         } else {
@@ -124,7 +126,7 @@ object MedicationNudge {
 
     private fun praisePrompt(status: MedicationStatus, record: MedicationRecord): String {
         val time = Instant.ofEpochMilli(record.at).atZone(ZoneId.systemDefault()).format(TimeFormat)
-        val task = status.projectName.trim()
+        val task = if (status.privacyEnabled) "" else status.projectName.trim()
         val subject = if (task.isNotEmpty()) {
             "today's daily task (\"$task\") photo check-in"
         } else {

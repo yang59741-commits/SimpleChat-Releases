@@ -1,5 +1,7 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.R
+import com.simplechat.app.data.AppTextException
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -48,9 +50,27 @@ class SseClient(
         apiKey: String,
         request: ChatRequestDto,
         extraHeaders: Map<String, String> = emptyMap(),
+    ): Flow<StreamEvent> = streamAttempt(
+        url = url,
+        apiKey = apiKey,
+        request = request,
+        extraHeaders = extraHeaders,
+        failureSink = null,
+    )
+
+    internal fun streamAttempt(
+        url: String,
+        apiKey: String,
+        request: ChatRequestDto,
+        extraHeaders: Map<String, String> = emptyMap(),
+        uploads: ChatUploads? = null,
+        failureSink: ((GatewayKeyPool.StreamAttemptFailure) -> Unit)? = null,
+        requireTerminalEvent: Boolean = false,
     ): Flow<StreamEvent> = flow {
         val payload = json.encodeToString(ChatRequestDto.serializer(), request)
-        val body = payload.toRequestBody(JSON_MEDIA_TYPE)
+        val originals = uploads?.takeUnless { it.isEmpty }
+        val hasUploads = originals != null
+        val body = originals?.requestBody(payload, JSON_MEDIA_TYPE) ?: payload.toRequestBody(JSON_MEDIA_TYPE)
 
         val builder = Request.Builder()
             .url(url)
@@ -68,36 +88,51 @@ class SseClient(
         while (true) {
             attempt++
             val parser = SseLineParser(json)
-            val call = NetworkRouting.client(client, "chat").withChatRedirectPolicy(httpRequest).newCall(httpRequest)
-            // A completion callback waits for the blocked reader to finish. This child is
-            // suspended independently, so cancellation closes the socket while read is blocked.
-            val cancellationWatcher = CoroutineScope(currentCoroutineContext()).launch(
-                Dispatchers.IO, start = CoroutineStart.UNDISPATCHED,
-            ) {
-                try { awaitCancellation() } finally { call.cancel() }
-            }
+            var cancellationWatcher: kotlinx.coroutines.Job? = null
             try {
+                val call = NetworkRouting.client(client, "chat").withChatRedirectPolicy(httpRequest, protectAll = hasUploads).newCall(httpRequest)
+                cancellationWatcher = CoroutineScope(currentCoroutineContext()).launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                    try { awaitCancellation() } finally { call.cancel() }
+                }
                 call.execute().use { response ->
                     val source = response.body?.source()
                     if (!response.isSuccessful || source == null) {
-                        val raw = runCatching { response.body?.string() }.getOrNull()
+                        val raw = response.chatErrorBody(hasUploads)
                         // 已知状态码 → 一句人话；否则用服务端自己给的文案；再否则带状态码兜底
                         val serverMessage = parser.parseErrorMessage(raw)
-                        android.util.Log.w(ChatStreamLogTag, "HTTP ${response.code}: $raw")
-                        emit(parser.requestCacheUsage)
-                        emit(
-                            StreamEvent.Error(
-                                message = httpErrorText(response.code, serverMessage),
-                                code = response.code,
-                                retryable = response.code == 429 || response.code >= 500,
-                            ),
+                        val retryAfterMs = GatewayKeyPool.parseRetryAfterMs(response.header("Retry-After"))
+                        runCatching {
+                            android.util.Log.w(ChatStreamLogTag, if (hasUploads) "HTTP ${response.code}" else "HTTP ${response.code}: $raw")
+                        }
+                        val errorEvent = StreamEvent.Error(
+                            message = if (hasUploads) uploadErrorText(response.code, serverMessage)
+                                else httpErrorText(response.code, serverMessage),
+                            code = response.code,
+                            retryable = response.code == 429 || response.code >= 500,
                         )
+                        if (failureSink != null && !emittedAny) {
+                            failureSink(
+                                GatewayKeyPool.StreamAttemptFailure(
+                                    event = errorEvent,
+                                    httpCode = response.code,
+                                    serverMessage = serverMessage,
+                                    rawBody = raw?.take(500),
+                                    retryAfterMs = retryAfterMs,
+                                    requestCacheUsage = parser.requestCacheUsage,
+                                ),
+                            )
+                        } else {
+                            emit(parser.requestCacheUsage)
+                            emit(errorEvent)
+                        }
                         return@use
                     }
 
                     val reader = SseEventReader(parser)
                     var finished = false
                     var terminalReceived = false
+                    var receivedText = false
+                    var pendingTool = false
                     while (!finished) {
                         currentCoroutineContext().ensureActive()
 
@@ -106,6 +141,8 @@ class SseClient(
                         when (val result = reader.accept(line)) {
                             is SseLineParser.Result.Events -> {
                                 result.events.forEach {
+                                    if (it is StreamEvent.Content && it.text.isNotBlank()) receivedText = true
+                                    if (it is StreamEvent.ToolCallDelta || it is StreamEvent.Error) pendingTool = true
                                     emit(it)
                                     emittedAny = true
                                 }
@@ -123,7 +160,10 @@ class SseClient(
                             SseLineParser.Result.Ignore -> Unit
                         }
                     }
-                    if (!terminalReceived) throw IOException("SSE ended before a terminal event")
+                    // Cacheable results need an explicit finish reason or [DONE], even at a clean text boundary.
+                    if (!terminalReceived && (requireTerminalEvent || !receivedText || pendingTool || parser.malformedTail)) {
+                        throw IOException("SSE ended before a terminal event")
+                    }
 
                     emit(parser.requestCacheUsage)
                     emit(StreamEvent.Done)
@@ -133,19 +173,21 @@ class SseClient(
             } catch (e: IOException) {
                 // 用户主动取消造成的 IOException 不应报告为错误
                 if (!currentCoroutineContext().isActive) return@flow
+                if (e is UploadReadFailure) throw AppTextException(R.string.chat_original_unreadable)
                 emit(parser.requestCacheUsage)
                 if (!emittedAny && e !is CrossOriginRedirect && attempt < StreamMaxAttempts) {
                     // 一个字都还没发出去 → 重发是安全的（不会出现两份内容）
-                    android.util.Log.w(ChatStreamLogTag, "stream reset before any event; retrying", e)
+                    runCatching { android.util.Log.w(ChatStreamLogTag, "stream reset before any event; retrying", e) }
                     delay(StreamRetryDelayMs)
                     continue
                 }
                 // 原始异常进日志（排查要用），界面拿到的是"连接被中断、请重试"这类人话
-                android.util.Log.w(ChatStreamLogTag, "stream interrupted", e)
-                emit(StreamEvent.Error(e.networkText(), retryable = e !is CrossOriginRedirect))
+                runCatching { android.util.Log.w(ChatStreamLogTag, "stream interrupted", e) }
+                val message = runCatching { e.networkText() }.getOrElse { e.message ?: "network error" }
+                emit(StreamEvent.Error(message, retryable = e !is CrossOriginRedirect))
                 return@flow
             } finally {
-                cancellationWatcher.cancel()
+                cancellationWatcher?.cancel()
             }
         }
     }.flowOn(Dispatchers.IO)

@@ -36,7 +36,7 @@ import com.simplechat.app.ui.theme.LocalChatColors
  * 不给关闭按钮 —— 它要做的就是挂在眼前，打完卡自己消失。
  */
 @Composable
-fun MedicationBanner(status: MedicationStatus, saving: Boolean, onCheckIn: () -> Unit) {
+fun MedicationBanner(status: MedicationStatus, saving: Boolean, onCheckIn: () -> Unit, onSnooze: (() -> Unit)? = null) {
     val colors = LocalChatColors.current
     val shape = SketchShapes.CardNeat
     Row(
@@ -51,13 +51,16 @@ fun MedicationBanner(status: MedicationStatus, saving: Boolean, onCheckIn: () ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(AppIcons.Pill, null, tint = colors.warningText, modifier = Modifier.size(19.dp))
+        Icon(AppIcons.Bell, null, tint = colors.warningText, modifier = Modifier.size(19.dp))
         Text(
             text = bannerText(status),
             style = MaterialTheme.typography.labelMedium,
             color = colors.warningText,
             modifier = Modifier.weight(1f),
         )
+        if (!saving && onSnooze != null) {
+            androidx.compose.material3.TextButton(onClick = onSnooze) { Text(stringResource(R.string.med_snooze)) }
+        }
         if (saving) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = colors.warningText, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
@@ -75,7 +78,7 @@ fun MedicationBanner(status: MedicationStatus, saving: Boolean, onCheckIn: () ->
 @Composable
 private fun bannerText(status: MedicationStatus): String {
     val time = status.reminderTime.format(TimeFormat)
-    val task = status.projectName.trim()
+    val task = if (LocalMedicationPrivacy.current || status.privacyEnabled) "" else status.projectName.trim()
     return when {
         task.isNotEmpty() && status.streak > 0 ->
             stringResource(R.string.v3_med_chat_banner_streak_named, time, task, status.streak)
@@ -117,9 +120,9 @@ fun MedicationGateDialog(
                     .paper(colors.capsuleSelected),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(AppIcons.Pill, null, tint = scheme.onSurface, modifier = Modifier.size(25.dp))
+                Icon(AppIcons.Bell, null, tint = scheme.onSurface, modifier = Modifier.size(25.dp))
             }
-            val task = status.projectName.trim()
+            val task = if (LocalMedicationPrivacy.current || status.privacyEnabled) "" else status.projectName.trim()
             Text(
                 text = if (task.isNotEmpty()) {
                     stringResource(R.string.v3_med_gate_title_named, task)
@@ -170,7 +173,7 @@ fun MedicationGateDialog(
 @Composable
 private fun gateMessage(status: MedicationStatus): String {
     val time = status.reminderTime.format(TimeFormat)
-    val task = status.projectName.trim()
+    val task = if (LocalMedicationPrivacy.current || status.privacyEnabled) "" else status.projectName.trim()
     val next = MedicationSchedule.nextMilestone(status.streak)
     val reachingMilestone = status.streak > 0 && next != null && next - status.streak == 1
     return when {

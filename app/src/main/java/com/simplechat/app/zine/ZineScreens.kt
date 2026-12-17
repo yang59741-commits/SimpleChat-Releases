@@ -1,9 +1,29 @@
 package com.simplechat.app.zine
 
+import android.net.Uri
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.simplechat.app.balance.ImageUsageEntry
+import com.simplechat.app.data.AttachmentImport
+import com.simplechat.app.data.userMessage
+import com.simplechat.app.media.ImageOptions
+import com.simplechat.app.media.MediaConfig
+import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.crayonBorder
+import com.simplechat.app.ui.common.crayonPressable
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.withContext
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,8 +38,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -36,7 +54,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -57,16 +74,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -77,31 +91,25 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.App
 import com.simplechat.app.R
-import com.simplechat.app.balance.ImageUsageEntry
-import com.simplechat.app.data.AttachmentImport
-import com.simplechat.app.data.userMessage
-import com.simplechat.app.media.ImageOptions
-import com.simplechat.app.media.MediaConfig
+import com.simplechat.app.ui.guide.PageGuide
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.TourReplayButton
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
+import com.simplechat.app.medication.LocalMedicationPrivacy
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.HelpInfoButton
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SegmentedSwitch
-import com.simplechat.app.ui.common.SketchShapes
-import com.simplechat.app.ui.common.crayonBorder
-import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.rememberAssistantProfile
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
-import java.util.UUID
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.catch
+import java.util.Locale
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * 聊天页顶部的轻量周刊拆封信封横幅（对应 demo 的 `.zine-envelope-banner`）。
@@ -114,16 +122,12 @@ fun ZineArrivalBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val zineStore = remember(context) { (context.applicationContext as? App)?.container?.zineStore }
-    val zineState = if (zineStore != null) zineStore.flow.collectAsStateWithLifecycle().value else null
-    val zineSettings = zineState?.settings ?: ZineSettings()
     val colors = LocalChatColors.current
     val isDark = LocalIsDarkTheme.current
     val zinePage = if (isDark) Color(0xFF2B241E) else Color(0xFFFFFCF4)
     val tape = if (isDark) Color(0xDE544335) else Color(0xDCF2E0BD)
-    val thumb = rememberZineImageBitmap(issue.coverFile, maxEdge = 240)
-    val seasonAnimal = ZineSeasonAnimal.fromId(issue.seasonAnimal)
+    val privateCheckIns = LocalMedicationPrivacy.current
+    val thumb = rememberZineImageBitmap(if (privateCheckIns) issue.checkInCover() else issue.coverFile, maxEdge = 240)
 
     Box(
         modifier = modifier
@@ -133,10 +137,10 @@ fun ZineArrivalBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .hardShadow(SketchShapes.Card)
-                .clip(SketchShapes.Card)
-                .background(Brush.linearGradient(listOf(zinePage, colors.capsuleSelected)), SketchShapes.Card)
-                .crayonBorder(SketchShapes.Card, seed = 29)
+                .hardShadow(ZineCardShape, offsetX = 2.dp, offsetY = 3.dp)
+                .clip(ZineCardShape)
+                .background(Brush.linearGradient(listOf(zinePage, colors.capsuleSelected)), ZineCardShape)
+                .border(1.dp, colors.outline, ZineCardShape)
                 .clickable(onClick = onOpen)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -162,10 +166,9 @@ fun ZineArrivalBanner(
                     )
                 } else {
                     ZineCutoutStamp(
-                        animal = seasonAnimal,
-                        tone = zineSettings.stampTone,
+                        animal = ZineSeasonAnimal.fromId(issue.seasonAnimal),
+                        tone = ZineStampTone.AUTO,
                         size = 34.dp,
-                        customStampFile = zineStore?.seasonStampFile(zineSettings, seasonAnimal),
                     )
                 }
             }
@@ -177,7 +180,7 @@ fun ZineArrivalBanner(
                     color = colors.sayText,
                 )
                 Text(
-                    text = issue.title,
+                    text = ZineCompiler.sanitizeDisplayText(if (privateCheckIns) issue.title.checkInText() else issue.title),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -257,7 +260,9 @@ fun ZinePosterScreen(
     var options by rememberSaveable(issue.id, zineState.settings.privacyDefault) {
         mutableStateOf(ZinePosterOptions(privacyMode = zineState.settings.privacyDefault))
     }
-    var previewBitmap by remember(issue.id, options.privacyMode) { mutableStateOf<Bitmap?>(null) }
+    // Compose may still draw a previous hardware frame. Let Android reclaim its bitmap after the last reference is gone.
+    val privateCheckIns = LocalMedicationPrivacy.current
+    var previewBitmap by remember(issue.id, options.privacyMode, privateCheckIns) { mutableStateOf<Bitmap?>(null) }
     var rendering by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var saveMessage by remember { mutableStateOf<String?>(null) }
@@ -275,23 +280,43 @@ fun ZinePosterScreen(
             rewardStore = container.rewardStore,
             medicationStore = container.medicationStore,
             scale = scale,
+            privateCheckIns = privateCheckIns,
         )
 
-    LaunchedEffect(issue, zineState.settings, options, isDark, brandArgb, profile.name) {
+    LaunchedEffect(issue, zineState.settings, options, isDark, brandArgb, profile.name, privateCheckIns) {
         rendering = true
-        previewBitmap = render(options, 1.25f)
-        rendering = false
+        try {
+            previewBitmap = render(options, 0.7f)
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: Exception) { saveMessage = context.getString(R.string.zine_poster_save_failed) }
+        finally { rendering = false }
     }
 
-    fun savePoster(selected: ZinePosterOptions) {
+    fun savePoster(selected: ZinePosterOptions, share: Boolean = false) {
         saving = true
         saveMessage = null
         scope.launch {
             try {
                 val bitmap = render(selected, 2f)
                 try {
-                    val name = ZinePosterRenderer.saveToGallery(context, bitmap, issue).getOrThrow()
-                    saveMessage = context.getString(R.string.zine_poster_saved, name)
+                    if (share) {
+                        val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val dir = java.io.File(context.cacheDir, "zine-posters").apply { mkdirs() }
+                            val file = java.io.File.createTempFile("journal-", ".png", dir)
+                            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                            androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                        }
+                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "image/png"
+                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                            clipData = android.content.ClipData.newRawUri("poster", uri)
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(android.content.Intent.createChooser(intent, context.getString(R.string.zr_share)))
+                    } else {
+                        val name = ZinePosterRenderer.saveToGallery(context, bitmap, issue).getOrThrow()
+                        saveMessage = context.getString(R.string.zine_poster_saved, name)
+                    }
                 } finally {
                     bitmap.recycle()
                 }
@@ -358,8 +383,8 @@ fun ZinePosterScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.fieldBackground, SketchShapes.Card)
-                    .border(1.4.dp, colors.outline, SketchShapes.Card)
+                    .background(colors.fieldBackground, ZineCardShape)
+                    .border(1.dp, colors.outline, ZineCardShape)
                     .padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -367,18 +392,17 @@ fun ZinePosterScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 240.dp, max = 360.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .verticalScroll(rememberScrollState()),
+                        .height(320.dp)
+                        .clip(RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     val bmp = previewBitmap
                     if (bmp != null) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
-                            contentDescription = if (options.privacyMode) stringResource(R.string.zine_tab_title) else issue.title,
-                            contentScale = ContentScale.FillWidth,
-                            modifier = Modifier.fillMaxWidth(),
+                            contentDescription = if (options.privacyMode || privateCheckIns) stringResource(R.string.zine_tab_title) else issue.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     } else {
                         Box(
@@ -391,7 +415,7 @@ fun ZinePosterScreen(
                 }
                 Text(
                     text = if (rendering) stringResource(R.string.zine_poster_rendering)
-                    else stringResource(R.string.zine_poster_scroll_hint),
+                    else stringResource(R.string.zr_preview),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -401,9 +425,9 @@ fun ZinePosterScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .hardShadow(SketchShapes.Card)
-                    .background(colors.card, SketchShapes.Card)
-                    .crayonBorder(SketchShapes.Card, seed = 61)
+                    .hardShadow(ZineCardShape, offsetX = 2.dp, offsetY = 3.dp)
+                    .background(colors.card, ZineCardShape)
+                    .border(1.dp, colors.outline, ZineCardShape)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -434,7 +458,7 @@ fun ZinePosterScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PosterSectionCard(
+                        if (!options.privacyMode) PosterSectionCard(
                             icon = AppIcons.Image,
                             title = stringResource(R.string.zine_sec_cover),
                             sub = stringResource(R.string.zine_sec_cover_sub),
@@ -443,7 +467,7 @@ fun ZinePosterScreen(
                             modifier = Modifier.weight(1f),
                         )
                         PosterSectionCard(
-                            icon = AppIcons.Award,
+                            icon = AppIcons.Check,
                             title = stringResource(R.string.zine_sec_stamps),
                             sub = stringResource(R.string.zine_sec_stamps_sub),
                             checked = options.showStamps,
@@ -489,12 +513,14 @@ fun ZinePosterScreen(
                 )
             }
 
+            com.simplechat.app.ui.common.SheetButton(text = stringResource(R.string.zr_share), enabled = !saving, onClick = { savePoster(options, share = true) })
+
             // 保存 2x 高清长图到相册
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .crayonPressable(
-                        shape = SketchShapes.Pill,
+                    .zinePressable(
+                        shape = ZinePillShape,
                         background = MaterialTheme.colorScheme.primary,
                         borderWidth = 0.dp,
                         enabled = !saving && pendingExport == null,
@@ -615,11 +641,13 @@ private fun PosterSectionCard(
 fun ZineGenerateScreen(
     onBack: () -> Unit,
     onOpenIssue: (String) -> Unit,
-    onRequestGenerate: () -> Unit,
+    onRequestGenerate: (java.time.LocalDate) -> Unit,
+    initialLastWeek: Boolean = false,
 ) {
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as App).container }
     val progress by container.zineGenerator.progress.collectAsStateWithLifecycle()
+    var lastWeek by rememberSaveable { mutableStateOf(initialLastWeek) }
     val colors = LocalChatColors.current
 
     BackHandler { onBack() }
@@ -684,9 +712,9 @@ fun ZineGenerateScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .hardShadow(SketchShapes.Card)
-                    .background(colors.card, SketchShapes.Card)
-                    .crayonBorder(SketchShapes.Card, seed = 47)
+                    .hardShadow(ZineCardShape, offsetX = 2.dp, offsetY = 3.dp)
+                    .background(colors.card, ZineCardShape)
+                    .border(1.dp, colors.outline, ZineCardShape)
                     .padding(14.dp),
             ) {
                 steps.forEachIndexed { idx, (stage, pair) ->
@@ -781,8 +809,8 @@ fun ZineGenerateScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(4f / 3f)
-                        .clip(SketchShapes.Card)
-                        .crayonBorder(SketchShapes.Card, seed = 88),
+                        .clip(ZineInnerCardShape)
+                        .border(1.dp, colors.outline, ZineInnerCardShape),
                 ) {
                     CoverHatchOverlay(label = stringResource(R.string.zine_gen_step3_desc))
                 }
@@ -797,6 +825,12 @@ fun ZineGenerateScreen(
             }
 
             // 操作按钮
+            if (!progress.isRunning && progress.stage != ZineGenStage.DONE) {
+                SegmentedSwitch(
+                    options = listOf(false, true), selected = lastWeek, onSelect = { lastWeek = it },
+                    label = { context.getString(if (it) R.string.zine_bind_previous else R.string.zine_bind_current) },
+                )
+            }
             when {
                 progress.isRunning -> {
                     Row(
@@ -819,8 +853,8 @@ fun ZineGenerateScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .crayonPressable(
-                                shape = SketchShapes.Pill,
+                            .zinePressable(
+                                shape = ZinePillShape,
                                 background = MaterialTheme.colorScheme.primary,
                                 borderWidth = 0.dp,
                                 onClick = {
@@ -843,11 +877,11 @@ fun ZineGenerateScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .crayonPressable(
-                                shape = SketchShapes.Pill,
+                            .zinePressable(
+                                shape = ZinePillShape,
                                 background = MaterialTheme.colorScheme.primary,
                                 borderWidth = 0.dp,
-                                onClick = onRequestGenerate,
+                                onClick = { onRequestGenerate(java.time.LocalDate.now().minusWeeks(if (lastWeek) 1L else 0L)) },
                             )
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
@@ -865,26 +899,30 @@ fun ZineGenerateScreen(
 }
 
 /**
- * 视图 6：周刊与徽章定制设置页（含「周报徽章定制工坊 / Badge Studio」）。
+ * 视图 6：周刊与印章设置页（严格对齐 demo `renderSettings()`）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ZineSettingsScreen(
     onBack: () -> Unit,
     onOpenGenerate: () -> Unit,
+    onOpenSample: () -> Unit,
 ) {
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as App).container }
     val zineState by container.zineStore.flow.collectAsStateWithLifecycle()
     val storedSettings by container.settingsStore.flow.collectAsStateWithLifecycle(initialValue = null)
-    val safeMediaFlow = remember(container) { container.mediaConfigStore.flow.catch { emit(MediaConfig()) } }
-    val mediaConfig by safeMediaFlow.collectAsStateWithLifecycle(initialValue = null)
     val settings = zineState.settings
     val colors = LocalChatColors.current
     val scope = rememberCoroutineScope()
+
+    var replay by rememberSaveable { mutableStateOf(false) }
+    PageGuide(TourChapter.ZINE, ready = storedSettings != null, replay = replay) { replay = false }
+    var advancedOpen by remember { mutableStateOf(false) }
+    val safeMediaFlow = remember(container) { container.mediaConfigStore.flow.catch { emit(MediaConfig()) } }
+    val mediaConfig by safeMediaFlow.collectAsStateWithLifecycle(initialValue = null)
     val clipboard = LocalClipboardManager.current
 
-    var advancedOpen by remember { mutableStateOf(false) }
     var guideOpen by rememberSaveable { mutableStateOf(true) }
 
     val savedPrompt = settings.customBadgePrompt.ifBlank { ZineBadgePrompts.DEFAULT_STYLE_PROMPT }
@@ -1029,11 +1067,12 @@ fun ZineSettingsScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = stringResource(R.string.zine_badge_settings_sub),
+                    text = stringResource(R.string.zine_settings_sub),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            TourReplayButton { replay = true }
         }
 
         Column(
@@ -1043,17 +1082,53 @@ fun ZineSettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 1. 周日晚自动装订 + 推送时间
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zinePressable(shape = ZineCardShape, background = colors.card, onClick = onOpenSample)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.sample_zine_49),
+                    contentDescription = null,
+                    modifier = Modifier.size(width = 54.dp, height = 40.dp).clip(ZineSmallCardShape),
+                    contentScale = ContentScale.Crop,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.journal_sample),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "VOL.00 · " + stringResource(R.string.sample_zine_title),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = AppIcons.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // 1. 周日晚自动装订 + 打卡后再出刊 + 兜底送达时间
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .hardShadow(SketchShapes.Card)
-                    .background(colors.card, SketchShapes.Card)
-                    .crayonBorder(SketchShapes.Card, seed = 71)
+                    .hardShadow(ZineCardShape, offsetX = 2.dp, offsetY = 3.dp)
+                    .background(colors.card, ZineCardShape)
+                    .border(1.dp, colors.outline, ZineCardShape)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SettingsSwitchRow(
+                    modifier = Modifier.guideAnchor(GuideTarget.ZineSchedule),
                     title = stringResource(R.string.zine_set_autobind),
                     desc = stringResource(R.string.zine_set_autobind_desc),
                     checked = settings.autoBind,
@@ -1063,25 +1138,51 @@ fun ZineSettingsScreen(
                     },
                 )
                 SettingsSwitchRow(
+                    title = zineLabel(R.string.zine_set_wait_med, R.string.zine_checkin_wait),
+                    desc = zineLabel(R.string.zine_set_wait_med_desc, R.string.zine_checkin_wait_desc),
+                    checked = settings.waitForMedication,
+                    onCheckedChange = { on ->
+                        container.zineStore.updateSettings { it.copy(waitForMedication = on) }
+                        ZineScheduler.sync(context)
+                    },
+                )
+                SettingsSwitchRow(
                     title = stringResource(R.string.zine_background_cloud),
-                    desc = stringResource(R.string.zine_background_cloud_hint),
+                    desc = stringResource(R.string.zine_background_cloud_explained),
+                    foldLongDescription = false,
                     checked = settings.allowBackgroundCloud,
-                    onCheckedChange = { on -> container.zineStore.updateSettings { it.copy(allowBackgroundCloud = on) } },
+                    onCheckedChange = { on ->
+                        container.zineStore.updateSettings { it.copy(allowBackgroundCloud = on) }
+                        ZineScheduler.sync(context)
+                    },
                 )
                 DashedDivider()
                 Text(
-                    text = stringResource(R.string.zine_set_delivery_time),
+                    text = if (settings.waitForMedication) {
+                        zineLabel(R.string.zine_set_delivery_time_fallback, R.string.zine_checkin_fallback)
+                    } else stringResource(R.string.zine_set_delivery_time),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                val deliveryOptions = listOf("21:00", "23:00", ZineSettings.DELIVERY_MONDAY_MORNING)
+                val normalizedSelected = if (settings.deliveryTime in deliveryOptions) {
+                    settings.deliveryTime
+                } else {
+                    "21:00"
+                }
                 SegmentedSwitch(
-                    options = listOf("20:30", "21:00", "22:00"),
-                    selected = settings.deliveryTime,
+                    options = deliveryOptions,
+                    selected = normalizedSelected,
                     onSelect = { t ->
                         container.zineStore.updateSettings { it.copy(deliveryTime = t) }
                         ZineScheduler.sync(context)
                     },
-                    label = { context.getString(R.string.zine_badge_sunday_time, it) },
+                    label = { opt ->
+                        when (opt) {
+                            ZineSettings.DELIVERY_MONDAY_MORNING -> context.getString(R.string.zine_delivery_mon_morning_short)
+                            else -> context.getString(R.string.zine_delivery_sun_time_short, opt)
+                        }
+                    },
                 )
             }
 
@@ -1100,6 +1201,7 @@ fun ZineSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
+                        modifier = Modifier.guideAnchor(GuideTarget.ZineStamp),
                         text = stringResource(R.string.zine_set_stamp_mode),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1541,18 +1643,20 @@ fun ZineSettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .hardShadow(SketchShapes.Card)
-                    .background(colors.card, SketchShapes.Card)
-                    .crayonBorder(SketchShapes.Card, seed = 83)
+                    .hardShadow(ZineCardShape, offsetX = 2.dp, offsetY = 3.dp)
+                    .background(colors.card, ZineCardShape)
+                    .border(1.dp, colors.outline, ZineCardShape)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SettingsSwitchRow(
+                    modifier = Modifier.guideAnchor(GuideTarget.ZineCover),
                     title = stringResource(R.string.zine_set_autocover),
                     desc = stringResource(R.string.zine_set_autocover_desc),
                     checked = settings.autoCover,
                     onCheckedChange = { on -> container.zineStore.updateSettings { it.copy(autoCover = on) } },
                 )
+                ZineCoverModelSettings(container.mediaConfigStore, container.mediaApi, storedSettings)
                 DashedDivider()
                 SettingsSwitchRow(
                     title = stringResource(R.string.zine_set_privacy_default),
@@ -1582,14 +1686,28 @@ fun ZineSettingsScreen(
                     )
                 }
                 AnimatedVisibility(visible = advancedOpen) {
-                    val models = remember(storedSettings) {
+                    val models = remember(storedSettings, settings.modelId) {
                         val s = storedSettings ?: return@remember emptyList<String>()
                         val kind = runCatching { ProviderKind.valueOf(s.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
-                        val fromProfile = s.activeProfile?.modelIds.orEmpty()
-                        val known = ModelCatalog.knownModels(kind).map { it.id }
-                        (listOf("") + (fromProfile + known).distinct()).take(8)
+                        val picked = s.activeProfile
+                            ?.pickerModels(alwaysIncludeId = settings.modelId.ifBlank { s.modelId })
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: ModelCatalog.knownModels(kind)
+                        buildList {
+                            add("")
+                            picked.forEach { add(it.id) }
+                            val current = settings.modelId.trim()
+                            if (current.isNotEmpty()) add(current)
+                        }.distinct()
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
                         models.forEach { mid ->
                             val selected = settings.modelId == mid
                             Row(
@@ -1604,7 +1722,7 @@ fun ZineSettingsScreen(
                                     )
                                     .clickable { container.zineStore.updateSettings { it.copy(modelId = mid) } }
                                     .padding(horizontal = 11.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -1614,6 +1732,9 @@ fun ZineSettingsScreen(
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     ),
                                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 if (selected) {
                                     Icon(
@@ -1633,8 +1754,8 @@ fun ZineSettingsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .crayonPressable(
-                        shape = SketchShapes.Pill,
+                    .zinePressable(
+                        shape = ZinePillShape,
                         background = MaterialTheme.colorScheme.primary,
                         borderWidth = 0.dp,
                         onClick = onOpenGenerate,
@@ -1659,16 +1780,18 @@ private fun SettingsSwitchRow(
     desc: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    foldLongDescription: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     val descStyle = MaterialTheme.typography.labelSmall
     val textMeasurer = rememberTextMeasurer()
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         BoxWithConstraints(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-            val foldDesc = desc.isNotBlank() &&
+            val foldDesc = foldLongDescription && desc.isNotBlank() &&
                 constraints.hasBoundedWidth &&
                 constraints.maxWidth > 0 &&
                 remember(desc, descStyle, constraints.maxWidth) {

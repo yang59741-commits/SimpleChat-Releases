@@ -442,6 +442,7 @@ class RewardStore(context: Context) {
                 putStringSet(KEY_DOWNLOADED_DAYS, encodeDownloadedDays(nextDownloaded))
             }
         }
+        com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(appContext, day)
     }
 
     /**

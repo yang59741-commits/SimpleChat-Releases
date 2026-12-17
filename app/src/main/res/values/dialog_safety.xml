@@ -1,0 +1,4 @@
+<resources>
+    <string name="assistant_unsaved_prompt">保存对全局提示词的修改？</string>
+    <string name="assistant_profile_save_failed">资料保存失败，请重试。</string>
+</resources>

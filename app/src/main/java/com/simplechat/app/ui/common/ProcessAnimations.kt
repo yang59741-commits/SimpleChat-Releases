@@ -5,9 +5,7 @@ import android.database.ContentObserver
 import android.content.ContentResolver
 import android.provider.Settings
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -35,7 +33,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -60,16 +57,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /*
- * 过程动画合集：思考（鲸尾 + 流光字）、搜索（点阵地球）、等待首字（5×5 点阵呼吸）、
- * 生图占位（极光 + 扫光）、语音（声波条）。
- *
- * 全部是**自绘矢量 / Canvas**，不带任何位图或第三方素材：
- * - 鲸尾与流光字是对 DeepSeek Harness 官方「思考中」的**仿制**（节奏、配色参数照官方，
- *   形状是自己画的，官方的 APNG 素材没有收进来）；
- * - 其余四个来自 `draft/anim-gallery.html` 里选定的 B1 / C4 / D1 / D2。
+ * 手账过程动画：思考涂鸦与流光字、等待回复的咖啡杯、语音声波及流式羽毛笔。
  *
  * 约定：
  * - 时间只在**绘制阶段**读（`State.value` 写在 DrawScope 里），所以动画不触发重组；
@@ -162,9 +152,6 @@ internal fun rememberThinkingColors(): ThinkingColors {
 
 // ───────────────────────── A. 鲸尾（官方仿制）─────────────────────────
 
-/** 官方鲸尾一圈：60 帧 × 50ms。 */
-internal const val WhaleLoopMs = 3000
-
 /**
  * 鲸尾的颤动量，−1..1，周期 1（[p] 是一圈内的进度）。
  *
@@ -173,24 +160,6 @@ internal const val WhaleLoopMs = 3000
  */
 internal fun whaleFlutter(p: Float): Float =
     0.6f * sin(TwoPi * p) + 0.4f * sin(2 * TwoPi * p + 1f)
-
-/*
- * 鲸尾轮廓，16×16 画布。自己画的：一条从底部升起的尾柄，上端分叉成两片尾叶，开口不封底。
- * 每段 6 个数：两个控制点 + 终点。起点 (6.2, 14)。
- */
-private const val TailStartX = 6.2f
-private const val TailStartY = 14f
-private val TailCurves = floatArrayOf(
-    6.4f, 11.5f, 6.9f, 10.0f, 7.2f, 8.8f,
-    6.4f, 7.2f, 4.2f, 6.4f, 3.2f, 4.2f,
-    2.8f, 3.2f, 2.9f, 2.2f, 3.3f, 1.5f,
-    4.4f, 2.6f, 6.4f, 2.8f, 7.8f, 4.4f,
-    8.6f, 4.8f, 9.6f, 4.4f, 11.0f, 4.6f,
-    12.6f, 4.9f, 13.8f, 5.4f, 14.8f, 5.8f,
-    14.2f, 7.2f, 12.8f, 8.4f, 11.0f, 8.9f,
-    9.8f, 9.2f, 9.0f, 9.4f, 8.9f, 10.2f,
-    8.9f, 11.4f, 9.2f, 12.6f, 9.0f, 14.0f,
-)
 
 /**
  * 把 [bend]（−1..1）作用到尾巴上：越靠上位移越大（离底部 14 的距离按 1.5 次方），
@@ -201,47 +170,6 @@ internal fun whaleWarpX(x: Float, y: Float, bend: Float): Float =
 
 internal fun whaleWarpY(y: Float, bend: Float): Float =
     y - bend * 0.6f * ((14f - y).coerceAtLeast(0f) / 13f).pow(1.5f)
-
-private fun Path.setWhalePath(unit: Float, bend: Float) {
-    reset()
-    fun px(x: Float, y: Float) = whaleWarpX(x, y, bend) * unit
-    fun py(y: Float) = whaleWarpY(y, bend) * unit
-    moveTo(px(TailStartX, TailStartY), py(TailStartY))
-    var i = 0
-    while (i < TailCurves.size) {
-        val x1 = TailCurves[i]; val y1 = TailCurves[i + 1]
-        val x2 = TailCurves[i + 2]; val y2 = TailCurves[i + 3]
-        val x3 = TailCurves[i + 4]; val y3 = TailCurves[i + 5]
-        cubicTo(px(x1, y1), py(y1), px(x2, y2), py(y2), px(x3, y3), py(y3))
-        i += 6
-    }
-}
-
-@Composable
-fun WhaleTail(
-    color: Color,
-    modifier: Modifier = Modifier,
-    animated: Boolean = true,
-    size: Dp = 16.dp,
-) {
-    val motion = rememberMotionEnabled()
-    val phase = if (animated && motion) rememberLoopPhase(WhaleLoopMs) else null
-    Spacer(
-        modifier.size(size).drawWithCache {
-            val path = Path()
-            val unit = min(this.size.width, this.size.height) / 16f
-            val stroke = Stroke(
-                width = 1.1f * unit,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            )
-            onDrawBehind {
-                path.setWhalePath(unit, if (phase != null) whaleFlutter(phase.value) else 0f)
-                drawPath(path = path, color = color, style = stroke)
-            }
-        },
-    )
-}
 
 // ───────────────────────── 蜡笔涂鸦线（demo `.scribble`）─────────────────────────
 
@@ -360,87 +288,15 @@ fun Modifier.textShimmer(color: Color, active: Boolean = true): Modifier {
 
 // ───────────────────────── B1. 点阵地球 ─────────────────────────
 
-/** 地球一圈的秒数：自转 1 圈，扫描线来回 3 次，正好首尾相接。 */
-private const val GlobeLoopSeconds = 4f * PI.toFloat()
-private const val GlobeDots = 110
-
-/** 斐波那契球面取点：均匀铺满一个单位球，一次算好反复用。 */
-private val GlobePoints: FloatArray by lazy {
-    val out = FloatArray(GlobeDots * 3)
-    for (i in 0 until GlobeDots) {
-        val y = 1f - 2f * (i + 0.5f) / GlobeDots
-        val r = sqrt(1f - y * y)
-        val a = i * 2.39996f
-        out[i * 3] = cos(a) * r
-        out[i * 3 + 1] = y
-        out[i * 3 + 2] = sin(a) * r
-    }
-    out
-}
-
 /** 扫描线对某一点的"打亮"程度：点离扫描线越近越亮，高斯形，0..1。 */
 internal fun globeGlow(x: Float, scan: Float): Float {
     val d = (x - scan) / 0.16f
     return exp(-d * d)
 }
 
-private fun DrawScope.drawGlobe(seconds: Float, brand: Color, dim: Color) {
-    val s = min(size.width, size.height)
-    val radius = s * 0.4f
-    val cx = size.width / 2f
-    val cy = size.height / 2f
-    val scan = sin(seconds * 1.5f)
-    val baseR = max(0.8.dp.toPx(), s * 0.034f)
-    val ax = 0.4f
-    val ay = seconds * 0.5f
-    val cax = cos(ax); val sax = sin(ax)
-    val cay = cos(ay); val say = sin(ay)
-    for (i in 0 until GlobeDots) {
-        val x0 = GlobePoints[i * 3]
-        var y = GlobePoints[i * 3 + 1]
-        var z = GlobePoints[i * 3 + 2]
-        // 先绕 x 轴倾一下，再绕 y 轴自转
-        val y1 = y * cax - z * sax
-        val z1 = y * sax + z * cax
-        y = y1
-        val x = x0 * cay + z1 * say
-        z = -x0 * say + z1 * cay
-        val depth = (z + 1f) / 2f
-        val glow = globeGlow(x, scan)
-        val alpha = (0.12f + 0.35f * depth + glow * 0.8f).coerceIn(0f, 1f)
-        drawCircle(
-            color = (if (glow > 0.3f) brand else dim).copy(alpha = alpha),
-            radius = baseR * (0.7f + 0.3f * depth + glow * 0.8f),
-            center = Offset(cx + x * radius, cy + y * radius),
-        )
-    }
-}
-
-/**
- * 联网搜索中的点阵地球：缓缓自转，一条亮经线来回扫过。
- * 被扫到的点用 [brand] 点亮，其余用 [dim]；静态时停在一个固定角度。
- */
-@Composable
-fun DottedGlobe(
-    brand: Color,
-    dim: Color,
-    modifier: Modifier = Modifier,
-    size: Dp = 20.dp,
-    animated: Boolean = true,
-) {
-    val motion = rememberMotionEnabled()
-    if (animated && motion) {
-        val phase = rememberLoopPhase((GlobeLoopSeconds * 1000).toInt())
-        Canvas(modifier.size(size)) { drawGlobe(phase.value * GlobeLoopSeconds, brand, dim) }
-    } else {
-        Canvas(modifier.size(size)) { drawGlobe(0.6f, brand, dim) }
-    }
-}
-
 // ───────────────────────── C4. 5×5 点阵呼吸 ─────────────────────────
 
 internal const val DotGridSide = 5
-private const val DotGridLoopMs = 3140
 
 /**
  * 点阵里 ([row], [col]) 这颗点此刻的亮度 0..1。
@@ -451,39 +307,6 @@ internal fun dotGridLevel(row: Int, col: Int, phase: Float): Float {
     val d = hypot((row - 2).toFloat(), (col - 2).toFloat()) / 2.9f
     val p = (sin(TwoPi * phase) + 1f) / 2f
     return max(0f, 1f - abs(d - p) * 2.2f)
-}
-
-private fun DrawScope.drawDotGrid(color: Color, phase: Float) {
-    val cell = min(size.width, size.height) / DotGridSide
-    val ox = (size.width - cell * DotGridSide) / 2f
-    val oy = (size.height - cell * DotGridSide) / 2f
-    for (r in 0 until DotGridSide) for (c in 0 until DotGridSide) {
-        val v = dotGridLevel(r, c, phase)
-        drawCircle(
-            color = color.copy(alpha = 0.12f + 0.88f * v),
-            // 格子里留 ~30% 的空，再按亮度 0.7↔1.2 倍缩放
-            radius = cell * 0.35f * (0.7f + 0.5f * v),
-            center = Offset(ox + (c + 0.5f) * cell, oy + (r + 0.5f) * cell),
-        )
-    }
-}
-
-/** 等首字时的 5×5 点阵：整体由中心向外一圈圈亮起、熄灭。静态时每颗点半亮。 */
-@Composable
-fun DotGridBreath(
-    color: Color,
-    modifier: Modifier = Modifier,
-    size: Dp = 30.dp,
-    animated: Boolean = true,
-) {
-    val motion = rememberMotionEnabled()
-    if (animated && motion) {
-        val phase = rememberLoopPhase(DotGridLoopMs)
-        Canvas(modifier.size(size)) { drawDotGrid(color, phase.value) }
-    } else {
-        // 静态：相位 0 时中心环刚好亮起，是一张好看的定格
-        Canvas(modifier.size(size)) { drawDotGrid(color, 0f) }
-    }
 }
 
 // ───────────────────────── C5. 泡咖啡（茶托 + 矮茶杯 + 热气线条）─────────────────────────
@@ -626,110 +449,6 @@ fun CoffeeBrewing(
                 )
             }
         },
-    )
-}
-
-// ───────────────────────── D1. 生图占位：极光 + 扫光 ─────────────────────────
-
-private val AuroraPurple = Color(0xFFC04DFE)
-private const val AuroraDriftMs = 3000
-private const val AuroraSweepMs = 1600
-
-/**
- * 生成图片时的占位底：一团品牌色、一团紫色的极光缓慢漂移，
- * 再叠一道白色扫光从左掠到右。图出来后由结果原位替换（见 `GeneratingTile`）。
- */
-@Composable
-fun AuroraPlaceholder(
-    brand: Color,
-    base: Color,
-    shape: Shape,
-    modifier: Modifier = Modifier,
-    animated: Boolean = true,
-) {
-    val sweepAlpha = if (LocalIsDarkTheme.current) 0.22f else 0.5f
-    val motion = rememberMotionEnabled()
-    val animatedActive = animated && motion
-    val driftState: State<Float>?
-    val sweepState: State<Float>?
-    if (animatedActive) {
-        val transition = rememberInfiniteTransition(label = "aurora")
-        driftState = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                tween(AuroraDriftMs, easing = FastOutSlowInEasing),
-                RepeatMode.Reverse,
-            ),
-            label = "drift",
-        )
-        sweepState = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(AuroraSweepMs, easing = FastOutSlowInEasing)),
-            label = "sweep",
-        )
-    } else {
-        driftState = null
-        sweepState = null
-    }
-    Spacer(
-        modifier
-            .clip(shape)
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val bigW = w * 2f
-                val bigH = h * 2f
-                fun glowBrush(fx: Float, fy: Float, color: Color): Brush {
-                    val fx0 = fx * bigW
-                    val fy0 = fy * bigH
-                    val far = hypot(max(fx0, bigW - fx0), max(fy0, bigH - fy0))
-                    return Brush.radialGradient(
-                        0f to color,
-                        1f to Color.Transparent,
-                        center = Offset.Zero,
-                        radius = max(1f, far * 0.55f),
-                    )
-                }
-                val glow1 = glowBrush(0.2f, 0.3f, brand.copy(alpha = 0.55f))
-                val glow2 = glowBrush(0.8f, 0.7f, AuroraPurple.copy(alpha = 0.45f))
-                val dx = 0.9659f
-                val dy = 0.2588f
-                val half = (w * dx + h * dy) / 2f
-                val sweepBrush = if (animatedActive && w > 0f && h > 0f) {
-                    Brush.linearGradient(
-                        0f to Color.Transparent,
-                        0.4f to Color.Transparent,
-                        0.5f to Color.White.copy(alpha = sweepAlpha),
-                        0.6f to Color.Transparent,
-                        1f to Color.Transparent,
-                        start = Offset(-dx * half, h / 2f - dy * half),
-                        end = Offset(dx * half, h / 2f + dy * half),
-                    )
-                } else null
-                onDrawBehind {
-                    drawRect(base)
-                    val drift = driftState?.value ?: 0.5f
-                    val cx1 = 0.2f * bigW - drift * w
-                    val cy1 = 0.3f * bigH - drift * h
-                    translate(left = cx1, top = cy1) {
-                        drawRect(brush = glow1, topLeft = Offset(-cx1, -cy1), size = size)
-                    }
-                    val cx2 = 0.8f * bigW - drift * w
-                    val cy2 = 0.7f * bigH - drift * h
-                    translate(left = cx2, top = cy2) {
-                        drawRect(brush = glow2, topLeft = Offset(-cx2, -cy2), size = size)
-                    }
-                    val sweep = sweepState?.value
-                    if (sweep != null && sweepBrush != null) {
-                        val cx = (-0.5f + 2f * sweep) * w
-                        translate(left = cx, top = 0f) {
-                            drawRect(brush = sweepBrush, topLeft = Offset(-cx, 0f), size = size)
-                        }
-                    }
-                }
-            },
     )
 }
 

@@ -1,0 +1,11 @@
+<resources>
+    <string name="chat_original_import_wait">正在读取文件，请稍候。</string>
+    <string name="chat_original_too_large">每条消息的音频、视频和 PDF 原文件合计不能超过 128 MiB。</string>
+    <string name="chat_original_unreadable">无法读取原文件，请检查文件是否完整、格式是否正确。</string>
+    <string name="chat_original_unsupported">请选择 WAV、MP3、M4A、AAC、OGG、FLAC 音频，MP4、WebM、MOV 视频或 PDF 文档。</string>
+    <string name="chat_original_changed">草稿已切换，请重新选择文件。</string>
+    <string name="chat_original_server_limit">服务端拒绝了这次上传，文件或请求体过大。请减小文件或分次发送。</string>
+    <string name="chat_original_storage_full">可用存储空间不足，请清理空间后重新选择文件。</string>
+    <string name="chat_original_json_limit">原文件较大，请在设置中使用 ZIP 备份以保留完整原件。</string>
+    <string name="chat_documents_too_large">这条消息的文档内容过长，请拆分发送，或将 PDF 作为原文件直传。</string>
+</resources>

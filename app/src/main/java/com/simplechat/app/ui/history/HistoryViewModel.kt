@@ -13,9 +13,11 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.simplechat.app.R
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.ChatRepository
+import com.simplechat.app.data.HistorySearchResult
+import java.time.Instant
+import java.time.ZoneId
 import com.simplechat.app.data.Res
 import com.simplechat.app.db.ConversationEntity
-import com.simplechat.app.db.ConversationSearchHit
 import com.simplechat.app.media.ImageGeneration
 import com.simplechat.app.media.ImageGenerationState
 import com.simplechat.app.media.ImageGenerationStatus
@@ -33,6 +35,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+
+// 恢复的旧会话、分支副本和已从画册删除的消息可能只剩聊天附件。
+internal fun ImageGenerationState.hasStudioHistoryTarget(conversation: ConversationEntity, messageId: String?): Boolean {
+    if (conversation.imageChat != true) return false
+    fun matches(record: ImageGeneration): Boolean =
+        record.sourceConversationId == conversation.id &&
+            (messageId == null || record.sourceMessageId == messageId || record.resultMessageId == messageId)
+    return records.any(::matches) || pendingRequests.any(::matches)
+}
 
 /**
  * 从生图历史记录里为每个会话选出**最早生成**的一张有效图片，用作侧边栏「生图聊天」封面。
@@ -80,7 +93,7 @@ class HistoryViewModel(
      * 搜索框只是个入口按钮（点了进搜索页），抽屉本身没有过滤态。
      */
     val conversations: StateFlow<List<ConversationEntity>> = repository.observeConversations()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val fallbackCoverCache = mutableMapOf<String, Pair<Long, Attachment?>>()
 
@@ -127,16 +140,16 @@ class HistoryViewModel(
      *
      * 关键词为空时立即返回空列表，非空输入轻微防抖（120ms）避免连续击键反复查库。
      */
-    val searchHits: StateFlow<List<ConversationSearchHit>> = queryFlow
+    internal val searchResult = queryFlow
         .debounce { keyword -> if (keyword.isBlank()) 0L else 120L }
         .flatMapLatest { keyword ->
             if (keyword.isBlank()) {
-                flowOf(emptyList())
+                flowOf(HistorySearchResult())
             } else {
-                repository.searchConversations(keyword)
+                repository.searchProgress(keyword)
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistorySearchResult())
 
     /** 多选模式。 */
     var selectionMode by mutableStateOf(false)
@@ -175,8 +188,44 @@ class HistoryViewModel(
         viewModelScope.launch { repository.setPinned(conversation.id, !conversation.pinned) }
     }
 
-    fun delete(id: String) {
-        viewModelScope.launch { repository.deleteConversations(listOf(id)) }
+    internal var pendingDeleteIds by mutableStateOf(emptySet<String>())
+        private set
+    internal var committingDeleteIds by mutableStateOf(emptySet<String>())
+        private set
+    internal var deletionFailed by mutableStateOf(false)
+        private set
+    private var deletionTimer: Job? = null
+
+    fun delete(ids: List<String>, beforeCommit: (Set<String>) -> Unit) {
+        if (ids.isEmpty()) return
+        deletionFailed = false
+        deletionTimer?.cancel()
+        pendingDeleteIds = pendingDeleteIds + ids
+        exitSelection()
+        deletionTimer = viewModelScope.launch {
+            delay(5_000)
+            val batch = pendingDeleteIds
+            deletionTimer = null
+            committingDeleteIds = committingDeleteIds + batch
+            pendingDeleteIds = emptySet()
+            try {
+                beforeCommit(batch)
+                repository.deleteConversations(batch.toList())
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                deletionFailed = true
+            } finally {
+                committingDeleteIds = committingDeleteIds - batch
+            }
+        }
+    }
+
+    internal fun undoDelete() {
+        deletionFailed = false
+        deletionTimer?.cancel()
+        deletionTimer = null
+        pendingDeleteIds = emptySet()
     }
 
     // ── 批量操作 ──────────────────────────────────────────
@@ -189,12 +238,10 @@ class HistoryViewModel(
         }
     }
 
-    fun deleteSelected() {
-        val ids = selectedIds.toList()
-        viewModelScope.launch {
-            repository.deleteConversations(ids)
-            exitSelection()
-        }
+    internal fun selectVisible(ids: List<String>) {
+        val allSelected = ids.all { it in selectedIds }
+        selectedIds.clear()
+        if (!allSelected) selectedIds.addAll(ids)
     }
 
     /** 首次启动播种内置预设。 */
@@ -226,12 +273,13 @@ enum class HistoryGroup(@StringRes private val labelRes: Int) {
 
 fun groupOf(conversation: ConversationEntity, now: Long): HistoryGroup {
     if (conversation.pinned) return HistoryGroup.PINNED
-    val day = 24 * 60 * 60 * 1000L
-    val delta = now - conversation.updatedAt
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val date = Instant.ofEpochMilli(conversation.updatedAt).atZone(zone).toLocalDate()
     return when {
-        delta < day -> HistoryGroup.TODAY
-        delta < 2 * day -> HistoryGroup.YESTERDAY
-        delta < 7 * day -> HistoryGroup.LAST_7_DAYS
+        date >= today -> HistoryGroup.TODAY
+        date == today.minusDays(1) -> HistoryGroup.YESTERDAY
+        date > today.minusDays(7) -> HistoryGroup.LAST_7_DAYS
         else -> HistoryGroup.EARLIER
     }
 }

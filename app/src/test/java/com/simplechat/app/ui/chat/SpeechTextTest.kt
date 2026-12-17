@@ -187,7 +187,9 @@ class SpeechTextTest {
     }
 
     @Test
-    fun `默认只读截图中括号外的对白和叙述`() {
+    fun `仅跳过短动作并保留长叙述`() {
+        assertEquals("「我在！」", prepareForSpeech("（耳朵「唰」地立起来）「我在！」"))
+        assertEquals("（「我在！」）", prepareForSpeech("（「我在！」）"))
         val message = """
             （被摸到头的一瞬间，耳朵「唰」地立起来，又慢慢软下去，尾巴在身后不争气地摇来摇去）
 
@@ -202,6 +204,7 @@ class SpeechTextTest {
         val spoken = prepareForSpeech(message).lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
         assertEquals(
             listOf(
+                "（被摸到头的一瞬间，耳朵「唰」地立起来，又慢慢软下去，尾巴在身后不争气地摇来摇去）",
                 "主、主人……在下正在认真练剑的。",
                 "不过……被摸头，也不是不可以。",
                 "在下会继续努力，不会辜负主人的期望的。",
@@ -212,10 +215,10 @@ class SpeechTextTest {
     }
 
     @Test
-    fun `说明性括注与行内代码参数默认省略且可关闭`() {
+    fun `说明性括注及代码参数在两种模式下都完整保留`() {
         val message = "（1）参考[接口（旧版）](https://example.com/docs)，调用 `foo(sighs)`，状态码 (200)。"
         assertEquals(
-            "参考接口，调用foo，状态码。",
+            "（1）参考接口（旧版），调用foo(sighs)，状态码(200)。",
             prepareForSpeech(message).filterNot(Char::isWhitespace),
         )
         assertEquals(
@@ -227,15 +230,23 @@ class SpeechTextTest {
     @Test
     fun `长括注可跨段并嵌套中英文括号`() {
         val aside = "（" + "漫长的旁白".repeat(50) + "\n\n(细节（补充）)\n结尾）"
-        assertEquals("前后", prepareForSpeech("前${aside}后").filterNot(Char::isWhitespace))
-        assertTrue(prepareForSpeech(aside).isEmpty())
+        assertEquals("前${aside}后", prepareForSpeech("前${aside}后"))
+        assertEquals(aside, prepareForSpeech(aside))
         assertEquals("", prepareForSpeech("（轻声）……", normalizeProsody = true))
     }
 
     @Test
-    fun `未闭合括注隐藏余下内容而多余右括号不影响后文`() {
-        assertEquals("保留。", prepareForSpeech("保留。（还在输入\n这段旁白"))
+    fun `未闭合括注和多余右括号都保留后文`() {
+        assertEquals("保留。（还在输入\n这段旁白", prepareForSpeech("保留。（还在输入\n这段旁白"))
+        assertEquals("散步（饭后）（约 30 分钟）。", prepareForSpeech("散步（饭后）（约 30 分钟）。"))
         assertTrue(prepareForSpeech("前文）后文可读。").endsWith("后文可读。"))
+    }
+
+    @Test
+    fun spokenMathAndCodeUseTheConfiguredLanguage() {
+        val words = SpeechWords("See code on screen.", " to the power of ", " subscript ", " squared", " cubed", "See formula.", listOf("alpha"))
+        val source = "Math: \$\\alpha_{1}^2\$\n~~~kt\nfun example() {}\n~~~"
+        assertEquals("Math: alpha subscript 1 squared\nSee code on screen.", prepareForSpeech(source, words = words))
     }
 
     @Test

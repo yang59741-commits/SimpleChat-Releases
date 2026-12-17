@@ -50,8 +50,16 @@ class VoiceMemoryExtractorTest {
         val raw = """{"candidates":[{"topic":"饮品","category":"preference","content":"喜欢咖啡","evidence":"平时喜欢喝咖啡"},
             {"topic":"居住地","category":"profile","content":"家在上海","evidence":"住在上海浦东"},
             {"topic":"生活","category":"profile","content":"喜欢跑步","evidence":"编造的引文"}]}"""
-        assertEquals(listOf(user), VoiceMemoryExtractor.extractionTurns(turns))
+        assertEquals(listOf(user, turns[1]), VoiceMemoryExtractor.extractionTurns(turns))
         assertTrue(VoiceMemoryExtractor.parseCandidates(raw, emptyList(), "c", turns).isEmpty())
-        assertTrue(VoiceMemoryExtractor.extractionTurns(turns + VoiceMemoryExtractor.Turn("user", "刚才聊的不要记住")).isEmpty())
+        assertEquals(listOf(user, turns[1]), VoiceMemoryExtractor.extractionTurns(turns + VoiceMemoryExtractor.Turn("user", "刚才聊的不要记住")))
+    }
+
+    @Test fun adjacentUserFragmentsGroundOneCandidateWithoutAssistantEvidence() {
+        val turns = listOf(VoiceMemoryExtractor.Turn("user", "我以后", "a"),
+            VoiceMemoryExtractor.Turn("user", "打算每天跑步", "b"))
+        val raw = """{"candidates":[{"topic":"运动","category":"goal","content":"每天跑步","evidence":"我以后打算每天跑步"}]}"""
+        assertEquals("b", VoiceMemoryExtractor.parseCandidates(raw, emptyList(), "c", turns).single().sourceMessageId)
+        assertTrue(VoiceMemoryExtractor.parseCandidates(raw, emptyList(), "c", turns + VoiceMemoryExtractor.Turn("user", "刚才聊的不要记住")).isEmpty())
     }
 }

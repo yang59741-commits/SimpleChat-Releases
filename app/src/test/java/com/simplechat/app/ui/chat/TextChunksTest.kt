@@ -12,6 +12,11 @@ import org.junit.Test
  * （多空行、句子被吃掉一截）。其余是切点选得合不合理。
  */
 class TextChunksTest {
+    @Test
+    fun surrogatePairsStayInOneChunkEvenAtTheMinimumLimit() {
+        assertEquals(listOf("a", "😀", "b"), textChunks("a😀b", 1))
+        assertEquals(listOf("a", "😀", "b"), textChunks("a😀b", 2))
+    }
 
     @Test
     fun `short text stays in one piece`() {

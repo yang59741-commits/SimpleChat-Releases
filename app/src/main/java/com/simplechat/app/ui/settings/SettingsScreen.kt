@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -23,10 +24,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,10 +43,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.PageGuide
+import com.simplechat.app.ui.guide.TourReplayButton
 import com.simplechat.app.balance.DeepSeekCurrencyMode
 import com.simplechat.app.data.AppLanguage
 import com.simplechat.app.data.ImportFailure
 import com.simplechat.app.data.ImportMode
+import com.simplechat.app.data.archive.ArchiveEncryption
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.labelRes
 import com.simplechat.app.data.userMessage
@@ -55,12 +59,13 @@ import com.simplechat.app.net.NetworkPreferences
 import com.simplechat.app.net.NetworkRouting
 import com.simplechat.app.net.headersFor
 import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.settings.catalog.AppSettingRoute
+import com.simplechat.app.settings.catalog.SettingsAssistantContext
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.SpeechVoice
 import com.simplechat.app.ui.chat.loadSpeechVoices
 import com.simplechat.app.ui.chat.rememberSpeechOutput
 import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.CharacterStudioScreen
 import com.simplechat.app.ui.common.CrayonSheet
 import com.simplechat.app.ui.common.SheetButton
 import com.simplechat.app.ui.common.Space
@@ -73,9 +78,13 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
@@ -89,8 +98,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal enum class SettingsPage(val depth: Int) {
     ROOT(0),
+    CONTEXT(1),
     DATA(1),
     API(1),
+    API_KEYS(2),
+    API_MODELS(2),
     BALANCE(1),
     /** 模型与密钥：主聊天 + 图像 / 语音 / 识图各项服务的统一配置。 */
     SERVICES(1),
@@ -102,10 +114,10 @@ internal enum class SettingsPage(val depth: Int) {
     /** Bundle compatibility for restored state. The root tab owns this page. */
     MEMORY(1),
     FONT(1),
+    BIRTHDAY(1),
+    CHARACTER_STUDIO(1),
     /** 朗读音色（系统 TTS）。 */
     VOICE(1),
-    /** 角色形象与画风工坊（主头像日/夜、开屏 6 表情、侧边栏形象、聊天贴纸）。 */
-    CHARACTER_STUDIO(1),
     ABOUT(1),
 }
 
@@ -126,6 +138,9 @@ internal sealed interface SettingsDialog {
     data object DeleteAll : SettingsDialog
     data object ImportFailures : SettingsDialog
     data object ImportMode : SettingsDialog
+    data class CheckImport(val mode: com.simplechat.app.data.ImportMode) : SettingsDialog
+    data object ArchiveOptions : SettingsDialog
+    data object ArchivePassword : SettingsDialog
     /** 协议通道（自动 / OpenAI 兼容 / Anthropic 兼容）。 */
     data object ApiStyle : SettingsDialog
     /** 地区（时间地点提醒里的地点那一项）。 */
@@ -173,8 +188,18 @@ fun SettingsScreen(
     // The root tab owns its own navigation. Keep the existing call shape for callers.
     @Suppress("UNUSED_PARAMETER") onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onPreviewSplash: () -> Unit = {},
-    openCharacterStudioSignal: Int = 0,
+    requestedPageName: String? = null,
+    pendingHighlightKey: String? = null,
+    onHighlightConsumed: () -> Unit = {},
+    onRequestedPageConsumed: () -> Unit = {},
+    onReplayGuide: () -> Unit = {},
+    onQuickSetup: () -> Unit = {},
+    focusReading: Boolean = false,
+    onFocusReading: (Boolean) -> Unit = {},
+    onOpenSettingsAssistant: (initialPrompt: String?) -> Unit = {},
+    onNavigateSettingRoute: (AppSettingRoute, String?) -> Unit = { _, _ -> },
+    settingsIssueCount: Int = 0,
+    assistantContext: SettingsAssistantContext = SettingsAssistantContext(),
 ) {
     val context = LocalContext.current
     val container = (context.applicationContext as App).container
@@ -185,26 +210,92 @@ fun SettingsScreen(
     val stored by store.flow.collectAsState(initial = remember(store) { store.currentOrDefault() })
     // rememberSaveable：换语言会 recreate()（见 MainActivity），二级页要停在原地
     var page by rememberSaveable(stateSaver = SettingsPageSaver) { mutableStateOf(SettingsPage.ROOT) }
-    var apiOpenedFromBalance by rememberSaveable { mutableStateOf(false) }
-    var servicesOpenedFromStudio by rememberSaveable { mutableStateOf(false) }
-    var lastStudioSignal by rememberSaveable { mutableIntStateOf(openCharacterStudioSignal) }
-    LaunchedEffect(openCharacterStudioSignal) {
-        if (openCharacterStudioSignal > lastStudioSignal) {
-            lastStudioSignal = openCharacterStudioSignal
-            apiOpenedFromBalance = false
-            servicesOpenedFromStudio = false
-            page = SettingsPage.CHARACTER_STUDIO
-        }
+    var replayPageTour by rememberSaveable(page) { mutableStateOf(false) }
+    var previewCharacter by remember(page) { mutableStateOf(false) }
+    var birthdayPreview by remember(page) { mutableStateOf<LocalDate?>(null) }
+    var rootSearchQuery by rememberSaveable { mutableStateOf("") }
+    val rootSearchHits = remember(rootSearchQuery, stored, assistantContext) {
+        if (rootSearchQuery.isBlank()) emptyList()
+        else container.settingsCatalogEngine.search(
+            query = rootSearchQuery,
+            limit = 8,
+            ctx = assistantContext,
+        )
     }
+    var apiOpenedFromBalance by rememberSaveable { mutableStateOf(false) }
     var importServiceConfig by rememberSaveable { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
-    var summaryBackfillBusy by remember { mutableStateOf(false) }
-    var summaryBackfillStatus by remember { mutableStateOf<String?>(null) }
+    var lastFetchedModelCount by remember { mutableStateOf<Int?>(null) }
+
+    var highlight by remember { mutableStateOf<String?>(null) }
+    val activeHealth by container.gatewayKeyPool.healthFlow.collectAsState()
+    val activeEntries = stored.activeProfile?.effectiveKeys.orEmpty().filter { it.enabled && it.key.isNotBlank() }
+    val poolState = activeHealth[stored.activeProfileId].orEmpty()
+    var cooldownTime by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(poolState) {
+        cooldownTime = System.currentTimeMillis()
+        while (true) {
+            val next = poolState.values.map { it.cooldownUntilEpochMs }.filter { it > cooldownTime }.minOrNull() ?: break
+            kotlinx.coroutines.delay((next - cooldownTime).coerceAtLeast(1L))
+            cooldownTime = System.currentTimeMillis()
+        }
+    }
+    val allCooling = activeEntries.isNotEmpty() && activeEntries.all { poolState[it.id]?.isCoolingAt(cooldownTime) == true }
+    val contextKeys = setOf("chat.auto_compact", "chat.context_cap", "chat.compact_model", "chat.compaction_mode")
+    LaunchedEffect(requestedPageName, pendingHighlightKey) {
+        if (pendingHighlightKey != null) {
+            highlight = pendingHighlightKey
+            if (pendingHighlightKey in contextKeys) page = SettingsPage.CONTEXT
+            onHighlightConsumed()
+        }
+        val targetName = requestedPageName ?: return@LaunchedEffect
+        val targetPage = SettingsPage.entries.firstOrNull {
+            it.name == targetName && it != SettingsPage.MEMORY
+        }
+        if (targetPage != null) {
+            apiOpenedFromBalance = false
+            page = if (pendingHighlightKey in contextKeys) SettingsPage.CONTEXT else targetPage
+        }
+        onRequestedPageConsumed()
+    }
+    LaunchedEffect(highlight, page) {
+        if (highlight == null) return@LaunchedEffect
+        when (highlight) {
+            "api.base_url" -> if (page == SettingsPage.API) dialog = SettingsDialog.BaseUrl
+            "api.model" -> if (page == SettingsPage.API) dialog = SettingsDialog.Model
+            "prompt.default_preferences" -> if (page == SettingsPage.ROOT) dialog = SettingsDialog.DefaultPreferences
+        }
+        kotlinx.coroutines.delay(2400)
+        highlight = null
+    }
+    var summaryBackfillBusy by SummaryBackfillWork.busy
+    var summaryBackfillStatus by SummaryBackfillWork.status
     var importFailures by remember { mutableStateOf(emptyList<ImportFailure>()) }
     var dataMessage by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<File?>(null) }
+    var dataError by remember { mutableStateOf(false) }
+    var exportBusy by remember { mutableStateOf(false) }
+    var archivePassword by remember { mutableStateOf<CharArray?>(null) }
+    var protectedExport by rememberSaveable { mutableStateOf(false) }
+    var includeUsage by rememberSaveable { mutableStateOf(false) }
+    val backupPrefs = remember(context) { context.getSharedPreferences("backup_transfer", android.content.Context.MODE_PRIVATE) }
+    var lastBackup by remember { mutableStateOf(backupPrefs.getLong("lastFullBackup", 0L)) }
+    DisposableEffect(Unit) {
+        onDispose {
+            archivePassword?.fill('\u0000')
+            pendingImport?.delete()
+        }
+    }
+    fun discardPendingImport() {
+        val file = pendingImport
+        pendingImport = null
+        archivePassword?.fill('\u0000')
+        archivePassword = null
+        dialog = null
+        file?.delete()
+    }
     // 导入进度：null = 没在导入；0..1 = 解析进度（拷贝阶段是 indeterminate）
     val importProgress = remember { MutableStateFlow<Float?>(null) }
     val importPercent by importProgress.collectAsState()
@@ -256,20 +347,27 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) { repository.observePresets().collect { presets = it } }
-    LaunchedEffect(stored.activeProfileId, stored.baseUrl, stored.apiKey) { testResult = null }
+    LaunchedEffect(stored.activeProfileId, stored.baseUrl, stored.apiKey) {
+        testResult = null
+        lastFetchedModelCount = null
+    }
 
     val networkSummary: NetworkPreferences? by NetworkRouting.flow
         .collectAsState(initial = null)
 
-    // 二级页面按返回键先回一级，而不是直接退出设置
+    // 二级 / 三级页面按返回键逐层回退，而不是直接退出设置
     fun leavePage() {
         page = when {
-            page == SettingsPage.API && apiOpenedFromBalance -> SettingsPage.BALANCE
-            page == SettingsPage.SERVICES && servicesOpenedFromStudio -> SettingsPage.CHARACTER_STUDIO
-            else -> SettingsPage.ROOT
+            page.depth >= 2 -> SettingsPage.API
+            page == SettingsPage.API && apiOpenedFromBalance -> {
+                apiOpenedFromBalance = false
+                SettingsPage.BALANCE
+            }
+            else -> {
+                apiOpenedFromBalance = false
+                SettingsPage.ROOT
+            }
         }
-        apiOpenedFromBalance = false
-        servicesOpenedFromStudio = false
     }
     BackHandler(enabled = page != SettingsPage.ROOT) { leavePage() }
 
@@ -295,6 +393,7 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            exportBusy = true
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
                     val text = repository.exportBackup()
@@ -303,6 +402,8 @@ fun SettingsScreen(
                     } ?: error(Res.get(R.string.error_write_failed))
                 }
             }
+            exportBusy = false
+            dataError = outcome.isFailure
             dataMessage = outcome.fold(
                 onSuccess = { Res.get(R.string.export_done) },
                 onFailure = { Res.get(R.string.export_failed, it.userMessage()) },
@@ -325,25 +426,39 @@ fun SettingsScreen(
             importReading = true
             importFailures = emptyList()
             dataMessage = null
-            val file = withContext(Dispatchers.IO) {
-                runCatching {
-                    val target = File(context.cacheDir, "import-${System.currentTimeMillis()}.bak")
+            var staged: File? = null
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    val target = File.createTempFile("import-", ".bak", context.cacheDir)
+                    staged = target
+                    val job = currentCoroutineContext()
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE * 8) }
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                job.ensureActive()
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                output.write(buffer, 0, n)
+                            }
+                        }
                     } ?: error(Res.get(R.string.import_read_failed))
+                    if (target.length() == 0L) error(Res.get(R.string.import_read_failed))
                     target
-                }.getOrNull()
-            }
-            if (file == null || file.length() == 0L) {
-                file?.delete()
-                importReading = false
-                dataMessage = Res.get(R.string.import_read_failed)
-            } else {
-                dataMessage = null
+                }
+                val encrypted = withContext(Dispatchers.IO) { ArchiveEncryption.isEncrypted(file) }
                 importProgress.value = null
-                importReading = false
                 pendingImport = file
-                dialog = SettingsDialog.ImportMode
+                staged = null
+                dialog = if (encrypted) SettingsDialog.ArchivePassword else SettingsDialog.ImportMode
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dataError = true
+                dataMessage = Res.get(R.string.error_import_failed, e.userMessage())
+            } finally {
+                importReading = false
+                withContext(NonCancellable + Dispatchers.IO) { staged?.delete() }
             }
         }
     }
@@ -351,7 +466,7 @@ fun SettingsScreen(
     fun startExport() {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
         dataMessage = null
-        exportLauncher.launch("simplechat-$stamp.json")
+        exportLauncher.launch("Fu chat-$stamp.json")
     }
 
     /*
@@ -361,29 +476,49 @@ fun SettingsScreen(
      * （一个大文件里既有可导入的数据，也有能直接看的文稿）。
      */
     val archiveLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip"),
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri: Uri? ->
+        val password = archivePassword
+        archivePassword = null
+        if (uri == null) password?.fill('\u0000')
         if (uri == null) return@rememberLauncherForActivityResult
+        if (protectedExport && password == null) {
+            dataError = true
+            dataMessage = Res.get(R.string.backup_password_required)
+            return@rememberLauncherForActivityResult
+        }
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                runCatching {
-                    // 流式写：带打卡照片的归档可能上百 MB，不能先攒成一个 ByteArray
-                    val out = context.contentResolver.openOutputStream(uri)
+            exportBusy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri, "wt")
                         ?: error(Res.get(R.string.error_write_failed))
-                    out.use { repository.exportArchive(it) }
+                    out.use { repository.exportArchive(it, password, includeUsage) { p -> importProgress.value = p } }
                 }
+                lastBackup = System.currentTimeMillis()
+                backupPrefs.edit().putLong("lastFullBackup", lastBackup).apply()
+                dataError = false
+                dataMessage = Res.get(R.string.export_done)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dataError = true
+                dataMessage = Res.get(R.string.export_failed, e.userMessage())
+            } finally {
+                password?.fill('\u0000')
+                exportBusy = false
+                importProgress.value = null
             }
-            dataMessage = outcome.fold(
-                onSuccess = { Res.get(R.string.export_done) },
-                onFailure = { Res.get(R.string.export_failed, it.userMessage()) },
-            )
         }
     }
 
-    fun startArchiveExport() {
+    fun startArchiveExport(password: CharArray?, usage: Boolean) {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
         dataMessage = null
-        archiveLauncher.launch("simplechat-$stamp.zip")
+        archivePassword = password
+        protectedExport = password != null
+        includeUsage = usage
+        archiveLauncher.launch("Fu chat-$stamp." + if (protectedExport) "scbackup" else "zip")
     }
 
     fun startSummaryBackfill() {
@@ -396,9 +531,12 @@ fun SettingsScreen(
         }
         summaryBackfillBusy = true
         summaryBackfillStatus = null
-        scope.launch {
+        SummaryBackfillWork.scope.launch {
             try {
-                val catalog = com.simplechat.app.net.ModelCatalog.knownModels(providerKind)
+                val activeProfile = stored.activeProfile
+                val catalog = activeProfile?.pickerModels(alwaysIncludeId = stored.modelId)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: com.simplechat.app.net.ModelCatalog.knownModels(providerKind)
                 val model = catalog.firstOrNull { it.id.contains("flash", ignoreCase = true) }
                     ?: catalog.firstOrNull { it.id == stored.modelId }
                     ?: com.simplechat.app.net.ModelCatalog.find(providerKind, stored.modelId)
@@ -433,6 +571,7 @@ fun SettingsScreen(
                             maxTokens = 400,
                             temperature = 0.2,
                             extraHeaders = providerKind.headersFor(container.openCodeSessionId),
+                            credentials = stored.activeCredentials(),
                         ).collect { event ->
                             if (event is com.simplechat.app.net.StreamEvent.Content) collected.append(event.text)
                         }
@@ -452,7 +591,7 @@ fun SettingsScreen(
                         updated++
                     }
                 }
-                summaryBackfillStatus = Res.get(R.string.settings_summaries_backfill_done, updated)
+                summaryBackfillStatus = Res.get(R.string.sw_summary_result, model.displayName, updated, eligible.size - updated)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -463,7 +602,49 @@ fun SettingsScreen(
         }
     }
 
+    fun fetchActiveProfileModels() {
+        if (testing) return
+        testing = true
+        testResult = null
+        lastFetchedModelCount = null
+        val profileId = stored.activeProfileId
+        val baseUrl = stored.baseUrl.ifBlank { provider.defaultBaseUrl }
+        val credentials = stored.activeCredentials()
+        editConnection {
+            try {
+                val result = container.chatApi.fetchModelMetadata(
+                    baseUrl = baseUrl,
+                    credentials = credentials,
+                    style = stored.resolvedApiStyle,
+                )
+                if (stored.activeProfileId == profileId &&
+                    stored.baseUrl.ifBlank { provider.defaultBaseUrl } == baseUrl
+                ) {
+                    result.onSuccess { remoteModels ->
+                        val ids = remoteModels.map { it.id }
+                        val fetchedWindows = remoteModels.mapNotNull { info ->
+                            info.contextWindow?.takeIf { it > 0 }?.let { info.id to it }
+                        }.toMap()
+                        val fetchedMaxOutputs = remoteModels.mapNotNull { info ->
+                            info.maxOutputTokens?.takeIf { it > 0 }?.let { info.id to it }
+                        }.toMap()
+                        store.setProfileModels(profileId, ids, fetchedWindows, fetchedMaxOutputs)
+                        lastFetchedModelCount = remoteModels.size
+                    }
+                    testResult = result.fold(
+                        onSuccess = { Res.get(R.string.api_test_ok, it.size) },
+                        onFailure = { Res.get(R.string.api_test_failed, it.userMessage()) },
+                    )
+                }
+            } finally {
+                testing = false
+            }
+        }
+    }
+
     // ── 页面 ──────────────────────────────────────────────
+
+    val slide = updateTransition(targetState = page, label = "settingsPage")
 
     Column(
         modifier = modifier
@@ -473,21 +654,26 @@ fun SettingsScreen(
         SettingsTopBar(
             title = when (page) {
                 SettingsPage.ROOT, SettingsPage.MEMORY -> stringResource(R.string.tab_more)
+                SettingsPage.CONTEXT -> stringResource(R.string.sw_context)
                 SettingsPage.DATA -> stringResource(R.string.settings_data)
                 SettingsPage.API -> stringResource(R.string.settings_api)
+                SettingsPage.API_KEYS -> stringResource(R.string.api_keys_title)
+                SettingsPage.API_MODELS -> stringResource(R.string.api_models_title)
                 SettingsPage.BALANCE -> stringResource(R.string.balance_title)
-                SettingsPage.SERVICES -> stringResource(R.string.settings_services)
+                SettingsPage.SERVICES -> stringResource(R.string.sw_services)
                 SettingsPage.NETWORK -> stringResource(R.string.settings_network)
                 SettingsPage.MCP -> stringResource(R.string.settings_mcp)
                 SettingsPage.PRESETS -> stringResource(R.string.settings_presets)
                 SettingsPage.FONT -> stringResource(R.string.settings_font_size)
-                SettingsPage.VOICE -> stringResource(R.string.tts_voice)
                 SettingsPage.CHARACTER_STUDIO -> stringResource(R.string.fu_studio_title)
+                SettingsPage.BIRTHDAY -> stringResource(R.string.birthday_title)
+                SettingsPage.VOICE -> stringResource(R.string.asr_voice_settings)
                 SettingsPage.ABOUT -> stringResource(R.string.settings_about)
             },
             onBack = if (page == SettingsPage.ROOT) null else {
                 { if (backDispatcher != null) backDispatcher.onBackPressed() else leavePage() }
             },
+            action = { TourReplayButton { replayPageTour = true } },
         )
 
         /*
@@ -501,17 +687,77 @@ fun SettingsScreen(
          */
         val pageStates = rememberSaveableStateHolder()
 
-        AnimatedContent(
-            targetState = page,
+        slide.AnimatedContent(
             transitionSpec = {
                 screenTransform(forward = targetState.depth > initialState.depth)
             },
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            label = "settingsPage",
         ) { target ->
             pageStates.SaveableStateProvider(target.name) {
+                if (target == SettingsPage.API_MODELS) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        ApiModelsPage(
+                            stored = stored,
+                            provider = provider,
+                            fetching = testing,
+                            fetchMessage = testResult,
+                            onFetchModels = ::fetchActiveProfileModels,
+                            onSetVisibilityMode = { mode, hiddenIds, visibleIds ->
+                                editConnection {
+                                    store.setProfileModelVisibility(
+                                        stored.activeProfileId,
+                                        mode,
+                                        hiddenIds,
+                                        visibleIds,
+                                    )
+                                }
+                            },
+                            onToggleVisible = { modelId, visible ->
+                                editConnection {
+                                    store.toggleModelVisibility(stored.activeProfileId, modelId, visible)
+                                }
+                            },
+                            onBatchSetVisible = { modelIds, visible ->
+                                editConnection {
+                                    store.batchSetModelsVisible(stored.activeProfileId, modelIds, visible)
+                                }
+                            },
+                            onTogglePinned = { modelId ->
+                                editConnection {
+                                    store.toggleModelPinned(stored.activeProfileId, modelId)
+                                }
+                            },
+                            onAddCustomModel = { modelId ->
+                                editConnection {
+                                    store.addCustomModel(stored.activeProfileId, modelId)
+                                }
+                            },
+                            onRemoveCustomModel = { modelId ->
+                                editConnection {
+                                    store.removeCustomModel(stored.activeProfileId, modelId)
+                                }
+                            },
+                            onSetModelThinking = { modelId, enabled ->
+                                editConnection {
+                                    store.setModelThinking(stored.activeProfileId, modelId, enabled)
+                                }
+                            },
+                            onSetDefault = { modelId -> editConnection { store.setModel(modelId) } },
+                            onSetMaxOutput = { modelId, limit -> editConnection { store.setModelMaxOutput(stored.activeProfileId, modelId, limit) } },
+                            onSetModelWindow = { modelId, window ->
+                                editConnection {
+                                    store.setModelContextWindow(stored.activeProfileId, modelId, window)
+                                }
+                            },
+                            modifier = Modifier
+                                .widthIn(max = Space.ContentMaxWidth)
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                        )
+                    }
+                } else {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     Column(
                         modifier = Modifier
@@ -520,8 +766,11 @@ fun SettingsScreen(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp),
                     ) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalSettingsHighlight provides highlight) {
                         when (target) {
-                            SettingsPage.ROOT, SettingsPage.MEMORY -> SettingsRootPage(
+                            SettingsPage.ROOT, SettingsPage.MEMORY, SettingsPage.CONTEXT -> SettingsRootPage(
+                                contextOnly = target == SettingsPage.CONTEXT,
+                                allKeysCooling = allCooling,
                                 stored = stored,
                                 balanceController = container.balanceController,
                                 deepSeekBalance = container.deepSeekBalance,
@@ -536,6 +785,7 @@ fun SettingsScreen(
                                     page = SettingsPage.SERVICES
                                 },
                                 onThemeChange = { scope.launch { store.setThemeMode(it.name) } },
+                                onToggleColdStartAnimation = { scope.launch { store.setColdStartAnimation(it) } },
                                 onAccentChange = { scope.launch { store.setAccentColor(it.name) } },
                                 onLanguageChange = { scope.launch { store.setLanguage(it.name) } },
                                 onEditDefaultPreferences = { dialog = SettingsDialog.DefaultPreferences },
@@ -569,16 +819,58 @@ fun SettingsScreen(
                                 onToggleBackgroundVoiceCall = {
                                     scope.launch { store.setBackgroundVoiceCallEnabled(it) }
                                 },
+                                onReplayGuide = onReplayGuide,
+                                onQuickSetup = onQuickSetup,
+                                focusReading = focusReading,
+                                onFocusReading = onFocusReading,
+                                searchQuery = rootSearchQuery,
+                                onSearchQueryChange = { rootSearchQuery = it },
+                                searchHits = rootSearchHits,
+                                settingsIssueCount = settingsIssueCount,
+                                onOpenSettingsAssistant = { initialPrompt ->
+                                    if (!initialPrompt.isNullOrBlank()) rootSearchQuery = ""
+                                    onOpenSettingsAssistant(initialPrompt)
+                                },
+                                onNavigateSettingRoute = { route, key ->
+                                    rootSearchQuery = ""
+                                    val localPage = when (route) {
+                                        AppSettingRoute.SETTINGS_ROOT -> SettingsPage.ROOT
+                                        AppSettingRoute.API -> SettingsPage.API
+                                        AppSettingRoute.API_KEYS -> SettingsPage.API_KEYS
+                                        AppSettingRoute.API_MODELS -> SettingsPage.API_MODELS
+                                        AppSettingRoute.SERVICES -> SettingsPage.SERVICES
+                                        AppSettingRoute.NETWORK -> SettingsPage.NETWORK
+                                        AppSettingRoute.MCP -> SettingsPage.MCP
+                                        AppSettingRoute.BALANCE -> SettingsPage.BALANCE
+                                        AppSettingRoute.PRESETS -> SettingsPage.PRESETS
+                                        AppSettingRoute.FONT -> SettingsPage.FONT
+                                        AppSettingRoute.BIRTHDAY -> SettingsPage.BIRTHDAY
+                                        AppSettingRoute.VOICE -> SettingsPage.VOICE
+                                        AppSettingRoute.DATA -> SettingsPage.DATA
+                                        AppSettingRoute.ABOUT -> SettingsPage.ABOUT
+                                        else -> null
+                                    }
+                                    if (localPage != null) {
+                                        highlight = key
+                                        apiOpenedFromBalance = false
+                                        page = if (key in contextKeys) SettingsPage.CONTEXT else localPage
+                                    } else {
+                                        onNavigateSettingRoute(route, key)
+                                    }
+                                },
                             )
 
                             SettingsPage.DATA -> DataPage(
                                 message = dataMessage,
+                                messageIsError = dataError,
+                                exporting = exportBusy,
+                                lastBackup = lastBackup,
                                 hasFailures = importFailures.isNotEmpty(),
                                 onShowFailures = { dialog = SettingsDialog.ImportFailures },
                                 progress = importPercent,
                                 reading = importReading,
                                 onExport = { startExport() },
-                                onExportArchive = { startArchiveExport() },
+                                onExportArchive = { dialog = SettingsDialog.ArchiveOptions },
                                 onImport = {
                                     // 全放行：Chatbox 的备份是 .zip，有的设备报的 MIME 还很不标准。
                                     // 真正的判定放在解析那一步，认不出来会给出明确原因。
@@ -604,12 +896,20 @@ fun SettingsScreen(
                             SettingsPage.API -> ApiPage(
                                 stored = stored,
                                 provider = provider,
+                                gatewayKeyPool = container.gatewayKeyPool,
                                 testing = testing,
                                 testResult = testResult,
+                                testFailed = testResult != null && lastFetchedModelCount == null,
+                                lastFetchedModelCount = lastFetchedModelCount,
                                 onSelectProfile = { id -> editConnection { store.selectProfile(id) } },
                                 onAddProfile = { name, kind -> editConnection { store.addProfile(name, kind) } },
                                 onRenameProfile = { id, name -> editConnection { store.renameProfile(id, name) } },
                                 onRemoveProfile = { id -> editConnection { store.removeProfile(id) } },
+                                onShowInPickerChange = { show ->
+                                    editConnection { store.setProfileShowInPicker(stored.activeProfileId, show) }
+                                },
+                                onOpenKeys = { page = SettingsPage.API_KEYS },
+                                onOpenModels = { page = SettingsPage.API_MODELS },
                                 onPick = { dialog = it },
                                 onWebSearch = { enabled ->
                                     scope.launch { store.setWebSearch(enabled) }
@@ -617,47 +917,27 @@ fun SettingsScreen(
                                 onOffThinkingAsLow = { enabled ->
                                     editConnection { store.setProfileOffThinkingAsLow(stored.activeProfileId, enabled) }
                                 },
-                                onTest = {
-                                    if (testing) return@ApiPage
-                                    testing = true
-                                    testResult = null
-                                    val profileId = stored.activeProfileId
-                                    val baseUrl = stored.baseUrl.ifBlank { provider.defaultBaseUrl }
-                                    val apiKey = stored.apiKey
-                                    editConnection {
-                                        try {
-                                            val result = container.chatApi.fetchModelMetadata(
-                                                baseUrl = baseUrl,
-                                                apiKey = apiKey,
-                                            )
-                                            if (stored.activeProfileId == profileId &&
-                                                stored.baseUrl.ifBlank { provider.defaultBaseUrl } == baseUrl &&
-                                                stored.apiKey == apiKey
-                                            ) {
-                                                result.onSuccess { remoteModels ->
-                                                    val ids = remoteModels.map { it.id }
-                                                    val fetchedWindows = remoteModels.mapNotNull { info ->
-                                                        info.contextWindow?.takeIf { it > 0 }?.let { info.id to it }
-                                                    }.toMap()
-                                                    val fetchedMaxOutputs = remoteModels.mapNotNull { info ->
-                                                        info.maxOutputTokens?.takeIf { it > 0 }?.let { info.id to it }
-                                                    }.toMap()
-                                                    store.setProfileModels(profileId, ids, fetchedWindows, fetchedMaxOutputs)
-                                                }
-                                                testResult = result.fold(
-                                                    onSuccess = { Res.get(R.string.api_test_ok, it.size) },
-                                                    onFailure = { Res.get(R.string.api_test_failed, it.userMessage()) },
-                                                )
-                                            }
-                                        } finally {
-                                            testing = false
-                                        }
-                                    }
+                                onTest = ::fetchActiveProfileModels,
+                            )
+
+                            SettingsPage.API_KEYS -> ApiKeysPage(
+                                stored = stored,
+                                provider = provider,
+                                chatApi = container.chatApi,
+                                gatewayKeyPool = container.gatewayKeyPool,
+                                onUpdateKeys = { profileId, keys, strategy ->
+                                    editConnection { store.updateProfileKeys(profileId, keys, strategy) }
+                                },
+                                onStrategyChange = { profileId, strategy ->
+                                    editConnection { store.setProfileKeyStrategy(profileId, strategy) }
                                 },
                             )
 
+                            SettingsPage.API_MODELS -> Unit
+
                             SettingsPage.SERVICES -> ServicesPage(
-                                onLeave = { leavePage() },
+                                onOpenVoice = { page = SettingsPage.VOICE },
+                                onLeave = { page = SettingsPage.ROOT },
                                 openImport = importServiceConfig,
                                 onImportOpened = { importServiceConfig = false },
                             )
@@ -671,6 +951,11 @@ fun SettingsScreen(
 
                             SettingsPage.PRESETS -> PresetsPage(
                                 presets = presets,
+                                onMove = { preset, by -> scope.launch { repository.movePreset(preset.id, by) } },
+                                onCopy = { preset -> scope.launch {
+                                    repository.upsertPreset(preset.copy(id = java.util.UUID.randomUUID().toString(),
+                                        name = context.getString(R.string.sw_copy_name, preset.name)), presets.size)
+                                } },
                                 onEdit = { dialog = SettingsDialog.PresetEditor(it) },
                                 onDelete = { dialog = SettingsDialog.DeletePreset(it) },
                             )
@@ -681,12 +966,16 @@ fun SettingsScreen(
                                 onScaleCommit = { scope.launch { store.setFontScale(it) } },
                             )
 
-                            SettingsPage.CHARACTER_STUDIO -> CharacterStudioScreen(
-                                onOpenImageModelSettings = {
-                                    servicesOpenedFromStudio = true
-                                    page = SettingsPage.SERVICES
-                                },
-                                onPreviewSplash = onPreviewSplash,
+                            SettingsPage.CHARACTER_STUDIO -> com.simplechat.app.ui.common.CharacterStudioScreen(
+                                onOpenImageModelSettings = { page = SettingsPage.SERVICES },
+                                onPreviewSplash = { previewCharacter = true },
+                            )
+                            SettingsPage.BIRTHDAY -> BirthdaySettingsPage(
+                                birthday = stored.splashBirthday,
+                                coldStartAnimation = stored.coldStartAnimation,
+                                onToggleColdStartAnimation = { scope.launch { store.setColdStartAnimation(it) } },
+                                onSave = store::setSplashBirthday,
+                                onPreview = { birthdayPreview = it },
                             )
 
                             SettingsPage.ABOUT -> AboutPage()
@@ -695,6 +984,14 @@ fun SettingsScreen(
                                 selectedName = stored.ttsVoiceName,
                                 voices = speechVoices,
                                 previewing = speaker?.previewing == true,
+                                playbackControls = {
+                                    if (speaker != null && speaker.previewing) {
+                                        com.simplechat.app.ui.chat.SpeechPlaybackBar(
+                                            loading = false, paused = speaker.paused,
+                                            onTogglePause = speaker::togglePause, onStop = speaker::stop,
+                                        )
+                                    }
+                                },
                                 error = speechError,
                                 onSelect = { voice ->
                                     scope.launch { store.setTtsVoice(voice?.name.orEmpty(), voice?.label.orEmpty()) }
@@ -709,11 +1006,32 @@ fun SettingsScreen(
                             )
                         }
 
+                        }
                         Spacer(Modifier.size(32.dp))
                         Spacer(Modifier.navigationBarsPadding())
                     }
                 }
+                }
             }
+        }
+    }
+
+    if (previewCharacter) SplashPreviewDialog(null) { previewCharacter = false }
+    birthdayPreview?.let { SplashPreviewDialog(it, onFinished = { birthdayPreview = null }) }
+
+    // A route request, its automatic editor and its highlight all take precedence over teaching.
+    PageGuide(
+        chapter = page.tour,
+        ready = slide.currentState == page && !slide.isRunning &&
+            requestedPageName == null && pendingHighlightKey == null && highlight == null &&
+            dialog == null && birthdayPreview == null && !previewCharacter && !importServiceConfig &&
+            importPercent == null && !importReading && !exportBusy,
+        replay = replayPageTour,
+    ) { link ->
+        replayPageTour = false
+        link?.settingsPage()?.let { destination ->
+            if (destination == SettingsPage.API) apiOpenedFromBalance = page == SettingsPage.BALANCE
+            page = destination
         }
     }
 
@@ -743,6 +1061,7 @@ fun SettingsScreen(
             title = "Base URL",
             initial = stored.baseUrl.ifBlank { provider.defaultBaseUrl },
             placeholder = "https://api.deepseek.com",
+            validate = { raw -> if (raw.isNotBlank() && runCatching { com.simplechat.app.media.MediaApi.secureUrl(raw) }.isFailure) context.getString(R.string.media_err_https) else null },
             onDismiss = { dialog = null },
             onConfirm = { value ->
                 dialog = null
@@ -751,6 +1070,7 @@ fun SettingsScreen(
         )
 
         SettingsDialog.Model -> ChoiceDialog(
+            searchable = true,
             title = stringResource(R.string.label_model),
             options = profileModels(stored, provider).map { it to it.displayName },
             selected = profileModels(stored, provider).firstOrNull { it.id == stored.modelId },
@@ -765,6 +1085,7 @@ fun SettingsScreen(
             title = "API Key",
             initial = stored.apiKey,
             placeholder = "sk-…",
+            validate = { raw -> if (raw.trim().any { it.code !in 33..126 }) context.getString(R.string.media_err_key_format) else null },
             secret = true,
             onDismiss = { dialog = null },
             onConfirm = { value ->
@@ -875,6 +1196,14 @@ fun SettingsScreen(
             )
         }
 
+        SettingsDialog.ArchiveOptions -> ArchiveOptionsDialog(false, { dialog = null }) { password, usage ->
+            dialog = null
+            startArchiveExport(password, usage)
+        }
+        SettingsDialog.ArchivePassword -> ArchiveOptionsDialog(true, ::discardPendingImport) { password, _ ->
+            archivePassword = password
+            dialog = SettingsDialog.ImportMode
+        }
         SettingsDialog.ImportMode -> ChoiceDialog(
             title = stringResource(R.string.import_mode_title),
             options = listOf(
@@ -883,40 +1212,51 @@ fun SettingsScreen(
                 ImportMode.RENAME to stringResource(R.string.import_mode_rename),
             ),
             selected = null,
-            onDismiss = {
-                dialog = null
-                pendingImport = null
+            onDismiss = ::discardPendingImport,
+            onSelect = { mode -> dialog = SettingsDialog.CheckImport(mode) },
+        )
+        is SettingsDialog.CheckImport -> ImportPreviewDialog(
+            mode = activeDialog.mode,
+            load = { progress ->
+                val file = pendingImport ?: error(Res.get(R.string.import_read_failed))
+                repository.previewImport(file, context.cacheDir, activeDialog.mode, archivePassword, progress)
             },
-            onSelect = { mode ->
+            onChangeMode = { dialog = SettingsDialog.ImportMode },
+            onDismiss = ::discardPendingImport,
+            onError = { error ->
+                discardPendingImport()
+                dataError = true
+                dataMessage = Res.get(R.string.error_import_failed, error.userMessage())
+            },
+            onConfirm = {
+                if (dialog != activeDialog) return@ImportPreviewDialog
+                val file = pendingImport ?: return@ImportPreviewDialog
                 dialog = null
-                val file = pendingImport
-                pendingImport = null
-                if (file == null) return@ChoiceDialog
                 scope.launch {
+                    pendingImport = null
+                    val password = archivePassword
+                    archivePassword = null
                     dataMessage = Res.get(R.string.import_working)
-                    importPercent
-                    // 认得三种备份：本应用的 JSON / ZIP、Chatbox 的 ZIP / JSON、DeepSeek 导出
-                    val outcome = runCatching {
-                        withContext(Dispatchers.IO) {
-                            repository.importExternal(file, context.cacheDir, mode) { p ->
-                                // 回调来自 IO 线程：StateFlow 是线程安全的，界面侧 collectAsState 收。
-                                // 0 就先不给 —— 停在 0% 看着像卡死，等真有进展再显示百分比
-                                if (p > 0f) importProgress.value = p.coerceIn(0f, 1f)
-                            }
+                    dataError = false
+                    importReading = true
+                    try {
+                        val (report, summary) = repository.importExternal(file, context.cacheDir, activeDialog.mode, password) { p ->
+                            if (p > 0f) importProgress.value = p.coerceIn(0f, 1f)
                         }
+                        importFailures = report.failures
+                        dataError = report.hasLoss
+                        dataMessage = summary
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        dataError = true
+                        dataMessage = Res.get(R.string.error_import_failed, error.userMessage())
+                    } finally {
+                        password?.fill('\u0000')
+                        importProgress.value = null
+                        importReading = false
+                        withContext(NonCancellable + Dispatchers.IO) { file.delete() }
                     }
-                    importProgress.value = null
-                    // 大文件的临时副本用过就删，别占着缓存
-                    withContext(Dispatchers.IO) { file.delete() }
-                    dataMessage = outcome.fold(
-                        // 结果文案由仓库层统一按"对账"口径生成（会话 4 个 · 归档共 5 个 · …），
-                        // 界面只负责显示，不再自己拼数字
-                        onSuccess = { (report, summary) ->
-                            importFailures = report.failures
-                            summary
-                        },
-                        onFailure = { Res.get(R.string.error_import_failed, it.userMessage()) },
-                    )
                 }
             },
         )
@@ -967,3 +1307,10 @@ fun SettingsScreen(
  * 不设上限的话，音色页会永远停在「正在读取…」—— 用户既看不到音色、也不知道该怎么办。
  */
 private const val TtsVoiceLoadTimeoutMs = 4_000L
+
+
+private object SummaryBackfillWork {
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+    val busy = mutableStateOf(false)
+    val status = mutableStateOf<String?>(null)
+}

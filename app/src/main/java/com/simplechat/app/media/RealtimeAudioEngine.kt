@@ -37,7 +37,8 @@ internal class RealtimeAudioEngine(
     private val onPlaybackActiveChanged: (Boolean) -> Unit,
     private val onCaptureError: () -> Unit,
     private val onAudioFocusLost: () -> Unit = {},
-    private val onSpeakerphoneChanged: (Boolean) -> Unit = {},
+    private val onSpeakerphoneChanged: (Boolean, String?) -> Unit = { _, _ -> },
+    initialSpeakerPreference: Boolean = true,
 ) {
     private data class PlaybackChunk(val pcm: ByteArray, val epoch: Int)
 
@@ -66,6 +67,8 @@ internal class RealtimeAudioEngine(
 
     @Volatile var speakerphoneOn: Boolean = true
         private set
+    @Volatile var preferredSpeakerphone: Boolean = initialSpeakerPreference
+        private set
 
     fun start(
         startMuted: Boolean = false,
@@ -80,7 +83,7 @@ internal class RealtimeAudioEngine(
         return try {
             active.set(true)
             playbackEpoch.set(0)
-            configureAudioRouting(preferSpeaker = !hasExternalAudioRoute())
+            configureAudioRouting(preferSpeaker = preferredSpeakerphone && !hasExternalAudioRoute())
             startPlaybackEngine()
             val started = startMuted || startMicrophone(canStartCapture, onMicPacket)
             if (!started) release()
@@ -152,7 +155,9 @@ internal class RealtimeAudioEngine(
     }
 
     fun setSpeakerphone(enabled: Boolean): Boolean {
+        preferredSpeakerphone = enabled
         speakerphoneOn = applySpeakerRoute(enabled)
+        publishRoute()
         return speakerphoneOn
     }
 
@@ -365,7 +370,7 @@ internal class RealtimeAudioEngine(
         runCatching { manager.mode = AudioManager.MODE_IN_COMMUNICATION }
         audioModeApplied = true
         speakerphoneOn = applySpeakerRoute(preferSpeaker)
-        onSpeakerphoneChanged(speakerphoneOn)
+        publishRoute()
         registerDeviceCallback(manager)
     }
 
@@ -376,15 +381,15 @@ internal class RealtimeAudioEngine(
                 if (!active.get()) return
                 if (addedDevices.any(::isExternalAudioDevice)) {
                     speakerphoneOn = applySpeakerRoute(false)
-                    onSpeakerphoneChanged(speakerphoneOn)
+                    publishRoute()
                 }
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
                 if (!active.get()) return
-                if (removedDevices.any(::isExternalAudioDevice) && !hasExternalAudioRoute()) {
-                    speakerphoneOn = applySpeakerRoute(speakerphoneOn)
-                    onSpeakerphoneChanged(speakerphoneOn)
+                if (removedDevices.any(::isExternalAudioDevice)) {
+                    speakerphoneOn = applySpeakerRoute(preferredSpeakerphone && !hasExternalAudioRoute())
+                    publishRoute()
                 }
             }
         }
@@ -449,6 +454,17 @@ internal class RealtimeAudioEngine(
         val manager = audioManager ?: return false
         val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         return outputs.any(::isExternalAudioDevice)
+    }
+
+    private fun publishRoute() {
+        val manager = audioManager ?: return
+        val routed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) manager.communicationDevice else audioTrack?.routedDevice
+        val external = when {
+            speakerphoneOn -> null
+            routed != null -> routed.takeIf(::isExternalAudioDevice)
+            else -> manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull(::isExternalAudioDevice)
+        }
+        onSpeakerphoneChanged(speakerphoneOn, external?.productName?.toString())
     }
 
     private fun isExternalAudioDevice(device: AudioDeviceInfo): Boolean = when (device.type) {

@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -158,8 +159,6 @@ fun Modifier.riseIn(play: Boolean): Modifier {
 
 // ───────────────────────── hlf：引用跳转后闪一圈 ─────────────────────────
 
-/** demo `rgba(224,122,79,.5)`。 */
-private val HighlightColor = Color(0x80E07A4F)
 private val HighlightTimes = floatArrayOf(0f, 0.25f, 0.40f, 0.55f, 1f)
 private val HighlightAlpha = floatArrayOf(1f, 1f, 0f, 1f, 0f)
 
@@ -171,6 +170,7 @@ private val HighlightAlpha = floatArrayOf(1f, 1f, 0f, 1f, 0f)
  */
 @Composable
 fun Modifier.highlightRing(shape: Shape, active: Boolean): Modifier {
+    val highlight = MaterialTheme.colorScheme.primary
     val motion = rememberMotionEnabled()
     val progress = remember { Animatable(1f) }
     var running by remember { mutableStateOf(false) }
@@ -191,7 +191,7 @@ fun Modifier.highlightRing(shape: Shape, active: Boolean): Modifier {
         onDrawBehind {
             val a = if (motion) keyframeValue(progress.value, HighlightTimes, HighlightAlpha) else 1f
             if (a <= 0.01f) return@onDrawBehind
-            drawOutline(outline, HighlightColor.copy(alpha = HighlightColor.alpha * a), style = stroke)
+            drawOutline(outline, highlight.copy(alpha = 0.5f * a), style = stroke)
         }
     }
 }
@@ -423,5 +423,27 @@ fun Modifier.crumpleIn(play: Boolean): Modifier {
         scaleX = s
         scaleY = s
         rotationZ = -3f * (1f - p)
+    }
+}
+
+/** 仅未收藏 → 收藏时弹一下，重新进入页面或滚回已经收藏的图时不重播。 */
+@Composable
+internal fun Modifier.favoritePop(favorite: Boolean): Modifier {
+    if (!rememberMotionEnabled()) return this
+    val pop = remember { Animatable(0f) }
+    var previous by remember { mutableStateOf(favorite) }
+    LaunchedEffect(favorite) {
+        val justAdded = favorite && !previous
+        previous = favorite
+        pop.snapTo(0f)
+        if (justAdded) {
+            pop.animateTo(1f, tween(105))
+            pop.animateTo(0f, tween(170))
+        }
+    }
+    return graphicsLayer {
+        scaleX = 1f + pop.value * .27f
+        scaleY = scaleX
+        rotationZ = -13f * pop.value
     }
 }

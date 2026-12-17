@@ -27,11 +27,13 @@ import com.simplechat.app.net.anthropic.AnthropicApi
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -120,10 +122,53 @@ class ChatImageVariantTest {
                 assertTrue(vm.submitInlineImageEdit(original, requireNotNull(original.image), "edit the dot"))
                 awaitSibling("edit the dot")
                 vm.retryImageGeneration(original)
-                awaitSibling("original")
+                val activeVersion = awaitSibling("original")
                 assertEquals(3, seen.size)
                 assertEquals(body, db.messageDao().findById(originalReply)?.content)
                 assertEquals(fixture.data, repo.materialize(repo.messageAttachments(originalReply)).single().data)
+
+                suspend fun awaitDrawing(matches: (ImageGeneration) -> Boolean): ImageGeneration {
+                    val request = controller.state.first { it.records.any(matches) }.records.single(matches)
+                    val result = controller.await(request.id)
+                    assertEquals(ImageGenerationStatus.SUCCEEDED, result.status)
+                    while (!vm.canGenerateImage) delay(16)
+                    return result
+                }
+                suspend fun assertPath(ids: List<String>) {
+                    assertEquals(ids, repo.loadActivePath(conversation).map { it.id })
+                    assertEquals(ids, vm.messages.map { it.id })
+                }
+                suspend fun continueFrom(record: ImageGeneration) {
+                    val result = CompletableDeferred<String?>()
+                    vm.continueFromStudioImage(record) { result.complete(it) }
+                    assertNull(result.await())
+                }
+
+                withTimeout(15_000) {
+                    assertTrue(vm.generateImage("a second drawing"))
+                    val second = awaitDrawing { it.sourceMessageId != user.id }
+                    val originalPath = listOf(
+                        user.id, activeVersion.resultMessageId, second.sourceMessageId, second.resultMessageId,
+                    )
+                    assertPath(originalPath)
+
+                    // Redrawing the first prompt in Painting must not hide the later turn in chat.
+                    val submitted = CompletableDeferred<String?>()
+                    assertTrue(vm.retryImageGenerationInPlace(
+                        original,
+                        onSubmitted = { submitted.complete(null) },
+                        onSubmissionError = { submitted.complete(it) },
+                    ))
+                    assertNull(submitted.await())
+                    val preview = awaitDrawing { it.sourceMessageId == user.id && it.resultMessageId !in seen }
+                    assertPath(originalPath)
+
+                    continueFrom(preview)
+                    assertPath(listOf(user.id, preview.resultMessageId))
+                    // Reopening the second drawing must select its ancestor too.
+                    continueFrom(second)
+                    assertPath(originalPath)
+                }
             }
         } finally {
             withContext(Dispatchers.Main) { active?.viewModelScope?.coroutineContext?.job?.cancelAndJoin() }

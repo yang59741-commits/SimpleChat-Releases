@@ -6,30 +6,107 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
+import com.simplechat.app.data.GatewayKeyEntry
+import com.simplechat.app.data.GatewayKeyStrategy
+import com.simplechat.app.data.ModelVisibilityMode
+import com.simplechat.app.data.ProviderProfile
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.labelRes
 import com.simplechat.app.net.ApiStyle
+import com.simplechat.app.net.GatewayKeyPool
+import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ProviderKind
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun ApiPage(
     stored: StoredSettings,
     provider: ProviderKind,
+    gatewayKeyPool: GatewayKeyPool,
     testing: Boolean,
     testResult: String?,
+    testFailed: Boolean = false,
+    lastFetchedModelCount: Int?,
     onSelectProfile: (String) -> Unit,
     onAddProfile: (String, ProviderKind) -> Unit,
     onRenameProfile: (String, String) -> Unit,
     onRemoveProfile: (String) -> Unit,
+    onShowInPickerChange: (Boolean) -> Unit,
+    onOpenKeys: () -> Unit,
+    onOpenModels: () -> Unit,
     onPick: (SettingsDialog) -> Unit,
     onTest: () -> Unit,
     onWebSearch: (Boolean) -> Unit,
     onOffThinkingAsLow: (Boolean) -> Unit,
 ) {
+    val activeProfile = stored.activeProfile
+    val profileId = activeProfile?.id ?: stored.activeProfileId
+
+    val allHealth by gatewayKeyPool.healthFlow.collectAsState()
+    val profileHealth = allHealth[profileId].orEmpty()
+    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val hasActiveCooldown = profileHealth.values.any { it.isCoolingAt(nowEpochMs) }
+    LaunchedEffect(profileId, profileHealth, hasActiveCooldown) {
+        nowEpochMs = System.currentTimeMillis()
+        while (profileHealth.values.any { it.isCoolingAt(nowEpochMs) }) {
+            delay(1_000L)
+            nowEpochMs = System.currentTimeMillis()
+        }
+    }
+
+    val effectiveKeys = remember(activeProfile, stored.apiKey) {
+        activeProfile?.effectiveKeys ?: stored.apiKey.trim().takeIf { it.isNotEmpty() }?.let {
+            listOf(GatewayKeyEntry(id = ProviderProfile.LEGACY_KEY_ID, key = it))
+        }.orEmpty()
+    }
+    val enabledKeys = effectiveKeys.filter { it.enabled && it.key.isNotBlank() }
+    val coolingKeys = enabledKeys.filter { profileHealth[it.id]?.isCoolingAt(nowEpochMs) == true }
+    val strategy = activeProfile?.keyStrategy ?: GatewayKeyStrategy.PRIORITY_FAILOVER
+
+    val apiKeySummary = when {
+        effectiveKeys.isEmpty() -> stringResource(R.string.api_key_unset)
+        enabledKeys.isEmpty() -> stringResource(R.string.api_keys_summary_all_disabled, effectiveKeys.size)
+        effectiveKeys.size == 1 && enabledKeys.size == 1 -> {
+            if (coolingKeys.isNotEmpty()) {
+                val rem = (profileHealth[coolingKeys.first().id]!!.cooldownUntilEpochMs - nowEpochMs)
+                    .coerceAtLeast(0L)
+                stringResource(R.string.api_keys_summary_single_cooling, formatCooldownRemaining(rem))
+            } else {
+                maskKey(enabledKeys.first().key)
+            }
+        }
+        coolingKeys.isNotEmpty() -> stringResource(
+            R.string.api_keys_summary_cooling,
+            (enabledKeys.size - coolingKeys.size).coerceAtLeast(0),
+            enabledKeys.size,
+            coolingKeys.size,
+        )
+        else -> stringResource(
+            R.string.api_keys_summary_multi,
+            enabledKeys.size,
+            stringResource(strategy.shortLabelRes()),
+        )
+    }
+
+    val catalogCount = remember(activeProfile, provider) {
+        activeProfile?.catalogModels()?.size ?: ModelCatalog.knownModels(provider).size
+    }
+    val visibleModelCount = remember(activeProfile, provider) {
+        val models = activeProfile?.catalogModels() ?: ModelCatalog.knownModels(provider)
+        if (activeProfile == null) models.size else models.count { activeProfile.isModelVisible(it.id) }
+    }
 
     ProviderProfilesCard(
         stored = stored,
@@ -44,6 +121,7 @@ internal fun ApiPage(
     SettingsCard {
         SettingsNavRow(
             icon = null,
+            settingKey = "api.active_profile",
             label = stringResource(R.string.label_provider),
             value = provider.displayName,
             onClick = { onPick(SettingsDialog.Provider) },
@@ -51,6 +129,8 @@ internal fun ApiPage(
         RowDivider(inset = 16.dp)
         SettingsNavRow(
             icon = null,
+            modifier = Modifier.guideAnchor(GuideTarget.ApiEndpoint),
+            settingKey = "api.base_url",
             label = "Base URL",
             value = stored.baseUrl.ifBlank { provider.defaultBaseUrl },
             onClick = { onPick(SettingsDialog.BaseUrl) },
@@ -58,9 +138,27 @@ internal fun ApiPage(
         RowDivider(inset = 16.dp)
         SettingsNavRow(
             icon = null,
+            settingKey = "api.model",
             label = stringResource(R.string.label_model),
             value = stored.modelId,
             onClick = { onPick(SettingsDialog.Model) },
+        )
+        RowDivider(inset = 16.dp)
+        SettingsNavRow(
+            icon = null,
+            settingKey = "api.model_curation",
+            label = stringResource(R.string.api_models_title),
+            value = stringResource(R.string.api_models_row_value, visibleModelCount, catalogCount),
+            onClick = onOpenModels,
+        )
+        RowDivider(inset = 16.dp)
+        SettingsSwitchRow(
+            icon = null,
+            settingKey = "api.show_in_model_picker",
+            label = stringResource(R.string.api_show_in_picker),
+            hint = stringResource(R.string.api_show_in_picker_hint),
+            checked = activeProfile?.showInModelPicker ?: true,
+            onCheckedChange = onShowInPickerChange,
         )
     }
 
@@ -69,9 +167,10 @@ internal fun ApiPage(
     SettingsCard {
         SettingsNavRow(
             icon = null,
+            modifier = Modifier.guideAnchor(GuideTarget.ApiAuth),
             label = "API Key",
-            value = if (stored.hasKey) maskKey(stored.apiKey) else stringResource(R.string.api_key_unset),
-            onClick = { onPick(SettingsDialog.ApiKey) },
+            value = apiKeySummary,
+            onClick = onOpenKeys,
         )
         RowDivider(inset = 16.dp)
         SettingsActionRow(
@@ -86,16 +185,34 @@ internal fun ApiPage(
         Text(
             text = it,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (testFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
+    }
+
+    val shouldSuggestCuration = lastFetchedModelCount != null &&
+        lastFetchedModelCount > 15 &&
+        activeProfile != null &&
+        activeProfile.modelVisibilityMode == ModelVisibilityMode.EXCLUDE_HIDDEN &&
+        activeProfile.hiddenModelIds.isEmpty()
+
+    if (shouldSuggestCuration) {
+        Spacer(Modifier.size(10.dp))
+        SettingsCard {
+            SettingsNavRow(
+                icon = null,
+                label = stringResource(R.string.api_test_curate_prompt, lastFetchedModelCount),
+                value = null,
+                onClick = onOpenModels,
+            )
+        }
     }
 
     /*
      * 通道与联网。
      *
      * 这一组是「扩展能力」的开关：协议通道决定走哪条端到端路径，
-     * 智能搜索决定本轮要不要向服务端声明搜索工具，地区只进时间地点提醒。
+     * 智能搜索决定本轮是否可按需搜索，地区只进时间地点提醒。
      * 三者都不是必填项 —— 不碰它们，原来的行为一点不变。
      */
     SettingsSectionLabel(stringResource(R.string.settings_api_style))
@@ -103,6 +220,8 @@ internal fun ApiPage(
     SettingsCard {
         SettingsNavRow(
             icon = null,
+            modifier = Modifier.guideAnchor(GuideTarget.ApiProtocol),
+            settingKey = "api.style",
             label = stringResource(R.string.settings_api_style),
             value = stringResource(ApiStylePreference.fromId(stored.apiStyleId).labelRes),
             onClick = { onPick(SettingsDialog.ApiStyle) },
@@ -117,16 +236,13 @@ internal fun ApiPage(
                 onCheckedChange = onOffThinkingAsLow,
             )
         }
-        /*
-         * 联网搜索只在扩展通道上有意义（`deepseek_web_search` 是那套协议里的工具），
-         * OpenAI 兼容通道没有对应入口 —— 那就**不显示**这一行，而不是显示一个
-         * 打开了也没用的开关。
-         */
         if (stored.supportsWebSearch) {
             RowDivider(inset = 16.dp)
             SettingsSwitchRow(
                 icon = null,
+                settingKey = "chat.web_search",
                 label = stringResource(R.string.settings_web_search),
+                hint = stringResource(R.string.settings_web_search_hint),
                 checked = stored.webSearch,
                 onCheckedChange = onWebSearch,
             )
@@ -134,6 +250,7 @@ internal fun ApiPage(
         RowDivider(inset = 16.dp)
         SettingsNavRow(
             icon = null,
+            settingKey = "chat.location_region",
             label = stringResource(R.string.settings_location),
             value = stored.locationRegion.ifBlank {
                 stringResource(R.string.settings_location_hint_short)

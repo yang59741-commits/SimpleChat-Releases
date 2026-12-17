@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 internal fun ActiveImageGenBar(
     onOpenRecord: (ImageGeneration) -> Unit,
     modifier: Modifier = Modifier,
+    whenIdle: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val controller = remember(context) { (context.applicationContext as App).container.imageGenerationController }
@@ -64,7 +65,7 @@ internal fun ActiveImageGenBar(
         } else {
             val prevId = trackedRunningId
             if (prevId != null) {
-                val finished = state.records.firstOrNull { it.id == prevId && it.status == ImageGenerationStatus.SUCCEEDED }
+                val finished = state.records.firstOrNull { it.id == prevId && it.status in setOf(ImageGenerationStatus.SUCCEEDED, ImageGenerationStatus.FAILED) }
                 trackedRunningId = null
                 if (finished != null) {
                     recentlyDone = finished
@@ -82,8 +83,14 @@ internal fun ActiveImageGenBar(
         }
     }
 
-    val active = running ?: state.records.firstOrNull { it.id == doneId } ?: return
+    val active = running ?: state.records.firstOrNull { it.id == doneId }
+    if (active == null) {
+        whenIdle()
+        return
+    }
     val isDone = running == null
+    val failed = active.status == ImageGenerationStatus.FAILED
+    val tint = if (failed) colors.dangerText else MaterialTheme.colorScheme.primary
 
     Row(
         modifier = modifier
@@ -92,7 +99,7 @@ internal fun ActiveImageGenBar(
             .crayonPressable(
                 shape = SketchShapes.Pill,
                 background = colors.card,
-                borderColor = MaterialTheme.colorScheme.primary,
+                borderColor = tint,
                 borderWidth = 1.6.dp,
                 onClick = {
                     if (isDone) recentlyDone = null
@@ -104,13 +111,13 @@ internal fun ActiveImageGenBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = if (isDone) AppIcons.Sparkles else AppIcons.Image,
+            imageVector = if (failed) AppIcons.Info else if (isDone) AppIcons.Sparkles else AppIcons.Image,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = tint,
             modifier = Modifier.size(18.dp),
         )
         val label = if (isDone) {
-            stringResource(R.string.imagegen_done_bar)
+            stringResource(if (failed) R.string.studio_failed_bar else R.string.imagegen_done_bar)
         } else {
             val seconds = rememberElapsedSeconds(tickMs = 1000L, startedAt = active.createdAt)
             val snippet = (active.sketchNote.ifBlank { active.prompt }).trim().take(12)

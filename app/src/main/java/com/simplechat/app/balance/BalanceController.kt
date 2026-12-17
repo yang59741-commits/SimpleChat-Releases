@@ -28,6 +28,7 @@ open class BalanceMonitor<T> internal constructor(
     private val pause: suspend (Long) -> Unit = { delay(it) },
     /** 每次成功查询后调用（用于记录额度快照）。失败只丢这一条记录，不影响余额展示。 */
     private val onSuccess: suspend (balance: T, at: Instant, sourceId: String?) -> Unit = { _, _, _ -> },
+    private val onSourceKeyChanged: suspend (String?) -> Unit = {},
 ) {
     protected val mutableState = MutableStateFlow(BalanceUiState<T>())
     val state = mutableState.asStateFlow()
@@ -38,6 +39,8 @@ open class BalanceMonitor<T> internal constructor(
     /** The root screen owns this collection, so leaving the foreground cancels polling and requests. */
     suspend fun runWhileStarted() = withContext(dispatcher) {
         var first = true
+        val observedTokens = mutableMapOf<String, String>()
+        configuration.sourceId?.let { if (configuration.token.isNotEmpty()) observedTokens[it] = configuration.token }
         try {
             configurations.distinctUntilChanged().collectLatest { next ->
                 val changed = next.token != configuration.token ||
@@ -48,6 +51,13 @@ open class BalanceMonitor<T> internal constructor(
                 first = false
                 if (changed) {
                     inFlight?.cancelAndJoin()
+                    next.sourceId?.let { source ->
+                        val previous = observedTokens[source]
+                        if (!next.unreadableToken && next.token.isNotEmpty()) {
+                            if (previous != null && previous != next.token) onSourceKeyChanged(source)
+                            observedTokens[source] = next.token
+                        }
+                    }
                     mutableState.value = BalanceUiState(
                         configured = next.token.isNotEmpty(),
                         autoRefresh = next.autoRefresh,

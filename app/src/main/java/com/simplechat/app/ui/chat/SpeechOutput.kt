@@ -1,6 +1,8 @@
 package com.simplechat.app.ui.chat
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -14,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.simplechat.app.R
+import com.simplechat.app.media.speechParts
+import com.simplechat.app.ui.markdown.nextFence
 import com.simplechat.app.data.Res
 import java.util.Locale
 import java.util.UUID
@@ -50,6 +54,13 @@ class SpeechOutputController(private val context: Context) {
     /** 正在念试听样例（设置页据此把「试听」换成「停止」）。 */
     val previewing: Boolean get() = speakingId == PreviewUtteranceId
 
+    private val main = Handler(Looper.getMainLooper())
+    private var generation = 0
+    private var activeUtteranceId: String? = null
+    private var parts: List<String> = emptyList()
+    private var partIndex = 0
+    var paused by mutableStateOf(false)
+        private set
     private var engine: TextToSpeech? = null
     private var pending: Pair<String, String>? = null
 
@@ -66,45 +77,65 @@ class SpeechOutputController(private val context: Context) {
 
     fun initialize() {
         if (engine != null) return
+        val session = ++generation
         engine = TextToSpeech(context) { status ->
-            ready = status == TextToSpeech.SUCCESS
-            if (!ready) {
-                /*
-                 * 引擎起不来时**只记标记**，不立刻报错（见 [initFailed]）：
-                 * 用户可能根本不会用到朗读，不该一进对话就被一条提示打扰。
-                 * 若他刚才已经点了朗读（pending 非空），那这会儿才该告诉他为什么没声。
-                 */
-                initFailed = true
-                if (pending != null) {
-                    pending = null
-                    error = Res.get(R.string.tts_unavailable)
-                }
-                return@TextToSpeech
-            }
-            initFailed = false
-            engine?.language = preferredLocale()
-            applyVoice(preferredVoice)
-            engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = Unit
-
-                override fun onDone(utteranceId: String?) {
-                    // 回调在 TTS 线程：只改状态，Compose 会自己切回来
-                    if (utteranceId == speakingId) speakingId = null
-                }
-
-                @Deprecated("旧接口，仍需实现")
-                override fun onError(utteranceId: String?) {
-                    if (utteranceId == speakingId) speakingId = null
-                }
-
-                override fun onError(utteranceId: String?, errorCode: Int) {
-                    if (utteranceId == speakingId) {
-                        speakingId = null
-                        error = Res.get(R.string.tts_failed)
+            main.post {
+                if (session != generation) return@post
+                ready = status == TextToSpeech.SUCCESS
+                initFailed = !ready
+                if (!ready) {
+                    if (pending != null) {
+                        stop()
+                        error = Res.get(R.string.tts_unavailable)
                     }
+                    return@post
                 }
-            })
-            pending?.let { (id, text) -> pending = null; speak(id, text) }
+                applyVoice(preferredVoice)
+                engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onDone(utteranceId: String?) = completePart(utteranceId, false)
+                    @Deprecated("Legacy TTS callback")
+                    override fun onError(utteranceId: String?) = completePart(utteranceId, true)
+                    override fun onError(utteranceId: String?, errorCode: Int) = completePart(utteranceId, true)
+                })
+                pending?.let { (id, text) ->
+                    pending = null
+                    speak(id, text)
+                }
+            }
+        }
+    }
+
+    private fun completePart(id: String?, failed: Boolean) {
+        main.post {
+            if (id == null || activeUtteranceId != id) return@post
+            if (failed) {
+                stop()
+                error = Res.get(R.string.tts_failed)
+            } else {
+                partIndex++
+                if (partIndex < parts.size) playPart() else stop()
+            }
+        }
+    }
+
+    private fun playPart() {
+        val id = UUID.randomUUID().toString()
+        activeUtteranceId = id
+        if (engine?.speak(parts[partIndex], TextToSpeech.QUEUE_FLUSH, Bundle(), id) != TextToSpeech.SUCCESS) {
+            stop()
+            error = Res.get(R.string.tts_failed)
+        }
+    }
+
+    fun togglePause() {
+        if (speakingId == null || parts.isEmpty()) return
+        paused = !paused
+        if (paused) {
+            activeUtteranceId = null
+            engine?.stop()
+        } else {
+            playPart()
         }
     }
 
@@ -147,7 +178,7 @@ class SpeechOutputController(private val context: Context) {
     }
 
     private fun speak(id: String, raw: String) {
-        val text = prepareForSpeech(raw, filterStageDirections = true, normalizeProsody = true)
+        val text = prepareForSpeech(raw, filterStageDirections = true, normalizeProsody = true, words = SpeechWords.localized())
         if (text.isBlank()) {
             error = Res.get(R.string.tts_empty)
             return
@@ -165,16 +196,23 @@ class SpeechOutputController(private val context: Context) {
             initialize()
             return
         }
+        stop()
         error = null
-        speakingId = id
-        val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), UUID.randomUUID().toString())
-        if (result != TextToSpeech.SUCCESS) {
-            speakingId = null
-            error = Res.get(R.string.tts_failed)
+        parts = speechParts(text, maxChars = minOf(240, TextToSpeech.getMaxSpeechInputLength()))
+        if (parts.isEmpty()) {
+            error = Res.get(R.string.tts_empty)
+            return
         }
+        speakingId = id
+        playPart()
     }
 
     fun stop() {
+        pending = null
+        activeUtteranceId = null
+        parts = emptyList()
+        partIndex = 0
+        paused = false
         runCatching { engine?.stop() }
         speakingId = null
     }
@@ -184,7 +222,8 @@ class SpeechOutputController(private val context: Context) {
     }
 
     fun release() {
-        runCatching { engine?.stop() }
+        generation++
+        stop()
         runCatching { engine?.shutdown() }
         engine = null
         ready = false
@@ -276,27 +315,27 @@ internal fun describeVoices(voices: Collection<Voice>): List<SpeechVoice> {
  * 剥掉：围栏代码块（整块）、行内代码的反引号、表格行、图片、链接语法
  * （保留链接文字）、引用与列表的记号、强调星号、标题井号。
  *
- * @param filterStageDirections 是否省略中英文圆括号及其中的全部内容，包括跨行括注和行内代码中的参数。
+ * @param filterStageDirections 是否省略中英文圆括号内的简短单行动作描写。
  * @param normalizeProsody 是否规整易诱发气声/轻声的省略号、波浪号与长破折号。
  */
 internal fun prepareForSpeech(
     markdown: String,
     filterStageDirections: Boolean = true,
     normalizeProsody: Boolean = false,
+    words: SpeechWords? = null,
 ): String {
     if (markdown.isBlank()) return ""
 
     // 先排除不朗读的块，代码块中的未闭合括号不应影响后续正文。
-    var inFence = false
-    val visibleLines = AlieStickers.speechText(markdown).lineSequence().filter { line ->
-        val trimmed = line.trimStart()
+    var fence: String? = null
+    val visibleLines = AlieStickers.speechText(markdown).lineSequence().mapNotNull { line ->
+        val before = fence
+        fence = nextFence(fence, line)
         when {
-            trimmed.startsWith("```") || trimmed.startsWith("~~~") -> {
-                inFence = !inFence
-                false
-            }
-            inFence || trimmed.startsWith("|") -> false
-            else -> !trimmed.matches(Regex("^([-*_])(\\s*\\1){2,}$"))
+            before == null && fence != null -> words?.codeNotice
+            before != null || line.trimStart().startsWith("|") -> null
+            line.trim().matches(Regex("""^([-*_])(\s*\1){2,}$""")) -> null
+            else -> line
         }
     }
     val visibleMarkdown = emptySpeechLinkTargets(stripSpeechMetadata(visibleLines.joinToString("\n")))
@@ -304,7 +343,7 @@ internal fun prepareForSpeech(
 
     val out = StringBuilder()
     lines.forEach { line ->
-        val cleaned = flattenInline(line, filterStageDirections, normalizeProsody)
+        val cleaned = flattenInline(line, filterStageDirections, normalizeProsody, words)
         if (line.isBlank()) {
             out.append('\n')
         } else if (cleaned.isNotEmpty()) {
@@ -321,6 +360,7 @@ private fun flattenInline(
     line: String,
     filterStageDirections: Boolean,
     normalizeProsody: Boolean,
+    words: SpeechWords?,
 ): String {
     var text = line
     // 标题井号、引用尖角、列表符号
@@ -345,7 +385,7 @@ private fun flattenInline(
     }
     // 保留行内代码中的强调与删除线符号。
     text = transformOutsideInlineCode(text) { segment ->
-        segment
+        verbalizeBasicMath(segment, CjkChar.containsMatchIn(line), words)
             .replace(Regex("\\*{1,3}([^*]+)\\*{1,3}"), "$1")
             .replace(Regex("_{1,3}([^_]+)_{1,3}"), "$1")
             .replace(Regex("~~([^~]+)~~"), "$1")
@@ -431,26 +471,19 @@ private fun afterSpeechLinkTarget(text: String, start: Int): Int? {
     return null
 }
 
-/**
- * 每个最外层括注保留为空括号，仅链接目标使用 ASCII 括号。这样 `[标签](地址)` 和 `![图片](地址)`
- * 仍能由既有 Markdown 清洗处理。深度跨行累计，未闭合括注自然隐藏到文本末尾。
- */
-private fun emptySpeechParentheses(text: String): String {
-    if ('(' !in text && '（' !in text) return text
-    return buildString(text.length) {
-        var depth = 0
-        for (ch in text) {
-            when (ch) {
-                '(', '（' -> {
-                    if (depth == 0) append(if (ch == '(' && lastOrNull() == ']') "()" else "（）")
-                    depth++
-                }
-                ')', '）' -> if (depth > 0) depth-- else append(ch)
-                else -> if (depth == 0) append(ch)
-            }
+private val ShortSpeechAside = Regex("""（([^（）()\r\n]{1,30})）|\(([^（）()\r\n]{1,30})\)""")
+private val StageDirection = Regex(
+    """(?:(?:轻轻|轻|深深|不禁|悄悄|慢慢|有些|微微|温柔地)?(?:叹(?:了)?(?:口)?气|微笑|笑了笑|笑|点(?:了点)?头|摇(?:了摇)?头|低头|眨(?:了眨)?眼|耸(?:了耸)?肩|摸摸你的头|拍拍你的肩|拍了拍你的肩|想了想|认真脸|小声|轻声|把毛绒绒的尾巴卷过来)(?:[，、]认真补一句)?|(?:耳朵|尾巴)(?:「[^「」]{1,3}」地)?(?:立起来|竖起来|垂下来|摇了摇)|(?:smiles?|sighs?|nods?|waves?|shrugs?|laughs?|whispers?)(?: (?:softly|warmly|gently|quietly))?)""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun emptySpeechParentheses(text: String): String =
+    transformOutsideInlineCode(text) { segment ->
+        ShortSpeechAside.replace(segment) { match ->
+            val body = match.groupValues[1].ifEmpty { match.groupValues[2] }.trim()
+            if (StageDirection.matches(body)) "（）" else match.value
         }
     }
-}
 
 private fun Char.isAsciiWordChar(): Boolean = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'
 

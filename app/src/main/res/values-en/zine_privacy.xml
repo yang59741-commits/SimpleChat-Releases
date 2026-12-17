@@ -1,0 +1,11 @@
+<resources>
+    <string name="zine_checkin_schedule">after the Sunday check-in</string>
+    <string name="zine_checkin_auto">Each week (%1$s), your chats, memories, check-in stamps and voice clips are bound into an issue. You can also bind one now.</string>
+    <string name="zine_checkin_manual">You can bind this week’s chats, memories, check-in stamps and voice clips into an issue at any time.</string>
+    <string name="zine_checkin_pending">Check in to stamp</string>
+    <string name="zine_checkin_today">Check in today to earn a paw stamp</string>
+    <string name="zine_checkin_wait">Bind after the Sunday check-in</string>
+    <string name="zine_checkin_wait_desc">With reminders on, binding waits until you check in on Sunday or the check-in window closes.</string>
+    <string name="zine_checkin_fallback">Delivery time when check-in reminders are off</string>
+    <string name="zine_checkin_art">Tap a day with artwork to see the reward card</string>
+</resources>

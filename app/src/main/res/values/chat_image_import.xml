@@ -1,0 +1,6 @@
+<resources>
+    <string name="chat_image_import_progress">正在导入图片 %1$d/%2$d</string>
+    <string name="chat_image_import_wait">图片还在导入，请稍后发送。</string>
+    <string name="chat_image_import_changed">草稿已切换，请重新选择图片。</string>
+    <string name="chat_image_import_failed">第 %1$s 张图片未能导入</string>
+</resources>

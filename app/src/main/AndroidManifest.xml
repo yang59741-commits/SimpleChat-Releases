@@ -128,6 +128,10 @@
 
         <!-- 流式生成与图像生成后台保活与 Android 16 实时更新进度 -->
         <service
+            android:name=".media.offline.OfflineModelDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
             android:name=".system.BackgroundTaskService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

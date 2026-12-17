@@ -26,10 +26,13 @@ datastore = "1.2.1"
 okhttp = "5.5.0"
 serialization = "1.11.0"
 onnxruntime = "1.22.0"
+tink = "1.24.0"
 
 junit = "4.13.2"
 
 [libraries]
+httpcore5 = { module = "org.apache.httpcomponents.core5:httpcore5", version = "5.4.4" }
+tink-android = { group = "com.google.crypto.tink", name = "tink-android", version.ref = "tink" }
 # --- 基础 ---
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "splashscreen" }

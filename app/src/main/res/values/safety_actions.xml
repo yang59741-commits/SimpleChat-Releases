@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="asr_confirm_delete_title">删除离线语音模型？</string>
+    <string name="asr_confirm_delete_body">将删除约 228 MB 的本地模型文件。再次使用离线语音输入时需要重新下载。</string>
+    <string name="voice_call_confirm_new_body">开启新对话将挂断当前语音通话，并在新对话中重新拨号。</string>
+    <string name="sticker_confirm_delete_body">永久删除自制贴纸「%1$s」？</string>
+    <string name="vault_confirm_delete_title">删除素材卡？</string>
+    <string name="vault_confirm_delete_body">「%1$s」将从素材库和当前画室草稿中移除。此操作无法撤销。</string>
+    <string name="med_confirm_undo_body">将撤销 %1$s 的打卡，并删除当天的打卡证明照。若已超过补签时限，当天的连续打卡记录将无法补回。</string>
+    <string name="med_confirm_cleanup_body">还有 %1$d 张旧奖励壁纸未保存到相册。直接清理将永久删除这些本地壁纸。</string>
+</resources>

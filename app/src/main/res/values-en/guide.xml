@@ -1,0 +1,25 @@
+<resources>
+    <string name="guide_next">Next</string>
+    <string name="guide_previous">Back</string>
+    <string name="guide_skip">Skip</string>
+    <string name="guide_placeholder">Placeholder · %1$s</string>
+    <string name="guide_progress">%1$d / %2$d</string>
+    <string name="guide_pose_wake">Waking up</string>
+    <string name="guide_pose_morning">Morning wave</string>
+    <string name="guide_pose_lunch">Lunch break</string>
+    <string name="guide_pose_afternoon">Afternoon reading</string>
+    <string name="guide_pose_evening">Warm drink</string>
+    <string name="guide_pose_night">Asleep</string>
+    <string name="guide_pose_memory">Memory cards</string>
+    <string name="guide_pose_compression">Filing notes</string>
+    <string name="guide_pose_binding">Binding pages</string>
+    <string name="guide_pose_check_in">Paw stamp</string>
+    <string name="guide_pose_welcome">Welcome wave</string>
+    <string name="guide_pose_introduce">Self introduction</string>
+    <string name="guide_pose_write">Writing</string>
+    <string name="guide_pose_hold">Press and hold</string>
+    <string name="guide_pose_new_chat">Fresh page</string>
+    <string name="guide_pose_tools">Toolbox</string>
+    <string name="guide_pose_setup">Connecting</string>
+    <string name="guide_pose_ready">Holding out a journal</string>
+</resources>

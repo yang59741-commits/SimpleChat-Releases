@@ -63,7 +63,7 @@ internal fun buildQuotaChart(
         ChartPoint(
             atMillis = sample.at.toEpochMilli(),
             value = sample.value,
-            topUp = if (rise > QuotaThresholds.EPSILON) rise else 0.0,
+            topUp = if (index > 0 && QuotaThresholds.isTopUp(sorted[index - 1].value, rise)) rise else 0.0,
         )
     }
     val last = points.last()
@@ -142,7 +142,7 @@ internal fun dailyRows(samples: List<BalanceSample>, zone: ZoneId): List<DailyRo
         row[0] = sample.value
         if (index > 0) {
             val delta = sample.value - sorted[index - 1].value
-            if (delta > QuotaThresholds.EPSILON) row[2] += delta
+            if (QuotaThresholds.isTopUp(sorted[index - 1].value, delta)) row[2] += delta
             else if (delta < -QuotaThresholds.EPSILON) row[1] += -delta
         }
     }

@@ -27,7 +27,7 @@ import com.simplechat.app.R
 
 internal fun Modifier.splashBackgroundInput(showSplash: Boolean): Modifier =
     if (showSplash) {
-        // The chat is already drawn behind the iris, including any previously focused control.
+        // The chat is already drawn behind the turning page, including any previously focused control.
         clearAndSetSemantics { hideFromAccessibility() }
             .onPreviewKeyEvent { !it.nativeKeyEvent.isSystem }
     } else this

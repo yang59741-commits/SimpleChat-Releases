@@ -10,6 +10,12 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
+# ChatScreen 的 Compose 入口包含多组变更掩码。R8 合并类并改写其签名后，
+# Android 16 在冷启动时将回调寄存器误作 int 并抛出 VerifyError。
+-keep,allowobfuscation class com.simplechat.app.ui.chat.ChatScreenKt {
+    public static void ChatScreen(...);
+}
+
 # --- Room ---
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
 

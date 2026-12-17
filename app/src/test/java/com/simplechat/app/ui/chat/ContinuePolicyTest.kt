@@ -68,8 +68,8 @@ class ContinuePolicyTest {
     }
 
     @Test
-    fun `没有时间线的回复不可续（OpenAI 通道或老数据）`() {
-        assertFalse(
+    fun `历史回复只要保留正文就能续写`() {
+        assertTrue(
             canContinueReply(reply(timeline = emptyList()), isLastOnPath = true),
         )
     }
@@ -130,31 +130,32 @@ class ContinuePolicyTest {
     }
 
     @Test
-    fun `出错的回复不可续`() {
-        assertFalse(
+    fun `出错前已有正文时可续写`() {
+        assertTrue(
             canContinueReply(reply(status = MessageStatus.ERROR), isLastOnPath = true),
         )
+        assertFalse(canContinueReply(reply(status = MessageStatus.ERROR).copy(content = ""), true))
     }
 
     @Test
-    fun `用过服务端工具的回复不可续`() {
+    fun `搜索后已写出正文的回复可续`() {
         val withSearch = listOf(
             ReplyBlock.ToolUse("t", "deepseek_web_search", "search", "search", listOf("q")),
             ReplyBlock.SearchResult("t", "search"),
             ReplyBlock.Text("正文"),
         )
-        assertFalse(
+        assertTrue(
             canContinueReply(reply(timeline = withSearch), isLastOnPath = true),
         )
     }
 
     @Test
-    fun `读过链接的回复不可续`() {
+    fun `读过链接且有正文的回复可续`() {
         val withFetch = listOf(
             ReplyBlock.FetchResult("r", ReadLinkKind, "https://e.com", "页面"),
             ReplyBlock.Text("正文"),
         )
-        assertFalse(canContinueReply(reply(timeline = withFetch), isLastOnPath = true))
+        assertTrue(canContinueReply(reply(timeline = withFetch), isLastOnPath = true))
     }
 
     @Test

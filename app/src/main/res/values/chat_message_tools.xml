@@ -1,0 +1,8 @@
+<resources>
+    <string name="custom_sticker_empty">这里会收好你亲手制作的贴纸。先从相册选一张图吧。</string>
+    <string name="chat_start_plan">一起理一理今天的计划</string>
+    <string name="chat_start_reflect">陪我回顾一件小事</string>
+    <string name="chat_edit_version_hint">保存会新增一个回复版本。选「保存并发送」会从这个版本继续对话。</string>
+    <string name="chat_select_plain">纯文本</string>
+    <string name="chat_select_source">Markdown 源码</string>
+</resources>

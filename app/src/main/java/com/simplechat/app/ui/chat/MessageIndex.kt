@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -97,7 +98,7 @@ import kotlin.math.roundToInt
  */
 
 /** 面板宽度占消息区宽度的比例（§34.2）—— 瞄一眼跳过去，不是浏览。 */
-private const val IndexWidthFraction = 0.36f
+private const val IndexWidthFraction = 0.72f
 
 /** 松手落位阈值：露出不到面板宽度的这么多就弹回（§34.2）。 */
 private const val OpenThresholdFraction = 0.25f
@@ -199,6 +200,7 @@ private class MessageIndexDragNode(
                     val currentState = state
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val rootPoint = origin + down.position
+                    if (down.position.x >= size.width - 24.dp.toPx()) return@awaitEachGesture
 
                     if (HorizontalScrollRegions.any { it.contains(rootPoint) }) {
                         // 这次手势交给底下的横滚 —— **完全不等事件**，别挡着它
@@ -210,6 +212,7 @@ private class MessageIndexDragNode(
 
                     val slop = viewConfiguration.touchSlop
                     var acc = 0f
+                    var vertical = 0f
                     var claimed = false
 
                     while (true) {
@@ -223,6 +226,8 @@ private class MessageIndexDragNode(
 
                         if (!claimed) {
                             acc += dx
+                            vertical += change.positionChange().y
+                            if (abs(vertical) >= slop && abs(acc) <= abs(vertical) * 1.4f) break
                             /*
                              * 面板**收起时只认左滑**。
                              *
@@ -231,7 +236,7 @@ private class MessageIndexDragNode(
                              * 所以右滑整段让出去，一个字节都不消费。
                              */
                             if (currentState.revealed <= 0f && acc > 0f) break
-                            if (abs(acc) >= slop) {
+                            if (abs(acc) >= slop && abs(acc) > abs(vertical) * 1.4f) {
                                 claimed = true
                                 change.consume()
                                 currentState.onDragDelta(acc - if (acc > 0f) slop else -slop)
@@ -322,6 +327,8 @@ class MessageIndexDragState internal constructor(
     /** 收起（点遮罩 / 右滑到底 / 返回键）。 */
     fun collapse() = settle(0f)
 
+    fun open() = settle(panelWidthPx)
+
     private fun settle(target: Float) {
         settleJob?.cancel()
         isOpen = target > 0f
@@ -364,6 +371,7 @@ fun MessageIndexOverlay(
     branchTree: BranchTreeSnapshot? = null,
     onRequestBranchTree: () -> Unit = {},
     onSwitchBranch: (String) -> Unit = {},
+    canSwitchBranch: Boolean = true,
     onRenameBranch: (messageId: String, label: String?) -> Unit = { _, _ -> },
 ) {
     val colors = LocalChatColors.current
@@ -450,7 +458,8 @@ fun MessageIndexOverlay(
                     )
                     .clip(IndexPanelShape)
                     .background(colors.card)
-                    .statusBarsPadding(),
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
             ) {
                 // ── 顶部页签：消息索引 / 分支树 ──
                 Row(
@@ -472,10 +481,7 @@ fun MessageIndexOverlay(
                     IndexPanelTab(
                         label = stringResource(R.string.msg_index_tab_tree) + forkSuffix,
                         selected = activeTab == 1,
-                        onClick = {
-                            activeTab = 1
-                            onRequestBranchTree()
-                        },
+                        onClick = { activeTab = 1 },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -522,6 +528,10 @@ fun MessageIndexOverlay(
                                     .padding(Space.Inline),
                             )
                         } else {
+                            LaunchedEffect(state.isOpen, nodes) {
+                                val active = nodes.indexOfLast { it.onActivePath }
+                                if (state.isOpen && active >= 0) treeListState.scrollToItem(active)
+                            }
                             LazyColumn(
                                 state = treeListState,
                                 contentPadding = PaddingValues(top = 4.dp, bottom = IndexEdgePadding),
@@ -530,6 +540,7 @@ fun MessageIndexOverlay(
                                 items(items = nodes, key = { it.id }) { node ->
                                     BranchTreeRowItem(
                                         node = node,
+                                        canSwitch = canSwitchBranch,
                                         onSelect = {
                                             state.collapse()
                                             onSwitchBranch(node.id)
@@ -589,11 +600,12 @@ private fun IndexPanelTab(
 @Composable
 private fun BranchTreeRowItem(
     node: BranchTreeNode,
+    canSwitch: Boolean,
     onSelect: () -> Unit,
     onRename: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val indent = (node.branchDepth * 14).dp
+    val indent = (node.branchDepth.coerceAtMost(6) * 14).dp
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -620,7 +632,7 @@ private fun BranchTreeRowItem(
                 .weight(1f)
                 .clip(SoftShape)
                 .background(if (node.onActivePath) colors.fieldBackground else colors.card)
-                .clickable(onClick = onSelect)
+                .clickable(enabled = canSwitch, onClick = onSelect)
                 .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

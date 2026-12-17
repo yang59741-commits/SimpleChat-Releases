@@ -50,10 +50,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ImageModelSwitchTest {
-    @Test fun openAiModelSwitches() = exerciseSwitches(ApiStyle.OPENAI)
-    @Test fun anthropicModelSwitches() = exerciseSwitches(ApiStyle.ANTHROPIC)
+    @Test fun openAiModelSwitches() = exerciseSwitches(ApiStyle.OPENAI, ProviderKind.CUSTOM)
+    @Test fun anthropicModelSwitches() = exerciseSwitches(ApiStyle.ANTHROPIC, ProviderKind.CUSTOM)
+    @Test fun openAiBuiltInModelSwitches() = exerciseSwitches(ApiStyle.OPENAI, ProviderKind.OPENCODE_GO)
+    @Test fun anthropicBuiltInModelSwitches() = exerciseSwitches(ApiStyle.ANTHROPIC, ProviderKind.OPENCODE_GO)
 
-    private fun exerciseSwitches(style: ApiStyle) = runBlocking {
+    private fun exerciseSwitches(style: ApiStyle, provider: ProviderKind) = runBlocking {
+        val gateway = provider == ProviderKind.CUSTOM
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as App
         val name = "image-switch-" + UUID.randomUUID()
         val files = File(app.cacheDir, name).apply { mkdirs() }
@@ -69,7 +72,7 @@ class ImageModelSwitchTest {
         val settings = app.container.settingsStore
         val original = settings.flow.first()
         val route = NetworkRouting.flow.first()
-        val profile = settings.addProfile("Image switch fixture", ProviderKind.CUSTOM)
+        val profile = settings.addProfile("Image switch fixture", provider)
         val media = MediaConfigStore(context)
         val chatRequests = CopyOnWriteArrayList<JsonObject>()
         val visionRequests = CopyOnWriteArrayList<String>()
@@ -101,7 +104,10 @@ class ImageModelSwitchTest {
                         "text/event-stream" to frames.joinToString("") { "data: $it\n\n" }
                     }
                 }
-                "offline.invalid" -> throw java.io.IOException("fixture relay unavailable")
+                "offline.invalid" -> {
+                    visionRequests.add(payload)
+                    throw java.io.IOException("fixture relay unavailable")
+                }
                 else -> error("Unexpected request to ${request.url.host}")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -113,14 +119,16 @@ class ImageModelSwitchTest {
         var active: ChatViewModel? = null
         try {
             NetworkRouting.save(route.copy(chat = "SYSTEM", vision = "SYSTEM"))
-            val native = ModelCatalog.find(ProviderKind.CUSTOM, "kimi-k3")
-            val text = ModelCatalog.find(ProviderKind.CUSTOM, "deepseek-v4-pro")
+            val native = ModelCatalog.find(provider, "kimi-k3")
+            val text = ModelCatalog.find(provider, "deepseek-v4-pro")
+            assertTrue(native.supportsVision)
+            assertFalse(text.supportsVision)
             settings.saveProfileConnection(profile, "https://chat.invalid/v1", "fixture", native.id)
             settings.setProfileModels(profile, listOf(native.id, text.id))
             settings.setApiStyle(style.name)
             settings.setWebSearch(false)
             settings.setConversationSummaries(false)
-            val conversation = repo.createConversation(ConversationMode.CREATIVE, "CUSTOM", native.id, title = "Fixture")
+            val conversation = repo.createConversation(ConversationMode.CREATIVE, provider.name, native.id, title = "Fixture")
             val first = image(Color.RED)
             val second = image(Color.BLUE)
             withContext(Dispatchers.Main) {
@@ -138,6 +146,7 @@ class ImageModelSwitchTest {
                         vm.canSelectModel && reply?.content == "fixture-reply-$turn"
                     }
                     assertEquals(turn, chatRequests.size)
+                    if (gateway) assertTrue("Unexpected vision request on turn $turn", visionRequests.isEmpty())
                     return chatRequests.last().getValue("messages").toString()
                 }
                 suspend fun send(turn: Int, attachments: List<Attachment> = emptyList()): String {
@@ -154,47 +163,63 @@ class ImageModelSwitchTest {
                 assertTrue(visionRequests.isEmpty())
 
                 media.save(MediaConfig(visionBaseUrl = "https://relay.invalid/v1", visionApiKey = "fixture"))
-                val relayed = send(3, listOf(second))
-                assertTrue(visionRequests.single().contains(second.data))
-                assertTrue(relayed.contains("fixture-relay-description-1"))
-                assertFalse(relayed.contains(second.data))
+                val current = send(3, listOf(second))
+                assertEquals(text.id, chatRequests.last().getValue("model").jsonPrimitive.content)
+                assertFalse(current.contains(first.data))
+                assertEquals(gateway, current.contains(second.data))
+                assertEquals(!gateway, current.contains("fixture-relay-description-1"))
+                if (!gateway) assertTrue(visionRequests.single().contains(second.data))
                 vm.selectModel(profile, native)
                 await { vm.canSelectModel && vm.settings.model.id == native.id }
                 val resumed = send(4)
-                assertTrue(resumed.contains("fixture-relay-description-1"))
+                assertEquals(!gateway, resumed.contains("fixture-relay-description-1"))
+                assertFalse(resumed.contains(first.data))
                 assertFalse(resumed.contains(second.data))
-                assertEquals(1, visionRequests.size)
+                if (!gateway) assertEquals(1, visionRequests.size)
 
-                vm.selectModel(profile, text)
-                await { vm.canSelectModel && vm.settings.model.id == text.id }
-                vm.regenerate(originalReply)
+                if (gateway) {
+                    vm.regenerateWithModel(originalReply, profile, text)
+                } else {
+                    vm.selectModel(profile, text)
+                    await { vm.canSelectModel && vm.settings.model.id == text.id }
+                    vm.regenerate(originalReply)
+                }
                 val regenerated = awaitReply(5)
-                assertTrue(regenerated.contains(originalReply.content))
-                assertFalse(regenerated.contains(first.data))
+                assertTrue(regenerated.contains("fixture-question-1"))
+                assertEquals(!gateway, regenerated.contains(originalReply.content))
+                assertEquals(gateway, regenerated.contains(first.data))
                 assertFalse(regenerated.contains(second.data))
                 assertFalse(regenerated.contains("fixture-relay-description-1"))
                 for (downstream in 2..4) {
                     assertFalse(regenerated.contains("fixture-question-$downstream"))
                     assertFalse(regenerated.contains("fixture-reply-$downstream"))
                 }
-                assertEquals(1, visionRequests.size)
+                if (!gateway) assertEquals(1, visionRequests.size)
                 assertEquals(text.id, chatRequests.last().getValue("model").jsonPrimitive.content)
                 val newVersion = repo.loadActivePath(conversation).last()
                 assertNotEquals(originalReply.id, newVersion.id)
                 assertEquals(originalReply.parentId, newVersion.parentId)
                 assertEquals(text.id, newVersion.model)
 
+                if (gateway) {
+                    assertEquals(native.id, vm.settings.model.id)
+                    vm.selectModel(profile, text)
+                    await { vm.canSelectModel && vm.settings.model.id == text.id }
+                }
                 val reattached = send(6, listOf(first))
-                assertEquals(2, visionRequests.size)
-                assertTrue(visionRequests.last().contains(first.data))
-                assertTrue(visionRequests.last().contains("fixture-question-6"))
+                if (!gateway) {
+                    assertEquals(2, visionRequests.size)
+                    assertTrue(visionRequests.last().contains(first.data))
+                    assertTrue(visionRequests.last().contains("fixture-question-6"))
+                }
                 assertTrue(reattached.contains("fixture-reply-5"))
                 assertTrue(reattached.contains("fixture-question-6"))
-                assertTrue(reattached.contains("fixture-relay-description-2"))
-                assertFalse(reattached.contains(first.data))
+                assertEquals(!gateway, reattached.contains("fixture-relay-description-2"))
+                assertEquals(gateway, reattached.contains(first.data))
+                if (gateway) assertEquals(reattached.indexOf(first.data), reattached.lastIndexOf(first.data))
 
                 // A previous assistant illustration is optional context for a text-only follow-up.
-                val artChat = repo.createConversation(ConversationMode.CREATIVE, "CUSTOM", text.id, title = "Art fixture")
+                val artChat = repo.createConversation(ConversationMode.CREATIVE, provider.name, text.id, title = "Art fixture")
                 val artUser = repo.appendUserMessage(artChat, "Fixture picture")
                 val artReply = repo.beginAssistantMessage(artChat, artUser.id)
                 repo.applyImageGeneration(com.simplechat.app.media.ImageGeneration(
@@ -206,11 +231,14 @@ class ImageModelSwitchTest {
                 await { !vm.switching && vm.messages.lastOrNull()?.id == artReply }
                 val withoutRelay = send(7)
                 assertTrue(withoutRelay.contains("Sketch of a lighthouse"))
-                assertFalse(withoutRelay.contains(first.data))
-                assertEquals(2, visionRequests.size)
+                assertEquals(gateway, withoutRelay.contains(first.data))
+                if (!gateway) assertEquals(2, visionRequests.size)
 
                 media.save(MediaConfig(visionBaseUrl = "https://offline.invalid/v1", visionApiKey = "fixture"))
-                assertTrue(send(8).contains("fixture-question-8"))
+                val offline = send(8)
+                assertTrue(offline.contains("fixture-question-8"))
+                assertEquals(gateway, offline.contains(first.data))
+                if (!gateway) assertTrue(visionRequests.size > 2)
                 vm.selectModel(profile, native)
                 await { vm.canSelectModel && vm.settings.model.id == native.id }
                 assertTrue(send(9).contains(first.data))

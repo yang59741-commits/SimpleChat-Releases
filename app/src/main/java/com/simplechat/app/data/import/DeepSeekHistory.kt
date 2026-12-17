@@ -608,6 +608,10 @@ internal object DeepSeekHistory {
         naming: ExternalBackup.ImportNaming,
     ): Attachment? {
         val entry = zip.getEntry(path) ?: return null
+        if (naming.previewOnly) {
+            if (entry.isDirectory || entry.size !in 1L..MaxSingleImageBytes.toLong()) return null
+            return Attachment(Attachment.Kind.IMAGE, path, data = "")
+        }
         /*
          * 有界读取，但只挡"异常的单张"（[MaxSingleImageBytes]，64MB）。
          *

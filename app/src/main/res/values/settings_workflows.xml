@@ -1,0 +1,34 @@
+<resources>
+    <string name="sw_context">上下文与压缩</string>
+    <string name="sw_services">多模态与扩展服务</string>
+    <string name="sw_system_font">跟随系统</string>
+    <string name="sw_summary_result">%1$s · 成功 %2$d，失败 %3$d</string>
+    <string name="sw_move_up">上移</string>
+    <string name="sw_move_down">下移</string>
+    <string name="sw_copy_preset">复制预设</string>
+    <string name="sw_copy_name">%1$s 副本</string>
+    <string name="sw_search_model">搜索模型</string>
+    <string name="sw_restricted">受限设置</string>
+    <string name="sw_recipe_offline">省流离线</string>
+    <string name="sw_recipe_writing">长篇创作</string>
+    <string name="sw_recipe_night">夜间免打扰</string>
+    <string name="sw_offline_recipe">给我一份省流离线方案：关闭联网搜索和后台自动云端出刊。</string>
+    <string name="sw_writing_recipe">给我一份长篇创作方案：启用自动上下文压缩并选用文学创作压缩模式。</string>
+    <string name="sw_night_recipe">给我一份夜间免打扰方案：关闭实时活动通知、熄屏语音和主动记忆提醒。</string>
+    <string name="sw_embedding_model">请填写嵌入模型名称。</string>
+    <string name="sw_export_template">导出脱敏配置模板</string>
+    <string name="sw_more_keys">添加搜索密钥</string>
+    <string name="sw_url_presets">常用地址</string>
+    <string name="sw_test_endpoint">测试模型列表连接</string>
+    <string name="sw_test_all">测活全部启用密钥</string>
+    <string name="sw_default_model">设为默认模型</string>
+    <string name="sw_custom_window">自定义上下文窗口</string>
+    <string name="sw_max_out">最大输出 token 数</string>
+    <string name="sw_token_reset">留空恢复模型默认值</string>
+    <string name="sw_key_preview">将添加 %1$d 个密钥，略过 %2$d 个重复或无效项。</string>
+    <string name="sw_tts_hint">标准模型使用音色自带语气；需要语气指令时选表现力增强模型。音频缓存 7 天。</string>
+    <string name="sw_service_ok">连接成功</string>
+    <string name="sw_test_search">测试搜索连接</string>
+    <string name="sw_test_speech">试听当前云端音色</string>
+    <string name="sw_keys_cooling">密钥冷却中</string>
+</resources>

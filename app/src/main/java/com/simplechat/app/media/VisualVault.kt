@@ -43,7 +43,7 @@ enum class VaultCardKind { CHARACTER, STYLE }
 /**
  * 全 App 通用的「视觉记忆库」卡片（角色卡 / 画风卡）。
  *
- * - [fromReward] 为 true 表示直接活挂自「每日事宜打卡奖励」设置（零迁移、实时同步，只读引用原目录文件）；
+ * - [fromReward] 为 true 表示直接活挂自「每日打卡奖励」设置（零迁移、实时同步，只读引用原目录文件）；
  * - 否则由用户自建或从满意画作一键保存/提炼，文件存在 `filesDir/visual-vault/` 并自动进 ZIP 备份。
  */
 @Serializable
@@ -197,18 +197,24 @@ class VisualVaultStore(
     private val rewardDir: File,
     private val readRewardSettings: () -> RewardSettings,
     private val rewardFlow: Flow<RewardState>? = null,
-    private val defaultCharacterName: () -> String = { "角色" },
+    private val defaultCharacterName: () -> String = { "阿烈" },
+    private val characterNameFlow: Flow<String>? = null,
 ) {
     constructor(
         context: Context,
         rewardStore: RewardStore,
-        defaultCharacterName: () -> String = { "角色" },
+        defaultCharacterName: () -> String = {
+            com.simplechat.app.data.LocaleHelper.localizedContext(context.applicationContext)
+                .getString(com.simplechat.app.R.string.assistant_default_name)
+        },
+        characterNameFlow: Flow<String>? = null,
     ) : this(
         filesDir = context.applicationContext.filesDir,
         rewardDir = rewardStore.dir,
         readRewardSettings = { rewardStore.read().settings },
         rewardFlow = rewardStore.flow,
         defaultCharacterName = defaultCharacterName,
+        characterNameFlow = characterNameFlow,
     )
 
     val dir: File = File(filesDir, "visual-vault")
@@ -236,8 +242,22 @@ class VisualVaultStore(
 
     fun flow(): Flow<VisualVaultState> = flow {
         ensureLoaded()
-        val upstream = rewardFlow?.combine(customCards) { reward, custom -> merge(reward.settings, custom) }
-            ?: customCards.map { merge(readRewardSettings(), it) }
+        val upstream = when {
+            characterNameFlow != null && rewardFlow != null ->
+                combine(rewardFlow, customCards, characterNameFlow) { reward, custom, charName ->
+                    merge(reward.settings, custom, charName)
+                }
+            characterNameFlow != null ->
+                combine(customCards, characterNameFlow) { custom, charName ->
+                    merge(readRewardSettings(), custom, charName)
+                }
+            rewardFlow != null ->
+                rewardFlow.combine(customCards) { reward, custom ->
+                    merge(reward.settings, custom)
+                }
+            else ->
+                customCards.map { merge(readRewardSettings(), it) }
+        }
         emitAll(upstream)
     }.flowOn(Dispatchers.IO)
 
@@ -339,6 +359,14 @@ class VisualVaultStore(
         }
     }
 
+    fun editCustomCard(id: String, name: String, note: String) = synchronized(this) {
+        ensureLoaded()
+        require(name.isNotBlank())
+        persistCustom(customCards.value.map { card ->
+            if (card.id == id && !card.fromReward) card.copy(name = name.trim(), note = note.trim()) else card
+        })
+    }
+
     fun deleteCustomCard(id: String) = synchronized(this) {
         ensureLoaded()
         val current = customCards.value
@@ -371,16 +399,22 @@ class VisualVaultStore(
         additions.size
     }
 
-    private fun merge(reward: RewardSettings, custom: List<VaultCard>): VisualVaultState {
+    private fun merge(
+        reward: RewardSettings,
+        custom: List<VaultCard>,
+        characterNameOverride: String? = null,
+    ): VisualVaultState {
         val chars = mutableListOf<VaultCard>()
         val styles = mutableListOf<VaultCard>()
 
         val rewardChars = reward.characterRefs.filter { PersonalArchive.isSafeName(it) && File(rewardDir, it).isFile }
         if (rewardChars.isNotEmpty() || reward.characterNote.isNotBlank()) {
+            val resolvedCharacterName = characterNameOverride?.trim()?.ifBlank { null }
+                ?: defaultCharacterName().trim().ifBlank { "阿烈" }
             chars += VaultCard(
                 id = REWARD_CHARACTER_ID,
                 kind = VaultCardKind.CHARACTER,
-                name = defaultCharacterName().ifBlank { "角色" },
+                name = resolvedCharacterName,
                 note = reward.characterNote,
                 imageFiles = rewardChars,
                 fromReward = true,

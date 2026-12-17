@@ -1,0 +1,47 @@
+<resources>
+    <string name="sample_zine_label">Offline sample · Dec 1 – 7</string>
+    <string name="sample_zine_place">Pier</string>
+    <string name="sample_zine_title">The Lighthouse Bookshop</string>
+    <string name="sample_zine_epigraph">Under the lighthouse, we lend books by day and light by night.</string>
+    <string name="sample_zine_week">Seven stamps make a string of lights.</string>
+    <string name="sample_zine_note">Tap play to follow the conversation in text. There is no audio.</string>
+    <string name="sample_zine_start">View my weekly draft</string>
+    <string name="sample_zine_repeat">Reread</string>
+    <string name="sample_zine_stamp">Sample stamped for this reading</string>
+    <string name="sample_zine_excerpts">My clippings</string>
+    <string name="sample_zine_excerpts_hint">From our chats</string>
+    <string-array name="sample_zine_days">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
+    <string-array name="sample_zine_titles">
+        <item>A shop by the sea</item>
+        <item>A card for a whale</item>
+        <item>The moon comes home</item>
+    </string-array>
+    <string-array name="sample_zine_moods">
+        <item>Curious</item>
+        <item>Calm</item>
+    </string-array>
+    <string-array name="sample_zine_letters">
+        <item>I wanted a bookshop by the sea. Alie turned the drawing around. Under the lighthouse was a blue door with a sign that read “Open even at high tide.”</item>
+        <item>Our first customer was a whale. Its name was too long for a library card, so Alie let it sign with a splash. It borrowed the moon.</item>
+        <item>The whale brought the moon back. A damp shell lay between the pages. Hold it to your ear and you can still hear the whale humming.</item>
+    </string-array>
+    <string-array name="sample_zine_lines">
+        <item>Look, two moons out at sea.</item>
+        <item>One in the water, one riding a whale.</item>
+        <item>Is it here to return a book?</item>
+        <item>Yes. It brought back the moon and left us a sky full of stars.</item>
+    </string-array>
+    <string-array name="sample_zine_goodbye">
+        <item>Hello there. I saved this first issue for you.</item>
+        <item>This week a friend who loves drawing took me to the shore. We opened a bookshop under a lighthouse and met a whale that borrowed the moon.</item>
+        <item>Give this sample a stamp. The next book is yours. What little thing from today would you like me to remember?</item>
+    </string-array>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_image_position">Image %1$d, %2$s</string>
+    <string name="chat_image_remove">Remove image %1$d</string>
+    <string name="chat_images_more">+%1$d more</string>
+    <string name="chat_images_collapse">Collapse images</string>
+    <string name="chat_image_add_to_draft">Add to message</string>
+    <string name="chat_original_pick">Send original files</string>
+    <string name="chat_original_hint">Select one or more audio, video or PDF files, up to %1$d MiB per turn. Model and server limits may be lower. Upload starts when you send.</string>
+    <string name="chat_original_audio">Audio</string>
+    <string name="chat_original_video">Video</string>
+    <string name="chat_original_file">Original file</string>
+    <string name="chat_original_summary">%1$s · %2$s</string>
+</resources>

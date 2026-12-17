@@ -2,6 +2,11 @@ package com.simplechat.app.ui.history
 
 import com.simplechat.app.ui.chat.AlieStickers
 
+private val SearchWhitespace = Regex("\\s+")
+
+internal fun searchTerms(query: String): List<String> =
+    if (query.isBlank()) emptyList() else query.trim().split(SearchWhitespace).distinctBy { it.lowercase() }
+
 /**
  * 从消息正文里取一段**围绕关键词**的窗口，给搜索结果行用。
  *
@@ -19,14 +24,16 @@ internal fun snippetAround(
     radius: Int = 24,
 ): String {
     // 换行会把结果行撑成两行，先压平
-    val flat = content.replace(Regex("\\s+"), " ").trim()
+    val flat = content.replace(SearchWhitespace, " ").trim()
     if (query.isBlank()) return flat.take(radius * 2)
 
-    val at = flat.indexOf(query, ignoreCase = true)
-    if (at < 0) return flat.take(radius * 2)
+    val (at, length) = searchTerms(query).mapNotNull { term ->
+        val position = flat.indexOf(term, ignoreCase = true)
+        if (position < 0) null else position to term.length
+    }.minByOrNull { it.first } ?: return flat.take(radius * 2)
 
     val start = (at - radius).coerceAtLeast(0)
-    val end = (at + query.length + radius).coerceAtMost(flat.length)
+    val end = (at + length + radius).coerceAtMost(flat.length)
 
     return buildString {
         if (start > 0) append('…')
@@ -65,10 +72,9 @@ internal fun snippetForDisplay(
     val raw = AlieStickers.previewText(snippet)
     val cleaned = stripMarkdownForSnippet(raw)
     // 若用户搜的正好是 Markdown 符号本身，清洗后匹配丢失则回落原文，保证命中高亮不丢
-    val display = if (query.isNotBlank() &&
-        !cleaned.contains(query, ignoreCase = true) &&
-        raw.contains(query, ignoreCase = true)
-    ) {
+    val display = if (searchTerms(query).any {
+            !cleaned.contains(it, ignoreCase = true) && raw.contains(it, ignoreCase = true)
+        }) {
         raw
     } else {
         cleaned

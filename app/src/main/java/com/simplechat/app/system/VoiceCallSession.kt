@@ -44,6 +44,8 @@ class VoiceCallSession(
     @Volatile private var serviceRequested: Boolean = false
 
     private var activeChat: RealtimeChatSession? = null
+    private var captionRefresh: kotlinx.coroutines.Job? = null
+    private var lastNotificationAt = 0L
     internal val photoCallId: String?
         get() = activeChat?.callId?.takeIf { controller.isConnected }
 
@@ -68,10 +70,7 @@ class VoiceCallSession(
             settingsStore.flow.collect { stored ->
                 backgroundKeepAlive = stored.backgroundVoiceCallEnabled
                 controller.keepAliveInBackground = backgroundKeepAlive
-                val resolvedName = stored.assistantName.trim().ifBlank {
-                    LocaleHelper.localizedContext(appContext).getString(R.string.assistant_default_name)
-                }
-                assistantName = resolvedName
+                assistantName = stored.resolvedAssistantName(appContext)
                 if (isLiveCall) syncSystemState()
             }
         }
@@ -119,13 +118,13 @@ class VoiceCallSession(
         importImage: suspend () -> Attachment,
         assistantDisplayName: String,
         describe: suspend (Attachment) -> String,
-    ) {
-        val chat = activeChat ?: return
-        if (callId != photoCallId || controller.visionBusy) return
+    ): kotlinx.coroutines.Job? {
+        val chat = activeChat ?: return null
+        if (callId != photoCallId || controller.visionBusy) return null
         val textCtx = LocaleHelper.localizedContext(appContext)
         val reading = textCtx.getString(R.string.voicechat_vision_reading)
         controller.setVisionPending(null, reading)
-        chat.launchPhoto {
+        return chat.launchPhoto {
             try {
                 val attachment = importImage()
                 if (activeChat !== chat) return@launchPhoto
@@ -203,12 +202,7 @@ class VoiceCallSession(
             return
         }
 
-        val needsWakeLock = backgroundKeepAlive &&
-            (snapshot.phase == CallLivePhase.CONNECTING ||
-                snapshot.phase == CallLivePhase.LISTENING ||
-                snapshot.phase == CallLivePhase.SPEAKING ||
-                snapshot.phase == CallLivePhase.CONNECTED)
-        if (needsWakeLock) acquireWakeLock() else releaseWakeLock()
+        if (backgroundKeepAlive) acquireWakeLock() else releaseWakeLock()
 
         if (!backgroundKeepAlive) {
             if (VoiceCallService.running || serviceRequested) {
@@ -220,20 +214,36 @@ class VoiceCallSession(
         }
 
         val prev = lastSnapshot
-        val changed = prev == null ||
+        val phaseChanged = prev == null ||
             prev.assistantName != snapshot.assistantName ||
             prev.phase != snapshot.phase ||
             prev.connectedAtEpochMs != snapshot.connectedAtEpochMs ||
-            prev.speakerphoneOn != snapshot.speakerphoneOn ||
-            prev.caption.take(40) != snapshot.caption.take(40)
-        if (!changed && VoiceCallService.running) return
+            prev.speakerphoneOn != snapshot.speakerphoneOn
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!phaseChanged && (VoiceCallService.running || serviceRequested)) {
+            if (prev?.caption?.takeLast(120) == snapshot.caption.takeLast(120)) return
+            val wait = 650L - (now - lastNotificationAt)
+            if (wait > 0) {
+                if (captionRefresh == null) captionRefresh = scope.launch {
+                    kotlinx.coroutines.delay(wait)
+                    captionRefresh = null
+                    syncSystemState()
+                }
+                return
+            }
+        }
 
+        captionRefresh?.cancel()
+        captionRefresh = null
+        lastNotificationAt = now
         lastSnapshot = snapshot
         serviceRequested = VoiceCallService.startOrUpdate(appContext, snapshot)
         controller.keepAliveInBackground = serviceRequested
     }
 
     private fun releaseSystemResources() {
+        captionRefresh?.cancel()
+        captionRefresh = null
         serviceRequested = false
         lastSnapshot = null
         releaseWakeLock()

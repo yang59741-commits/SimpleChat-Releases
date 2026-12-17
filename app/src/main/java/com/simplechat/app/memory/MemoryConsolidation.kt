@@ -33,8 +33,36 @@ internal object MemoryConsolidation {
     ) {
         val isEmpty: Boolean get() = changes.isEmpty()
 
-        fun applyTo(state: MemoryState): MemoryState? =
-            if (state.entries == originalEntries) state.copy(entries = resultingEntries, lastError = "") else null
+        fun select(selected: Set<Change>): Plan {
+            val affected = changes.filter { it in selected }.flatMap { it.affectedIds }.toSet()
+            val result = resultingEntries.associateBy { it.id }
+            return copy(changes = changes.filter { it in selected }, resultingEntries = originalEntries.mapNotNull {
+                if (it.id in affected) result[it.id] else it
+            })
+        }
+
+        fun applyTo(state: MemoryState): MemoryState? {
+            if (state.entries.map { it.contentIdentity() } != originalEntries.map { it.contentIdentity() }) return null
+            val liveById = state.entries.associateBy { it.id }
+            val originalById = originalEntries.associateBy { it.id }
+            val mergedEntries = resultingEntries.map { result ->
+                val live = liveById[result.id] ?: return@map result
+                val orig = originalById[result.id]
+                val preserveLiveRemindedAt = orig != null &&
+                    result.remindAt == live.remindAt &&
+                    result.remindedAt == orig.remindedAt
+                result.copy(
+                    remindedAt = if (preserveLiveRemindedAt) live.remindedAt else result.remindedAt,
+                    referenceCount = live.referenceCount,
+                    lastReferencedTurn = live.lastReferencedTurn,
+                    lastReferencedAt = live.lastReferencedAt,
+                    decayScore = live.decayScore,
+                    promotedAtTurn = live.promotedAtTurn,
+                    promotedAt = live.promotedAt,
+                )
+            }
+            return state.copy(entries = mergedEntries, lastError = "")
+        }
     }
 
     const val SYSTEM_PROMPT = "你是长期记忆整理助手。请审阅用户当前的全部长期记忆，找出语义重复、同一具体话题拆成多条、或明显冲突冗余的条目，给出克制、精准的整理建议。\n" +
@@ -236,7 +264,7 @@ internal object MemoryConsolidation {
                 if (end > i) {
                     val parsed = parseJsonObjectOrNull(text.substring(i, end + 1))
                     if (parsed != null) {
-                        if ("ops" in parsed || "candidates" in parsed) return parsed
+                        if ("ops" in parsed || "candidates" in parsed || "clusters" in parsed) return parsed
                         if (fallback == null) fallback = parsed
                         i = end + 1
                         continue

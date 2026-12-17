@@ -1,7 +1,13 @@
 package com.simplechat.app.ui.markdown
 
 import android.annotation.SuppressLint
-import android.graphics.Color as AndroidColor
+import android.app.AlertDialog
+import android.webkit.ConsoleMessage
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalContext
+import com.simplechat.app.ui.chat.copyToClipboard
 import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -28,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,13 +81,27 @@ internal object ArtifactSandbox {
         language?.trim()?.lowercase() in PREVIEWABLE_LANGS
 
     /** 构造注入了严格 CSP 与纸张日夜底色的离线沙盒 HTML 文档（纯函数，有单测）。 */
-    fun wrapDocument(rawSource: String, language: String, dark: Boolean): String {
-        val bgHex = if (dark) "#1E1D1B" else "#FBF8F1"
-        val fgHex = if (dark) "#EAE4D7" else "#2B2620"
+    fun wrapDocument(
+        rawSource: String,
+        language: String,
+        dark: Boolean,
+        bgHex: String = if (dark) "#1E1D1B" else "#FBF8F1",
+        fgHex: String = if (dark) "#EAE4D7" else "#2B2620",
+    ): String {
         val borderHex = if (dark) "#3A3631" else "#E2D9C8"
         val isSvg = language.trim().equals("svg", ignoreCase = true)
         val cspMeta = """<meta http-equiv="Content-Security-Policy" content="$STRICT_CSP">"""
         val viewportMeta = """<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">"""
+        val scheme = if (dark) "dark" else "light"
+        val fallback = "<style>:where(:root){color-scheme:$scheme}:where(html,body){background:$bgHex;color:$fgHex}</style>"
+        val diagnostics = """
+            <script>
+            window.addEventListener('error',function(e){if(e.message)console.warn('artboard-error:'+String(e.message).slice(0,180))});
+            window.addEventListener('unhandledrejection',function(e){console.warn('artboard-error:'+String(e.reason && e.reason.message || e.reason).slice(0,180))});
+            document.addEventListener('securitypolicyviolation',function(e){try{var host=new URL(e.blockedURI).hostname;if(host)console.warn('artboard-host:'+host)}catch(_){}});
+            </script>
+        """.trimIndent()
+        val head = "$cspMeta\n$viewportMeta\n$fallback\n$diagnostics"
         val baseStyle = """
             <style>
               :root { color-scheme: ${if (dark) "dark" else "light"}; }
@@ -118,8 +137,7 @@ internal object ArtifactSandbox {
                 <html>
                 <head>
                   <meta charset="utf-8">
-                  $viewportMeta
-                  $cspMeta
+                  $head
                   $baseStyle
                 </head>
                 <body>
@@ -137,8 +155,7 @@ internal object ArtifactSandbox {
                 <html>
                 <head>
                   <meta charset="utf-8">
-                  $viewportMeta
-                  $cspMeta
+                  $head
                   $baseStyle
                 </head>
                 <body>
@@ -153,7 +170,7 @@ internal object ArtifactSandbox {
             val insertAt = headMatch.range.last + 1
             return buildString {
                 append(trimmed, 0, insertAt)
-                append('\n').append(cspMeta).append('\n').append(viewportMeta)
+                append('\n').append(head)
                 append(trimmed, insertAt, trimmed.length)
             }
         }
@@ -162,11 +179,12 @@ internal object ArtifactSandbox {
             val insertAt = htmlMatch.range.last + 1
             return buildString {
                 append(trimmed, 0, insertAt)
-                append("\n<head><meta charset=\"utf-8\">").append(viewportMeta).append(cspMeta).append("</head>")
+                append("\n<head><meta charset=\"utf-8\">").append(head).append("</head>")
                 append(trimmed, insertAt, trimmed.length)
             }
         }
-        return "$cspMeta\n$trimmed"
+        val doctypeEnd = trimmed.indexOf('>') + 1
+        return trimmed.substring(0, doctypeEnd) + "<head>$head</head>" + trimmed.substring(doctypeEnd)
     }
 
     /** 允许离线页面内联资源，阻断一切外部网络或本地协议请求。 */
@@ -222,28 +240,20 @@ internal fun ArtifactSandboxDialog(
 ) {
     val colors = LocalChatColors.current
     val dark = LocalIsDarkTheme.current
-    val pageBackground = MaterialTheme.colorScheme.background
+    val context = LocalContext.current
+    val pageBackground = colors.card
+    val ink = MaterialTheme.colorScheme.onSurface
     var showSource by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableIntStateOf(0) }
-    val document = remember(source, language, dark) {
-        ArtifactSandbox.wrapDocument(source, language, dark)
+    val document = remember(source, language, dark, pageBackground, ink) {
+        ArtifactSandbox.wrapDocument(source, language, dark, pageBackground.cssHex(), ink.cssHex())
     }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var loading by remember { mutableStateOf(true) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            webViewRef?.let { view ->
-                runCatching {
-                    view.stopLoading()
-                    view.loadUrl("about:blank")
-                    view.clearHistory()
-                    view.destroy()
-                }
-            }
-            webViewRef = null
-        }
-    }
-
+    var notice by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(document, reloadTick) { notice = null }
+    var pageDialog by remember { mutableStateOf<AlertDialog?>(null) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -321,6 +331,26 @@ internal fun ArtifactSandboxDialog(
                 )
             }
 
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (showSource) {
+                    IconCircleButton(AppIcons.Copy, stringResource(R.string.action_copy),
+                        onClick = { copyToClipboard(context, source) }, size = 42.dp)
+                } else {
+                    WebPreviewImageActions(webViewRef.takeUnless { loading }, diagram = false)
+                }
+                ExportArtboardDocument(document)
+            }
+            notice?.let { message ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                    IconCircleButton(AppIcons.Close, stringResource(R.string.action_close), onClick = { notice = null }, size = 38.dp)
+                }
+            }
             // ── 画板内容区 ──
             Box(
                 modifier = Modifier
@@ -331,79 +361,130 @@ internal fun ArtifactSandboxDialog(
                     .background(colors.card)
                     .crayonBorder(SketchShapes.Card, seed = 17, wobble = 0.4f),
             ) {
-                if (showSource) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState())
-                            .padding(14.dp),
-                    ) {
-                        Text(
-                            text = source,
-                            style = CodeTextStyle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                } else {
-                    val bgArgb = colors.card.toArgb()
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                webViewRef = this
-                                // 与 MermaidDiagram 同一规避：避免硬件 GLFunctor 析构崩溃
-                                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-                                setBackgroundColor(bgArgb)
-                                settings.apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = false
-                                    databaseEnabled = false
-                                    allowFileAccess = false
-                                    allowContentAccess = false
-                                    blockNetworkLoads = true
-                                    blockNetworkImage = true
-                                    cacheMode = WebSettings.LOAD_NO_CACHE
-                                    builtInZoomControls = true
-                                    displayZoomControls = false
-                                    useWideViewPort = true
-                                    loadWithOverviewMode = true
+                val bgArgb = colors.card.toArgb()
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            webViewRef = this
+                            // 与 MermaidDiagram 同一规避：避免硬件 GLFunctor 析构崩溃
+                            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                            setBackgroundColor(bgArgb)
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = false
+                                databaseEnabled = false
+                                allowFileAccess = false
+                                allowContentAccess = false
+                                blockNetworkLoads = true
+                                blockNetworkImage = true
+                                cacheMode = WebSettings.LOAD_NO_CACHE
+                                builtInZoomControls = true
+                                displayZoomControls = false
+                                useWideViewPort = true
+                                loadWithOverviewMode = true
+                            }
+                            fun blocked(request: WebResourceRequest?) {
+                                val host = request?.url?.host?.take(120) ?: return
+                                post { if (webViewRef === this) notice = ctx.getString(R.string.artboard_external_blocked, host) }
+                            }
+                            fun prompt(message: String?, result: JsResult, confirm: Boolean): Boolean {
+                                if (visibility != View.VISIBLE || !isAttachedToWindow) {
+                                    result.cancel()
+                                    return true
                                 }
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?,
-                                    ): Boolean = true
-
-                                    override fun shouldInterceptRequest(
-                                        view: WebView?,
-                                        request: WebResourceRequest?,
-                                    ): WebResourceResponse? {
-                                        val url = request?.url?.toString()
-                                        if (ArtifactSandbox.isAllowedSandboxUrl(url)) return null
-                                        return WebResourceResponse(
-                                            "text/plain",
-                                            "utf-8",
-                                            403,
-                                            "Blocked by offline sandbox",
-                                            emptyMap(),
-                                            ByteArrayInputStream(ByteArray(0)),
-                                        )
+                                pageDialog?.dismiss()
+                                var settled = false
+                                val dialog = AlertDialog.Builder(ctx).setTitle(R.string.artboard_page_message)
+                                    .setMessage(message.orEmpty().take(500))
+                                    .setPositiveButton(android.R.string.ok) { _, _ -> settled = true; result.confirm() }
+                                if (confirm) dialog.setNegativeButton(android.R.string.cancel) { _, _ -> settled = true; result.cancel() }
+                                pageDialog = dialog.setOnDismissListener { if (!settled) result.cancel() }.show()
+                                return true
+                            }
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult) =
+                                    prompt(message, result, false)
+                                override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult) =
+                                    prompt(message, result, true)
+                                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                                    val text = message.message()
+                                    when {
+                                        text.startsWith("artboard-host:") -> notice = ctx.getString(R.string.artboard_external_blocked, text.substringAfter(':').take(120))
+                                        text.startsWith("artboard-error:") -> notice = ctx.getString(R.string.artboard_script_error, text.substringAfter(':').take(180))
                                     }
+                                    return true
                                 }
-                                tag = document to reloadTick
-                                loadDataWithBaseURL("about:blank", document, "text/html", "UTF-8", null)
                             }
-                        },
-                        update = { view ->
-                            view.setBackgroundColor(if (dark) AndroidColor.parseColor("#1E1D1B") else AndroidColor.parseColor("#FBF8F1"))
-                            val key = document to reloadTick
-                            if (view.tag != key) {
-                                view.tag = key
-                                view.loadDataWithBaseURL("about:blank", document, "text/html", "UTF-8", null)
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView, url: String?) {
+                                    if (view === webViewRef) loading = false
+                                }
+
+
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                ): Boolean { blocked(request); return true }
+
+                                override fun shouldInterceptRequest(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                ): WebResourceResponse? {
+                                    val url = request?.url?.toString()
+                                    if (ArtifactSandbox.isAllowedSandboxUrl(url)) return null
+                                    blocked(request)
+                                    return WebResourceResponse(
+                                        "text/plain",
+                                        "utf-8",
+                                        403,
+                                        "Blocked by offline sandbox",
+                                        emptyMap(),
+                                        ByteArrayInputStream(ByteArray(0)),
+                                    )
+                                }
                             }
-                        },
-                    )
+                            tag = document to reloadTick
+                            loadDataWithBaseURL("about:blank", document, "text/html", "UTF-8", null)
+                        }
+                    },
+                    onReset = null,
+                    onRelease = { view ->
+                        pageDialog?.dismiss()
+                        pageDialog = null
+                        webViewRef = null
+                        releaseJournalWebView(view)
+                    },
+                    update = { view ->
+                        view.setBackgroundColor(bgArgb)
+                        view.visibility = if (showSource) View.INVISIBLE else View.VISIBLE
+                        val key = document to reloadTick
+                        if (view.tag != key) {
+                            loading = true
+                            view.tag = key
+                            view.loadDataWithBaseURL("about:blank", document, "text/html", "UTF-8", null)
+                        }
+                    },
+                )
+                if (loading && !showSource) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center))
+                }
+                if (showSource) {
+                    SelectionContainer {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .horizontalScroll(rememberScrollState())
+                                .padding(14.dp),
+                        ) {
+                            Text(
+                                text = source,
+                                style = CodeTextStyle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.size(8.dp))

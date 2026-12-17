@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_request_running">正在画第 %1$d 版 · %2$d 秒</string>
+    <string name="studio_request_failed">第 %1$d 版生成失败</string>
+    <string name="studio_request_interrupted">第 %1$d 版绘制中断</string>
+    <string name="studio_request_stopped">已停止绘制第 %1$d 版</string>
+    <string name="studio_request_locate">跳转到这幅画</string>
+    <string name="studio_request_delete_title">删除画室版本 %1$d/%2$d？</string>
+    <string name="studio_request_delete_hint">仅从画室删除这一版。其他版本和聊天中的副本都会保留。</string>
+</resources>

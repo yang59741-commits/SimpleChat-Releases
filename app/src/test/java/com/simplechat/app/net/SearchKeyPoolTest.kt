@@ -82,8 +82,8 @@ class SearchKeyPoolTest {
             val result = queued.await()
             if (failure is SearchRateLimited) {
                 assertEquals(R.string.web_err_rate_cooling_down, firstError.text.resId)
-                assertEquals(R.string.web_err_rate_cooling_down, (result.exceptionOrNull() as AppTextException).text.resId)
-                assertTrue(used.isEmpty())
+                result.getOrThrow()
+                assertEquals(listOf("two"), used)
             } else {
                 assertEquals(R.string.web_err_keys_cooling_down, firstError.text.resId)
                 result.getOrThrow()
@@ -133,17 +133,21 @@ class SearchKeyPoolTest {
         assertEquals(listOf("one", "two", "two", "two", "one"), keys)
     }
 
-    @Test fun `rate limit pauses entire provider without switching and resumes same key`() = runBlocking {
+    @Test fun `rate limit switches to a backup and reset reopens the limited key`() = runBlocking {
         val fixture = Fixture()
         val keys = mutableListOf<String>()
-        try { fixture.pool.search(listOf("one", "two")) { keys += it; throw SearchRateLimited(60_000) }; fail("Expected limit") }
+        val result = fixture.pool.search(listOf("one", "two")) { key ->
+            keys += key
+            if (key == "one") throw SearchRateLimited(60_000)
+            "works"
+        }
+        assertEquals("works", result)
+        try { fixture.pool.search(listOf("one")) { keys += it }; fail("Expected cooldown") }
         catch (error: AppTextException) { assertEquals(R.string.web_err_rate_cooling_down, error.text.resId) }
-        try { fixture.pool.search(listOf("one", "two")) { keys += it }; fail("Expected cooldown") }
-        catch (error: AppTextException) { assertEquals(R.string.web_err_rate_cooling_down, error.text.resId) }
-        assertEquals(listOf("one"), keys)
-        fixture.time = 60_000
-        fixture.pool.search(listOf("one", "two")) { keys += it }
-        assertEquals(listOf("one", "one"), keys)
+        assertEquals(listOf("one", "two"), keys)
+        fixture.pool.resetCooldown()
+        fixture.pool.search(listOf("one")) { keys += it }
+        assertEquals(listOf("one", "two", "one"), keys)
     }
 
     @Test fun `all rejected keys fail fast next time then recover or accept replacement`() = runBlocking {

@@ -13,8 +13,8 @@ import java.time.ZonedDateTime
  */
 object MedicationSchedule {
 
-    /** 默认每日提醒时间：22:12。用户可以在打卡页改（存在 [MedicationStore]）。 */
-    val REMINDER_TIME: LocalTime = LocalTime.of(22, 12)
+    /** 跳过目标设置时使用的打卡起点，提醒仍默认关闭。 */
+    val REMINDER_TIME: LocalTime = LocalTime.of(9, 0)
 
     /**
      * 提醒时间早于它（比如设成 01:00）时，那次提醒属于**前一天**的打卡 —— 实际时刻落在次日。
@@ -64,7 +64,7 @@ object MedicationSchedule {
      * - 最近一次到点的那次还没过 [graceHours] 时限：就是它，[Dose.open] 为 true；
      * - 过了时限：那次作废，「当前」换成下一次 —— 还没到点，[Dose.open] 为 false，打卡被锁住。
      *
-     * 22:12 提醒、时限 12 小时：22:12 开放 → 次日 10:12 关闭 → 10:13 起显示「22:12 开放」。
+     * 例如上午九点开放、时限十二小时，晚上九点后切换到次日。
      * 窗口不会越过下一次的开放时刻（时限最多 [MAX_GRACE_HOURS]），所以任一时刻只有一次是「当前」。
      */
     fun currentDose(
@@ -103,7 +103,7 @@ object MedicationSchedule {
     /**
      * 连续打卡天数。
      *
-     * 今天还没打卡时，从昨天往前数 —— 晚上十点前打开页面不该看到"连续 0 天"。
+     * 今天还没打卡时，从昨天往前数，避免在今日打卡窗口开启前中断连续天数。
      */
     fun streak(days: Set<LocalDate>, today: LocalDate): Int {
         var cursor = if (today in days) today else today.minusDays(1)

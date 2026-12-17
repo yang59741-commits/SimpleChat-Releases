@@ -48,6 +48,7 @@ class McpClientTest {
         val sent = mutableListOf<Pair<String, String?>>()
         val client = client { req, rpc ->
             val method = (rpc.getValue("method") as JsonPrimitive).content
+            if (method != "initialize") assertEquals("2025-03-26", req.header("MCP-Protocol-Version"))
             sent += req.url.host to req.header("Mcp-Session-Id")
             when (method) {
                 "initialize" -> response(req, rpc, initialized, if (req.url.host == "first.test") "old-session" else null)

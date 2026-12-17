@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="daily_privacy_title">打卡显示</string>
+    <string name="daily_privacy_enable">一键保护</string>
+    <string name="daily_privacy_body">切换为每日打卡，隐藏原照和相关字样。提醒照常，记录不变。再次三击火苗即可恢复。</string>
+    <string name="daily_privacy_restore">恢复显示</string>
+    <string name="daily_privacy_restore_body">恢复原来的名称、提醒文案和打卡照片？</string>
+    <string name="daily_checkin_title">每日打卡</string>
+    <string name="daily_checkin_camera">点圆圈拍一张照片，完成打卡</string>
+    <string name="daily_checkin_photo_hint">拍一张照片完成打卡</string>
+    <string name="daily_checkin_waiting">还没到打卡时间</string>
+    <string name="daily_checkin_time">打卡时间</string>
+    <string name="daily_checkin_details">查看打卡记录</string>
+    <string name="daily_checkin_recorded">已补记</string>
+    <string name="daily_checkin_gate_off">打卡不会影响聊天。</string>
+    <string name="daily_checkin_window">到设定时间就能打卡，超过补打卡时限则记为错过。照片只保存在本机。</string>
+    <string name="daily_checkin_supplement_hint">仅在确认当天已完成、忘记拍照时补记。每月最多两次。</string>
+    <string name="daily_checkin_supplement_action">确认补记</string>
+    <string name="daily_checkin_undo">将撤销 %1$s 的打卡，并删除当天的打卡照片。若已超过补打卡时限，将无法补回当天的连续打卡记录。</string>
+    <string name="daily_checkin_vault">来自每日打卡设置 · 实时同步</string>
+    <string name="daily_checkin_storage">打卡照片保留 30 天，之后只保留记录。每年 1 月起清理往年 1–9 月的普通奖励图，未全部保存时会先提醒。里程碑纪念图与周刊引用图永久保留。</string>
+</resources>

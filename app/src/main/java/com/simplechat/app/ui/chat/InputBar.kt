@@ -54,6 +54,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,6 +81,8 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withTimeoutOrNull
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.LocalImeSuppressed
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppShadow
@@ -87,6 +93,7 @@ import com.simplechat.app.ui.common.ChatComposerPill
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.ProgressRing
+import com.simplechat.app.ui.common.rememberAssistantProfile
 import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.common.SketchShape
@@ -129,9 +136,7 @@ fun InputBar(
     onToggleMcpTools: () -> Unit = {},
     /** 端侧离线语音输入（SenseVoice INT8）：仅在模型已下载且在设置中开启时显示。 */
     showOfflineVoice: Boolean = false,
-    offlineVoiceRecording: Boolean = false,
-    offlineVoiceTranscribing: Boolean = false,
-    onToggleOfflineVoice: () -> Unit = {},
+    offlineControl: @Composable () -> Unit = {},
     onOpenThinkingPanel: () -> Unit,
     streaming: Boolean,
     onSend: () -> Unit,
@@ -179,6 +184,7 @@ fun InputBar(
     /** 外部请求「现在发送一次」。值一变就触发，复用同一条发送路径。 */
     sendSignal: Int = 0,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     val focusRequester = remember { FocusRequester() }
@@ -223,42 +229,56 @@ fun InputBar(
             .padding(horizontal = 14.dp),
     ) {
         // ── 胶囊上方一排小签（demo `.chips`）：思考档位 · 联网 · 上下文占用 ──
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ThinkingChip(
-                level = reasoningLevel,
-                supportsThinking = supportsThinking,
-                offThinkingAsLow = offThinkingAsLow,
-                expanded = thinkingPanelOpen,
-                onClick = onOpenThinkingPanel,
-            )
-            if (showWebSearch) WebSearchChip(enabled = webSearchEnabled, onClick = onToggleWebSearch)
-            if (showMcpTools) McpToolsChip(enabled = mcpToolsEnabled, onClick = onToggleMcpTools)
-            if (showOfflineVoice) {
-                OfflineVoiceChip(
-                    recording = offlineVoiceRecording,
-                    transcribing = offlineVoiceTranscribing,
-                    onClick = onToggleOfflineVoice,
+        if (!compact) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val chipScroll = rememberScrollState()
+                Row(
+                    Modifier.weight(1f).drawWithContent {
+                        drawContent()
+                        if (chipScroll.canScrollForward) {
+                            val fade = 12.dp.toPx().coerceAtMost(size.width)
+                            drawRect(Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, colors.pageBackground),
+                                startX = size.width - fade,
+                                endX = size.width,
+                            ))
+                        }
+                    }.horizontalScroll(chipScroll),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ThinkingChip(
+                        level = reasoningLevel,
+                        supportsThinking = supportsThinking,
+                        offThinkingAsLow = offThinkingAsLow,
+                        expanded = thinkingPanelOpen,
+                        onClick = onOpenThinkingPanel,
+                    )
+                    if (showWebSearch) WebSearchChip(enabled = webSearchEnabled, onClick = onToggleWebSearch)
+                    if (showMcpTools) McpToolsChip(enabled = mcpToolsEnabled, onClick = onToggleMcpTools)
+                    if (showOfflineVoice) {
+                        offlineControl()
+                    }
+                }
+                ContextMeterChip(
+                    stats = contextStats,
+                    compacting = compacting,
+                    expanded = statsPanelOpen,
+                    onClick = onOpenStatsPanel,
                 )
             }
-            Spacer(Modifier.weight(1f))
-            ContextMeterChip(
-                stats = contextStats,
-                compacting = compacting,
-                expanded = statsPanelOpen,
-                onClick = onOpenStatsPanel,
-            )
         }
 
         // ── 输入胶囊（demo `.pill.sk`）：[＋] [文本] [停止 / 发送 / 麦克风] ──
         ChatComposerPill {
             // ── 「修改输入」标题行 ─────────────────────────
-            if (editingLabel != null) {
+            if (editingLabel != null && !compact) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -301,7 +321,9 @@ fun InputBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (canAttach) {
-                    ChatComposerAttachButton(expanded = attachPanelOpen, onClick = onAttachClick)
+                    Box(Modifier.guideAnchor(GuideTarget.Attach)) {
+                        ChatComposerAttachButton(expanded = attachPanelOpen, onClick = onAttachClick)
+                    }
                 } else {
                     Spacer(Modifier.width(6.dp))
                 }
@@ -419,10 +441,17 @@ fun InputBar(
                         }
                     },
                 )
+                if (compact && editingLabel != null) {
+                    PillButton(
+                        icon = AppIcons.Close, contentDescription = stringResource(R.string.input_cancel_edit),
+                        onClick = onCancelEdit, background = Color.Transparent, tint = colors.processText,
+                    )
+                }
                 if (onOpenStickers != null) {
+                    val assistantName = rememberAssistantProfile().name
                     PillButton(
                         icon = StickerSmileIcon,
-                        contentDescription = stringResource(R.string.sticker_picker_open),
+                        contentDescription = stringResource(R.string.sticker_picker_open, assistantName),
                         onClick = onOpenStickers,
                         background = if (stickerPanelOpen) colors.capsuleSelected else Color.Transparent,
                         tint = if (stickerPanelOpen) colors.sayText else MaterialTheme.colorScheme.onBackground,
@@ -436,7 +465,7 @@ fun InputBar(
                         onClick = if (streaming) onStop else onSend,
                     )
                     else -> PillButton(
-                        icon = AppIcons.Mic,
+                        icon = AppIcons.Phone,
                         contentDescription = stringResource(R.string.voice_chat),
                         onClick = onToggleVoice,
                         background = Color.Transparent,
@@ -596,10 +625,16 @@ private fun ThinkingChip(
         supportsThinking && level.enabled -> level.label
         offThinkingAsLow -> stringResource(R.string.reasoning_low)
         supportsThinking -> level.label
-        else -> stringResource(R.string.input_model_unsupported)
+        else -> stringResource(R.string.thinking_unavailable_short)
     }
     val summary = stringResource(R.string.input_thinking_level, levelText)
-    ComposerChip(on = on, onClick = onClick, seed = 21) { content ->
+    val a11yLabel = "${stringResource(R.string.input_thinking)}: $levelText"
+    ComposerChip(
+        on = on,
+        onClick = onClick,
+        seed = 21,
+        modifier = Modifier.guideAnchor(GuideTarget.ThinkingEntry).semantics { contentDescription = a11yLabel },
+    ) { content ->
         Icon(AppIcons.Brain, contentDescription = null, tint = content, modifier = Modifier.size(15.dp))
         Text(text = summary, style = ChipTextStyle, color = content, maxLines = 1)
         Icon(
@@ -645,33 +680,6 @@ private fun McpToolsChip(enabled: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 端侧离线 SenseVoice 语音转写开关。 */
-@Composable
-private fun OfflineVoiceChip(
-    recording: Boolean,
-    transcribing: Boolean,
-    onClick: () -> Unit,
-) {
-    val label = when {
-        recording -> stringResource(R.string.offline_asr_chip_recording)
-        transcribing -> stringResource(R.string.offline_asr_chip_transcribing)
-        else -> stringResource(R.string.offline_asr_chip_idle)
-    }
-    ComposerChip(
-        on = recording || transcribing,
-        onClick = onClick,
-        seed = 24,
-    ) { content ->
-        if (recording) {
-            VoiceBars(color = content, height = 13.dp)
-        } else {
-            Icon(AppIcons.Mic, contentDescription = null, tint = content, modifier = Modifier.size(15.dp))
-        }
-        Text(text = label, style = ChipTextStyle, color = content, maxLines = 1)
-    }
-}
-
-/** 压缩进行中的温和呼吸透明度；系统关闭动效或未压缩时返回 null，不创建无限动画。 */
 @Composable
 internal fun rememberCompactingPulse(active: Boolean): State<Float>? =
     if (active && rememberMotionEnabled()) {
@@ -721,7 +729,7 @@ private fun ContextMeterChip(
         onClick = onClick,
         seed = 23,
         borderColor = if (compacting) primaryColor else colors.crayonLine,
-        modifier = Modifier.semantics { contentDescription = chipDescription },
+        modifier = Modifier.guideAnchor(GuideTarget.StatsEntry).semantics { contentDescription = chipDescription },
     ) { content ->
         ProgressRing(
             progress = stats.ratio,

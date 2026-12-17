@@ -3,6 +3,7 @@ package com.simplechat.app.media
 import androidx.compose.runtime.Immutable
 import com.simplechat.app.data.Attachment
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Base64
@@ -15,6 +16,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 enum class ImageGenerationStatus { RUNNING, SUCCEEDED, FAILED, STOPPED, INTERRUPTED }
@@ -60,7 +67,12 @@ data class ImageGeneration(
     /** 本次生成的估算费用（单位：分）。 */
     val estimatedCostFen: Int = 0,
     val usageSource: String = if (managedReply) "panel" else "chat",
+    val effectivePrompt: String = prompt,
+    val stickerLabel: String = "",
+    val stickerSaveFailed: Boolean = false,
 ) {
+    val isChatSticker: Boolean get() = !managedReply && stickerLabel.isNotBlank()
+
     /** Folds the pre-multi-reference single image into [referenceImages]. */
     fun normalized(): ImageGeneration =
         if (legacyReferenceImage == null) this
@@ -129,7 +141,13 @@ class ImageHistoryStore(private val filesDir: File) {
         next
     }
 
-    suspend fun complete(id: String, image: Attachment, seconds: Int, estimatedCostFen: Int? = null): ImageGeneration = locked {
+    suspend fun complete(
+        id: String,
+        image: Attachment,
+        seconds: Int,
+        estimatedCostFen: Int? = null,
+        stickerSaveFailed: Boolean = false,
+    ): ImageGeneration = locked {
         val state = read()
         val previous = state.first { it.id == id }
         if (previous.status != ImageGenerationStatus.RUNNING) return@locked previous
@@ -137,6 +155,7 @@ class ImageHistoryStore(private val filesDir: File) {
         val cost = estimatedCostFen ?: previous.estimatedCostFen.takeIf { it != 0 } ?: -1
         val next = previous.copy(
             image = stored,
+            stickerSaveFailed = stickerSaveFailed,
             status = ImageGenerationStatus.SUCCEEDED,
             seconds = seconds,
             error = "",
@@ -248,18 +267,35 @@ class ImageHistoryStore(private val filesDir: File) {
         mutex.withLock { block() }
     }
 
+    private var quarantined: List<JsonElement> = emptyList()
+    internal val damagedCount: Int get() = quarantined.size
+
     private fun read(): List<ImageGeneration> {
-        if (!metadata.exists()) return emptyList()
-        val state = json.decodeFromString<History>(metadata.readText())
-        check(state.version == 1) { "Unsupported image history version" }
-        check(state.records.map { it.id }.distinct().size == state.records.size) { "Duplicate image history IDs" }
-        val records = state.records.map { it.normalized() }
-        records.forEach { record ->
-            record.allAttachments().forEach { image ->
-                check(image.isImage && image.data.isEmpty() && image.isStored) { "Invalid image history attachment" }
-                check(attachmentFile(image.path!!).parentFile == ownedImages.canonicalFile) { "Invalid image history path" }
+        if (!metadata.exists()) {
+            quarantined = emptyList()
+            return emptyList()
+        }
+        val document = json.parseToJsonElement(metadata.readText()).jsonObject
+        check((document["version"]?.jsonPrimitive?.int ?: 1) == 1) { "Unsupported image history version" }
+        val entries = document["records"] as? JsonArray ?: error("Missing image history records")
+        val rejected = document["quarantinedRecords"]?.let { (it as JsonArray).toMutableList() } ?: mutableListOf()
+        val seen = mutableSetOf<String>()
+        val records = entries.mapNotNull { entry ->
+            try {
+                val record = json.decodeFromJsonElement<ImageGeneration>(entry).normalized()
+                require(!entry.jsonObject["id"]?.jsonPrimitive?.content.isNullOrBlank() && record.prompt.isNotBlank())
+                record.allAttachments().forEach { image ->
+                    require(image.isImage && image.data.isEmpty() && image.isStored)
+                    require(attachmentFile(requireNotNull(image.path)).parentFile == ownedImages.canonicalFile)
+                }
+                require(seen.add(record.id))
+                record
+            } catch (_: IllegalArgumentException) {
+                rejected += entry
+                null
             }
         }
+        quarantined = rejected
         return records
     }
 
@@ -268,10 +304,14 @@ class ImageHistoryStore(private val filesDir: File) {
         val temporary = Files.createTempFile(directory.toPath(), "history-", ".tmp")
         try {
             temporary.toFile().outputStream().use { output ->
-                output.write(json.encodeToString(History(records = records)).toByteArray(Charsets.UTF_8))
+                output.write(json.encodeToString(History(records = records, quarantinedRecords = quarantined)).toByteArray(Charsets.UTF_8))
                 output.fd.sync()
             }
-            Files.move(temporary, metadata.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            try {
+                Files.move(temporary, metadata.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, metadata.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally { Files.deleteIfExists(temporary) }
     }
 
@@ -309,7 +349,7 @@ class ImageHistoryStore(private val filesDir: File) {
     }
 
     @Serializable
-    private data class History(val version: Int = 1, val records: List<ImageGeneration> = emptyList())
+    private data class History(val version: Int = 1, val records: List<ImageGeneration> = emptyList(), val quarantinedRecords: List<JsonElement> = emptyList())
 
     companion object { private val mutex = Mutex() }
 }

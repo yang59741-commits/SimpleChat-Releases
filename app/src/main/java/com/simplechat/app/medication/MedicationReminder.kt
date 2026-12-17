@@ -21,7 +21,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /**
- * 每日事宜打卡提醒（默认 22:12，可改）：闹钟调度 + 通知 + 没打卡时的催促。
+ * 每日目标打卡提醒：闹钟调度 + 通知 + 没打卡时的催促。
  *
  * AlarmManager 只排**下一次**，响了之后由 [MedicationReceiver] 再排下一天 ——
  * `setRepeating` 从 Android 4.4 起一律不精确，提醒可能延后送达。
@@ -35,7 +35,7 @@ object MedicationReminder {
     internal const val ACTION_DISMISS = "com.simplechat.app.medication.DISMISS"
     internal const val EXTRA_ATTEMPT = "attempt"
 
-    /** 提醒后还没打卡：每隔多久再催一次、最多催几次（22:12 → 22:42 / 23:12 / 23:42）。 */
+    /** 提醒后还没打卡：再次提醒的间隔与次数上限。 */
     internal const val FOLLOW_UP_MINUTES = 30L
     internal const val MAX_FOLLOW_UPS = 3
 
@@ -52,16 +52,41 @@ object MedicationReminder {
     fun setEnabled(context: Context, enabled: Boolean) {
         store(context).setEnabled(enabled)
         if (enabled) schedule(context) else cancel(context)
+        com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(context)
     }
 
     /** 改提醒时间：存下来，开着提醒的话按新时间重排（旧的催促一并取消）。 */
     fun setReminderTime(context: Context, time: LocalTime) {
         val store = store(context)
         store.setReminderTime(time)
+        com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(context)
         if (store.read().enabled) {
             cancelFollowUp(context)
             schedule(context)
         }
+    }
+
+    internal fun saveGoal(context: Context, goal: DailyGoal) {
+        val store = store(context)
+        val before = store.read()
+        store.saveGoal(goal)
+        if (before.enabled != goal.enabled || before.reminderTime != goal.time) {
+            com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(context)
+        }
+        if (before.enabled != goal.enabled || (goal.enabled && before.reminderTime != goal.time)) {
+            if (goal.enabled) {
+                cancelFollowUp(context)
+                dismissNotification(context)
+                schedule(context)
+            } else cancel(context)
+        } else if (before.projectName != goal.name.trim()) {
+            refreshPrivacy(context)
+        }
+    }
+
+    fun refreshPrivacy(context: Context) {
+        // 已发出的通知可能保留旧目标，刷新时不新发提醒。
+        dismissNotification(context)
     }
 
     fun schedule(context: Context) {
@@ -138,11 +163,11 @@ object MedicationReminder {
 
         val state = store(context).read()
         val day = MedicationSchedule.currentDose(ZonedDateTime.now(), state.reminderTime, state.graceHours).day
-        val streak = MedicationSchedule.streak(state.records.keys, day)
+        val streak = MedicationSchedule.streak(state.streakDays, day)
         // 闹钟进来时 context 是 Application 那份，语言在进程启动时就冻结了；
         // 设置里换过语言而进程还活着，就得经 LocaleHelper 现取，否则通知还是旧语言
         val text = LocaleHelper.localizedContext(context)
-        val taskName = state.projectName.trim()
+        val taskName = state.visibleGoal
         val title = when {
             followUp > 0 && taskName.isNotEmpty() -> text.getString(R.string.v3_med_notify_title_again_named, taskName)
             followUp > 0 -> text.getString(R.string.v3_med_notify_title_again)
@@ -165,7 +190,7 @@ object MedicationReminder {
             .setContentIntent(open)
             .setAutoCancel(true)
             .addAction(0, text.getString(R.string.med_notify_action), checkIn)
-        val hasPreview = if (day !in state.records) attachRewardPreview(context, builder, text, title, day) else false
+        val hasPreview = if (!state.privacyEnabled && day !in state.records) attachRewardPreview(context, builder, text, title, day) else false
         // Android 16+：无奖励预览大图且未打卡时，晋升为实时更新胶囊（超级岛），并提供「稍后」一键收起。
         if (!hasPreview && day !in state.records && com.simplechat.app.system.LiveUpdates.canPostPromoted(context)) {
             builder
@@ -297,8 +322,8 @@ class MedicationReceiver : BroadcastReceiver() {
                 val state = store.read()
                 if (!state.enabled) return
                 MedicationReminder.schedule(app)
-                val day = MedicationSchedule.currentDose(ZonedDateTime.now(), state.reminderTime, state.graceHours).day
-                if (day !in state.records) {
+                // 系统可能延迟投递旧闹钟，过期或尚未开放的窗口不再发提醒。
+                if (MedicationSchedule.isOverdue(ZonedDateTime.now(), state.records.keys, state.reminderTime, state.graceHours)) {
                     MedicationReminder.showNotification(app)
                     MedicationReminder.scheduleFollowUp(app, 1)
                 }

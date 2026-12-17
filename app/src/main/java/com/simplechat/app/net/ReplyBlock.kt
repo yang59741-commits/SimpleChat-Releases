@@ -92,6 +92,7 @@ sealed interface ReplyBlock {
         val results: List<WebSource> = emptyList(),
         val failed: Boolean = false,
         val gatewayOrder: GatewaySourceOrder? = null,
+        val failureDetail: String? = null,
     ) : ReplyBlock
 
     /**
@@ -131,7 +132,7 @@ data class LocalReference(
 @Immutable
 @Serializable
 data class MemoryMutation(
-    /** "saved", "updated", or "deleted". */
+    /** "saved", "updated", "deleted", or "restored". */
     val action: String,
     val memoryId: String,
     val topic: String = "",
@@ -150,7 +151,7 @@ data class MemoryMutation(
     val evidence: String = "",
 ) {
     val canUndo: Boolean get() = operationId.isNotEmpty() && when (action) {
-        "saved" -> true
+        "saved", "restored" -> true
         "updated", "deleted" -> previousEntry?.id == memoryId
         else -> false
     }

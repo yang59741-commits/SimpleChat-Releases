@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="med_open_reward">去拆今日奖励</string>
+    <string name="med_deadline_next_day">可打卡至次日 %1$s</string>
+    <string name="med_snooze">30 分钟后</string>
+    <string name="med_supplement_title">补记 %1$s</string>
+    <string name="med_supplement_hint">仅在确认当天已完成目标、忘记拍照时补记。每月最多两次。</string>
+    <string name="med_keep_streak">计入连续打卡</string>
+    <string name="med_supplement_confirm">完成了，忘记拍照</string>
+    <string name="med_view_reference">查看大图</string>
+    <string name="med_test_draw">立即试画当日奖励</string>
+    <string name="med_draw_ready">奖励图已就绪</string>
+    <string name="med_draw_generating">正在画图…</string>
+    <string name="med_wallpaper_system">在系统壁纸中调整</string>
+    <string name="med_period_pending">%1$s尚未打卡</string>
+    <string name="med_period_done">%1$s已打卡</string>
+    <string name="med_morning">早间</string>
+    <string name="med_tonight">今晚</string>
+    <string name="med_today_period">今天</string>
+    <string name="med_storage_permission">保存到相册需要存储权限</string>
+    <string name="med_period_reward_ready">%1$s奖励已就绪</string>
+    <string name="med_period_reward_pending">%1$s的奖励尚未生成</string>
+    <string name="med_reward_image">奖励图</string>
+    <string name="med_checkin_image">打卡照片</string>
+</resources>

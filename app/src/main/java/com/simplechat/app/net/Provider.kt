@@ -484,8 +484,16 @@ internal fun prefixCompletionBaseUrl(baseUrl: String): String? {
 }
 
 /** 拼装 `/models` 地址。 */
-fun modelsUrl(baseUrl: String): String {
+fun modelsUrl(baseUrl: String, style: ApiStyle? = null): String {
     val base = baseUrl.trim().trimEnd('/')
     if (isNativeClaudeEndpoint(base)) return "https://api.anthropic.com/v1/models"
+    val url = base.toHttpUrlOrNull()
+    if (url != null && com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(base) &&
+        url.encodedPath.trimEnd('/').startsWith("/anthropic")
+    ) return url.newBuilder().encodedPath("/models").build().toString()
+    if (style == ApiStyle.ANTHROPIC && url != null && !com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(base)) {
+        val path = url.encodedPath.trimEnd('/').removeSuffix("/messages").removeSuffix("/models")
+        return url.newBuilder().encodedPath(if (path.endsWith("/v1")) "$path/models" else "$path/v1/models").build().toString()
+    }
     return if (base.endsWith("/models")) base else "$base/models"
 }

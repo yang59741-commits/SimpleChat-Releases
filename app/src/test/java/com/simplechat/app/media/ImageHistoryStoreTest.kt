@@ -19,6 +19,22 @@ class ImageHistoryStoreTest {
     )
     private fun bytes(image: Attachment) = File(root, "attachments/${image.path}").readText()
 
+    @Test fun `bad row is retained separately and later valid requests stay readable`() = runBlocking {
+        val path = File(root, "image-history/history.json")
+        path.parentFile!!.mkdirs()
+        path.writeText("""{"version":1,"records":[{"id":"bad-row","prompt":false,"status":"BAD"},{"id":"good","prompt":"draw","effectivePrompt":"draw with anchor","status":"SUCCEEDED"}]}""")
+        val history = store()
+        val record = history.load().single()
+        assertEquals("draw", record.prompt)
+        assertEquals("draw with anchor", record.effectivePrompt)
+        assertEquals(1, history.damagedCount)
+        history.begin(ImageGeneration(prompt = "second"))
+        assertTrue(path.readText().contains("bad-row"))
+        val restored = store()
+        assertEquals(2, restored.load().size)
+        assertEquals(1, restored.damagedCount)
+    }
+
     @Test fun `unreadable history fails backup and merge without overwriting existing data`() = runBlocking {
         val metadata = File(root, "image-history/history.json")
         metadata.parentFile!!.mkdirs()

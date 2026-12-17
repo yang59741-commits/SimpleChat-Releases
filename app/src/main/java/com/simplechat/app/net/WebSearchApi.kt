@@ -4,9 +4,14 @@ import com.simplechat.app.R
 import com.simplechat.app.data.AppText
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.AppTextIOException
+import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.deepSeekSearchKeys
+import com.simplechat.app.media.MediaConfig
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -19,18 +24,30 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-@Serializable
-enum class WebSearchProvider(val endpoint: String) {
-    TAVILY("https://api.tavily.com/search"),
-    BOCHA("https://api.bocha.cn/v1/web-search"),
+internal sealed interface WebSearchEngine {
+    val endpoint: String
 }
 
-class WebSearchApi {
-    private val base = OkHttpClient.Builder()
-        .followRedirects(false).followSslRedirects(false)
+// DeepSeek 不参加第三方密钥槽的序列化和切换，只允许复用官方连接的凭据。
+internal object DeepSeekSearch : WebSearchEngine {
+    override val endpoint = "https://api.deepseek.com/v1/tools/search"
+}
+
+@Serializable
+enum class WebSearchProvider(override val endpoint: String) : WebSearchEngine {
+    TAVILY("https://api.tavily.com/search"),
+    BOCHA("https://api.bocha.cn/v1/web-search");
+
+    internal val alternate: WebSearchProvider get() = if (this == TAVILY) BOCHA else TAVILY
+}
+
+class WebSearchApi(
+    base: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
-        .callTimeout(12, TimeUnit.SECONDS).build()
+        .callTimeout(12, TimeUnit.SECONDS).build(),
+) {
+    private val base = base.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     suspend fun search(apiKey: String, query: String, provider: WebSearchProvider = WebSearchProvider.TAVILY): List<WebSource> {
         return search(listOf(apiKey), query, provider)
@@ -44,13 +61,41 @@ class WebSearchApi {
         return keyPools[provider.ordinal].search(keys) { key -> searchSingle(key, query, provider) }
     }
 
-    private suspend fun searchSingle(apiKey: String, query: String, provider: WebSearchProvider): List<WebSource> {
+    suspend fun resetCooldown() {
+        keyPools.forEach { it.resetCooldown() }
+        deepSeekPool.resetCooldown()
+    }
+
+    /** 只在凭据不可用时换服务。空结果、网络错误和取消都不能触发额外的计费查询。 */
+    internal suspend fun searchWithFallback(config: MediaConfig, settings: StoredSettings, query: String): List<WebSource> {
+        var unavailable: AppTextException? = null
+        for (provider in listOf(config.searchProvider, config.searchProvider.alternate)) {
+            currentCoroutineContext().ensureActive()
+            try {
+                val keys = config.webSearchKeys(provider)
+                if (keys.isNotEmpty()) return search(keys, query, provider)
+            } catch (error: AppTextException) {
+                when (error.text.resId) {
+                    R.string.web_err_missing_key, R.string.web_err_keys_cooling_down,
+                    R.string.web_err_rate_cooling_down -> unavailable = error
+                    else -> throw error
+                }
+            }
+        }
+
+        currentCoroutineContext().ensureActive()
+        val keys = settings.deepSeekSearchKeys()
+        if (keys.isEmpty()) throw unavailable ?: AppTextException(R.string.web_err_missing_key)
+        return deepSeekPool.search(keys) { key -> searchSingle(key, query, DeepSeekSearch) }
+    }
+
+    private suspend fun searchSingle(apiKey: String, query: String, provider: WebSearchEngine): List<WebSource> {
         validateKey(apiKey)
         val request = Request.Builder().url(provider.endpoint)
             .header("Authorization", "Bearer ${apiKey.trim()}")
             .post(requestBody(query, provider).toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
-        val client = NetworkRouting.client(base, "chat")
+        val client = NetworkRouting.client(base, "search")
         val raw = suspendCancellableCoroutine<String> { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
@@ -109,8 +154,9 @@ class WebSearchApi {
         internal const val MAX_SNIPPET = 2000
         internal const val MAX_TOTAL = MAX_RESULTS * MAX_SNIPPET
         private val keyPools = Array(WebSearchProvider.entries.size) { SearchKeyPool() }
+        private val deepSeekPool = SearchKeyPool()
 
-        internal fun isKeyRejected(code: Int, provider: WebSearchProvider): Boolean =
+        internal fun isKeyRejected(code: Int, provider: WebSearchEngine): Boolean =
             code in setOf(401, 402, 403) || (provider == WebSearchProvider.TAVILY && code in setOf(432, 433))
 
         internal fun retryAfterMillis(value: String?): Long {
@@ -124,11 +170,17 @@ class WebSearchApi {
             if (key.isBlank() || key.trim().any { it.code !in 33..126 }) throw AppTextException(R.string.web_err_missing_key)
         }
 
-        internal fun requestBody(query: String, provider: WebSearchProvider = WebSearchProvider.TAVILY): JsonObject {
+        internal fun requestBody(query: String, provider: WebSearchEngine = WebSearchProvider.TAVILY): JsonObject {
             if (query.isBlank()) throw AppTextException(R.string.web_err_query_empty)
             return buildJsonObject {
-                put("query", query.trim())
+                val text = query.trim()
+                // Search API 限制为 128 个 Unicode 字符，截断时保留完整的代理对。
+                val keyword = if (provider == DeepSeekSearch && text.codePointCount(0, text.length) > 128) {
+                    text.substring(0, text.offsetByCodePoints(0, 128))
+                } else text
+                put("query", keyword)
                 when (provider) {
+                    DeepSeekSearch -> put("count", REQUEST_RESULTS)
                     WebSearchProvider.TAVILY -> {
                         put("search_depth", "basic")
                         put("max_results", REQUEST_RESULTS)
@@ -144,12 +196,15 @@ class WebSearchApi {
             }
         }
 
-        internal fun parseSources(raw: String, provider: WebSearchProvider = WebSearchProvider.TAVILY): List<WebSource> {
+        private fun JsonObject.text(field: String): String? =
+            (this[field] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf(String::isNotBlank)
+
+        internal fun parseSources(raw: String, provider: WebSearchEngine = WebSearchProvider.TAVILY): List<WebSource> {
             if (raw.toByteArray(Charsets.UTF_8).size > MAX_RESPONSE) badResponse()
             val root = try { Json.parseToJsonElement(raw) as? JsonObject ?: badResponse() }
             catch (_: Exception) { badResponse() }
             val results = when (provider) {
-                WebSearchProvider.TAVILY -> root["results"] as? JsonArray ?: badResponse()
+                WebSearchProvider.TAVILY, DeepSeekSearch -> root["results"] as? JsonArray ?: badResponse()
                 WebSearchProvider.BOCHA -> {
                     if ((root["code"] as? JsonPrimitive)?.intOrNull != 200) badResponse()
                     val data = root["data"] as? JsonObject ?: badResponse()
@@ -161,32 +216,33 @@ class WebSearchApi {
             if (results.isEmpty()) return emptyList()
             val sources = linkedMapOf<String, WebSource>()
             for (element in results) {
-                val item = element as? JsonObject ?: if (sources.size == MAX_RESULTS) continue else badResponse()
+                val item = element as? JsonObject ?: continue
                 val rawUrl = (item["url"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
                 val url = rawUrl.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() } ?: continue
                 val existing = sources[url.toString()]
                 if (existing == null && sources.size >= MAX_RESULTS) continue
                 val titleField = if (provider == WebSearchProvider.BOCHA) "name" else "title"
-                val title = (item[titleField] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: if (existing != null) "" else badResponse()
-                val content = if (provider == WebSearchProvider.BOCHA) {
+                val title = (item[titleField] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: if (existing != null) "" else continue
+                val content = if (provider != WebSearchProvider.TAVILY) {
                     (item["summary"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
                         ?: (item["snippet"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
                 } else (item["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-                    ?: if (existing != null) "" else badResponse()
+                    ?: if (existing != null) "" else continue
                 val snippet = content.take(MAX_SNIPPET)
-                val siteName = if (provider == WebSearchProvider.BOCHA) {
-                    (item["siteName"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }
-                        ?.content?.trim()?.take(100)
-                } else url.host.removePrefix("www.").ifBlank { url.host }
+                val siteName = when (provider) {
+                    WebSearchProvider.BOCHA -> item.text("siteName")?.take(100)
+                    WebSearchProvider.TAVILY -> url.host.removePrefix("www.").ifBlank { url.host }
+                    DeepSeekSearch -> item.text("site_name")?.take(100) ?: url.host
+                }
                 val source = WebSource(
                     url = url.toString(),
                     title = title.take(500),
                     siteName = siteName,
+                    pageAge = if (provider == DeepSeekSearch) item.text("date")?.take(64) else null,
                     snippet = snippet,
                 )
                 sources[source.url] = existing?.fillMissingFrom(source) ?: source
             }
-            if (sources.isEmpty()) badResponse()
             return sources.values.toList()
         }
 

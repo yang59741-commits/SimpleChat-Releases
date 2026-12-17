@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── 便签板侧边浮层 ──────────────────────────────── -->
+    <string name="sticky_board_title">便签板</string>
+    <string name="sticky_board_manage">管理</string>
+    <string name="sticky_board_new">新建便签</string>
+    <string name="sticky_board_empty">便签板空空的，最近还没有计划</string>
+    <string name="sticky_board_empty_upcoming">近期还没有设了截止时间的便签</string>
+    <string name="sticky_board_completed_section">已完成 (%1$d)</string>
+    <string name="sticky_board_filter_upcoming">近期日程</string>
+    <string name="sticky_board_filter_all">全部便签</string>
+    <string name="sticky_board_locked_badge">已锁定</string>
+    <string name="sticky_board_due_overdue">已过期 · %1$s</string>
+    <string name="sticky_board_due_label">截止 %1$s</string>
+    <string name="sticky_board_a11y_mark_done">标记完成</string>
+    <string name="sticky_board_a11y_mark_active">恢复为进行中</string>
+    <string name="sticky_board_a11y_dismiss">收起便签板</string>
+
+    <!-- ── 便签板全屏管理页 ────────────────────────────── -->
+    <string name="sticky_manage_count">%1$d / %2$d</string>
+    <string name="sticky_manage_tab_active">进行中 (%1$d)</string>
+    <string name="sticky_manage_tab_done">已完成 (%1$d)</string>
+    <string name="sticky_manage_tab_bin">回收站 (%1$d)</string>
+    <string name="sticky_manage_empty_active">还没有进行中的便签，点右上角 + 记一条计划吧</string>
+    <string name="sticky_manage_empty_done">还没有已完成的便签</string>
+    <string name="sticky_manage_bin_empty">回收站是空的</string>
+    <string name="sticky_manage_clear_done">清理已完成</string>
+    <string name="sticky_manage_clear_done_title">清理已完成便签？</string>
+    <string name="sticky_manage_clear_done_body">将把 %1$d 条未锁定的已完成便签移入回收站（已锁定便签会保留）。</string>
+    <string name="sticky_manage_bin_retention">回收站中的便签保留 %1$d 天后自动清理</string>
+    <string name="sticky_manage_empty_bin">清空回收站</string>
+    <string name="sticky_manage_empty_bin_title">清空回收站？</string>
+    <string name="sticky_manage_empty_bin_body">将永久删除回收站中的 %1$d 条便签，无法恢复。</string>
+    <string name="sticky_manage_days_left">剩余 %1$d 天</string>
+    <string name="sticky_manage_days_left_today">今日到期清理</string>
+    <string name="sticky_manage_deleted_by_model">模型删除</string>
+    <string name="sticky_manage_restore">恢复</string>
+    <string name="sticky_manage_purge">彻底删除</string>
+    <string name="sticky_manage_purge_title">彻底删除这条便签？</string>
+    <string name="sticky_manage_purge_body">删除后无法再找回。</string>
+    <string name="sticky_manage_lock_on_desc">已锁定，模型不可修改或删除</string>
+    <string name="sticky_manage_lock_off_desc">未锁定</string>
+    <string name="sticky_manage_lock_toggle_lock">锁定便签</string>
+    <string name="sticky_manage_lock_toggle_unlock">解锁便签</string>
+    <string name="sticky_manage_locked_delete_title">移入回收站？</string>
+    <string name="sticky_manage_locked_delete_body">这条便签已锁定，仍要移入回收站吗？</string>
+    <string name="sticky_manage_move_to_bin">移入回收站</string>
+    <string name="sticky_manage_full_hint">进行中与已完成便签已达上限（%1$d 条），请先清理后再新建或恢复</string>
+
+    <!-- ── 便签编辑弹窗 ────────────────────────────────── -->
+    <string name="sticky_editor_title_new">新建便签</string>
+    <string name="sticky_editor_title_edit">编辑便签</string>
+    <string name="sticky_editor_content_hint">写下计划、待办或临时想法…</string>
+    <string name="sticky_editor_char_count">%1$d / %2$d</string>
+    <string name="sticky_editor_color_label">便签纸色</string>
+    <string name="sticky_color_butter">奶油黄</string>
+    <string name="sticky_color_apricot">杏桃粉</string>
+    <string name="sticky_color_sage">鼠尾草绿</string>
+    <string name="sticky_color_cloud">云朵蓝</string>
+    <string name="sticky_editor_due_label">截止时间（可选）</string>
+    <string name="sticky_editor_due_none">未设置</string>
+    <string name="sticky_editor_due_today">今天</string>
+    <string name="sticky_editor_due_tomorrow">明天</string>
+    <string name="sticky_editor_due_3days">3天后</string>
+    <string name="sticky_editor_due_custom">自定义</string>
+    <string name="sticky_editor_due_clear">清除</string>
+    <string name="sticky_editor_lock_label">锁定便签</string>
+    <string name="sticky_editor_lock_hint">锁定后模型只能查看，不可修改或删除</string>
+
+    <!-- ── 模型增改二次确认条与弹窗 ────────────────────── -->
+    <string name="sticky_proposal_bar_add_title">模型建议新增便签</string>
+    <string name="sticky_proposal_bar_edit_title">模型建议修改便签</string>
+    <string name="sticky_proposal_bar_batch_title">模型有 %1$d 条便签建议待确认</string>
+    <string name="sticky_proposal_badge_add">新增</string>
+    <string name="sticky_proposal_badge_edit">修改</string>
+    <string name="sticky_proposal_bar_ignore">忽略</string>
+    <string name="sticky_proposal_bar_ignore_all">全部忽略</string>
+    <string name="sticky_proposal_bar_adjust">调整</string>
+    <string name="sticky_proposal_bar_confirm">确认写入</string>
+    <string name="sticky_proposal_bar_confirm_all">全部确认</string>
+    <string name="sticky_proposal_bar_review_all">逐条查看</string>
+    <string name="sticky_proposal_dialog_title">确认便签改动</string>
+    <string name="sticky_proposal_dialog_hint">勾选要写入便签板的条目；确认前可直接微调内容。</string>
+    <string name="sticky_proposal_dialog_confirm_count">确认写入 (%1$d)</string>
+    <string name="sticky_proposal_edit_btn">调整内容</string>
+    <string name="sticky_proposal_previous">原内容：%1$s</string>
+    <string name="sticky_proposal_status_change">状态：%1$s → %2$s</string>
+    <string name="sticky_proposal_status_active">进行中</string>
+    <string name="sticky_proposal_status_done">已完成</string>
+    <string name="sticky_proposal_due_set">截止：%1$s</string>
+    <string name="sticky_proposal_due_clear">清除截止时间</string>
+    <string name="sticky_proposal_reason">原因：%1$s</string>
+    <string name="sticky_proposal_conflict_locked">该便签已锁定，模型修改已拦截</string>
+    <string name="sticky_proposal_conflict_deleted">原便签已删除，无法应用修改</string>
+    <string name="sticky_proposal_conflict_stale">原便签已有更新，请核对后再确认</string>
+    <string name="sticky_proposal_bar_blocked_hint">原便签已锁定或已删除，点「调整」查看</string>
+
+    <!-- ── 模型直接删除 8 秒撤回条 ─────────────────────── -->
+    <string name="sticky_undo_deleted_single">已删除便签「%1$s」</string>
+    <string name="sticky_undo_deleted_batch">已删除 %1$d 条便签</string>
+    <string name="sticky_undo_action_single">撤回</string>
+    <string name="sticky_undo_action_batch">撤回全部</string>
+    <string name="sticky_undo_dismiss">关闭提示</string>
+</resources>

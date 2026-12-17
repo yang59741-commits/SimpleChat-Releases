@@ -1,6 +1,5 @@
 package com.simplechat.app.media
 
-import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ModelCatalog
@@ -17,7 +16,6 @@ import com.simplechat.app.ui.chat.sanitizeTableSummaryForSpeech
 import com.simplechat.app.ui.chat.splitTableCells
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -84,14 +82,14 @@ internal class FlashSpeechTableSummarizer(
         internal const val MAX_TABLE_INPUT_CHARS = 3_500
 
         fun fromChatApi(
-            settingsStore: SettingsStore,
+            stored: StoredSettings,
             chatApi: ChatApi,
             openCodeSessionId: String,
             cache: SpeechTableSummaryCache,
         ): FlashSpeechTableSummarizer = FlashSpeechTableSummarizer(
             cache = cache,
             requestSummary = { systemPrompt, userPrompt ->
-                requestSummary(settingsStore.flow.first(), chatApi, openCodeSessionId, systemPrompt, userPrompt)
+                requestSummary(stored, chatApi, openCodeSessionId, systemPrompt, userPrompt)
             },
         )
 
@@ -122,8 +120,8 @@ internal class FlashSpeechTableSummarizer(
          */
         internal fun selectFlashModel(stored: StoredSettings, providerKind: ProviderKind): ModelInfo? {
             val profile = stored.activeProfile
-            val catalog = profile?.modelIds?.takeIf { it.isNotEmpty() }
-                ?.let { ModelCatalog.merge(providerKind, it) }
+            val catalog = profile?.pickerModels(alwaysIncludeId = stored.modelId)
+                ?.takeIf { it.isNotEmpty() }
                 ?: ModelCatalog.knownModels(providerKind)
             val chosen = catalog.firstOrNull { it.id.contains("flash", ignoreCase = true) }
                 ?: stored.modelId.takeIf { it.isNotBlank() }?.let { ModelCatalog.find(providerKind, it) }

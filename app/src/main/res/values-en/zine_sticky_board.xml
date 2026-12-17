@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zine_sticky_section_title">Weekly sticky board</string>
+    <string name="zine_sticky_section_done_only">%1$d done</string>
+    <string name="zine_sticky_saved_count">%1$d done · %2$d saved</string>
+    <string name="zine_sticky_remark_all_done">Nicely done!</string>
+    <string name="zine_sticky_a11y_board">Hand-drawn weekly sticky-note board with %1$d notes</string>
+    <string name="zine_sticky_previous">Previous note</string>
+    <string name="zine_sticky_next">Lift the top clipboard to see the next note</string>
+    <string name="zine_sticky_restack">Restack the clipboards</string>
+    <string name="zine_sticky_position">Note %1$d of %2$d</string>
+    <string-array name="sample_zine_completed_notes">
+        <item>Give the blue door a second coat of paint</item>
+        <item>Make a giant library card for the whale</item>
+        <item>Collect shells before low tide</item>
+        <item>Hang the “Open at high tide” sign</item>
+        <item>Replace the bulb by the window</item>
+        <item>Save the whale a seat by the sea</item>
+        <item>Put the moon back in the sky</item>
+    </string-array>
+    <string name="sample_zine_sticky_comment">A bright week!</string>
+    <string name="zine_sticky_manual_notice">Manual binding with a cloud text model sends excerpts, status and due dates for up to six completed notes, including locked notes. Automatic binding does not send notes.</string>
+</resources>

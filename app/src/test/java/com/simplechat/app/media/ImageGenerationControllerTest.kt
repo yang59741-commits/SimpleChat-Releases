@@ -84,6 +84,36 @@ class ImageGenerationControllerTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun stickerIsSavedOnceAndSaveFailureDoesNotLoseTheReply() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val attempts = mutableListOf<String>()
+        val history = ImageHistoryStore(root)
+        val controller = ImageGenerationController(
+            history, scope, { MediaConfig() }, ::materialize,
+            generateWithOptions = { _, _, _, _ -> image("result") },
+            saveChatSticker = { _, label ->
+                attempts += label
+                if (label == "full") throw java.io.IOException("Disk full")
+            },
+        )
+        try {
+            controller.awaitReady()
+            for (label in listOf("wave", "full", "")) {
+                val id = controller.submit("drawing", sourceConversationId = "chat-a",
+                    resultMessageId = "reply-$label", managedReply = false, stickerLabel = label)
+                val result = withTimeout(5000) { controller.await(id) }
+                assertEquals(ImageGenerationStatus.SUCCEEDED, result.status)
+                assertNotNull(result.image)
+                assertEquals(label, result.stickerLabel)
+                assertEquals(label == "full", result.stickerSaveFailed)
+                assertEquals(label.isNotBlank(), result.isChatSticker)
+            }
+            controller.retryLoad().join()
+            assertEquals(listOf("wave", "full"), attempts)
+            assertTrue(controller.state.value.records.single { it.stickerLabel == "full" }.stickerSaveFailed)
+        } finally { scope.cancel() }
+    }
+
     @Test fun `explicit stop persists terminal state without late result or automatic restart`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val entered = CompletableDeferred<Unit>()

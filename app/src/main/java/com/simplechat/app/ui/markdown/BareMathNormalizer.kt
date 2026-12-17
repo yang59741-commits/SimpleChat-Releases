@@ -81,6 +81,7 @@ private val FUNCTION_FORMAT_SKIP_COMMANDS = TEXT_MODE_COMMANDS + setOf(
 )
 
 private val HYPHENATED_GREEK_LABEL = Regex("""^[\u0391-\u03C9]-\d+$""")
+private val LITERAL_SCIENCE_LABEL = Regex("""(?<![A-Za-z0-9])(?:m/s²|mg/m²|(?:\d+(?:[.,]\d+)?\s*)?[μµ]g|H₂O|CO₂|B₁₂)(?![A-Za-z0-9₀-₉²³])""")
 private val AREA_VOLUME_UNITS = setOf("mm", "cm", "dm", "km", "m").flatMap { listOf("${it}²", "${it}³") }.toSet()
 private val AREA_VOLUME_UNIT_LABEL = Regex("""^\d+(?:mm|cm|dm|km|m)[²³]$""")
 private val BARE_FRACTION_DENOM_VARS = setOf('n', 'k', 'x', 't', 'p', 'q')
@@ -464,7 +465,7 @@ private fun tryExtractStandaloneDisplayLine(
         '.', '。' -> if (!trimmed.endsWith("...")) trimmed.dropLast(1).trimEnd() to "." else trimmed to ""
         else -> trimmed to ""
     }
-    if (body.isEmpty()) return null
+    if (body.isEmpty() || LITERAL_SCIENCE_LABEL.matches(body)) return null
     // A separated bracket label at the end may be a web/local citation. Let the
     // inline scanner leave it in Markdown; adjacent indices such as a[1] stay math.
     if (body.endsWith(']') || body.endsWith('】')) {
@@ -670,6 +671,7 @@ private fun findLocalLineExclusions(line: String, fromIndex: Int): List<IntRange
     for (m in URL_REGEX.findAll(line, fromIndex)) ranges += m.range
     for (m in HTML_TAG_REGEX.findAll(line, fromIndex)) ranges += m.range
     for (m in INLINE_MARKDOWN_LINK_REGEX.findAll(line, fromIndex)) ranges += m.range
+    for (m in LITERAL_SCIENCE_LABEL.findAll(line, fromIndex)) ranges += m.range
     if (ranges.size <= 1) return ranges
     ranges.sortBy { it.first }
     val merged = ArrayList<IntRange>(ranges.size)

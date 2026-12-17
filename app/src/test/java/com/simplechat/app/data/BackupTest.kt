@@ -2,6 +2,7 @@ package com.simplechat.app.data
 
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.ConversationEntity
+import com.simplechat.app.db.MessageDigestEntity
 import com.simplechat.app.db.MessageEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -595,5 +596,64 @@ class BackupTest {
         val encoded = com.simplechat.app.net.ReplyBlocks.encode(blocks)
         val decodedForked = com.simplechat.app.net.ReplyBlocks.decode(stripMemoryMutationsForFork(encoded))
         assertEquals(forked, decodedForked)
+    }
+
+    @Test
+    fun `messageDigests survive entity-backup-entity hop json round trip withFreshIds and fork`() {
+        val digest = MessageDigestEntity(
+            messageId = "m2",
+            conversationId = "c1",
+            contentHash = MessageDigests.contentHash("正文"),
+            spokenSummary = "精简后的助手口语摘要。",
+            updatedAt = 1_700_000_000_500L,
+        )
+        assertEquals(digest, digest.toBackup().toEntity("c1"))
+
+        val conversationEntity = ConversationEntity(
+            id = "c1",
+            title = "一个会话",
+            mode = "CREATIVE",
+            provider = "DEEPSEEK",
+            model = "deepseek-flash",
+            createdAt = 1_699_000_000_000,
+            updatedAt = 1_700_000_000_000,
+        )
+        val backedUp = conversationEntity.toBackup(
+            messages = listOf(
+                sampleMessage("m1", active = false, variant = 0),
+                sampleMessage("m2", active = true, variant = 1),
+            ),
+            presetIds = emptyList(),
+            messageDigests = listOf(digest),
+        )
+        val file = BackupFile(exportedAt = 1_700_000_000_000, conversations = listOf(backedUp))
+        val decoded = backupJson.decodeFromString<BackupFile>(backupJson.encodeToString(file))
+        val decodedConv = decoded.conversations.single()
+        assertEquals(listOf(digest.toBackup()), decodedConv.messageDigests)
+
+        // Legacy BackupConversation JSON without messageDigests decodes cleanly to emptyList()
+        val legacy = backupJson.decodeFromString<BackupConversation>(
+            """{"id":"c-old","title":"旧会话","mode":"CREATIVE","createdAt":1,"updatedAt":2}""",
+        )
+        assertEquals(emptyList<BackupMessageDigest>(), legacy.messageDigests)
+
+        // RENAME via withFreshIds remaps messageDigests[].messageId to match remapped messages
+        val renamed = decodedConv.withFreshIds("c-copy")
+        val remappedMsgIds = renamed.messages.map { it.id }.toSet()
+        val remappedDigest = renamed.messageDigests.single()
+        assertEquals("c-copy#m2", remappedDigest.messageId)
+        assertTrue(remappedDigest.messageId in remappedMsgIds)
+        assertEquals(digest.contentHash, remappedDigest.contentHash)
+        assertEquals(digest.spokenSummary, remappedDigest.spokenSummary)
+
+        // forkMessageDigests keeps only digests inside forked path and remaps conversationId/messageId
+        val outOfPath = digest.copy(messageId = "m-other")
+        val forked = forkMessageDigests(
+            digests = listOf(digest, outOfPath),
+            newConversationId = "c-fork",
+            oldToNewMessageId = mapOf("m1" to "n1", "m2" to "n2"),
+        )
+        assertEquals(1, forked.size)
+        assertEquals(digest.copy(messageId = "n2", conversationId = "c-fork"), forked.single())
     }
 }

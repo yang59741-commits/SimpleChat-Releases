@@ -43,10 +43,10 @@ class ZineDraftSnapshotTest {
             rewardState = RewardState(images = mapOf(medicationDay to RewardImage("reward.jpg", "milestone-7"))),
             snapshot = rebuilt.read().draftSnapshot,
         )
-        assertEquals(3, initial.stampedCount)
-        assertTrue(initial.days.single { it.isToday }.let { it.stamped && it.hasChat && !it.hasMed })
-        assertTrue(initial.days.single { it.date == yesterday }.hasMemory)
-        assertTrue(initial.days.single { it.date == medicationDay }.milestone)
+        assertEquals(1, initial.stampedCount)
+        assertTrue(initial.days.single { it.isToday }.let { !it.stamped && it.hasChat && !it.hasMed })
+        assertTrue(initial.days.single { it.date == yesterday }.let { !it.stamped && it.hasMemory })
+        assertTrue(initial.days.single { it.date == medicationDay }.let { it.stamped && it.hasMed && it.milestone })
     }
 
     @Test
@@ -56,8 +56,12 @@ class ZineDraftSnapshotTest {
         store.updateDraftSnapshot(ZineDraftSnapshot.from(progress(messages = listOf(message))))
         val snapshot = ZineStore(filesDir).read().draftSnapshot
 
-        assertEquals(0, progress(date = yesterday, snapshot = snapshot).stampedCount)
-        assertEquals(0, progress(date = today.plusWeeks(1), snapshot = snapshot).stampedCount)
+        val earlier = progress(date = yesterday, snapshot = snapshot)
+        assertEquals(0, earlier.stampedCount)
+        assertFalse(earlier.days.any { it.hasChat })
+        val nextWeek = progress(date = today.plusWeeks(1), snapshot = snapshot)
+        assertEquals(0, nextWeek.stampedCount)
+        assertFalse(nextWeek.days.any { it.hasChat })
     }
 
     @Test
@@ -68,14 +72,14 @@ class ZineDraftSnapshotTest {
 
         val rebuilt = ZineStore(filesDir)
         val weekId = progress().window.id
-        assertTrue(progress(snapshot = rebuilt.read().draftSnapshot).days.single { it.isToday }.stamped)
+        assertTrue(progress(snapshot = rebuilt.read().draftSnapshot).days.single { it.isToday }.hasChat)
         rebuilt.cacheWeekMessages(weekId, emptyList())
         val reconciled = progress(messages = checkNotNull(rebuilt.cachedWeekMessages(weekId)))
-        assertFalse(reconciled.days.single { it.isToday }.stamped)
+        assertFalse(reconciled.days.single { it.isToday }.hasChat)
         rebuilt.updateDraftSnapshot(ZineDraftSnapshot.from(reconciled))
 
         val nextLaunch = progress(snapshot = ZineStore(filesDir).read().draftSnapshot)
-        assertFalse(nextLaunch.days.single { it.isToday }.stamped)
+        assertFalse(nextLaunch.days.single { it.isToday }.hasChat)
     }
 
     @Test

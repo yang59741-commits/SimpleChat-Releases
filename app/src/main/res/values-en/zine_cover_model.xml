@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zine_cover_model_title">Magazine covers for the monthly shelf</string>
+    <string name="zine_cover_model_original">Off</string>
+    <string name="zine_cover_model_monetwl">Monetwl · %1$s</string>
+    <string name="zine_cover_model_hint">Magazine covers are billed separately per use. Turn on “Auto-draw cover illustration” to draw them with each issue. Scheduled draws also require “Allow cloud services for scheduled issues”.\n\nMonetwl receives the original illustration, layout reference, issue number, dates, title, epigraph, topic names and mood tags. The app filters check-in terms and obvious sensitive identifiers, and excludes check-in photos, the postmark location and direct topic quotes.\n\nModel lookup and drawing use the connection below and the chat network settings. The image key is encrypted on this device.</string>
+    <string name="zine_cover_route_title">Monetwl chat connection</string>
+    <string name="zine_cover_route_add">In API settings, add an HTTPS connection with “猫猫” or “Monetwl” in its name.</string>
+    <string name="zine_magazine_route_missing">The Monetwl connection is unavailable or its address changed. Select a connection again in the weekly journal settings.</string>
+    <string name="zine_cover_model_remove">Remove the local magazine key and stop creating new covers</string>
+    <string name="zine_cover_model_key">Monetwl image API key</string>
+    <string name="zine_cover_model_keep">Leave blank to keep the saved key</string>
+    <string name="zine_cover_model_invalid">Enter an image key starting with sk-. An mqb_ balance token cannot generate images.</string>
+    <string name="zine_cover_model_fetch">Fetch models</string>
+    <string name="zine_cover_model_fetch_failed">Could not fetch models. Check the image key and chat network settings.</string>
+    <string name="zine_cover_model_empty">This key has no supported cover image models.</string>
+    <string name="zine_cover_model_unsupported">The saved cover model is no longer supported. Fetch models to pick a new one, or remove this configuration.</string>
+    <string name="zine_cover_model_save_failed">Could not save cover settings. Please try again.</string>
+    <string name="zine_magazine_add">Add a magazine cover · %1$d available</string>
+    <string name="zine_magazine_busy">Drawing magazine covers · %1$d in progress</string>
+    <string name="zine_magazine_choose">Add a magazine cover</string>
+    <string name="zine_magazine_notice">Choose an issue. Each magazine cover is billed separately. The original cover and pages stay unchanged.\n\nMonetwl receives the original illustration, layout reference, issue number, dates, title, epigraph, topic names and mood tags. The app filters check-in terms and obvious sensitive identifiers, and excludes check-in photos, the postmark location and direct topic quotes.</string>
+    <string name="zine_magazine_preview">View covers</string>
+    <string name="zine_magazine_pager">Cover %1$d / %2$d</string>
+    <string name="zine_magazine_issue">VOL.%1$02d · %2$s</string>
+    <string name="zine_magazine_confirm_artwork">This older issue has no record of the image source. Check the image below and continue only if it is an illustration.</string>
+    <string name="zine_magazine_confirm">Draw one</string>
+    <string name="zine_magazine_done">Magazine cover added</string>
+    <string name="zine_magazine_failed">Could not draw the magazine cover. Please try again later.</string>
+    <string name="zine_magazine_redraw">Redraw cover</string>
+    <string name="zine_magazine_redraw_confirm">Redraw</string>
+    <string name="zine_magazine_redraw_notice">Redrawing uses a new layout and incurs a separate charge. Only the shelf cover changes. The original stays intact.\n\nMonetwl receives the original illustration, layout reference, issue number, dates, title, epigraph, topic names and mood tags. The app filters check-in terms and obvious sensitive identifiers, and excludes check-in photos, the postmark location and direct topic quotes.</string>
+    <string name="zine_magazine_redrawn">Magazine cover updated</string>
+</resources>

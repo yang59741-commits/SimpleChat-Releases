@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_profile_protected">Your profile and persona stay active unless you move them to the warehouse yourself.</string>
+    <!-- Active memory capacity and >30 overflow cues -->
+    <string name="memory_active_count">Active %1$d/%2$d</string>
+    <string name="memory_active_capacity_hint">At %1$d active entries, adding a memory moves a low-activity entry to the warehouse. New entries are protected for 10 turns.</string>
+    <string name="memory_active_hard_full">All %1$d active entries are protected. Manually archive an entry without a pending reminder to add another.</string>
+    <string name="memory_active_overflow_divider">Beyond 30 · %1$d more</string>
+    <string name="memory_active_scroll_more_cue">Scroll to view more</string>
+
+    <!-- 3-step undo history -->
+    <string name="memory_undo_history_btn">History</string>
+    <string name="memory_undo_history_btn_count">History (%1$d)</string>
+    <string name="memory_undo_history_title">Undo history</string>
+    <string name="memory_undo_history_subtitle">Up to %1$d recent actions. Undoing an earlier action also undoes newer actions in this list.</string>
+    <string name="memory_undo_history_empty">No recent undoable actions</string>
+    <string name="memory_undo_kind_consolidation">Consolidate</string>
+    <string name="memory_undo_kind_delete">Delete</string>
+    <string name="memory_undo_kind_archive">Archive</string>
+    <string name="memory_undo_count_change">%1$d → %2$d entries</string>
+    <string name="memory_undo_action">Undo</string>
+    <string name="memory_undo_history_done">Action undone</string>
+    <string name="memory_undo_history_unavailable">Cannot undo. The memories have changed or there is not enough space.</string>
+
+    <!-- Active manual archive -->
+    <string name="memory_move_to_warehouse">Move to warehouse</string>
+    <string name="memory_moved_to_warehouse">Moved to warehouse</string>
+    <string name="memory_warehouse_pending_reminder">This memory has a pending reminder. Clear the reminder before moving it to the warehouse.</string>
+
+    <!-- Bottom public warehouse section -->
+    <string name="memory_warehouse_section_header">Public warehouse (%1$d)</string>
+    <string name="memory_warehouse_section_entries">Uncompressed (%1$d)</string>
+    <string name="memory_warehouse_section_clusters">Compressed clusters (%1$d)</string>
+    <string name="memory_warehouse_clusters_help">Related cold memories are summarized into compact clusters while keeping every original record lossless underneath. Expand anytime to restore individual entries or unwrap the cluster.</string>
+    <string name="memory_warehouse_subfilter_uncompressed">Uncompressed</string>
+    <string name="memory_warehouse_subfilter_clusters">Clusters</string>
+    <string name="memory_warehouse_empty_short">No cold memories in warehouse yet</string>
+    <string name="memory_warehouse_search_empty">No matching warehouse entries</string>
+    <string name="memory_warehouse_read_error">Couldn\'t read the memory warehouse. Please retry.</string>
+    <string name="memory_warehouse_archived_at">Archived %1$s</string>
+
+    <!-- Warehouse reason badges -->
+    <string name="memory_warehouse_reason_stale">Stale</string>
+    <string name="memory_warehouse_reason_capacity">Evicted</string>
+    <string name="memory_warehouse_reason_goal">Archived goal</string>
+    <string name="memory_warehouse_reason_manual">Archived</string>
+
+    <!-- Warehouse compression and single-step undo -->
+    <string name="memory_warehouse_compress">Compress</string>
+    <string name="memory_warehouse_compress_undo_short">Undo</string>
+    <string name="memory_warehouse_compressing">Grouping related cold memories into reversible clusters…</string>
+    <string name="memory_warehouse_compress_done">Compressed %1$d entries into %2$d clusters</string>
+    <string name="memory_warehouse_compress_empty">No related entries to group right now</string>
+    <string name="memory_warehouse_compress_insufficient">Need at least 2 uncompressed entries to compress</string>
+    <string name="memory_warehouse_compress_need_key">Set an API key in Settings before compressing</string>
+    <string name="memory_warehouse_compress_disabled">Long-term memory is turned off</string>
+    <string name="memory_warehouse_compress_busy">Compression is already running</string>
+    <string name="memory_warehouse_full">Public memory warehouse is full. Compress or remove some entries first.</string>
+    <string name="memory_warehouse_compress_failed">Compression failed. Warehouse entries were kept unchanged.</string>
+    <string name="memory_warehouse_compress_undone">Compression undone; entries restored</string>
+
+    <!-- Uncompressed warehouse entry actions and promote results -->
+    <string name="memory_warehouse_promote">Restore to active</string>
+    <string name="memory_warehouse_promoted">Restored to active memory</string>
+    <string name="memory_warehouse_promoted_evicted">Restored to active memory (1 coldest entry moved to warehouse)</string>
+    <string name="memory_warehouse_already_active">Already in active memory</string>
+    <string name="memory_warehouse_promote_full">All %1$d active entries are protected. Manually archive an entry first.</string>
+    <string name="memory_warehouse_promote_duplicate">An active memory with the same content already exists</string>
+    <string name="memory_warehouse_not_found">Warehouse entry no longer exists</string>
+    <string name="memory_warehouse_edit">Edit warehouse memory</string>
+    <string name="memory_warehouse_delete_title">Delete warehouse memory?</string>
+    <string name="memory_warehouse_delete_body">This permanently deletes the archived entry.</string>
+    <string name="memory_warehouse_deleted">Warehouse memory deleted</string>
+
+    <!-- Reversible forgetting cluster card and dialogs -->
+    <string name="memory_cluster_snapshot_count">%1$d original records</string>
+    <string name="memory_cluster_compressed_at">Compressed %1$s</string>
+    <string name="memory_cluster_expand">Show originals</string>
+    <string name="memory_cluster_collapse">Collapse</string>
+    <string name="memory_cluster_restore_one">Restore</string>
+    <string name="memory_cluster_delete_one">Delete</string>
+    <string name="memory_cluster_delete_one_title">Delete original record?</string>
+    <string name="memory_cluster_delete_one_body">This permanently removes this original record from the cluster.</string>
+    <string name="memory_cluster_delete_one_unwrap_body">Only 1 record will remain, so it will automatically unwrap back to the uncompressed list.</string>
+    <string name="memory_cluster_snapshot_deleted">Original record deleted</string>
+    <string name="memory_cluster_unwrap">Unwrap</string>
+    <string name="memory_cluster_unwrapped">Unwrapped %1$d records to uncompressed entries</string>
+    <string name="memory_cluster_edit_summary">Edit summary</string>
+    <string name="memory_cluster_edit_title">Edit cluster summary</string>
+    <string name="memory_cluster_summary_label">Summary</string>
+    <string name="memory_cluster_summary_hint">Concise summary for recall</string>
+    <string name="memory_cluster_edit_lossless_note">Only updates the summary. All %1$d original records underneath stay intact.</string>
+    <string name="memory_cluster_summary_saved">Summary updated</string>
+    <string name="memory_cluster_delete">Delete cluster</string>
+    <string name="memory_cluster_delete_title">Delete compressed cluster?</string>
+    <string name="memory_cluster_delete_body">This will also permanently delete its %1$d original records. To keep them, unwrap to uncompressed entries instead.</string>
+    <string name="memory_cluster_delete_unwrap_alt">Unwrap only</string>
+    <string name="memory_cluster_deleted">Deleted cluster and %1$d original records</string>
+
+    <!-- In-chat restored memory receipt -->
+    <string name="memory_mutation_title_restored">Restored memory</string>
+    <string name="memory_mutation_restored">Restored memory: %1$s</string>
+    <string name="memory_mutation_restored_source">From public warehouse</string>
+</resources>

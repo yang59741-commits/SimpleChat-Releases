@@ -30,12 +30,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -84,14 +85,19 @@ fun <T> SegmentedSwitch(
 
     val segmentWidthPx = if (trackWidthPx > 0) trackWidthPx.toFloat() / options.size else 0f
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentOptions by rememberUpdatedState(options)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    var positioned by remember { mutableStateOf(false) }
 
     // 外部切换选中项时，把指示器滑过去（拖动过程中不干预）
     LaunchedEffect(selectedIndex, segmentWidthPx) {
         if (segmentWidthPx > 0f && !dragging) {
-            indicator.animateTo(
-                targetValue = selectedIndex * segmentWidthPx,
-                animationSpec = tween(durationMillis = 220),
-            )
+            val target = selectedIndex * segmentWidthPx
+            if (positioned) indicator.animateTo(target, tween(220)) else {
+                indicator.snapTo(target)
+                positioned = true
+            }
         }
     }
 
@@ -112,20 +118,20 @@ fun <T> SegmentedSwitch(
                     onDragStart = { dragging = true },
                     onDragCancel = {
                         dragging = false
-                        scope.launch { snap(indicator, selectedIndex * segmentWidthPx) }
+                        scope.launch { snap(indicator, currentSelectedIndex * segmentWidthPx) }
                     },
                     onDragEnd = {
                         dragging = false
-                        val maxIndex = options.size - 1
+                        val maxIndex = currentOptions.lastIndex
                         val target = (indicator.value / segmentWidthPx)
                             .roundToInt()
                             .coerceIn(0, maxIndex)
-                        onSelect(options[target])
+                        currentOnSelect(currentOptions[target])
                         scope.launch { snap(indicator, target * segmentWidthPx) }
                     },
                     onHorizontalDrag = { change, delta ->
                         change.consume()
-                        val maxOffset = (options.size - 1) * segmentWidthPx
+                        val maxOffset = currentOptions.lastIndex * segmentWidthPx
                         scope.launch {
                             indicator.snapTo(
                                 (indicator.value + delta).coerceIn(0f, maxOffset),
@@ -136,7 +142,7 @@ fun <T> SegmentedSwitch(
             },
     ) {
         // ── 滑动指示器 ──────────────────────────────────（不可用时不画：没有"选中"可言）
-        if (segmentWidthPx > 0f && enabled) {
+        if (positioned && segmentWidthPx > 0f && enabled) {
             Box(
                 modifier = Modifier
                     .width(with(density) { segmentWidthPx.toDp() })
@@ -158,6 +164,11 @@ fun <T> SegmentedSwitch(
         ) {
             options.forEach { option ->
                 val isSelected = option == selected
+                val optionColor = when {
+                    !enabled -> colors.placeholder
+                    isSelected -> colors.sayText
+                    else -> colors.processText
+                }
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -177,20 +188,17 @@ fun <T> SegmentedSwitch(
                         Icon(
                             imageVector = it,
                             contentDescription = null,
-                            tint = if (isSelected) MaterialTheme.colorScheme.onSurface else colors.processText,
+                            tint = optionColor,
                             modifier = Modifier.size(17.dp),
                         )
                         Box(Modifier.size(6.dp))
                     }
                     Text(
                         text = label(option),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
-                        color = when {
-                            !enabled -> colors.placeholder
-                            isSelected -> MaterialTheme.colorScheme.onSurface
-                            else -> colors.processText
-                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = optionColor,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -216,7 +224,7 @@ fun SegmentCaption(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
-        color = colors.placeholder,
+        color = colors.processText,
         modifier = modifier,
     )
 }

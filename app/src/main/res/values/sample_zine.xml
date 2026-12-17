@@ -1,0 +1,47 @@
+<resources>
+    <string name="sample_zine_label">离线样刊 · 12.01 – 12.07</string>
+    <string name="sample_zine_place">灯塔湾</string>
+    <string name="sample_zine_title">海边的灯塔书店</string>
+    <string name="sample_zine_epigraph">我们把书店开在灯塔下。白天借书，晚上借光。</string>
+    <string name="sample_zine_week">七枚印章，刚好排成一串灯。</string>
+    <string name="sample_zine_note">点一下播放键，看看那晚的对话。这里只回放文字。</string>
+    <string name="sample_zine_start">看看我的本周草稿</string>
+    <string name="sample_zine_repeat">再翻一遍</string>
+    <string name="sample_zine_stamp">样刊已盖章 · 仅本次试读有效</string>
+    <string name="sample_zine_excerpts">我的手写摘录</string>
+    <string name="sample_zine_excerpts_hint">从对话中摘下</string>
+    <string-array name="sample_zine_days">
+        <item>一</item>
+        <item>二</item>
+        <item>三</item>
+        <item>四</item>
+        <item>五</item>
+        <item>六</item>
+        <item>日</item>
+    </string-array>
+    <string-array name="sample_zine_titles">
+        <item>灯塔下的书店</item>
+        <item>给鲸鱼的借书证</item>
+        <item>月亮归还日</item>
+    </string-array>
+    <string-array name="sample_zine_moods">
+        <item>好奇</item>
+        <item>安心</item>
+    </string-array>
+    <string-array name="sample_zine_letters">
+        <item>我想在海边开一家书店。阿烈把画纸转过来，灯塔底下多了一扇蓝门，门上写着“涨潮也营业”。</item>
+        <item>第一位客人是条鲸鱼。它的名字长得写不下，阿烈就让它在借书证上按了个水花。那天它借走了月亮。</item>
+        <item>鲸鱼把月亮送回来了。书页之间夹着一枚湿漉漉的贝壳，贴在耳边，还听得到它哼歌。</item>
+    </string-array>
+    <string-array name="sample_zine_lines">
+        <item>你看，海上有两个月亮。</item>
+        <item>一个在水里，一个在鲸鱼背上。</item>
+        <item>它是来还书的吗？</item>
+        <item>嗯。它把月亮还了，留下一整片星星。</item>
+    </string-array>
+    <string-array name="sample_zine_goodbye">
+        <item>你好呀，第一次翻开这本手账的朋友。</item>
+        <item>这一周，我和一个喜欢画画的人去了海边。我们开了一家灯塔书店，还认识了一条借走月亮的鲸鱼。</item>
+        <item>给这本样刊盖个章吧。下一本，留给你的故事。今天有什么小事，是你想让我记住的？</item>
+    </string-array>
+</resources>

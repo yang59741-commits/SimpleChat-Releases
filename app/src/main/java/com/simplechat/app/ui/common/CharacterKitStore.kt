@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -457,6 +458,7 @@ data class CharacterKitState(
     val slotVersions: Map<CharacterAssetSlot, Long> = emptyMap(),
     val customStylePrompt: String = "",
     val initialized: Boolean = false,
+    val overrideVersion: Long = 0L,
 ) {
     fun hasSlot(slot: CharacterAssetSlot): Boolean = (slotVersions[slot] ?: 0L) > 0L
 
@@ -465,7 +467,8 @@ data class CharacterKitState(
     val avatarCount: Int get() = CharacterAssetSlot.AvatarSlots.count { hasSlot(it) }
     val splashCount: Int get() = CharacterAssetSlot.SplashSlots.count { hasSlot(it) }
     val drawerCount: Int get() = CharacterAssetSlot.DrawerSlots.count { hasSlot(it) }
-    val totalCustomAssets: Int get() = slotVersions.values.count { it > 0L } + if (hasReference) 1 else 0
+    val totalCustomAssets: Int get() = slotVersions.values.count { it > 0L } +
+        (if (hasReference) 1 else 0) + (if (overrideVersion > 0L) 1 else 0)
 
     val splashSignature: String
         get() = CharacterAssetSlot.SplashSlots.joinToString(":") { slotVersion(it).toString() }
@@ -495,6 +498,7 @@ class CharacterKitStore private constructor(context: Context) {
     private val appContext: Context = context.applicationContext
     val dir: File = File(appContext.filesDir, DIR_NAME)
     private val referenceFile: File = File(dir, REFERENCE_FILE)
+    private val appearance = CharacterOverrideFile(dir)
     private val assistantAvatarFile: File = File(appContext.filesDir, "assistant/avatar.png")
     private val prefs by lazy {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -532,6 +536,7 @@ class CharacterKitStore private constructor(context: Context) {
         _state.value = CharacterKitState(
             hasReference = refVer > 0L,
             referenceVersion = refVer,
+            overrideVersion = appearance.version,
             slotVersions = versions,
             customStylePrompt = savedStyle,
             initialized = true,
@@ -577,8 +582,48 @@ class CharacterKitStore private constructor(context: Context) {
         )
     }
 
-    suspend fun loadReferenceAttachment(): Attachment? = withContext(Dispatchers.IO) {
-        val file = referenceFileOrNull() ?: return@withContext null
+    /** 单独保存已确认的方形快照，随后更换绘图参考时不改变当前角色。 */
+    suspend fun applyReferenceAsOverride(): Boolean = withContext(Dispatchers.IO) {
+        val file = referenceFileOrNull() ?: return@withContext false
+        val source = BitmapFactory.decodeFile(file.path) ?: return@withContext false
+        try {
+            val square = centerCropSquare(source, SLOT_EDGE_PX) ?: return@withContext false
+            try {
+                if (!writePngAtomically(appearance.file, square)) return@withContext false
+                evictPrefix("appearance:")
+                val version = appearance.version
+                _state.update { it.copy(overrideVersion = max(version, it.overrideVersion + 1L)) }
+                true
+            } finally {
+                if (square !== source) square.recycle()
+            }
+        } finally {
+            source.recycle()
+        }
+    }
+
+    suspend fun clearOverride(): Boolean = withContext(Dispatchers.IO) {
+        if (!appearance.clear()) return@withContext false
+        evictPrefix("appearance:")
+        _state.update { it.copy(overrideVersion = 0L) }
+        true
+    }
+
+    suspend fun loadOverrideBitmap(targetPx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+        val version = _state.value.overrideVersion
+        if (version == 0L) return@withContext null
+        val size = targetPx.coerceIn(64, SLOT_EDGE_PX)
+        val key = "appearance:$version:$size"
+        characterKitBitmapCache.get(key)?.let { return@withContext it }
+        decodeSampledFile(appearance.file, size)?.also { characterKitBitmapCache.put(key, it) }
+    }
+
+    suspend fun loadReferenceAttachment(): Attachment? = loadAttachment(referenceFile)
+
+    suspend fun loadOverrideAttachment(): Attachment? = loadAttachment(appearance.file)
+
+    private suspend fun loadAttachment(file: File): Attachment? = withContext(Dispatchers.IO) {
+        if (!file.isFile) return@withContext null
         runCatching {
             val bytes = file.readBytes()
             if (bytes.isEmpty()) return@runCatching null
@@ -586,7 +631,7 @@ class CharacterKitStore private constructor(context: Context) {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             Attachment(
                 kind = Attachment.Kind.IMAGE,
-                name = REFERENCE_FILE,
+                name = file.name,
                 mime = "image/png",
                 data = Base64.getEncoder().encodeToString(bytes),
                 width = bounds.outWidth.coerceAtLeast(0),
@@ -612,7 +657,7 @@ class CharacterKitStore private constructor(context: Context) {
             if (!ok) return@withContext false
             val ver = System.currentTimeMillis()
             if (slot == CharacterAssetSlot.AVATAR_DAY) {
-                writePngAtomically(assistantAvatarFile, squared)
+                if (!writePngAtomically(assistantAvatarFile, squared)) return@withContext false
                 (appContext as? App)?.container?.settingsStore?.setAssistantAvatarVersion(ver)
             }
             if (slot.category == CharacterAssetCategory.DRAWER) {
@@ -655,9 +700,10 @@ class CharacterKitStore private constructor(context: Context) {
     }
 
     suspend fun clearSlot(slot: CharacterAssetSlot) = withContext(Dispatchers.IO) {
-        runCatching { File(dir, slot.fileName).delete() }
+        val target = File(dir, slot.fileName)
+        if (target.exists() && !target.delete()) return@withContext false
         if (slot == CharacterAssetSlot.AVATAR_DAY) {
-            runCatching { assistantAvatarFile.delete() }
+            if (assistantAvatarFile.exists() && !assistantAvatarFile.delete()) return@withContext false
             (appContext as? App)?.container?.settingsStore?.setAssistantAvatarVersion(0L)
         }
         if (slot.category == CharacterAssetCategory.DRAWER) {
@@ -666,9 +712,11 @@ class CharacterKitStore private constructor(context: Context) {
         evictPrefix("${slot.id}:")
         val nextMap = _state.value.slotVersions.toMutableMap().apply { remove(slot) }
         _state.value = _state.value.copy(slotVersions = nextMap, initialized = true)
+        true
     }
 
     suspend fun resetAll() = withContext(Dispatchers.IO) {
+        if (!appearance.clear()) return@withContext false
         runCatching { referenceFile.delete() }
         for (slot in CharacterAssetSlot.entries) {
             runCatching { File(dir, slot.fileName).delete() }
@@ -679,6 +727,7 @@ class CharacterKitStore private constructor(context: Context) {
         ConversationAvatarCache.clear()
         clearCharacterKitCache()
         _state.value = CharacterKitState(initialized = true)
+        true
     }
 
     suspend fun loadReferenceBitmap(targetPx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
@@ -786,18 +835,8 @@ class CharacterKitStore private constructor(context: Context) {
         }
     }
 
-    private fun writePngAtomically(target: File, bitmap: Bitmap): Boolean = runCatching {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, "${target.name}.tmp")
-        tmp.outputStream().use { out ->
-            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
-        }
-        if (!tmp.renameTo(target)) {
-            target.delete()
-            check(tmp.renameTo(target))
-        }
-        true
-    }.getOrDefault(false)
+    private fun writePngAtomically(target: File, bitmap: Bitmap): Boolean =
+        writeCharacterFile(target) { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
     private fun evictPrefix(prefix: String) {
         val snapshot = characterKitBitmapCache.snapshot().keys

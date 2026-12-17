@@ -34,6 +34,22 @@ class ArtifactSandboxTest {
     }
 
     @Test
+    fun `full documents receive low specificity paper and ink before author styles`() {
+        for (source in listOf(
+            "<html><head><style>body{color:orange}</style></head><body>Hi</body></html>",
+            "<html><body>Hi</body></html>",
+            "<!DOCTYPE html><body>Hi</body>",
+        )) {
+            val result = ArtifactSandbox.wrapDocument(source, "html", dark = true, bgHex = "#24211A", fgHex = "#FFEEDD")
+            assertTrue(result.contains(":where(:root){color-scheme:dark}"))
+            assertTrue(result.contains(":where(html,body){background:#24211A;color:#FFEEDD}"))
+            assertTrue(result.indexOf(ArtifactSandbox.STRICT_CSP) < result.indexOf(":where(:root)"))
+            assertTrue(result.indexOf(":where(:root)") < result.indexOf("<body>"))
+            if (source.contains("orange")) assertTrue(result.indexOf("#FFEEDD") < result.indexOf("orange"))
+        }
+    }
+
+    @Test
     fun `blocks external and file urls inside sandbox`() {
         assertTrue(ArtifactSandbox.isAllowedSandboxUrl("about:blank"))
         assertTrue(ArtifactSandbox.isAllowedSandboxUrl("data:image/png;base64,AAA"))

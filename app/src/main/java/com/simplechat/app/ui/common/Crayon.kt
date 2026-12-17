@@ -92,10 +92,13 @@ internal object CrayonNoise {
     fun periodic(x: Float, y: Float, period: Int, seed: Int): Float = octave(x, y, seed, period)
 
     private fun octave(x: Float, y: Float, seed: Int, period: Int = 0): Float {
-        val x0 = floor(x).toInt()
-        val y0 = floor(y).toInt()
-        val fx = smooth(x - x0)
-        val fy = smooth(y - y0)
+        // 漂流瓶种子放大到第二层时会超过 Int。先取浮点小数部分，避免插值越界导致涂色扫描线不再前进。
+        val cellX = floor(x)
+        val cellY = floor(y)
+        val fx = smooth(x - cellX)
+        val fy = smooth(y - cellY)
+        val x0 = cellX.toLong().toInt()
+        val y0 = cellY.toLong().toInt()
         fun w(i: Int) = if (period > 0) Math.floorMod(i, period) else i
         val a = lattice(w(x0), w(y0), seed)
         val b = lattice(w(x0 + 1), w(y0), seed)
@@ -780,7 +783,7 @@ internal object PaperGrain {
         val cached = if (dark) this.dark else light
         if (cached != null) return cached
         val tint = if (dark) Color(0xFFEDE3D3) else Color(0xFF8C7352)
-        val maxAlpha = if (dark) 14 else 20
+        val maxAlpha = if (dark) 8 else 20
         val pixels = IntArray(TileSize * TileSize)
         for (y in 0 until TileSize) {
             for (x in 0 until TileSize) {

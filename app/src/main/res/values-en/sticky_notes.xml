@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Side sticky-note board overlay ──────────────── -->
+    <string name="sticky_board_title">Sticky notes</string>
+    <string name="sticky_board_manage">Manage</string>
+    <string name="sticky_board_new">New note</string>
+    <string name="sticky_board_empty">No plans pinned yet</string>
+    <string name="sticky_board_empty_upcoming">No upcoming notes with due dates</string>
+    <string name="sticky_board_completed_section">Completed (%1$d)</string>
+    <string name="sticky_board_filter_upcoming">Upcoming</string>
+    <string name="sticky_board_filter_all">All notes</string>
+    <string name="sticky_board_locked_badge">Locked</string>
+    <string name="sticky_board_due_overdue">Overdue · %1$s</string>
+    <string name="sticky_board_due_label">Due %1$s</string>
+    <string name="sticky_board_a11y_mark_done">Mark as done</string>
+    <string name="sticky_board_a11y_mark_active">Mark as active</string>
+    <string name="sticky_board_a11y_dismiss">Close sticky notes board</string>
+
+    <!-- ── Full-screen sticky-note manager ─────────────── -->
+    <string name="sticky_manage_count">%1$d / %2$d</string>
+    <string name="sticky_manage_tab_active">Active (%1$d)</string>
+    <string name="sticky_manage_tab_done">Done (%1$d)</string>
+    <string name="sticky_manage_tab_bin">Bin (%1$d)</string>
+    <string name="sticky_manage_empty_active">No active notes yet. Tap + to add a plan</string>
+    <string name="sticky_manage_empty_done">No completed notes yet</string>
+    <string name="sticky_manage_bin_empty">Recycle bin is empty</string>
+    <string name="sticky_manage_clear_done">Clear completed</string>
+    <string name="sticky_manage_clear_done_title">Clear completed notes?</string>
+    <string name="sticky_manage_clear_done_body">Moves %1$d unlocked completed notes to the recycle bin (locked notes stay kept).</string>
+    <string name="sticky_manage_bin_retention">Notes in the recycle bin are kept for %1$d days before auto-purge</string>
+    <string name="sticky_manage_empty_bin">Empty bin</string>
+    <string name="sticky_manage_empty_bin_title">Empty recycle bin?</string>
+    <string name="sticky_manage_empty_bin_body">Permanently deletes %1$d notes in the recycle bin. This cannot be undone.</string>
+    <string name="sticky_manage_days_left">%1$d d left</string>
+    <string name="sticky_manage_days_left_today">Purges today</string>
+    <string name="sticky_manage_deleted_by_model">Deleted by model</string>
+    <string name="sticky_manage_restore">Restore</string>
+    <string name="sticky_manage_purge">Delete forever</string>
+    <string name="sticky_manage_purge_title">Delete this note forever?</string>
+    <string name="sticky_manage_purge_body">This note cannot be recovered once deleted.</string>
+    <string name="sticky_manage_lock_on_desc">Locked, model cannot edit or delete</string>
+    <string name="sticky_manage_lock_off_desc">Unlocked</string>
+    <string name="sticky_manage_lock_toggle_lock">Lock note</string>
+    <string name="sticky_manage_lock_toggle_unlock">Unlock note</string>
+    <string name="sticky_manage_locked_delete_title">Move to recycle bin?</string>
+    <string name="sticky_manage_locked_delete_body">This note is locked. Move it to the recycle bin anyway?</string>
+    <string name="sticky_manage_move_to_bin">Move to bin</string>
+    <string name="sticky_manage_full_hint">Live note limit reached (%1$d). Clear old notes before adding or restoring</string>
+
+    <!-- ── Sticky-note editor dialog ───────────────────── -->
+    <string name="sticky_editor_title_new">New note</string>
+    <string name="sticky_editor_title_edit">Edit note</string>
+    <string name="sticky_editor_content_hint">Write a plan, to-do, or quick thought…</string>
+    <string name="sticky_editor_char_count">%1$d / %2$d</string>
+    <string name="sticky_editor_color_label">Paper color</string>
+    <string name="sticky_color_butter">Butter cream</string>
+    <string name="sticky_color_apricot">Apricot peach</string>
+    <string name="sticky_color_sage">Sage mint</string>
+    <string name="sticky_color_cloud">Cloud blue</string>
+    <string name="sticky_editor_due_label">Due time (optional)</string>
+    <string name="sticky_editor_due_none">None</string>
+    <string name="sticky_editor_due_today">Today</string>
+    <string name="sticky_editor_due_tomorrow">Tomorrow</string>
+    <string name="sticky_editor_due_3days">In 3 days</string>
+    <string name="sticky_editor_due_custom">Custom</string>
+    <string name="sticky_editor_due_clear">Clear</string>
+    <string name="sticky_editor_lock_label">Lock note</string>
+    <string name="sticky_editor_lock_hint">When locked, the model can read it but cannot edit or delete it</string>
+
+    <!-- ── Model add/edit confirmation bar & dialog ────── -->
+    <string name="sticky_proposal_bar_add_title">Model suggests adding a note</string>
+    <string name="sticky_proposal_bar_edit_title">Model suggests editing a note</string>
+    <string name="sticky_proposal_bar_batch_title">Model has %1$d note suggestions</string>
+    <string name="sticky_proposal_badge_add">Add</string>
+    <string name="sticky_proposal_badge_edit">Edit</string>
+    <string name="sticky_proposal_bar_ignore">Ignore</string>
+    <string name="sticky_proposal_bar_ignore_all">Ignore all</string>
+    <string name="sticky_proposal_bar_adjust">Adjust</string>
+    <string name="sticky_proposal_bar_confirm">Confirm</string>
+    <string name="sticky_proposal_bar_confirm_all">Confirm all</string>
+    <string name="sticky_proposal_bar_review_all">Review all</string>
+    <string name="sticky_proposal_dialog_title">Review note suggestions</string>
+    <string name="sticky_proposal_dialog_hint">Select the suggestions to apply. You can edit the text before confirming.</string>
+    <string name="sticky_proposal_dialog_confirm_count">Confirm (%1$d)</string>
+    <string name="sticky_proposal_edit_btn">Edit content</string>
+    <string name="sticky_proposal_previous">Before: %1$s</string>
+    <string name="sticky_proposal_status_change">Status: %1$s → %2$s</string>
+    <string name="sticky_proposal_status_active">Active</string>
+    <string name="sticky_proposal_status_done">Done</string>
+    <string name="sticky_proposal_due_set">Due: %1$s</string>
+    <string name="sticky_proposal_due_clear">Clear due time</string>
+    <string name="sticky_proposal_reason">Reason: %1$s</string>
+    <string name="sticky_proposal_conflict_locked">This note is locked; model edit is blocked</string>
+    <string name="sticky_proposal_conflict_deleted">Original note was deleted</string>
+    <string name="sticky_proposal_conflict_stale">Note changed since this suggestion was created</string>
+    <string name="sticky_proposal_bar_blocked_hint">Target note is locked or deleted; tap “Adjust” to inspect</string>
+
+    <!-- ── Model immediate-delete 8s undo bar ──────────── -->
+    <string name="sticky_undo_deleted_single">Deleted note “%1$s”</string>
+    <string name="sticky_undo_deleted_batch">Deleted %1$d notes</string>
+    <string name="sticky_undo_action_single">Undo</string>
+    <string name="sticky_undo_action_batch">Undo all</string>
+    <string name="sticky_undo_dismiss">Dismiss notice</string>
+</resources>

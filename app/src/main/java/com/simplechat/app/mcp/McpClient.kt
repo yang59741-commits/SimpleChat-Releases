@@ -32,7 +32,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
  */
 class McpClient(private val httpClient: OkHttpClient) {
 
-    private data class Session(val connectionVersion: String, val url: String, val sessionId: String?)
+    private data class Session(val connectionVersion: String, val url: String, val sessionId: String?, val version: String)
     private val sessions = ConcurrentHashMap<String, Session>()
     private val nextRpcId = AtomicInteger(1)
 
@@ -73,6 +73,7 @@ class McpClient(private val httpClient: OkHttpClient) {
         active: () -> Boolean = { true },
     ): Result<String> = resultOf {
         validate(server)
+        check(toolName !in server.disabledTools) { "MCP tool disabled" }
         val cached = sessions[server.id]?.takeIf { it.connectionVersion == server.connectionVersion && it.url == server.url }
         val session = cached ?: handshake(server, active)
         val id = nextRpcId.getAndIncrement()
@@ -87,7 +88,7 @@ class McpClient(private val httpClient: OkHttpClient) {
     }
 
     private fun validate(server: McpServerConfig) {
-        require(McpProtocol.isValidServerUrl(server.url)) { "Unsupported MCP URL" }
+        require(McpProtocol.isValidServerUrl(server.url, server.allowLanHttp)) { "Unsupported MCP URL" }
         check(!server.tokenUnavailable) { "MCP credential unavailable" }
     }
 
@@ -104,12 +105,13 @@ class McpClient(private val httpClient: OkHttpClient) {
         val request = buildRequest(server, null, McpProtocol.encodeInitialize(id, BuildConfig.VERSION_NAME))
         val session = exchange(request, active) { response ->
             val result = rpcResult(response, id)
-            check((result["protocolVersion"] as? JsonPrimitive)?.contentOrNull == McpProtocol.PROTOCOL_VERSION) {
+            val version = (result["protocolVersion"] as? JsonPrimitive)?.contentOrNull
+            check(version != null && version in McpProtocol.supportedVersions) {
                 "Unsupported MCP protocol version"
             }
-            Session(server.connectionVersion, server.url, response.header(McpProtocol.HEADER_SESSION_ID))
+            Session(server.connectionVersion, server.url, response.header(McpProtocol.HEADER_SESSION_ID), requireNotNull(version))
         }
-        val notification = buildRequest(server, session.sessionId, McpProtocol.encodeInitializedNotification())
+        val notification = buildRequest(server, session.sessionId, McpProtocol.encodeInitializedNotification(), session.version)
         exchange(notification, active) { response -> check(response.isSuccessful) { "HTTP ${response.code}" } }
         sessions[server.id] = session
         return session
@@ -121,7 +123,7 @@ class McpClient(private val httpClient: OkHttpClient) {
         payload: String,
         id: Int,
         active: () -> Boolean,
-    ) = exchange(buildRequest(server, session.sessionId, payload), active) { response ->
+    ) = exchange(buildRequest(server, session.sessionId, payload, session.version), active) { response ->
         if (response.code == 404 && session.sessionId != null) throw SessionExpiredException()
         rpcResult(response, id)
     }
@@ -138,6 +140,7 @@ class McpClient(private val httpClient: OkHttpClient) {
     private suspend fun <T> exchange(request: Request, active: () -> Boolean, parse: (Response) -> T): T {
         currentCoroutineContext().ensureActive()
         check(active()) { "MCP tool authorization expired" }
+        if (request.tag(LanPermission::class.java) != null) return LanMcpTransport.exchange(request, active, parse)
         val call = client().newCall(request)
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
@@ -153,12 +156,17 @@ class McpClient(private val httpClient: OkHttpClient) {
         }
     }
 
-    private fun buildRequest(server: McpServerConfig, sessionId: String?, payload: String): Request {
+    private fun buildRequest(server: McpServerConfig, sessionId: String?, payload: String, version: String? = null): Request {
         val builder = Request.Builder()
             .url(server.url)
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
+        if (server.allowLanHttp && server.url.startsWith("http://", ignoreCase = true) && McpProtocol.isLanAddress(server.url)) {
+            builder.tag(LanPermission::class.java, LanPermission)
+        }
+        server.headers.forEach { (key, value) -> builder.header(key, value) }
+        if (version != null) builder.header("MCP-Protocol-Version", version)
         if (server.apiToken.isNotBlank()) {
             builder.header("Authorization", "Bearer ${server.apiToken}")
         }

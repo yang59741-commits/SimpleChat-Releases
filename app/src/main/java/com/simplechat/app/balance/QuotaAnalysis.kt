@@ -56,6 +56,9 @@ object QuotaThresholds {
     val HEARTBEAT: Duration = Duration.ofMinutes(30)
     const val MAX_SAMPLES = 2000
     /** 低于此变化量视为同一余额（浮点与四舍五入噪声），不当作充值。 */
+    fun isTopUp(previous: Double, gain: Double): Boolean =
+        gain >= 0.5 || (previous > 0 && gain >= 0.05 && gain >= previous * 0.05)
+
     const val EPSILON = 1e-9
 }
 
@@ -69,7 +72,12 @@ fun analyzeQuota(samples: List<BalanceSample>, now: Instant): QuotaAnalysis? {
 
     // 本轮起点：最近一次「余额上升」（视为充值）之后。
     var start = sorted.lastIndex
-    while (start > 0 && sorted[start].value <= sorted[start - 1].value + QuotaThresholds.EPSILON) start--
+    while (start > 0) {
+        val previous = sorted[start - 1].value
+        val gain = sorted[start].value - previous
+        if (QuotaThresholds.isTopUp(previous, gain)) break
+        start--
+    }
     val cycle = sorted.subList(start, sorted.size)
 
     val baseKnown = cycle.size >= 2

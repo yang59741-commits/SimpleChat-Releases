@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="med_open_reward">Unwrap reward</string>
+    <string name="med_deadline_next_day">Check in until %1$s the following day</string>
+    <string name="med_snooze">In 30 min</string>
+    <string name="med_supplement_title">Add a note for %1$s</string>
+    <string name="med_supplement_hint">Use this if you completed your goal but forgot to take a photo. Up to two entries per month.</string>
+    <string name="med_keep_streak">Count toward streak</string>
+    <string name="med_supplement_confirm">Completed without a photo</string>
+    <string name="med_view_reference">View full image</string>
+    <string name="med_test_draw">Generate today’s reward now</string>
+    <string name="med_draw_ready">Reward image ready</string>
+    <string name="med_draw_generating">Drawing…</string>
+    <string name="med_wallpaper_system">Adjust in system wallpaper editor</string>
+    <string name="med_period_pending">%1$s · Check-in pending</string>
+    <string name="med_period_done">%1$s · Checked in</string>
+    <string name="med_morning">Morning</string>
+    <string name="med_tonight">Tonight</string>
+    <string name="med_today_period">Today</string>
+    <string name="med_storage_permission">Storage permission is required to save to your gallery</string>
+    <string name="med_period_reward_ready">%1$s · Reward ready</string>
+    <string name="med_period_reward_pending">%1$s · Reward pending</string>
+    <string name="med_reward_image">Reward image</string>
+    <string name="med_checkin_image">Check-in photo</string>
+</resources>

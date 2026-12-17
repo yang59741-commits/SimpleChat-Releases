@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /**
  * 聊天流的滚动助手。
@@ -71,7 +72,25 @@ fun rememberIsAtBottom(state: LazyListState): State<Boolean> = remember(state) {
     derivedStateOf { state.isAtBottom() }
 }
 
+/** 顶栏收起会减小列表的顶部留白，不能用同一个“是否贴底”信号来回切换。 */
+@Composable
+internal fun rememberReadingHistory(listState: LazyListState, detached: Boolean): Boolean {
+    if (!detached || (listState.isAtBottom() && !listState.isScrollInProgress)) return false
 
+    var reading by remember(listState) { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        // 条目 offset 不含顶部留白。按完整视口判定，确保收起顶栏后仍有内容在下方。
+        // 一次阅读期间只触发一次，回到底部停稳或恢复跟随后再展开。
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull() ?: return@snapshotFlow false
+            last.index < info.totalItemsCount - 1 ||
+                last.offset + last.size + info.afterContentPadding > info.viewportSize.height
+        }.first { it }
+        reading = true
+    }
+    return reading
+}
 
 /** 停手后滚动条多久淡出。 */
 private const val ScrollBarFadeDelayMs = 700L

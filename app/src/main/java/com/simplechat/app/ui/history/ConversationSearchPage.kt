@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,6 +24,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +47,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
+import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.HistorySearchPhase
+import com.simplechat.app.ui.common.SegmentedSwitch
+import com.simplechat.app.ui.common.dismissKeyboardOnTouch
+import java.time.LocalDate
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.ConversationSearchHit
 import com.simplechat.app.ui.common.AppIcons
@@ -54,6 +66,10 @@ import kotlinx.coroutines.delay
 /** demo `.search.sk`：输入框底色 + 手绘圆角 + 蜡笔描边。抽成文件级常量，避免重组重复创建。 */
 private val SearchFieldShape = SketchShape(16.dp to 16.dp, 18.dp to 18.dp, 15.dp to 15.dp, 19.dp to 19.dp)
 
+internal enum class HistoryScope(val label: Int) {
+    ALL(R.string.history_search_all), CHATS(R.string.hist_tab_chats), IMAGES(R.string.hist_tab_image_chats)
+}
+
 /**
  * 全屏搜索页。
  *
@@ -61,8 +77,14 @@ private val SearchFieldShape = SketchShape(16.dp to 16.dp, 18.dp to 18.dp, 15.dp
  * 全屏让结果有足够空间，也避免在窄抽屉里挤着看。
  */
 @Composable
-fun ConversationSearchPage(
+internal fun ConversationSearchPage(
     hits: List<ConversationSearchHit>,
+    scope: HistoryScope,
+    onScopeChange: (HistoryScope) -> Unit,
+    phase: HistorySearchPhase,
+    semanticIds: Set<String>,
+    covers: Map<String, Attachment>,
+    today: LocalDate,
     searchHint: String,
     currentConversationId: String?,
     query: String,
@@ -77,6 +99,10 @@ fun ConversationSearchPage(
     val colors = LocalChatColors.current
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val visibleHits = remember(hits, scope) {
+        hits.filter { scope == HistoryScope.ALL || (it.conversation.imageChat == true) == (scope == HistoryScope.IMAGES) }
+    }
+    val labels = HistoryScope.entries.map { stringResource(it.label) }
 
     // 等抽屉向全屏揭开过半后再请求焦点拉起输入法，避免与 300ms 展开转场首帧争抢渲染预算
     LaunchedEffect(Unit) {
@@ -87,7 +113,8 @@ fun ConversationSearchPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .paper(),
+            .paper()
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
     ) {
         Spacer(Modifier.statusBarsPadding())
 
@@ -129,7 +156,7 @@ fun ConversationSearchPage(
                 Icon(
                     imageVector = AppIcons.Search,
                     contentDescription = null,
-                    tint = colors.placeholder,
+                    tint = colors.processText,
                     modifier = Modifier.size(17.dp),
                 )
                 Box(modifier = Modifier.weight(1f)) {
@@ -142,6 +169,8 @@ fun ConversationSearchPage(
                     }
                     BasicTextField(
                         value = query,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                         onValueChange = onQueryChange,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -173,14 +202,31 @@ fun ConversationSearchPage(
         }
 
         // ── 结果 ─────────────────────────────────────────
-        if (hits.isEmpty()) {
+        SegmentedSwitch(
+            options = HistoryScope.entries.toList(),
+            selected = scope,
+            onSelect = onScopeChange,
+            label = { labels[it.ordinal] },
+            modifier = Modifier.padding(horizontal = 16.dp),
+            height = 36.dp,
+        )
+        if (query.isNotBlank()) {
+            val status = when (phase) {
+                HistorySearchPhase.LEXICAL -> stringResource(R.string.history_searching)
+                HistorySearchPhase.SEMANTIC -> stringResource(R.string.history_semantic_searching, visibleHits.size)
+                HistorySearchPhase.COMPLETE -> stringResource(R.string.history_match_count, visibleHits.size)
+            }
+            Text(status, Modifier.padding(horizontal = 18.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelMedium, color = colors.processText)
+        }
+        if (visibleHits.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                if (query.isBlank() || phase == HistorySearchPhase.COMPLETE) Text(
                     text = if (query.isBlank()) {
                         stringResource(R.string.search_prompt)
                     } else {
@@ -194,13 +240,16 @@ fun ConversationSearchPage(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .dismissKeyboardOnTouch()
                     .weight(1f),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
             ) {
-                items(items = hits, key = { it.conversation.id }) { hit ->
+                items(items = visibleHits, key = { it.conversation.id }) { hit ->
                     val conversation = hit.conversation
+                    val preview = snippetForDisplay(hit.snippet, query)
                     ConversationRow(
                         conversation = conversation,
+                        today = today,
                         current = conversation.id == currentConversationId,
                         selectionMode = false,
                         selected = false,
@@ -214,13 +263,17 @@ fun ConversationSearchPage(
                         onDelete = { onDelete(conversation) },
                         highlightQuery = query,
                         // 命中正文时补一行片段，能一眼看出"是在哪句话里命中的"
-                        snippet = snippetForDisplay(hit.snippet, query),
+                        snippet = if (conversation.id in semanticIds) {
+                            listOfNotNull(stringResource(R.string.history_semantic_match), preview).joinToString(" · ")
+                        } else preview,
+                        leading = if (conversation.imageChat == true) {
+                            { ConversationBadge(true, covers[conversation.id], null, false) }
+                        } else null,
                         showMultiSelect = false,
                     )
                 }
             }
         }
 
-        Spacer(Modifier.navigationBarsPadding())
     }
 }

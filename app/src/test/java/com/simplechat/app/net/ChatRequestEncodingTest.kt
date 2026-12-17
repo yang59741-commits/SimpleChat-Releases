@@ -135,7 +135,7 @@ class ChatRequestEncodingTest {
         assertTrue(body.contains("\"image_url\""))
     }
 
-    // ── 关闭思考改发 low（Monetwl 等无关闭思考模式的端点） ────────
+    // ── 关闭思考改发 low（猫猫站等无关闭思考模式的端点） ────────
 
     @Test
     fun `关闭思考改发 low 时：普通模型关闭思考发 low 且不带 thinking`() {
@@ -151,7 +151,7 @@ class ChatRequestEncodingTest {
         assertTrue("应发送 reasoning_effort=low：$body", body.contains("\"reasoning_effort\":\"low\""))
         assertFalse("不应带矛盾的 thinking 字段：$body", body.contains("\"thinking\""))
         assertTrue(body.contains("\"temperature\":1.0"))
-        assertFalse(body.contains("\"top_p\""))
+        assertTrue(body.contains("\"top_p\":1.0"))
     }
 
     @Test
@@ -183,7 +183,7 @@ class ChatRequestEncodingTest {
     }
 
     @Test
-    fun `关闭思考改发 low 时：开启 high 或 max 仍正常发送 enabled 与对应档位`() {
+    fun `通用服务开启思考仅发送标准档位并保留采样参数`() {
         val dto = ChatApi.buildChatRequest(
             model = ModelInfo(id = "gpt-6.1-sol", supportsThinking = true),
             messages = listOf(OutMessageDto("user", MessageContent.text("hi"))),
@@ -194,9 +194,9 @@ class ChatRequestEncodingTest {
             topP = 0.95,
         )
         val body = encode(dto)
-        assertTrue(body.contains("\"thinking\":{\"type\":\"enabled\"}"))
+        assertNull(dto.thinking)
         assertTrue(body.contains("\"reasoning_effort\":\"high\""))
-        assertFalse(body.contains("\"temperature\""))
+        assertEquals(1.0, dto.temperature!!, 0.0)
         assertTrue(body.contains("\"top_p\":0.95"))
     }
 
@@ -392,7 +392,7 @@ class ChatRequestEncodingTest {
                 maxTokens = 4_096, topP = 0.95, baseUrl = relay,
             )
             assertEquals("max", proxyRequest.reasoningEffort)
-            assertEquals(ThinkingDto.Enabled, proxyRequest.thinking)
+            assertNull(proxyRequest.thinking)
             assertEquals(4_096, proxyRequest.maxTokens)
             assertNull(proxyRequest.maxCompletionTokens)
             assertEquals(0.95, proxyRequest.topP!!, 0.0)

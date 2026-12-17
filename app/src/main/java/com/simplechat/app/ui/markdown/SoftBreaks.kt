@@ -89,6 +89,7 @@ internal fun softParagraphBreak(line: String, next: String): Boolean =
     line.isNotBlank() && next.isNotBlank() && !endsWithHardBreak(line) &&
         (!endsWithContinuation(line) || startsNewBlock(next)) &&
         !(isQuoteLine(line) && isQuoteLine(next)) &&
+        !(LIST_MARKER.matches(line) && LIST_MARKER.matches(next)) &&
         !line.first().isWhitespace() && !next.first().isWhitespace()
 
 /** markdown 的两种硬换行写法：行尾两个及以上的空格，或行尾一个反斜杠。 */
@@ -137,7 +138,7 @@ internal fun tableDelimiterColumns(line: String): Int {
 private fun isTableBlockLine(line: String): Boolean =
     '|' in line && (!startsNewBlock(line) || line.trimStart().startsWith('|'))
 
-private fun tableRowFlags(lines: List<String>): BooleanArray {
+internal fun tableRowFlags(lines: List<String>): BooleanArray {
     val rows = BooleanArray(lines.size)
     var fence: String? = null
     var i = 0

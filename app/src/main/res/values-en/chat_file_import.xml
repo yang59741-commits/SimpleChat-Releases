@@ -1,0 +1,4 @@
+<resources>
+    <string name="chat_file_import_progress">Importing file %1$d/%2$d</string>
+    <string name="chat_file_skip">Skip this file</string>
+</resources>

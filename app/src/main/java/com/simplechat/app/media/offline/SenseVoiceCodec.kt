@@ -334,7 +334,7 @@ internal object SenseVoiceDecoder {
         val text = cleaned
             .replace('\u2581', ' ')
             .replace(MULTI_SPACE_REGEX, " ")
-            .replace(CJK_SPACE_REGEX, "$1$2")
+            .replace(CJK_SPACE_REGEX, "")
             .trim()
 
         return SenseVoiceTranscript(
@@ -355,7 +355,7 @@ internal object SenseVoiceDecoder {
 
     private val SPECIAL_TAG_REGEX = Regex("""<\|([^|<>]+)\|>""")
     private val MULTI_SPACE_REGEX = Regex("""\s+""")
-    private val CJK_SPACE_REGEX = Regex("""([\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF])\s+([\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF])""")
+    private val CJK_SPACE_REGEX = Regex("""(?<=[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF])\s+(?=[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF])""")
     private val LANG_CODES = setOf("zh", "en", "yue", "ja", "ko", "nospeech", "auto")
     private val EVENT_CODES = setOf("speech", "bgm", "laughter", "applause", "cry", "cough", "sneeze", "event_unk")
 }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_variant_position">第 %1$d 版，共 %2$d 版</string>
+    <string name="studio_variant_open">展开版本缩略图</string>
+    <string name="studio_variant_close">收起版本缩略图</string>
+    <string name="studio_variant_description">第 %1$d 版，%2$s</string>
+    <string name="studio_variant_running">绘制中</string>
+    <string name="studio_variant_failed">失败</string>
+    <string name="studio_variant_stopped">已停止</string>
+    <string name="studio_variant_interrupted">已中断</string>
+    <string name="studio_variant_loading">加载中</string>
+    <string name="studio_variant_missing">缺图</string>
+    <string name="studio_variant_ready">已完成</string>
+    <string name="studio_variant_hold">长按对比第 %1$d 版</string>
+    <string name="studio_variant_peeking">对比中 · 第 %1$d 版</string>
+    <string name="studio_variant_swipe">左右滑动换版</string>
+    <string name="studio_continue_version">从此版继续</string>
+    <string name="studio_continue_done">已切换到这张图所在的聊天分支</string>
+</resources>

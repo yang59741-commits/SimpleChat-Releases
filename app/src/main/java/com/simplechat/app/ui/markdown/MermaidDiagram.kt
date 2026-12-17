@@ -14,6 +14,17 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import com.simplechat.app.ui.chat.copyToClipboard
+import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.theme.CodeTextStyle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -87,11 +98,15 @@ fun MermaidDiagram(
     modifier: Modifier = Modifier,
     fullScreen: Boolean = false,
     onWebView: (WebView?) -> Unit = {},
+    onState: (failed: Boolean, clipped: Boolean) -> Unit = { _, _ -> },
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    key(code, dark, fullScreen) {
+    val colors = LocalChatColors.current
+    val scheme = MaterialTheme.colorScheme
+    val palette = MermaidPalette(colors.card.cssHex(), scheme.onSurface.cssHex(), scheme.primary.cssHex(), colors.fieldBackground.cssHex())
+    key(code, dark, palette, fullScreen) {
         if (fullScreen) {
-            MermaidContent(code, dark, modifier, preview = null, visible = true, onWebView = onWebView)
+            MermaidContent(code, dark, modifier, preview = null, visible = true, onWebView = onWebView, onState = onState, palette = palette)
         } else {
             var widthPx by remember { mutableIntStateOf(0) }
             val density = LocalDensity.current.density
@@ -103,8 +118,8 @@ fun MermaidDiagram(
                     .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewport) { visible = it },
             ) {
                 if (widthPx > 0) {
-                    val preview = remember(widthPx, density) { MermaidPreviewKey(code, dark, widthPx, density) }
-                    key(preview) { MermaidContent(code, dark, Modifier, preview, visible, onWebView) }
+                    val preview = remember(widthPx, density) { MermaidPreviewKey(code, dark, widthPx, density, palette) }
+                    key(preview) { MermaidContent(code, dark, Modifier, preview, visible, onWebView, onState, palette) }
                 } else {
                     MermaidLoading(Modifier.fillMaxWidth().height(LoadingHeight))
                 }
@@ -121,9 +136,12 @@ private fun MermaidContent(
     preview: MermaidPreviewKey?,
     visible: Boolean,
     onWebView: (WebView?) -> Unit,
+    onState: (Boolean, Boolean) -> Unit,
+    palette: MermaidPalette,
 ) {
     var snapshot by remember { mutableStateOf(preview?.let(MermaidSnapshots::get)) }
     var failure by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(snapshot, failure) { onState(failure != null, snapshot?.clipped == true) }
     val image = snapshot
     if (failure != null) {
         MermaidFallback(code, failure, modifier)
@@ -147,7 +165,7 @@ private fun MermaidContent(
             }
         }
         if (attached) {
-            MermaidWebView(code, dark, modifier, preview, onWebView, { failure = it }) { result ->
+            MermaidWebView(code, dark, palette, modifier, preview, onWebView, { failure = it }, { onState(false, it) }) { result ->
                 if (preview != null) MermaidSnapshots.put(preview, result)
                 snapshot = result
             }
@@ -162,10 +180,12 @@ private fun MermaidContent(
 private fun MermaidWebView(
     code: String,
     dark: Boolean,
+    palette: MermaidPalette,
     modifier: Modifier,
     preview: MermaidPreviewKey?,
     onWebView: (WebView?) -> Unit,
     onFailure: (String) -> Unit,
+    onClipped: (Boolean) -> Unit,
     onSnapshot: (MermaidSnapshot) -> Unit,
 ) {
     val fullScreen = preview == null
@@ -180,7 +200,10 @@ private fun MermaidWebView(
         pushed = true
         // 用 JSON 生成字符串字面量：图形里的引号 / 换行会把手写的脚本打断
         val id = JsonPrimitive(((code.hashCode().toLong() shl 1) or (if (dark) 1 else 0)).toString())
-        val script = "render(${JsonPrimitive(code)}, $dark, $id, $fullScreen);"
+        val theme = org.json.JSONObject().put("paper", palette.paper).put("ink", palette.ink)
+            .put("accent", palette.accent).put("fill", palette.fill)
+        val cached = if (fullScreen) MermaidSnapshots.svg(code, dark, palette) else null
+        val script = "render(${JsonPrimitive(code)}, $dark, $id, $fullScreen, $theme, ${JsonPrimitive(cached)});"
         runCatching { view.evaluateJavascript(script, null) }
             .onFailure { onFailure(it.message ?: Res.get(R.string.mermaid_render_failed)) }
     }
@@ -254,8 +277,12 @@ private fun MermaidWebView(
                     addJavascriptInterface(
                         MermaidBridge(
                             post = { block -> post { if (webView === this) block() } },
-                            applyHeight = { px ->
-                                if (px > 0) heightCssPx = px
+                            applyHeight = { px, clipped ->
+                                if (px > 0) {
+                                    if (heightCssPx == 0 && fullScreen) onWebView(this)
+                                    heightCssPx = px
+                                }
+                                onClipped(clipped)
                             },
                             reportError = onFailure,
                             reportReady = {
@@ -267,7 +294,7 @@ private fun MermaidWebView(
                     )
                     loadUrl(AssetUrl)
                     webView = this
-                    onWebView(this)
+                    if (!fullScreen) onWebView(this)
                 }
             },
             update = { view ->
@@ -277,7 +304,7 @@ private fun MermaidWebView(
             onRelease = { view ->
                 webView = null
                 onWebView(null)
-                releaseMermaidView(view)
+                releaseJournalWebView(view)
             },
         )
 
@@ -298,13 +325,20 @@ private fun MermaidWebView(
         val view = webView
         if (view != null && measured == IntSize(preview.widthPx, heightPx)) {
             LaunchedEffect(view, measured, heightCssPx) {
-                view.captureMermaidPreview(measured, heightCssPx)?.let(onSnapshot)
+                repeat(3) { attempt ->
+                    val captured = view.captureMermaidPreview(measured, heightCssPx)
+                    if (captured != null) {
+                        onSnapshot(captured)
+                        return@LaunchedEffect
+                    }
+                    if (attempt < 2) delay(80L)
+                }
             }
         }
     }
 }
 
-private fun releaseMermaidView(view: WebView) {
+internal fun releaseJournalWebView(view: WebView) {
     view.stopLoading()
     view.removeJavascriptInterface(BridgeName)
     view.webChromeClient = null
@@ -350,12 +384,23 @@ private fun MermaidFallback(code: String, reason: String?, modifier: Modifier = 
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        Text(
-            text = code,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.processText,
-            modifier = Modifier.padding(top = 6.dp),
-        )
+        MermaidSource(code)
+        CopyDiagramSource(code)
+    }
+}
+
+@Composable
+private fun CopyDiagramSource(code: String) {
+    val context = LocalContext.current
+    IconCircleButton(AppIcons.Copy, stringResource(R.string.action_copy),
+        onClick = { copyToClipboard(context, code) }, size = 38.dp)
+}
+
+@Composable
+private fun MermaidSource(code: String) {
+    SelectionContainer {
+        Text(code, modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp),
+            softWrap = false, style = CodeTextStyle, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -373,6 +418,8 @@ fun MermaidBlock(
 ) {
     val colors = LocalChatColors.current
     var showDiagram by remember(code) { mutableStateOf(true) }
+    var failed by remember(code) { mutableStateOf(false) }
+    var clipped by remember(code) { mutableStateOf(false) }
     var expanded by remember(code) { mutableStateOf(false) }
 
     Column(
@@ -384,11 +431,13 @@ fun MermaidBlock(
         MermaidHeader(
             showDiagram = showDiagram,
             onToggle = { showDiagram = !showDiagram },
-            onExpand = { expanded = true },
+            onExpand = if (failed) null else ({ expanded = true }),
+            code = code,
         )
         if (showDiagram) {
             Box(
                 Modifier.fillMaxWidth().clickable(
+                    enabled = !failed,
                     onClickLabel = stringResource(R.string.mermaid_expand),
                     onClick = { expanded = true },
                 ),
@@ -396,21 +445,19 @@ fun MermaidBlock(
                 MermaidDiagram(
                     code = code,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 10.dp),
+                    onState = { error, overflow -> failed = error; clipped = overflow },
                 )
+                if (clipped && !failed) Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(20.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, colors.fieldBackground))))
             }
-            Text(
+            if (clipped && !failed) Text(
                 stringResource(R.string.mermaid_preview_hint),
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.placeholder,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
         } else {
-            Text(
-                text = code,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.processText,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            MermaidSource(code)
         }
     }
     if (expanded) MermaidViewer(code = code, onDismiss = { expanded = false })
@@ -425,7 +472,11 @@ private fun MermaidViewer(code: String, onDismiss: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Column(Modifier.fillMaxSize().background(colors.pageBackground).navigationBarsPadding()) {
-            SettingsTopBar(title = stringResource(R.string.mermaid_label), onBack = onDismiss)
+            SettingsTopBar(title = stringResource(R.string.mermaid_label), onBack = onDismiss, action = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    WebPreviewImageActions(view, diagram = true)
+                }
+            })
             MermaidDiagram(
                 code,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -470,12 +521,13 @@ fun MermaidHeader(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     onExpand: (() -> Unit)? = null,
+    code: String? = null,
 ) {
     val colors = LocalChatColors.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(42.dp)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -497,6 +549,7 @@ fun MermaidHeader(
                 .clickable(onClick = onToggle)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
+        if (code != null) CopyDiagramSource(code)
         if (showDiagram && onExpand != null) {
             Text(
                 stringResource(R.string.mermaid_expand),
@@ -519,12 +572,12 @@ fun MermaidHeader(
  */
 private class MermaidBridge(
     private val post: (() -> Unit) -> Unit,
-    private val applyHeight: (Int) -> Unit,
+    private val applyHeight: (Int, Boolean) -> Unit,
     private val reportError: (String) -> Unit,
     private val reportReady: () -> Unit,
 ) {
     @JavascriptInterface
-    fun onHeight(px: Int) = post { applyHeight(px) }
+    fun onHeight(px: Int, clipped: Boolean) = post { applyHeight(px, clipped) }
 
     @JavascriptInterface
     fun onError(message: String) = post { reportError(message) }

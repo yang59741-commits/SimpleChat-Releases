@@ -1,0 +1,4 @@
+<resources>
+    <string name="assistant_unsaved_prompt">Save changes to the global prompt?</string>
+    <string name="assistant_profile_save_failed">Could not save the profile. Please try again.</string>
+</resources>

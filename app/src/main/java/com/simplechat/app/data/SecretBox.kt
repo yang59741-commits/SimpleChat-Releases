@@ -100,6 +100,32 @@ internal object SecretBox {
         return plain
     }
 
+    /** Binary AES-256-GCM format: IV(12B) || ciphertext || GCM Tag(16B). Returns null on failure (never fallback to plaintext). */
+    fun encryptBytes(plainBytes: ByteArray): ByteArray? = runCatching {
+        withSecretKey { key ->
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val body = cipher.doFinal(plainBytes)
+            cipher.iv + body
+        }
+    }.getOrNull()
+
+    /** Returns null on decryption/integrity failure (caller MUST fail closed and never overwrite unreadable disk state). */
+    fun decryptBytes(cipherBytes: ByteArray): ByteArray? {
+        if (cipherBytes.size <= IV_BYTES + (TAG_BITS / 8)) return null
+        return runCatching {
+            withSecretKey { key ->
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    key,
+                    GCMParameterSpec(TAG_BITS, cipherBytes, 0, IV_BYTES),
+                )
+                cipher.doFinal(cipherBytes, IV_BYTES, cipherBytes.size - IV_BYTES)
+            }
+        }.getOrNull()
+    }
+
     /** 复用进程内缓存的 Keystore 句柄；遇到 Keystore 句柄失效异常时清缓存重试一次。 */
     private inline fun <T> withSecretKey(block: (SecretKey) -> T): T {
         val cached = cachedKey

@@ -124,10 +124,12 @@ object ChatArchive {
         }.getOrNull()
         if (format != FORMAT) return null
 
-        val backupBytes = readEntry(BACKUP) ?: return null
-        return runCatching {
+        val backupBytes = readEntry(BACKUP) ?: throw com.simplechat.app.data.AppTextException(com.simplechat.app.R.string.err_archive_damaged)
+        return try {
             json.decodeFromString<BackupFile>(backupBytes.decodeToString())
-        }.getOrNull()
+        } catch (_: kotlinx.serialization.SerializationException) {
+            throw com.simplechat.app.data.AppTextException(com.simplechat.app.R.string.err_archive_damaged)
+        }
     }
 
     private fun manifest(backup: BackupFile, documentCount: Int): String = buildJsonObject {

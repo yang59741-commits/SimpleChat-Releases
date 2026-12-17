@@ -1,0 +1,5 @@
+<resources>
+    <string name="guide_private_check_body">Set a daily reminder and tap the circle to check in with a photo. A paw stamp will appear on the calendar for that day.</string>
+    <string name="private_check_sticker">Check-in cheer</string>
+    <string name="private_setting_unavailable">This option is currently unavailable in the settings assistant.</string>
+</resources>

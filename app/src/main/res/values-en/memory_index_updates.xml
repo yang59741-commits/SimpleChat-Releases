@@ -1,0 +1,22 @@
+<resources>
+    <string name="memory_index_reuse">Use the vision service endpoint and key</string>
+    <string name="memory_index_auto_dims">Auto</string>
+    <string name="memory_index_status">Cached %1$d / target %2$d</string>
+    <string name="memory_index_cancel">Cancel sync</string>
+    <string name="memory_index_clear">Clear vector cache</string>
+    <string name="memory_index_clear_hint">The local semantic index will be deleted. The next sync will rebuild it.</string>
+    <string name="memory_edit_suggestion">Edit</string>
+    <string name="memory_injection_off">Memory settings · Memory is off</string>
+    <string name="memory_injection_over">Memory settings · Relevant entries recalled on demand</string>
+    <string name="memory_injection_all">Memory settings · All entries fit in context</string>
+    <string name="memory_filter_pending">Pending reminder</string>
+    <string name="memory_filter_archived">Archived goals</string>
+    <string name="memory_filter_manual">Source · Manual</string>
+    <string name="memory_filter_chat">Source · Chat</string>
+    <string name="memory_filter_voice">Source · Voice</string>
+    <string name="memory_auto_extract">Suggest memories after a chat</string>
+    <string name="memory_auto_extract_hint">Extract candidate memories from your messages for your review.</string>
+    <string name="memory_semantic_match">Semantic match</string>
+    <string name="memory_reminder_access">Allow memory reminders</string>
+    <string name="memory_exact_access">Allow exact alarms</string>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <string name="journal_clip_failed">没能保存到手账，选段和批注还在。请重试。</string>
+    <string name="journal_remove_failed">移除失败，摘录和批注仍然保留。请重试。</string>
+    <string name="journal_source">%1$s · %2$s · 第 %3$d 版</string>
+    <string name="journal_source_open">查看原消息</string>
+    <string name="journal_source_unavailable">未关联原对话</string>
+    <string name="journal_source_missing">找不到这版原消息，手账里的摘录仍然保留。</string>
+    <string name="journal_edit_failed">周刊未保存，修改的文字还在。请重试。</string>
+</resources>

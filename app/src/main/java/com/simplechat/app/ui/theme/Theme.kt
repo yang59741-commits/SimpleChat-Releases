@@ -29,7 +29,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /**
  * 主题色。设置页「个性化 → 主题色」—— 几支蜡笔。
  *
- * 只影响**品牌色那一族**：主色（按钮 / 链接 / 选中态 / 发送键 / 进度环）与选中态的浅底。
+ * 主色用于按钮和图标，同色系的墨色与浅底用于强调文字、荧光笔和选中态。
  * 纸面、正文、蜡笔线条、用户气泡（固定团扇蓝）、功能色（危险 / 警告）都不动 ——
  * 换主题色不该把"有错误"这类语义色也换掉。
  *
@@ -114,8 +114,10 @@ data class ChatColors(
     val hardShadow: Color,
     /** 旁白 / 动作描写。 */
     val actionText: Color,
-    /** 台词强调。 */
+    /** 强调文字、公式答案和选中标签的墨色。 */
     val sayText: Color,
+    /** 短句强调用的半透明荧光笔色。 */
+    val emphasisHighlight: Color,
 )
 
 private val LightChatColors = ChatColors(
@@ -144,6 +146,7 @@ private val LightChatColors = ChatColors(
     hardShadow = HardShadowLight,
     actionText = ActionTextLight,
     sayText = SayTextLight,
+    emphasisHighlight = Color(0x5DFFDA65),
 )
 
 private val DarkChatColors = ChatColors(
@@ -172,19 +175,27 @@ private val DarkChatColors = ChatColors(
     hardShadow = HardShadowDark,
     actionText = ActionTextDark,
     sayText = SayTextDark,
+    emphasisHighlight = Color(0x32ECA543),
 )
 
-val LocalChatColors = staticCompositionLocalOf { LightChatColors }
+val LocalChatColors = staticCompositionLocalOf { chatColors(dark = false, accent = AccentColor.Default) }
 
-/**
- * 把主题色套到基础色板上：只换**选中态填充**。
- *
- * 用户气泡不跟主题色 —— V3 里它是固定的团扇蓝，和纸色的 AI 气泡一冷一暖地对着。
- */
-private fun chatColors(dark: Boolean, accent: AccentColor): ChatColors =
-    (if (dark) DarkChatColors else LightChatColors).copy(
-        capsuleSelected = tintOf(accent.primary(dark), dark),
+/** 小字在选中底色上也要看得清，日间墨色加深，夜间提亮。柿子橙沿用原来的暖黄荧光笔。 */
+internal fun chatColors(dark: Boolean, accent: AccentColor): ChatColors {
+    val base = if (dark) DarkChatColors else LightChatColors
+    val primary = accent.primary(dark)
+    return base.copy(
+        capsuleSelected = tintOf(primary, dark),
+        sayText = when (accent) {
+            AccentColor.PERSIMMON -> base.sayText
+            AccentColor.SKY -> if (dark) Color(0xFF91C2E7) else Color(0xFF2D638D)
+            AccentColor.MOSS -> if (dark) Color(0xFFA9D38A) else Color(0xFF41672B)
+            AccentColor.GRAPE -> if (dark) Color(0xFFC5A5EF) else Color(0xFF6C4B94)
+        },
+        emphasisHighlight = if (accent == AccentColor.PERSIMMON) base.emphasisHighlight
+            else primary.copy(alpha = if (dark) 0.22f else 0.20f),
     )
+}
 
 /**
  * 当前是不是深色。
@@ -222,25 +233,25 @@ val LocalIsDarkTheme = staticCompositionLocalOf { false }
  * - **中性族**（surfaceContainer 阶梯、inverse、dim / bright）：复用页面、卡片、
  *   输入框、菜单这几档已有的中性灰。阶梯方向与 M3 一致 —— 浅色越高越灰，深色越高越亮。
  */
-private fun staticScheme(dark: Boolean, accent: AccentColor): ColorScheme {
+private fun staticScheme(dark: Boolean, accent: AccentColor, colors: ChatColors): ColorScheme {
     val primary = accent.primary(dark)
-    val tint = tintOf(primary, dark)
+    val tint = colors.capsuleSelected
     return if (dark) {
         darkColorScheme(
             // 夜间纸面上主色已提亮，压在上面的字反过来用夜纸色，对比度才够
             primary = primary,
             onPrimary = PageBgDark,
             primaryContainer = tint,
-            onPrimaryContainer = primary,
+            onPrimaryContainer = colors.sayText,
             inversePrimary = accent.primary(dark = false),
             secondary = primary,
             onSecondary = PageBgDark,
             secondaryContainer = tint,
-            onSecondaryContainer = primary,
+            onSecondaryContainer = colors.sayText,
             tertiary = primary,
             onTertiary = PageBgDark,
             tertiaryContainer = tint,
-            onTertiaryContainer = primary,
+            onTertiaryContainer = colors.sayText,
             background = PageBgDark,
             onBackground = TextPrimaryDark,
             surface = CardDark,
@@ -264,20 +275,21 @@ private fun staticScheme(dark: Boolean, accent: AccentColor): ColorScheme {
             surfaceContainerHighest = MenuBgDark,
         )
     } else {
+        val onAccent = if (accent == AccentColor.GRAPE) CardLight else Color(0xFF100903)
         lightColorScheme(
             primary = primary,
-            onPrimary = if (accent == AccentColor.GRAPE) CardLight else Color(0xFF100903),
+            onPrimary = onAccent,
             primaryContainer = tint,
-            onPrimaryContainer = primary,
+            onPrimaryContainer = colors.sayText,
             inversePrimary = accent.primary(dark = true),
             secondary = primary,
-            onSecondary = CardLight,
+            onSecondary = onAccent,
             secondaryContainer = tint,
-            onSecondaryContainer = primary,
+            onSecondaryContainer = colors.sayText,
             tertiary = primary,
-            onTertiary = CardLight,
+            onTertiary = onAccent,
             tertiaryContainer = tint,
-            onTertiaryContainer = primary,
+            onTertiaryContainer = colors.sayText,
             background = PageBgLight,
             onBackground = TextPrimaryLight,
             surface = CardLight,
@@ -326,8 +338,8 @@ fun SimpleChatTheme(
         ThemeMode.DARK -> true
     }
 
-    val scheme = remember(dark, accent) { staticScheme(dark, accent) }
     val colors = remember(dark, accent) { chatColors(dark, accent) }
+    val scheme = remember(dark, accent) { staticScheme(dark, accent, colors) }
 
     val baseDensity = LocalDensity.current
     val effectiveDensity = remember(baseDensity, fontScale) {

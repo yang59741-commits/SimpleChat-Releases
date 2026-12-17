@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_index_branches">Message index and branches</string>
+    <string name="chat_message_options">Message options</string>
+    <string name="chat_more_references">Show %1$d more references and memory changes</string>
+    <string name="chat_collapse_reasoning">Collapse reasoning</string>
+    <string name="chat_more_pages">+%1$d</string>
+</resources>

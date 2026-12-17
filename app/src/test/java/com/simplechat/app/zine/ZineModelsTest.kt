@@ -11,8 +11,6 @@ import com.simplechat.app.medication.WeatherKind
 import com.simplechat.app.medication.WeatherNow
 import com.simplechat.app.memory.MemoryEntry
 import com.simplechat.app.memory.MemoryState
-import com.simplechat.app.ui.chat.AlieSticker
-import com.simplechat.app.ui.chat.AlieStickers
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -26,6 +24,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ZineModelsTest {
+    @Test
+    fun averageUsesWholeClockAndOmitsOppositePairs() {
+        assertEquals(0, ZineCompiler.circularMeanMinute(listOf(1430, 10)))
+        assertEquals(300, ZineCompiler.circularMeanMinute(listOf(299, 301)))
+        assertEquals(null, ZineCompiler.circularMeanMinute(listOf(0, 720)))
+    }
+
+    @Test
+    fun editorialSourceAndFullCountSurvivePreviewLimit() {
+        val window = ZineCompiler.weekWindow(LocalDate.of(2026, 12, 6), zone)
+        val memories = List(12) { MemoryEntry(content = "entry $it", updatedAt = window.startEpochMs + it) }
+        val raw = ZineCompiler.collectWeekData(
+            window, emptyList(), emptyList(), MemoryState(enabled = true, entries = memories),
+            MedicationState(), RewardState(), "local", zone,
+        )
+        val local = ZineCompiler.assembleIssue(raw, 1, "{}", "assistant", null)
+        assertEquals(12, local.stats.newMemories)
+        assertEquals(8, local.memories.size)
+        assertEquals(ZineEditorialSource.LOCAL_FALLBACK, local.editorialSource)
+        assertEquals(ZineEditorialSource.AI, ZineCompiler.assembleIssue(raw, 1, """{"title":"AI title"}""", "assistant", null).editorialSource)
+        assertEquals(0, ZineEditorialInput(raw).withMemoryPermission(false).raw.newMemoryCount)
+        val draft = local.copy(autoBound = true, pendingCloudRetry = true)
+        val state = ZineState(settings = ZineSettings(allowBackgroundCloud = true), issues = listOf(draft))
+        assertTrue(state.needsScheduledIssue(local.id))
+        assertFalse(state.copy(settings = state.settings.copy(allowBackgroundCloud = false)).needsScheduledIssue(local.id))
+    }
 
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
 
@@ -73,6 +97,28 @@ class ZineModelsTest {
         )
         assertTrue(raw.memories.isEmpty())
         assertFalse(ZineCompiler.buildUserPrompt(raw, "assistant", "").contains(entry.content))
+    }
+
+    @Test
+    fun protectedWeeklyPromptKeepsTotalsAndOmitsThePurposeAndTime() {
+        val window = ZineCompiler.weekWindow(LocalDate.of(2026, 12, 6), zone)
+        val raw = ZineCompiler.collectWeekData(
+            window, emptyList(), emptyList(), MemoryState(), MedicationState(), RewardState(), "local", zone,
+        ).copy(medSummary = ZineMedSummary(done = 3, total = 7, avgTime = "22:42"))
+        val hidden = ZineCompiler.buildUserPrompt(raw, "assistant", "按时私密打卡", privateCheckIns = true)
+        assertTrue(hidden.contains("\"checkins_done\":3"))
+        assertTrue(hidden.contains("\"checkins_total\":7"))
+        assertFalse(hidden.contains("22:42"))
+        assertFalse(hidden.contains("med_"))
+        assertFalse(hidden.contains("私密"))
+        assertFalse(ZineCompiler.systemPrompt(true).contains("私密打卡"))
+        assertTrue(ZineCompiler.systemPrompt(true).contains("每日打卡"))
+        val normal = ZineCompiler.buildUserPrompt(raw, "assistant", "按时私密打卡")
+        assertTrue(normal.contains("22:42"))
+        assertTrue(normal.contains("按时私密打卡"))
+        val issue = ZineCompiler.assembleIssue(raw, 1, null, "assistant", null).copy(coverPrompt = "A check-in photo")
+        assertEquals(ZineCompiler.seasonalCoverPrompt(window.seasonAnimal), issue.redrawPrompt(true, true))
+        assertEquals("A check-in photo", issue.redrawPrompt(true, false))
     }
 
     @Test
@@ -174,52 +220,46 @@ class ZineModelsTest {
             zone = zone,
         )
 
-        val previousStickers = AlieStickers.customFlow.value
-        AlieStickers.setCustomStickers(
-            listOf(
-                AlieSticker(id = "custom_hug", label = "抱抱", englishLabel = "hug", customFile = "custom_hug.png"),
-            ),
-        )
-        try {
-            val llmJson = """
-                {
-                  "title": "冬夜台灯与慢下来的一周",
-                  "epigraph": "把忙碌轻轻收进折页里，留一点暖光给下周。",
-                  "moods": ["#暖灯", "冬日漫步"],
-                  "letter_action": "合上笔记本，推开一点窗缝：",
-                  "letter_paragraphs": ["这周辛苦啦。", "下周继续慢慢走。"],
-                  "letter_sticker": "custom_hug",
-                  "cover_caption": "冬夜台灯与热可可",
-                  "cover_prompt": "Warm crayon winter desk lamp illustration"
-                }
-            """.trimIndent()
+        val llmJson = """
+            {
+              "title": "冬夜台灯与慢下来的一周",
+              "epigraph": "把忙碌轻轻收进折页里，留一点暖光给下周。",
+              "moods": ["#暖灯", "冬日漫步"],
+              "letter_action": "合上笔记本，推开一点窗缝：",
+              "letter_paragraphs": ["这周辛苦啦。", "下周继续慢慢走。"],
+              "letter_sticker": "alie_hug",
+              "cover_caption": "冬夜台灯与热可可",
+              "cover_prompt": "Warm crayon winter desk lamp illustration",
+              "magazine_design": {"style":"papercut","motif":"forest","palette":"sage"}
+            }
+        """.trimIndent()
 
-            val issue = ZineCompiler.assembleIssue(raw, vol = 3, llmJsonRaw = llmJson, assistantName = "Fu", coverFile = "cover-1.jpg")
-            assertEquals("冬夜台灯与慢下来的一周", issue.title)
-            assertEquals(listOf("暖灯", "冬日漫步"), issue.moods)
-            assertEquals("custom_hug", issue.letter.stickerId)
-            assertEquals("cover-1.jpg", issue.coverFile)
-            assertTrue(issue.sealed)
-            assertFalse(issue.capsuleSealed)
+        val issue = ZineCompiler.assembleIssue(raw, vol = 3, llmJsonRaw = llmJson, assistantName = "阿烈", coverFile = "cover-1.jpg")
+        assertEquals("冬夜台灯与慢下来的一周", issue.title)
+        assertEquals(listOf("暖灯", "冬日漫步"), issue.moods)
+        assertEquals("alie_hug", issue.letter.stickerId)
+        assertEquals("cover-1.jpg", issue.coverFile)
+        assertEquals("papercut:sage:forest", issue.magazineDesign)
+        assertTrue(ZineCompiler.systemPrompt(privateCheckIns = true, designMagazine = true).contains("magazine_design"))
+        assertFalse(ZineCompiler.systemPrompt(privateCheckIns = false).contains("magazine_design"))
+        assertTrue(issue.sealed)
+        assertFalse(issue.capsuleSealed)
 
-            AlieStickers.setCustomStickers(emptyList())
-            val offline = ZineCompiler.assembleIssue(raw, vol = 4, llmJsonRaw = null, assistantName = "Fu", coverFile = null)
-            assertTrue(offline.title.isNotBlank())
-            assertTrue(offline.letter.paragraphs.isNotEmpty())
-            assertEquals("", offline.letter.stickerId)
-            assertEquals(4, offline.vol)
-        } finally {
-            AlieStickers.setCustomStickers(previousStickers)
-        }
+        val offline = ZineCompiler.assembleIssue(raw, vol = 4, llmJsonRaw = null, assistantName = "阿烈", coverFile = null)
+        assertTrue(offline.title.isNotBlank())
+        assertEquals(null, offline.magazineDesign)
+        assertTrue(offline.letter.paragraphs.isNotEmpty())
+        assertEquals(4, offline.vol)
     }
 
     @Test
-    fun weeklyStampRotations_areStablePerWeekAndCoverTheCircle() {
+    fun weeklyStampRotations_areStablePerWeekAndStayUpright() {
         val monday = LocalDate.of(2026, 11, 30)
         val rotations = weeklyStampRotations(monday)
         assertEquals(rotations, weeklyStampRotations(monday))
         assertFalse(rotations == weeklyStampRotations(monday.plusWeeks(1)))
-        assertEquals((0..6).toList(), rotations.map { (it / (360f / 7)).toInt() }.sorted())
+        assertTrue(rotations.all { it in -15f..15f })
+        assertEquals((0..6).toList(), rotations.map { ((it + 15f) / (30f / 7f)).toInt() }.sorted())
     }
 
     @Test
@@ -242,7 +282,7 @@ class ZineModelsTest {
     }
 
     @Test
-    fun draftProgress_stampsDaysWithChatMemoryOrMedicationAndRespectsMemoryToggle() {
+    fun draftProgress_stampsOnlyCheckInDaysAndTracksChatAndMemoryActivity() {
         val thursday = LocalDate.of(2026, 12, 3)
         val win = ZineCompiler.weekWindow(thursday, zone)
         val mon = win.start // 2026-11-30
@@ -293,14 +333,14 @@ class ZineModelsTest {
         )
 
         assertEquals(7, progress.days.size)
-        assertEquals(4, progress.stampedCount)
+        assertEquals(1, progress.stampedCount)
         assertEquals(1, progress.weekChatTurns)
         assertEquals(1, progress.weekNewMemories)
         assertEquals(1, progress.weekMedDone)
 
-        assertTrue(progress.days[0].stamped && progress.days[0].hasChat)
-        assertTrue(progress.days[1].stamped && progress.days[1].hasChat)
-        assertTrue(progress.days[2].stamped && progress.days[2].hasMemory && !progress.days[2].hasChat)
+        assertTrue(!progress.days[0].stamped && progress.days[0].hasChat)
+        assertTrue(!progress.days[1].stamped && progress.days[1].hasChat)
+        assertTrue(!progress.days[2].stamped && progress.days[2].hasMemory && !progress.days[2].hasChat)
         assertTrue(progress.days[3].stamped && progress.days[3].hasMed && progress.days[3].milestone && progress.days[3].isToday)
         assertFalse(progress.days[4].stamped)
         assertTrue(progress.days[4].isFuture)
@@ -315,8 +355,9 @@ class ZineModelsTest {
             rewardState = rewards,
             zone = zone,
         )
-        assertEquals(3, disabledMemory.stampedCount)
+        assertEquals(1, disabledMemory.stampedCount)
         assertEquals(0, disabledMemory.weekNewMemories)
+        assertFalse(disabledMemory.days[2].hasMemory)
         assertFalse(disabledMemory.days[2].stamped)
     }
 
@@ -413,9 +454,9 @@ class ZineModelsTest {
         assertEquals(setOf("new-voice", "legacy-mem"), raw.memories.map { it.id }.toSet())
         // Blank category must NOT be silently coerced to "profile"; LLM prompt uses "general".
         assertEquals("", raw.memories.first { it.id == "new-voice" }.category)
-        assertTrue(ZineCompiler.buildUserPrompt(raw, "Fu", "").contains("\"category\":\"general\""))
+        assertTrue(ZineCompiler.buildUserPrompt(raw, "阿烈", "").contains("\"category\":\"general\""))
 
-        val issue = ZineCompiler.assembleIssue(raw, vol = 1, llmJsonRaw = null, assistantName = "Fu", coverFile = null)
+        val issue = ZineCompiler.assembleIssue(raw, vol = 1, llmJsonRaw = null, assistantName = "阿烈", coverFile = null)
         assertEquals(2, issue.stats.newMemories)
         assertEquals(2, issue.voiceClips.size)
         // First clip is the longer Tuesday call (no saved memory); second is the Thursday call (saved memory)!
@@ -461,5 +502,174 @@ class ZineModelsTest {
         assertTrue(marked(entry.copy(sourceMessageId = "u1", origin = "model_chat")).isEmpty())
         assertTrue(marked(entry.copy(sourceMessageId = "unrelated")).isEmpty())
         assertEquals(listOf(setOf("u1", "a1")), marked(entry.copy(origin = "")))
+    }
+
+    @Test
+    fun stickerCodesAreSanitizedInTopicsVoiceAndStoredIssues() {
+        val anchor = LocalDate.of(2026, 12, 6)
+        val window = ZineCompiler.weekWindow(anchor, zone)
+        val tueAt21 = window.start.plusDays(1).atTime(21, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val convs = listOf(
+            LinkedConversationRow("c1", "晚间问候", tueAt21),
+            LinkedConversationRow("c2", "纯表情打卡", tueAt21 + 1_000L),
+        )
+        val msgs = listOf(
+            ZineMessageRow("m1", "c1", "user", "今晚散步回来觉得风好舒服 [[sticker:alie_happy]]", null, tueAt21),
+            ZineMessageRow("m2", "c1", "user", "[[sticker:alie_sleepy]]", null, tueAt21 + 5_000L),
+            ZineMessageRow("m3", "c2", "user", "[[sticker:alie_sleepy]]", null, tueAt21 + 10_000L),
+        )
+        val raw = ZineCompiler.collectWeekData(
+            window = window,
+            conversations = convs,
+            messages = msgs,
+            memoryState = MemoryState(),
+            medicationState = MedicationState(),
+            rewardState = RewardState(),
+            placeName = "长沙市",
+            zone = zone,
+        )
+        val c1 = raw.topics.first { it.conversationId == "c1" }
+        assertEquals("今晚散步回来觉得风好舒服", c1.sampleUserQuote)
+        assertFalse(c1.sampleUserQuote.contains("sticker"))
+
+        val c2 = raw.topics.first { it.conversationId == "c2" }
+        assertEquals("发送了「晚安」表情", c2.sampleUserQuote)
+        assertFalse(c2.sampleUserQuote.contains("[[sticker"))
+
+        // Legacy saved issue containing raw sticker code is cleaned on load / display
+        val legacyIssue = ZineIssue(
+            id = window.id,
+            vol = 1,
+            monthGroup = window.monthGroup,
+            weekStartIso = window.start.toString(),
+            weekEndIso = window.end.toString(),
+            dateRange = window.dateRange,
+            postmarkPlace = "长沙市",
+            postmarkDate = window.postmarkDate,
+            title = "这周聊着「晚间问候」的日子",
+            epigraph = "晚安 [[sticker:alie_sleepy]]",
+            topics = listOf(ZineTopic("晚间问候", 33, 100, "周二 12.01", "[[sticker:alie_sleepy]]")),
+        )
+        val cleaned = ZineCompiler.sanitizeIssueStickers(legacyIssue)
+        assertEquals("晚安", cleaned.epigraph)
+        assertEquals("发送了「晚安」表情", cleaned.topics.single().quote)
+    }
+
+    @Test
+    fun waitForMedicationDefersSundayAutoBindAndSyncsFullAttendanceIntoBoundIssue() {
+        // Existing settings JSON without waitForMedication defaults to true while keeping allowBackgroundCloud=false
+        val legacySettings = Json.decodeFromString(ZineSettings.serializer(), """{"autoBind":true,"deliveryTime":"21:00"}""")
+        assertTrue(legacySettings.waitForMedication)
+        assertFalse(legacySettings.allowBackgroundCloud)
+
+        val sunday = LocalDate.of(2026, 12, 6)
+        val sunday21 = ZonedDateTime.of(2026, 12, 6, 21, 0, 0, 0, zone)
+        val medState = MedicationState(
+            enabled = true,
+            reminderTime = LocalTime.of(22, 12),
+            graceHours = 12,
+        )
+        val plan = ZineScheduler.nextBindPlan(sunday21, legacySettings, medState)
+        assertEquals(sunday, plan.sunday)
+        assertTrue(plan.waitingForMedication)
+        assertEquals(ZonedDateTime.of(2026, 12, 7, 10, 12, 0, 0, zone), plan.triggerAt)
+
+        // Short grace window closing at 00:12 Monday clamps overnight fallback to Monday 08:00
+        val shortGracePlan = ZineScheduler.nextBindPlan(sunday21, legacySettings, medState.copy(graceHours = 2))
+        assertEquals(ZonedDateTime.of(2026, 12, 7, 8, 0, 0, 0, zone), shortGracePlan.triggerAt)
+
+        // Once this week is already auto-bound, nextBindPlan schedules next week's Sunday
+        val window = ZineCompiler.weekWindow(sunday, zone)
+        val nextPlan = ZineScheduler.nextBindPlan(sunday21, legacySettings, medState, alreadyAutoBoundWeekIds = setOf(window.id))
+        assertEquals(sunday.plusWeeks(1), nextPlan.sunday)
+
+        // Monday morning fixed schedule when waitForMedication is disabled
+        val monMorningSettings = legacySettings.copy(waitForMedication = false, deliveryTime = ZineSettings.DELIVERY_MONDAY_MORNING)
+        val monPlan = ZineScheduler.nextBindPlan(sunday21, monMorningSettings, medState)
+        assertEquals(sunday, monPlan.sunday)
+        assertFalse(monPlan.waitingForMedication)
+        assertEquals(ZonedDateTime.of(2026, 12, 7, 8, 0, 0, 0, zone), monPlan.triggerAt)
+
+        // Syncing Sunday's late check-in into an already-bound 6/7 fallback issue upgrades it to 7/7 full attendance
+        val monToSat = (0..5).associate { offset ->
+            val day = window.start.plusDays(offset.toLong())
+            day to MedicationRecord(day.atTime(22, 12).atZone(zone).toInstant().toEpochMilli(), "p$offset.jpg")
+        }
+        val rawBefore = ZineCompiler.collectWeekData(
+            window = window,
+            conversations = emptyList(),
+            messages = listOf(ZineMessageRow("u1", "c1", "user", "你好呀", null, window.startEpochMs + 1_000L)),
+            memoryState = MemoryState(),
+            medicationState = medState.copy(records = monToSat),
+            rewardState = RewardState(),
+            placeName = "长沙市",
+            zone = zone,
+        )
+        val boundSix = ZineCompiler.assembleIssue(rawBefore, vol = 1, llmJsonRaw = null, assistantName = "戍孝", coverFile = "cover-2026-W49-1.jpg")
+            .copy(sealed = false, capsuleSealed = true, autoBound = true)
+        assertEquals(6, boundSix.stats.medDone)
+        assertFalse(boundSix.medSummary.full)
+        assertTrue(boundSix.moods.contains("认真打卡"))
+
+        val fullWeekRecords = monToSat + (sunday to MedicationRecord(sunday.atTime(22, 14).atZone(zone).toInstant().toEpochMilli(), "p6.jpg"))
+        val synced = ZineCompiler.syncIssueWithMedication(
+            issue = boundSix,
+            medicationState = medState.copy(records = fullWeekRecords),
+            rewardState = RewardState(images = mapOf(sunday to RewardImage("r6.jpg", "warm-lamp", WeatherNow(WeatherKind.CLEAR, 17)))),
+            zone = zone,
+        )
+        assertEquals(7, synced.stats.medDone)
+        assertTrue(synced.medSummary.full)
+        assertTrue(synced.days[6].done)
+        assertEquals("22:14", synced.days[6].time)
+        assertTrue(synced.moods.contains("七日满勤"))
+        assertFalse(synced.moods.contains("认真打卡"))
+        assertTrue(synced.epigraph.contains("盖下 7 枚印章"))
+        assertTrue(synced.letter.paragraphs.any { it.contains("7 天打卡印章全部集齐") })
+        assertEquals("cover-2026-W49-1.jpg", synced.coverFile)
+        assertFalse(synced.sealed)
+        assertTrue(synced.capsuleSealed)
+        assertTrue(synced.autoBound)
+    }
+
+    @Test
+    fun customAssistantNameFlowsIntoPromptVoiceClipsAndFallbackLetter() {
+        val anchor = LocalDate.of(2026, 12, 6)
+        val window = ZineCompiler.weekWindow(anchor, zone)
+        val wedAt20 = window.start.plusDays(2).atTime(20, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val raw = ZineCompiler.collectWeekData(
+            window = window,
+            conversations = listOf(LinkedConversationRow("conv-v1", "晚间语音散步", wedAt20)),
+            messages = listOf(
+                ZineMessageRow("v-u1", "conv-v1", "user", "今晚风挺舒服的", null, wedAt20),
+                ZineMessageRow("v-a1", "conv-v1", "assistant", "记得多穿件外套", DoubaoRealtimeProtocol.MODEL_LABEL, wedAt20 + 60_000L),
+            ),
+            memoryState = MemoryState(),
+            medicationState = MedicationState(),
+            rewardState = RewardState(),
+            placeName = "杭州",
+            zone = zone,
+        )
+
+        val customName = "小狼"
+        val userPrompt = ZineCompiler.buildUserPrompt(raw, assistantName = customName, personaHint = "")
+        assertTrue(userPrompt.contains("\"assistant_name\":\"$customName\""))
+        assertFalse(userPrompt.contains("阿烈"))
+
+        val issue = ZineCompiler.assembleIssue(
+            raw = raw,
+            vol = 2,
+            llmJsonRaw = null,
+            assistantName = customName,
+            coverFile = null,
+        )
+        assertEquals(1, issue.voiceClips.size)
+        val lines = issue.voiceClips.single().lines
+        assertTrue(lines.any { it.startsWith("$customName：") })
+        assertFalse(lines.any { it.startsWith("TA：") || it.contains("阿烈") })
+        assertTrue(issue.letter.paragraphs.any { it.contains(customName) })
+        assertFalse(issue.letter.paragraphs.any { it.contains("阿烈") })
     }
 }

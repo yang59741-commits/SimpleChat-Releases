@@ -1,10 +1,12 @@
 package com.simplechat.app.embedding
 
 import com.simplechat.app.data.SearchIndexer
+import com.simplechat.app.data.userMessage
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.db.SemanticWatermarkRow
 import com.simplechat.app.media.MediaConfig
 import com.simplechat.app.memory.MemoryEntry
+import com.simplechat.app.memory.MemoryRules
 import com.simplechat.app.memory.MemoryState
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,8 @@ data class SemanticSyncReport(
     val totalCached: Int,
     val updated: Int,
 )
+
+data class SemanticSyncStatus(val desired: Int = 0, val syncing: Boolean = false, val lastError: String? = null)
 
 internal data class SemanticConversationHit(
     val conversationId: String,
@@ -70,6 +74,16 @@ class SemanticIndexer internal constructor(
 
     private val _cachedCount = MutableStateFlow(0)
     val cachedCount: StateFlow<Int> = _cachedCount.asStateFlow()
+    private val _status = MutableStateFlow(SemanticSyncStatus())
+    val status = _status.asStateFlow()
+    @Volatile private var activeSync: Job? = null
+
+    @Synchronized
+    fun cancelSync() {
+        scheduledJob?.cancel()
+        activeSync?.cancel()
+        dirty.set(true)
+    }
 
     fun markDirty() {
         dirty.set(true)
@@ -139,6 +153,7 @@ class SemanticIndexer internal constructor(
             lastCleanWatermark = null
             vectorStore.clearAll()
             _cachedCount.value = 0
+            _status.value = SemanticSyncStatus()
         }
     }
 
@@ -149,7 +164,22 @@ class SemanticIndexer internal constructor(
             if (throwOnError) error("Embedding not configured")
             return@withLock SemanticSyncReport(0, 0)
         }
-        val report = whileConfigured(config) { syncConfigured(config, maxBatches, throwOnError) }
+        val report = kotlinx.coroutines.coroutineScope {
+                activeSync = coroutineContext[Job]
+                _status.value = _status.value.copy(syncing = true, lastError = null)
+                try {
+                    whileConfigured(config) { syncConfigured(config, maxBatches, throwOnError) }
+                } catch (c: CancellationException) {
+                    dirty.set(true)
+                    throw c
+                } catch (e: Exception) {
+                    _status.value = _status.value.copy(lastError = e.userMessage())
+                    throw e
+                } finally {
+                    activeSync = null
+                    _status.value = _status.value.copy(syncing = false)
+                }
+        }
         if (report != null) return@withLock report
         if (throwOnError) error("Embedding configuration changed")
         SemanticSyncReport(refreshCachedCount(), 0)
@@ -167,7 +197,10 @@ class SemanticIndexer internal constructor(
         val desired = collectDesiredItems()
         val existing = vectorStore.storedHashes(signature)
 
-        val staleKeys = existing.keys - desired.keys
+        val preserved = if (watermark.memoryEnabled && memoryStates.first().enabled) emptySet() else
+            existing.keys.filterTo(mutableSetOf()) { it.startsWith("mem:") }
+        val staleKeys = existing.keys - desired.keys - preserved
+        _status.value = _status.value.copy(desired = (desired.keys + preserved).size)
         if (staleKeys.isNotEmpty()) {
             vectorStore.deleteKeys(signature, staleKeys)
         }
@@ -202,6 +235,7 @@ class SemanticIndexer internal constructor(
                 throw c
             } catch (e: Exception) {
                 incomplete = true
+                _status.value = _status.value.copy(lastError = e.userMessage())
                 backoffUntilMs = System.currentTimeMillis() + ERROR_BACKOFF_MS
                 if (throwOnError) {
                     dirty.set(true)
@@ -224,6 +258,7 @@ class SemanticIndexer internal constructor(
             }
             vectorStore.upsertBatch(signature, entries)
             updatedCount += entries.size
+            _cachedCount.value = vectorStore.count(signature)
         }
 
         if (updatedCount > 0 || existing.isNotEmpty()) {
@@ -354,6 +389,7 @@ class SemanticIndexer internal constructor(
         query: String,
         timeoutMs: Long = 1200L,
         conversationId: String = "",
+        useExistingIndexOnly: Boolean = false,
     ): Map<String, Float> = withContext(Dispatchers.IO) {
         if (entries.isEmpty() || query.isBlank()) return@withContext emptyMap()
         val config = runCatching { configFlow.first() }.getOrNull() ?: return@withContext emptyMap()
@@ -362,7 +398,7 @@ class SemanticIndexer internal constructor(
 
         val allowed = memoryStates.map { state -> state.enabled && conversationId !in state.pausedConversationIds }
         // Bounded catch-up sync for missing/updated mem:* entries before scoring so recent writes are recallable.
-        if (System.currentTimeMillis() >= backoffUntilMs) {
+        if (!useExistingIndexOnly && System.currentTimeMillis() >= backoffUntilMs) {
             withTimeoutOrNull(MEMORY_CATCH_UP_TIMEOUT_MS) {
                 catchUpMemoryVectors(config, entries, allowed)
             }
@@ -463,10 +499,10 @@ class SemanticIndexer internal constructor(
     private suspend fun collectDesiredItems(): LinkedHashMap<String, DesiredItem> {
         val map = LinkedHashMap<String, DesiredItem>()
 
-        // 1. Memories (<= 80 entries)
+        // 1. Active memories (<= 160 entries, MemoryRules.MAX_ENTRIES)
         val memState = memoryStates.first()
         if (memState.enabled) {
-            for (entry in memState.entries) {
+            for (entry in memState.entries.take(MemoryRules.MAX_ENTRIES)) {
                 val text = EmbeddingText.forMemory(entry.topic, entry.content)
                 if (text.isEmpty()) continue
                 val key = "mem:${entry.id}"

@@ -20,9 +20,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,15 +34,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.medication.MedicationReminder
 import com.simplechat.app.system.LiveUpdates
 import com.simplechat.app.balance.BalanceController
@@ -57,17 +55,15 @@ import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.NetworkPreferences
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.anthropic.AnthropicRequest
+import com.simplechat.app.settings.catalog.AppSettingRoute
+import com.simplechat.app.settings.catalog.SettingCatalogSearchHit
 import com.simplechat.app.ui.chat.CompactionPromptMode
 import com.simplechat.app.ui.chat.ReasoningLevel
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
-import com.simplechat.app.ui.common.CharacterKitStore
-import com.simplechat.app.ui.common.SketchShapes
-import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.theme.AccentColor
-import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.ThemeMode
 import com.simplechat.app.ui.theme.primary
@@ -75,6 +71,8 @@ import com.simplechat.app.ui.theme.primary
 @Composable
 internal fun SettingsRootPage(
     stored: StoredSettings,
+    contextOnly: Boolean = false,
+    allKeysCooling: Boolean = false,
     balanceController: BalanceController,
     deepSeekBalance: BalanceMonitor<DeepSeekBalance>,
     presetCount: Int,
@@ -85,6 +83,7 @@ internal fun SettingsRootPage(
     onOpen: (SettingsPage) -> Unit,
     onImportServiceConfig: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
+    onToggleColdStartAnimation: (Boolean) -> Unit,
     onAccentChange: (AccentColor) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onEditDefaultPreferences: () -> Unit,
@@ -100,9 +99,17 @@ internal fun SettingsRootPage(
     onCompactionModeChange: (String) -> Unit = {},
     onToggleLiveUpdates: (Boolean) -> Unit = {},
     onToggleBackgroundVoiceCall: (Boolean) -> Unit = {},
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    searchHits: List<SettingCatalogSearchHit> = emptyList(),
+    settingsIssueCount: Int = 0,
+    onReplayGuide: () -> Unit = {},
+    onQuickSetup: () -> Unit = {},
+    focusReading: Boolean = false,
+    onFocusReading: (Boolean) -> Unit = {},
+    onOpenSettingsAssistant: (initialPrompt: String?) -> Unit = {},
+    onNavigateSettingRoute: (AppSettingRoute, String?) -> Unit = { _, _ -> },
 ) {
-    val context = LocalContext.current
-    val kitState by remember(context) { CharacterKitStore.get(context) }.state.collectAsStateWithLifecycle()
     var capMenuOpen by remember { mutableStateOf(false) }
     var compactModelMenuOpen by remember { mutableStateOf(false) }
     var compactionModeMenuOpen by remember { mutableStateOf(false) }
@@ -138,136 +145,18 @@ internal fun SettingsRootPage(
         )
     }
 
-    // ── 模型与服务：先能连上，才谈得上别的 ──
-    SettingsSectionLabel(stringResource(R.string.settings_group_models))
-
-    SettingsCard {
-        SettingsActionRow(
-            label = stringResource(R.string.services_import),
-            hint = stringResource(R.string.services_import_hint),
-            onClick = onImportServiceConfig,
-        )
-    }
-    Spacer(Modifier.size(12.dp))
-
-    SettingsCard {
-        SettingsNavRow(
-            icon = AppIcons.Server,
-            label = stringResource(R.string.settings_api),
-            value = null,
-            onClick = { onOpen(SettingsPage.API) },
-        )
-        RowDivider()
-        SettingsNavRow(
-            icon = AppIcons.Key,
-            label = stringResource(R.string.settings_services),
-            value = null,
-            onClick = { onOpen(SettingsPage.SERVICES) },
-        )
-        RowDivider()
-        SettingsNavRow(
-            icon = AppIcons.Network,
-            label = stringResource(R.string.settings_network),
-            value = network?.let { prefs ->
-                val modes = listOf(prefs.chat, prefs.vision, prefs.embedding, prefs.image, prefs.asr, prefs.tts)
-                when {
-                    modes.all { it == "DIRECT" } -> stringResource(R.string.network_all_direct)
-                    modes.all { it == "SYSTEM" } -> stringResource(R.string.network_all_system)
-                    else -> stringResource(R.string.network_mixed)
-                }
-            },
-            onClick = { onOpen(SettingsPage.NETWORK) },
-        )
-        RowDivider()
-        val mcpServers by (context.applicationContext as com.simplechat.app.App)
-            .container.mcpStore.servers.collectAsState()
-        val enabledMcpTools = remember(mcpServers) {
-            mcpServers.filter { it.enabled }.sumOf { it.tools.size }
-        }
-        SettingsNavRow(
-            icon = AppIcons.Sliders,
-            label = stringResource(R.string.settings_mcp),
-            value = if (enabledMcpTools > 0) stringResource(R.string.mcp_tools_count, enabledMcpTools) else null,
-            onClick = { onOpen(SettingsPage.MCP) },
-        )
-        RowDivider()
-        BalanceNavRow(
-            state = balance,
-            deepSeek = deepSeek,
-            deepSeekCurrency = DeepSeekCurrencyMode.fromId(stored.deepSeekCurrencyId).resolvedCode(),
-            onClick = { onOpen(SettingsPage.BALANCE) },
-        )
-    }
-
-    // ── 角色形象与画风工坊：显眼入口卡片 ──
-    SettingsSectionLabel(stringResource(R.string.fu_studio_section))
-
-    CharacterStudioEntryCard(
-        customCount = kitState.totalCustomAssets,
-        onClick = { onOpen(SettingsPage.CHARACTER_STUDIO) },
-    )
-
-    // ── 对话：影响每一轮回答的东西 ──
-    SettingsSectionLabel(stringResource(R.string.settings_group_chat))
-
-    SettingsCard {
-        SettingsNavRow(
-            icon = AppIcons.Edit,
-            label = stringResource(R.string.settings_default_preferences),
-            value = null,
-            onClick = onEditDefaultPreferences,
-        )
-
-        RowDivider()
-
-        SettingsNavRow(
-            icon = AppIcons.Prompt,
-            label = stringResource(R.string.settings_presets),
-            value = if (presetCount == 0) stringResource(R.string.preset_count_empty) else stringResource(R.string.preset_count, presetCount),
-            onClick = { onOpen(SettingsPage.PRESETS) },
-        )
-
-        RowDivider()
-        SettingsSwitchRow(
-            icon = AppIcons.Search,
-            label = stringResource(R.string.settings_conversation_summaries),
-            hint = stringResource(R.string.settings_conversation_summaries_hint),
-            checked = stored.conversationSummaries,
-            onCheckedChange = onToggleSummaries,
-        )
-
-        if (stored.conversationSummaries) {
-            RowDivider()
-            SettingsActionRow(
-                icon = AppIcons.Refresh,
-                label = stringResource(R.string.settings_summaries_backfill),
-                hint = summaryBackfillStatus ?: stringResource(R.string.settings_summaries_backfill_hint),
-                enabled = !summaryBackfillBusy,
-                collapseLongHint = summaryBackfillStatus == null,
-                onClick = onBackfillSummaries,
-            )
-        }
-
-        RowDivider()
-
-        SettingsSwitchRow(
-            icon = AppIcons.Search,
-            label = stringResource(R.string.settings_recent_directory),
-            hint = stringResource(R.string.settings_recent_directory_hint),
-            checked = stored.recentDirectory,
-            onCheckedChange = onToggleRecentDirectory,
-        )
-
-        RowDivider()
-
+    if (contextOnly) {
+        SettingsCard {
         SettingsSwitchRow(
             icon = AppIcons.Collapse,
+            settingKey = "chat.auto_compact",
             label = stringResource(R.string.settings_auto_compact),
             hint = stringResource(
                 R.string.settings_auto_compact_hint,
                 TokenEstimate.format(activePlan.softCompactThreshold),
             ),
             checked = stored.autoCompact,
+            collapseLongHint = false,
             onCheckedChange = onToggleAutoCompact,
         )
 
@@ -277,6 +166,8 @@ internal fun SettingsRootPage(
         Box {
             SettingsNavRow(
                 icon = AppIcons.Sliders,
+                modifier = Modifier.guideAnchor(GuideTarget.ContextLimit),
+                settingKey = "chat.context_cap",
                 label = stringResource(R.string.settings_context_cap),
                 value = when (stored.contextCapTokens) {
                     ContextBudget.AUTO_CAP -> stringResource(R.string.context_cap_auto)
@@ -351,6 +242,8 @@ internal fun SettingsRootPage(
         Box {
             SettingsNavRow(
                 icon = AppIcons.Brain,
+                modifier = Modifier.guideAnchor(GuideTarget.ContextModel),
+                settingKey = "chat.compact_model",
                 label = stringResource(R.string.settings_compact_model),
                 value = compactModelValue,
                 onClick = { compactModelMenuOpen = true },
@@ -380,15 +273,29 @@ internal fun SettingsRootPage(
                             onCompactModelChange("", "")
                         },
                     )
-                    val compactModelOptions = remember(stored.providerProfiles) {
-                        stored.providerProfiles.flatMap { profile ->
-                            val profileName = profile.name.ifBlank { profile.kind.displayName }
-                            val ids = buildList {
-                                addAll(profile.modelIds.ifEmpty { ModelCatalog.knownModels(profile.kind).map { it.id } })
-                                if (profile.modelId.isNotBlank()) add(profile.modelId)
-                            }.filter(String::isNotBlank).distinct()
-                            ids.map { modelId -> Triple(profile.id, modelId, "$profileName · $modelId") }
-                        }
+                    val compactModelOptions = remember(
+                        stored.providerProfiles,
+                        stored.compactModelProfileId,
+                        stored.compactModelId,
+                    ) {
+                        stored.providerProfiles
+                            .filter { profile ->
+                                profile.showInModelPicker || profile.id == stored.compactModelProfileId
+                            }
+                            .flatMap { profile ->
+                                val profileName = profile.name.ifBlank { profile.kind.displayName }
+                                val alwaysInclude = if (profile.id == stored.compactModelProfileId) {
+                                    stored.compactModelId.takeIf { it.isNotBlank() }
+                                } else {
+                                    null
+                                }
+                                val picked = profile.pickerModels(alwaysIncludeId = alwaysInclude)
+                                val ids = buildList {
+                                    picked.forEach { add(it.id) }
+                                    if (alwaysInclude != null && none { it == alwaysInclude }) add(alwaysInclude)
+                                }.filter(String::isNotBlank).distinct()
+                                ids.map { modelId -> Triple(profile.id, modelId, "$profileName · $modelId") }
+                            }
                     }
                     compactModelOptions.forEach { (profileId, modelId, label) ->
                         AppMenuItem(
@@ -413,6 +320,8 @@ internal fun SettingsRootPage(
         Box {
             SettingsNavRow(
                 icon = AppIcons.Feather,
+                modifier = Modifier.guideAnchor(GuideTarget.ContextMode),
+                settingKey = "chat.compaction_mode",
                 label = stringResource(R.string.compact_mode_label),
                 value = when (currentCompactionMode) {
                     CompactionPromptMode.AUTO -> stringResource(R.string.compact_mode_auto)
@@ -441,11 +350,145 @@ internal fun SettingsRootPage(
                 }
             }
         }
+        }
+        return
+    }
+
+    // ── 本地搜索与独立设置助手入口（离线可用） ──
+    SettingsSearchAssistantBar(
+        query = searchQuery,
+        onQueryChange = onSearchQueryChange,
+        hits = searchHits,
+        onOpenAssistant = onOpenSettingsAssistant,
+        onNavigate = onNavigateSettingRoute,
+        issueCount = settingsIssueCount,
+        modifier = Modifier.guideAnchor(GuideTarget.SettingsSearch).padding(top = 4.dp, bottom = 10.dp),
+    )
+
+    // ── 模型与服务：先能连上，才谈得上别的 ──
+    SettingsSectionLabel(stringResource(R.string.settings_group_models), modifier = Modifier.guideAnchor(GuideTarget.SettingsModels))
+
+    SettingsCard {
+        SettingsNavRow(
+            icon = AppIcons.Server,
+            settingKey = "api.active_profile",
+            label = stringResource(R.string.settings_api),
+            value = listOfNotNull(stored.activeProfile?.name ?: activeKind.displayName, stored.modelId, if (allKeysCooling) stringResource(R.string.sw_keys_cooling) else null).joinToString(" · "),
+            onClick = { onOpen(SettingsPage.API) },
+        )
+        RowDivider()
+        SettingsNavRow(
+            icon = AppIcons.Zap,
+            label = stringResource(R.string.quick_setup_title),
+            hint = stringResource(R.string.quick_setup_entry_hint),
+            value = null,
+            onClick = onQuickSetup,
+        )
+        RowDivider()
+        SettingsNavRow(
+            icon = AppIcons.Key,
+            label = stringResource(R.string.sw_services),
+            value = null,
+            onClick = { onOpen(SettingsPage.SERVICES) },
+        )
+        RowDivider()
+        SettingsNavRow(
+            icon = AppIcons.Network,
+            label = stringResource(R.string.settings_network),
+            value = network?.let { prefs ->
+                val modes = listOf(prefs.chat, prefs.vision, prefs.embedding, prefs.image, prefs.asr, prefs.tts)
+                when {
+                    modes.all { it == "DIRECT" } -> stringResource(R.string.network_all_direct)
+                    modes.all { it == "SYSTEM" } -> stringResource(R.string.network_all_system)
+                    else -> stringResource(R.string.network_mixed)
+                }
+            },
+            onClick = { onOpen(SettingsPage.NETWORK) },
+        )
+        RowDivider()
+        val mcpServers by (LocalContext.current.applicationContext as com.simplechat.app.App)
+            .container.mcpStore.servers.collectAsState()
+        val enabledMcpTools = remember(mcpServers) {
+            mcpServers.filter { it.enabled }.sumOf { it.tools.size }
+        }
+        SettingsNavRow(
+            icon = AppIcons.Sliders,
+            label = stringResource(R.string.settings_mcp),
+            value = if (enabledMcpTools > 0) stringResource(R.string.mcp_tools_count, enabledMcpTools) else null,
+            onClick = { onOpen(SettingsPage.MCP) },
+        )
+        RowDivider()
+        BalanceNavRow(
+            state = balance,
+            deepSeek = deepSeek,
+            deepSeekCurrency = DeepSeekCurrencyMode.fromId(stored.deepSeekCurrencyId).resolvedCode(),
+            onClick = { onOpen(SettingsPage.BALANCE) },
+        )
+    }
+
+    // ── 对话：影响每一轮回答的东西 ──
+    SettingsSectionLabel(stringResource(R.string.settings_group_chat), modifier = Modifier.guideAnchor(GuideTarget.SettingsChat))
+
+    SettingsCard {
+        SettingsNavRow(
+            icon = AppIcons.Edit,
+            settingKey = "prompt.default_preferences",
+            label = stringResource(R.string.settings_default_preferences),
+            value = null,
+            onClick = onEditDefaultPreferences,
+        )
+
+        RowDivider()
+
+        SettingsNavRow(
+            icon = AppIcons.Prompt,
+            label = stringResource(R.string.settings_presets),
+            value = if (presetCount == 0) stringResource(R.string.preset_count_empty) else stringResource(R.string.preset_count, presetCount),
+            onClick = { onOpen(SettingsPage.PRESETS) },
+        )
+
+        RowDivider()
+        SettingsSwitchRow(
+            icon = AppIcons.Search,
+            settingKey = "chat.conversation_summaries",
+            label = stringResource(R.string.settings_conversation_summaries),
+            hint = stringResource(R.string.settings_conversation_summaries_hint),
+            checked = stored.conversationSummaries,
+            onCheckedChange = onToggleSummaries,
+        )
+
+        if (stored.conversationSummaries) {
+            RowDivider()
+            SettingsActionRow(
+                icon = AppIcons.Refresh,
+                label = stringResource(R.string.settings_summaries_backfill),
+                hint = summaryBackfillStatus ?: stringResource(R.string.settings_summaries_backfill_hint),
+                enabled = !summaryBackfillBusy,
+                collapseLongHint = summaryBackfillStatus == null,
+                onClick = onBackfillSummaries,
+            )
+        }
 
         RowDivider()
 
         SettingsSwitchRow(
+            icon = AppIcons.Search,
+            settingKey = "chat.recent_directory",
+            label = stringResource(R.string.settings_recent_directory),
+            hint = stringResource(R.string.settings_recent_directory_hint),
+            checked = stored.recentDirectory,
+            onCheckedChange = onToggleRecentDirectory,
+        )
+
+        RowDivider()
+
+        SettingsNavRow(icon = AppIcons.Sliders, label = stringResource(R.string.sw_context), value = null,
+            onClick = { onOpen(SettingsPage.CONTEXT) })
+        RowDivider()
+
+        SettingsSwitchRow(
             icon = AppIcons.Collapse,
+            settingKey = "chat.auto_collapse_thinking",
             label = stringResource(R.string.settings_auto_collapse),
             checked = stored.autoCollapseThinking,
             onCheckedChange = onToggleAutoCollapse,
@@ -454,26 +497,25 @@ internal fun SettingsRootPage(
         RowDivider()
 
         // 朗读音色：系统 TTS 引擎提供，进二级页挑选（见 VoicePage）
+        val asrState by (LocalContext.current.applicationContext as com.simplechat.app.App)
+            .container.offlineAsrModelManager.state.collectAsState()
         SettingsNavRow(
             icon = AppIcons.Volume,
-            label = stringResource(R.string.tts_voice),
-            value = stored.ttsVoiceLabel.ifBlank { stringResource(R.string.tts_voice_default) },
+            label = stringResource(R.string.asr_voice_settings),
+            value = stringResource(R.string.asr_voice_summary,
+                stored.ttsVoiceLabel.ifBlank { stringResource(R.string.tts_voice_default) },
+                stringResource(if (asrState is com.simplechat.app.media.offline.OfflineAsrModelState.Ready)
+                    R.string.asr_ready_short else R.string.asr_missing_short)),
             onClick = { onOpen(SettingsPage.VOICE) },
         )
     }
 
     // ── 个性化：只影响观感 ──
-    SettingsSectionLabel(stringResource(R.string.settings_group_personal))
+    SettingsSectionLabel(stringResource(R.string.settings_group_personal), modifier = Modifier.guideAnchor(GuideTarget.SettingsStyle))
 
     var profileSheetOpen by remember { mutableStateOf(false) }
     if (profileSheetOpen) {
-        com.simplechat.app.ui.common.AssistantProfileSheet(
-            onDismiss = { profileSheetOpen = false },
-            onOpenCharacterStudio = {
-                profileSheetOpen = false
-                onOpen(SettingsPage.CHARACTER_STUDIO)
-            },
-        )
+        com.simplechat.app.ui.common.AssistantProfileSheet(onDismiss = { profileSheetOpen = false })
     }
 
     SettingsCard {
@@ -481,7 +523,7 @@ internal fun SettingsRootPage(
         SettingsNavRow(
             icon = AppIcons.Users,
             label = stringResource(R.string.assistant_profile),
-            value = stored.assistantName.ifBlank { stringResource(R.string.assistant_default_name) },
+            value = stored.resolvedAssistantName(stringResource(R.string.assistant_default_name)),
             onClick = { profileSheetOpen = true },
         )
 
@@ -520,6 +562,29 @@ internal fun SettingsRootPage(
             }
         }
 
+        RowDivider()
+
+        SettingsNavRow(
+            icon = AppIcons.Palette,
+            label = stringResource(R.string.fu_studio_title),
+            value = stringResource(R.string.fu_studio_entry_subtitle),
+            onClick = { onOpen(SettingsPage.CHARACTER_STUDIO) },
+        )
+        RowDivider()
+        SettingsSwitchRow(
+            label = stringResource(R.string.cold_start_animation),
+            checked = stored.coldStartAnimation,
+            onCheckedChange = onToggleColdStartAnimation,
+        )
+        RowDivider()
+
+        SettingsNavRow(
+            icon = AppIcons.Sparkles,
+            label = stringResource(R.string.birthday_title),
+            value = stored.splashBirthday?.let { birthdayLabel(it) } ?: stringResource(R.string.birthday_unset),
+            modifier = Modifier.guideAnchor(GuideTarget.SettingsBirthday),
+            onClick = { onOpen(SettingsPage.BIRTHDAY) },
+        )
         RowDivider()
 
         // 语言：三个互斥选项，弹菜单。换语言 = 改缓存 + 整页重建（见 MainActivity）
@@ -596,16 +661,25 @@ internal fun SettingsRootPage(
         SettingsNavRow(
             icon = AppIcons.FontSize,
             label = stringResource(R.string.settings_font_size),
-            value = stringResource(
+            value = if (stored.followSystemFont) stringResource(R.string.sw_system_font) else stringResource(
                 fontSizeSteps
                     .minByOrNull { kotlin.math.abs(it.first - stored.fontScale) }
                     ?.second ?: R.string.font_step_standard,
             ),
             onClick = { onOpen(SettingsPage.FONT) },
         )
+        RowDivider()
+        SettingsSwitchRow(
+            label = stringResource(R.string.journal_focus),
+            icon = AppIcons.JournalBook,
+            hint = stringResource(R.string.journal_focus_hint),
+            checked = focusReading,
+            onCheckedChange = onFocusReading,
+        )
     }
 
     // ── 系统与后台：超级岛实时活动与熄屏语音通话 ──
+    val context = LocalContext.current
     val supportsPromoted = remember { LiveUpdates.supportsPromotedLiveUpdates() }
     var notificationsAllowed by remember { mutableStateOf(MedicationReminder.canPostNotifications(context)) }
     var promotedAllowed by remember { mutableStateOf(LiveUpdates.canPostPromoted(context)) }
@@ -614,41 +688,65 @@ internal fun SettingsRootPage(
         promotedAllowed = LiveUpdates.canPostPromoted(context)
         onPauseOrDispose {}
     }
+    val hostActivity = androidx.activity.compose.LocalActivity.current
+    val notificationPrefs = remember(context) { context.getSharedPreferences("notification-permission", android.content.Context.MODE_PRIVATE) }
+    var pendingToggle by rememberSaveable { mutableStateOf("") }
+    fun commitNotificationToggle() {
+        when (pendingToggle) {
+            "live" -> onToggleLiveUpdates(true)
+            "voice" -> onToggleBackgroundVoiceCall(true)
+        }
+        pendingToggle = ""
+    }
+    val notificationSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        notificationsAllowed = MedicationReminder.canPostNotifications(context)
+        if (notificationsAllowed) commitNotificationToggle() else pendingToggle = ""
+    }
+    fun openNotificationSettings() {
+        notificationSettings.launch(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+    }
     val notifyPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         notificationsAllowed = granted || MedicationReminder.canPostNotifications(context)
-        if (notificationsAllowed) com.simplechat.app.memory.MemoryReminderScheduler.syncAsync(context)
+        if (notificationsAllowed) { commitNotificationToggle(); com.simplechat.app.memory.MemoryReminderScheduler.syncAsync(context) } else pendingToggle = ""
         promotedAllowed = LiveUpdates.canPostPromoted(context)
     }
     fun maybeRequestNotifyPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed) {
-            notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+            if (notificationPrefs.getBoolean("asked", false) && hostActivity != null &&
+                !hostActivity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+                openNotificationSettings()
+            } else {
+                notificationPrefs.edit().putBoolean("asked", true).apply()
+                notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else if (!notificationsAllowed) openNotificationSettings() else commitNotificationToggle()
     }
 
-    SettingsSectionLabel(stringResource(R.string.settings_group_system))
+    SettingsSectionLabel(stringResource(R.string.settings_group_system), modifier = Modifier.guideAnchor(GuideTarget.SettingsBackground))
 
     SettingsCard {
         SettingsSwitchRow(
             icon = AppIcons.Bell,
+            settingKey = "system.live_updates",
             label = stringResource(R.string.settings_live_updates),
             hint = stringResource(R.string.settings_live_updates_hint),
             checked = stored.liveUpdatesEnabled,
             onCheckedChange = { enabled ->
-                onToggleLiveUpdates(enabled)
-                if (enabled) maybeRequestNotifyPermission()
+                if (enabled) { pendingToggle = "live"; maybeRequestNotifyPermission() } else onToggleLiveUpdates(false)
             },
         )
         RowDivider()
         SettingsSwitchRow(
             icon = AppIcons.Phone,
+            settingKey = "system.background_voice_call",
             label = stringResource(R.string.settings_bg_voice_call),
             hint = stringResource(R.string.settings_bg_voice_call_hint),
             checked = stored.backgroundVoiceCallEnabled,
             onCheckedChange = { enabled ->
-                onToggleBackgroundVoiceCall(enabled)
-                if (enabled) maybeRequestNotifyPermission()
+                if (enabled) { pendingToggle = "voice"; maybeRequestNotifyPermission() } else onToggleBackgroundVoiceCall(false)
             },
         )
         if (supportsPromoted || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed)) {
@@ -665,7 +763,7 @@ internal fun SettingsRootPage(
                 ),
                 onClick = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed) {
-                        notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        maybeRequestNotifyPermission()
                     } else {
                         runCatching { context.startActivity(LiveUpdates.openPromotionSettingsIntent(context)) }
                     }
@@ -675,7 +773,7 @@ internal fun SettingsRootPage(
     }
 
     // ── 数据 ──
-    SettingsSectionLabel(stringResource(R.string.settings_group_data))
+    SettingsSectionLabel(stringResource(R.string.settings_group_data), modifier = Modifier.guideAnchor(GuideTarget.SettingsArchive))
 
     SettingsCard {
         SettingsNavRow(
@@ -687,12 +785,20 @@ internal fun SettingsRootPage(
     }
 
     SettingsSectionLabel(stringResource(R.string.settings_about))
+    val update by (LocalContext.current.applicationContext as com.simplechat.app.App).container.appUpdates.state.collectAsState()
 
     SettingsCard {
         SettingsNavRow(
+            icon = AppIcons.Chalkboard,
+            label = stringResource(R.string.journal_replay),
+            value = null,
+            onClick = onReplayGuide,
+        )
+        RowDivider()
+        SettingsNavRow(
             icon = AppIcons.Info,
             label = stringResource(R.string.settings_about_title),
-            value = null,
+            value = if (update.hasNotice) stringResource(R.string.net_update_ready) else null,
             onClick = { onOpen(SettingsPage.ABOUT) },
         )
     }
@@ -700,81 +806,6 @@ internal fun SettingsRootPage(
 
 /** 主题色菜单的宽度：四个 30dp 色块 + 间距 + 两侧留白。 */
 private val AccentMenuWidth = 170.dp
-
-/** 「角色形象与画风工坊」显眼入口卡片，展示主头像、开屏、侧边栏与贴纸的定制概览。 */
-@Composable
-private fun CharacterStudioEntryCard(
-    customCount: Int,
-    onClick: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val badgeText = if (customCount > 0) {
-        stringResource(R.string.fu_studio_entry_count, customCount)
-    } else {
-        stringResource(R.string.fu_studio_entry_default)
-    }
-    SettingsCard {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(colors.capsuleSelected, SketchShapes.Small)
-                    .crayonBorder(
-                        SketchShapes.Small,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                        width = 1.4.dp,
-                        seed = 23,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = AppIcons.Palette,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(21.dp),
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.fu_studio_title),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = stringResource(R.string.fu_studio_entry_subtitle),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text(
-                text = badgeText,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (customCount > 0) MaterialTheme.colorScheme.primary else colors.processText,
-                maxLines = 1,
-            )
-            Icon(
-                imageVector = AppIcons.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-    }
-}
 
 /**
  * 主题色菜单里的一个色块。

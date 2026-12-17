@@ -188,6 +188,31 @@ class BranchLabelStore(context: Context) {
         persistValue(KEY_COMPACTION_MODES) { json.encodeToString(next) }
     }
 
+    internal suspend fun pruneOrphans(
+        hasMessage: suspend (String) -> Boolean,
+        hasConversation: suspend (String) -> Boolean,
+    ) {
+        ensureLoaded()
+        val profilePrefix = "rewrite_profile:"
+        val replyIds = prefs.all.keys.filter { it.startsWith(profilePrefix) }.map { it.removePrefix(profilePrefix) }
+        val messageIds = _labels.value.keys + replyIds
+        val conversationIds = _conversationModels.value.keys + _conversationContextCaps.value.keys + _conversationCompactionModes.value.keys
+        for (id in messageIds) {
+            if (hasMessage(id)) continue
+            if (id in _labels.value) setLabel(id, null)
+            if (id in replyIds) {
+                replyProfilesCache.remove(id)
+                prefs.edit().remove(profilePrefix + id).apply()
+            }
+        }
+        for (id in conversationIds) {
+            if (hasConversation(id)) continue
+            clearConversationModelLock(id)
+            setConversationContextCap(id, null)
+            setConversationCompactionMode(id, null)
+        }
+    }
+
     private fun persistValue(key: String, encode: () -> String) {
         if (isMainThread()) {
             pendingWriteJob = persistScope.launch {

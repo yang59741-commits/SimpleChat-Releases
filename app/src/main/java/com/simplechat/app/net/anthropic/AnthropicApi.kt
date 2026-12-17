@@ -1,6 +1,14 @@
 package com.simplechat.app.net.anthropic
 
+import com.simplechat.app.R
+import com.simplechat.app.data.AppTextException
+import com.simplechat.app.net.ChatUploads
+import com.simplechat.app.net.UploadReadFailure
+import com.simplechat.app.net.chatErrorBody
+import com.simplechat.app.net.uploadErrorText
+import com.simplechat.app.data.GatewayCredentials
 import com.simplechat.app.net.ChatStreamLogTag
+import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.StreamMaxAttempts
 import com.simplechat.app.net.StreamRetryDelayMs
@@ -19,6 +27,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
@@ -67,14 +76,48 @@ class AnthropicApi internal constructor(
         request: AnthropicRequest,
         extraHeaders: Map<String, String> = emptyMap(),
         memoryTools: MemoryTools? = null,
+        uploads: ChatUploads? = null,
     ): Flow<StreamEvent> {
-        val resumeServerSearch = isNativeClaudeEndpoint(url) && request.tools.any {
+        val resumeServerSearch = !isDeepSeekAnthropicEndpoint(url) && request.tools.any {
             it == AnthropicTool.NativeWebSearch || it == AnthropicTool.WebSearch
         }
-        if (memoryTools == null && !resumeServerSearch) return streamOnce(url, apiKey, request, extraHeaders)
+        if (memoryTools == null && !resumeServerSearch) return streamOnce(url, apiKey, request, extraHeaders, uploads = uploads)
         return AnthropicMemoryStream(memoryTools, resumeServerSearch) { next, receive ->
-            streamOnce(url, apiKey, next, extraHeaders, receive)
+            streamOnce(url, apiKey, next, extraHeaders, receive, uploads = uploads)
         }.stream(request)
+    }
+
+    internal fun streamMessage(
+        url: String,
+        credentials: GatewayCredentials,
+        keyPool: GatewayKeyPool,
+        request: AnthropicRequest,
+        extraHeaders: Map<String, String> = emptyMap(),
+        memoryTools: MemoryTools? = null,
+        uploads: ChatUploads? = null,
+    ): Flow<StreamEvent> {
+        val resumeServerSearch = !isDeepSeekAnthropicEndpoint(url) && request.tools.any {
+            it == AnthropicTool.NativeWebSearch || it == AnthropicTool.WebSearch
+        }
+        if (memoryTools == null && !resumeServerSearch) {
+            return keyPool.executeStream(credentials) { key, onHttpFailure ->
+                streamOnce(url, key, request, extraHeaders, uploads = uploads, failureSink = onHttpFailure)
+            }
+        }
+        return flow {
+            var preferredKeyId: String? = null
+            emitAll(
+                AnthropicMemoryStream(memoryTools, resumeServerSearch) { next, receive ->
+                    keyPool.executeStream(
+                        credentials = credentials,
+                        preferredKeyId = preferredKeyId,
+                        onKeySucceeded = { keyId -> preferredKeyId = keyId },
+                    ) { key, onHttpFailure ->
+                        streamOnce(url, key, next, extraHeaders, receive, uploads = uploads, failureSink = onHttpFailure)
+                    }
+                }.stream(request),
+            )
+        }
     }
 
     private fun streamOnce(
@@ -83,11 +126,15 @@ class AnthropicApi internal constructor(
         request: AnthropicRequest,
         extraHeaders: Map<String, String>,
         receive: ((String) -> Boolean)? = null,
+        uploads: ChatUploads? = null,
+        failureSink: ((GatewayKeyPool.StreamAttemptFailure) -> Unit)? = null,
     ): Flow<StreamEvent> = flow {
         val native = isNativeClaudeEndpoint(url)
         val deepSeek = isDeepSeekAnthropicEndpoint(url)
-        val payload = request.toWireJson(json, nativeClaude = native)
-        val body = payload.toRequestBody(JSON_MEDIA_TYPE)
+        val payload = request.toWireJson(json, nativeClaude = !deepSeek)
+        val originals = uploads?.takeUnless { it.isEmpty }
+        val hasUploads = originals != null
+        val body = originals?.requestBody(payload, JSON_MEDIA_TYPE) ?: payload.toRequestBody(JSON_MEDIA_TYPE)
 
         val extraHeaderNames = extraHeaders.keys.map { it.lowercase() }.toSet()
         val builder = Request.Builder()
@@ -102,11 +149,7 @@ class AnthropicApi internal constructor(
             when {
                 native -> builder.header("x-api-key", apiKey)
                 deepSeek || "x-opencode-session" in extraHeaderNames -> builder.header("Authorization", "Bearer $apiKey")
-                else -> {
-                    // 第三方 Anthropic 兼容网关/中转：同时兼容 Bearer 与 x-api-key 两种鉴权头
-                    builder.header("Authorization", "Bearer $apiKey")
-                    builder.header("x-api-key", apiKey)
-                }
+                else -> builder.header("x-api-key", apiKey)
             }
         }
         extraHeaders.forEach { (name, value) -> builder.header(name, value) }
@@ -118,43 +161,69 @@ class AnthropicApi internal constructor(
         while (true) {
             attempt++
             val parser = AnthropicStreamParser(json)
-            val routed = com.simplechat.app.net.NetworkRouting.client(client, "chat")
-            val transport = when {
-                native -> routed.newBuilder().followRedirects(false).build()
-                else -> routed.withChatRedirectPolicy(httpRequest, protectAll = true)
-            }
-            val call = transport.newCall(httpRequest)
-            val cancellationWatcher = CoroutineScope(currentCoroutineContext()).launch(
-                Dispatchers.IO, start = CoroutineStart.UNDISPATCHED,
-            ) {
-                try { awaitCancellation() } finally { call.cancel() }
-            }
+            var cancellationWatcher: kotlinx.coroutines.Job? = null
             try {
+                val routed = com.simplechat.app.net.NetworkRouting.client(client, "chat")
+                val transport = if (native) routed.newBuilder().followRedirects(false).build() else routed.withChatRedirectPolicy(httpRequest, protectAll = true)
+                val call = transport.newCall(httpRequest)
+                cancellationWatcher = CoroutineScope(currentCoroutineContext()).launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                    try { awaitCancellation() } finally { call.cancel() }
+                }
                 call.execute().use { response ->
                     val source = response.body?.source()
                     if (!response.isSuccessful || source == null) {
-                        val raw = runCatching { response.body?.string() }.getOrNull()
+                        val raw = response.chatErrorBody(hasUploads)
                         val serverMessage = parser.parseErrorMessage(raw)
-                        logWarn("HTTP ${response.code}: $raw", null)
-                        emit(parser.requestCacheUsage)
-                        emit(
-                            StreamEvent.Error(
-                                message = httpErrorText(response.code, serverMessage),
-                                code = response.code,
-                                retryable = response.code == 429 || response.code >= 500,
-                            ),
+                        val retryAfterMs = GatewayKeyPool.parseRetryAfterMs(response.header("Retry-After"))
+                        logWarn(if (hasUploads) "HTTP ${response.code}" else "HTTP ${response.code}: $raw", null)
+                        val errorEvent = StreamEvent.Error(
+                            message = if (hasUploads) uploadErrorText(response.code, serverMessage)
+                                else httpErrorText(response.code, serverMessage),
+                            code = response.code,
+                            retryable = response.code == 429 || response.code >= 500,
                         )
+                        if (failureSink != null && !emittedAny) {
+                            failureSink(
+                                GatewayKeyPool.StreamAttemptFailure(
+                                    event = errorEvent,
+                                    httpCode = response.code,
+                                    serverMessage = serverMessage,
+                                    rawBody = raw?.take(500),
+                                    retryAfterMs = retryAfterMs,
+                                    requestCacheUsage = parser.requestCacheUsage,
+                                ),
+                            )
+                        } else {
+                            emit(parser.requestCacheUsage)
+                            emit(errorEvent)
+                        }
                         return@use
                     }
 
+                    var receivedText = false
+                    val openBlocks = mutableSetOf<Int>()
+                    var usedTool = false
                     while (true) {
                         currentCoroutineContext().ensureActive()
-                        val line = source.readUtf8Line() ?: throw IOException("Anthropic SSE ended before message_stop")
+                        val line = source.readUtf8Line()
+                        if (line == null) {
+                            if (receivedText && openBlocks.isEmpty() && !usedTool) break
+                            throw IOException("Anthropic SSE ended before message_stop")
+                        }
                         // Local tool arguments may have been received before anything was displayed.
                         if (receive?.invoke(line) == true) emittedAny = true
                         when (val result = parser.parse(line)) {
                             is AnthropicStreamParser.Result.Events -> {
                                 result.events.forEach {
+                                    when (it) {
+                                        is StreamEvent.TextDelta -> { if (it.text.isNotBlank()) receivedText = true; openBlocks += it.index }
+                                        is StreamEvent.BlockStop -> openBlocks.remove(it.index)
+                                        is StreamEvent.BlockStart -> {
+                                            openBlocks += it.index
+                                            if (it.block is com.simplechat.app.net.ReplyBlock.ToolUse) usedTool = true
+                                        }
+                                        else -> Unit
+                                    }
                                     emit(it)
                                     emittedAny = true
                                 }
@@ -173,6 +242,7 @@ class AnthropicApi internal constructor(
             } catch (e: IOException) {
                 // 用户主动取消造成的 IOException 不应报告为错误
                 if (!currentCoroutineContext().isActive) return@flow
+                if (e is UploadReadFailure) throw AppTextException(R.string.chat_original_unreadable)
                 emit(parser.requestCacheUsage)
                 // 一个字都还没发出去 → 重发是安全的（与 SseClient 同一条规则，见那里的说明）
                 if (!emittedAny && e !is CrossOriginRedirect && attempt < StreamMaxAttempts) {
@@ -184,7 +254,7 @@ class AnthropicApi internal constructor(
                 emit(StreamEvent.Error(networkErrorText(e), retryable = e !is CrossOriginRedirect))
                 return@flow
             } finally {
-                cancellationWatcher.cancel()
+                cancellationWatcher?.cancel()
             }
         }
     }.flowOn(Dispatchers.IO)
@@ -214,12 +284,11 @@ fun anthropicMessagesUrl(baseUrl: String): String {
     return when {
         url != null && isNativeClaudeEndpoint(base) ->
             url.newBuilder().encodedPath("/v1/messages").build().toString()
-        url?.host == "api.deepseek.com" && url.encodedPath.trimEnd('/') == "/v1" ->
+        url != null && isDeepSeekAnthropicEndpoint(base) && url.encodedPath.trimEnd('/') in setOf("", "/v1") ->
             url.newBuilder().encodedPath("/anthropic/v1/messages").build().toString()
         base.endsWith("/messages") -> base
-        base.endsWith("/anthropic/v1") -> "$base/messages"
-        base.endsWith("/anthropic") -> "$base/v1/messages"
-        else -> "$base/anthropic/v1/messages"
+        base.endsWith("/v1") -> "$base/messages"
+        else -> "$base/v1/messages"
     }
 }
 

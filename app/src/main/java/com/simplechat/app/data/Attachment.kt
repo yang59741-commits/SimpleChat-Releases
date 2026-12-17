@@ -7,12 +7,13 @@ import kotlinx.serialization.json.Json
 /**
  * 一条消息携带的附件。
  *
- * 只有两种：
  * - [Kind.IMAGE]：图片。`data` 是 **base64**（不含 `data:` 前缀），发送时拼成
  *   官方要求的 data URL；本地存的是**已压过的副本**（见 `ImageImport`）。
  * - [Kind.TEXT]：纯文本文件（md / txt 等）。`data` 就是文件原文。
  *
- * ### 图片字节存在哪里：两种形态
+ * - [Kind.ORIGINAL]：原始音频、视频和 PDF，保留原始字节与 MIME，不能拼进正文。
+ *
+ * ### 图片和文件的字节存储
  *
  * - **内联**（`path == null`）：`data` 是 base64。这是老数据与用户自己粘的图 ——
  *   压到最长边 1600px 之后单图 100~400KB，内联可以接受。
@@ -31,23 +32,29 @@ import kotlinx.serialization.json.Json
 data class Attachment(
     val kind: Kind,
     val name: String,
-    /** 图片的原始 MIME；文本文件可为空。 */
+    /** 二进制附件的原始 MIME；文本文件可为空。 */
     val mime: String = "",
-    /** 图片：base64（落盘时为空串）；文本：原文。 */
+    /** 图片和直传原件为 base64（落盘后为空串），文本附件为原文。 */
     val data: String,
     /** 仅图片：压缩后的像素尺寸，用于按比例占位（避免加载时高度跳变）。 */
     val width: Int = 0,
     val height: Int = 0,
     /**
-     * 图片字节在 `filesDir/attachments/` 下的文件名；null 表示字节内联在 [data]。
+     * 二进制附件在 `filesDir/attachments/` 下的文件名；null 表示字节内联在 [data]。
      *
      * 新字段带默认值，老数据读进来是 null —— JSON 列自描述，**不需要数据库迁移**。
      */
     val path: String? = null,
+    /** True when the importer retained only part of a document or web page. */
+    val sourceTruncated: Boolean = false,
+    /** 直传原件大小，供不读文件的附件栏和历史消息展示。 */
+    val byteCount: Int = 0,
 ) {
-    enum class Kind { IMAGE, TEXT }
+    enum class Kind { IMAGE, TEXT, ORIGINAL }
 
     val isImage: Boolean get() = kind == Kind.IMAGE
+    val isOriginal: Boolean get() = kind == Kind.ORIGINAL
+    val isBinary: Boolean get() = kind != Kind.TEXT
 
     /** 字节在哪：落盘看 [path]，否则内联在 [data]。 */
     val isStored: Boolean get() = !path.isNullOrBlank()
@@ -72,6 +79,7 @@ data class Attachment(
      * 指令淹没掉。也方便用户事后核对发出去的是什么。
      */
     fun toPromptBlock(): String = buildString {
+        require(kind == Kind.TEXT)
         appendLine("<<<附件开始：$name>>>")
         append(data)
         if (!data.endsWith("\n")) appendLine()
@@ -83,7 +91,15 @@ data class Attachment(
      *
      * 落盘时 `data` 是空的，用不上——改由调用方传实际大小（见 `AttachmentFiles`）。
      */
-    val sizeBytes: Int get() = if (isImage) data.length * 3 / 4 else data.toByteArray().size
+    val sizeBytes: Int get() = when {
+        !isBinary -> data.toByteArray().size
+        data.isEmpty() -> byteCount.coerceAtLeast(0)
+        else -> (data.length * 3L / 4).toInt() - when {
+            data.endsWith("==") -> 2
+            data.endsWith("=") -> 1
+            else -> 0
+        }
+    }
 }
 
 /**

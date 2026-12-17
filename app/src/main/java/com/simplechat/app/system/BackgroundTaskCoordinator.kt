@@ -20,6 +20,7 @@ internal class BackgroundChatTasks {
 
     val tasks get() = entries.values.map { it.task }
     val stopHandlers get() = entries.values.map { it.onStop }
+    fun stopHandler(id: String, started: Long) = entries[id]?.takeIf { it.task.startedAtMs == started }?.onStop
 
     fun start(claim: ReplyClaim, task: ActiveChatTask, onStop: () -> Unit) {
         entries[claim.conversationId] = Entry(claim, task, onStop)
@@ -68,6 +69,7 @@ class BackgroundTaskCoordinator(
     @Volatile private var lastPushAtMs: Long = 0L
 
     private var imageTickerJob: Job? = null
+    private var trailingUpdate: Job? = null
 
     init {
         scope.launch {
@@ -83,14 +85,14 @@ class BackgroundTaskCoordinator(
                     .filter { it.status == ImageGenerationStatus.RUNNING }
                 val runningIds = currentRunning.mapTo(HashSet()) { it.id }
 
-                val completedWhileAway = mutableListOf<Pair<String, String>>()
+                val completedWhileAway = mutableListOf<Pair<ActiveImageTask, Boolean>>()
                 synchronized(lock) {
                     val finishedIds = knownRunningImages - runningIds
                     for (finishedId in finishedIds) {
                         val prev = imageTasks.remove(finishedId)
                         val record = state.records.firstOrNull { it.id == finishedId }
-                        if (prev != null && record?.status == ImageGenerationStatus.SUCCEEDED && !appInForeground) {
-                            completedWhileAway += prev.conversationId to prev.prompt
+                        if (prev != null && record?.status in setOf(ImageGenerationStatus.SUCCEEDED, ImageGenerationStatus.FAILED) && !appInForeground) {
+                            completedWhileAway += prev to (record?.status == ImageGenerationStatus.SUCCEEDED)
                         }
                     }
                     knownRunningImages.clear()
@@ -105,6 +107,7 @@ class BackgroundTaskCoordinator(
                                 conversationId = item.sourceConversationId,
                                 prompt = item.prompt,
                                 startedAtMs = now,
+                                resultMessageId = item.resultMessageId.ifBlank { item.sourceMessageId }.takeIf { it.isNotBlank() },
                             ),
                         )
                     }
@@ -112,8 +115,8 @@ class BackgroundTaskCoordinator(
 
                 syncNow(force = true)
                 if (enabled) {
-                    for ((convId, prompt) in completedWhileAway) {
-                        LiveUpdates.notifyBackgroundCompleted(appContext, LiveTaskKind.IMAGE, convId, prompt)
+                    for ((task, succeeded) in completedWhileAway) {
+                        LiveUpdates.notifyBackgroundCompleted(appContext, LiveTaskKind.IMAGE, task.conversationId, task.prompt, succeeded, task.id, task.resultMessageId)
                     }
                 }
             }
@@ -123,7 +126,9 @@ class BackgroundTaskCoordinator(
     fun setAppForeground(foreground: Boolean) {
         appInForeground = foreground
         if (foreground) {
+            BackgroundTaskService.resetTimeout()
             LiveUpdates.dismissCompletedNotification(appContext)
+            syncNow(force = true)
         }
     }
 
@@ -159,6 +164,7 @@ class BackgroundTaskCoordinator(
                 current.copy(
                     title = title ?: current.title,
                     phase = phase,
+                    peakProgress = maxOf(current.peakProgress, phase.progress),
                     detail = detail ?: current.detail,
                     searchSourceCount = searchSourceCount ?: current.searchSourceCount,
                 )
@@ -167,11 +173,11 @@ class BackgroundTaskCoordinator(
         if (meaningfulChange) syncNow(force = false)
     }
 
-    internal fun onChatFinished(claim: ReplyClaim, title: String, succeeded: Boolean) {
+    internal fun onChatFinished(claim: ReplyClaim, title: String, succeeded: Boolean, stopped: Boolean = false) {
         if (!synchronized(lock) { chatTasks.finish(claim) }) return
         syncNow(force = true)
-        if (succeeded && enabled && !appInForeground) {
-            LiveUpdates.notifyBackgroundCompleted(appContext, LiveTaskKind.CHAT, claim.conversationId, title)
+        if (!stopped && enabled && !appInForeground) {
+            LiveUpdates.notifyBackgroundCompleted(appContext, LiveTaskKind.CHAT, claim.conversationId, title, succeeded, claim.messageId, claim.messageId)
         }
     }
 
@@ -190,18 +196,21 @@ class BackgroundTaskCoordinator(
         imageIds.forEach { runCatching { imageGenerationController.stop(it) } }
     }
 
+    internal fun stopTask(id: String, started: Long, image: Boolean) {
+        if (image) {
+            if (synchronized(lock) { imageTasks[id]?.startedAtMs == started }) imageGenerationController.stop(id)
+        } else synchronized(lock) { chatTasks.stopHandler(id, started) }?.invoke()
+    }
+
     fun currentSummary(nowMs: Long = System.currentTimeMillis()): LiveTaskSummary? = synchronized(lock) {
-        when {
-            enabled -> LiveUpdatePlanner.summarize(chatTasks.tasks, imageTasks.values, nowMs)
-            // 即便关闭了实时灵动通知，后台正在生图时仍需保持 dataSync 前台服务防系统冻结杀掉 180s 长请求
-            imageTasks.isNotEmpty() -> LiveUpdatePlanner.summarize(emptyList(), imageTasks.values, nowMs)?.copy(title = "")
-            else -> null
-        }
+        LiveUpdatePlanner.summarize(chatTasks.tasks, imageTasks.values, nowMs)?.copy(promoted = enabled)
     }
 
     private fun syncNow(force: Boolean) {
         val summary = currentSummary()
         if (summary == null) {
+            trailingUpdate?.cancel()
+            trailingUpdate = null
             stopImageTicker()
             lastNotification = null
             BackgroundTaskService.stop(appContext)
@@ -229,7 +238,14 @@ class BackgroundTaskCoordinator(
         if (!force && sameVisual) return
         if (!force && prev != null && nowElapsed - lastPushAtMs < UPDATE_THROTTLE_MS &&
             prev.chatPhase == summary.chatPhase && prev.imageStage == summary.imageStage
-        ) return
+        ) {
+            if (trailingUpdate?.isActive != true) trailingUpdate = scope.launch {
+                delay(UPDATE_THROTTLE_MS - (nowElapsed - lastPushAtMs))
+                trailingUpdate = null
+                syncNow(force = false)
+            }
+            return
+        }
 
         lastNotification = summary
         lastPushAtMs = nowElapsed

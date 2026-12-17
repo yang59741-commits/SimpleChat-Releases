@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 等待首字：泡咖啡动画（CoffeeBrewing）同源矢量小图标：茶托 + 矮茶杯 + 三缕热气。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 茶托弧线 -->
+    <path
+        android:pathData="M3.5,20.2C7.8,21.8 16.2,21.8 20.5,20.2"
+        android:strokeWidth="1.9"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- 矮茶杯口与杯身 -->
+    <path
+        android:pathData="M5.5,11.2H17.8M5.5,11.2C5.5,15.8 7.8,17.8 11.65,17.8C15.5,17.8 17.8,15.8 17.8,11.2"
+        android:strokeWidth="1.9"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- 杯耳 -->
+    <path
+        android:pathData="M17.8,12.4C21.6,12.2 21.5,16.1 17.2,16.0"
+        android:strokeWidth="1.9"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- 三缕升腾热气 -->
+    <path
+        android:pathData="M8.3,8.5C7.5,7.0 9.1,5.6 8.3,4.0M11.7,8.0C10.9,6.2 12.5,4.7 11.7,3.0M15.1,8.5C14.3,7.0 15.9,5.6 15.1,4.0"
+        android:strokeWidth="1.7"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

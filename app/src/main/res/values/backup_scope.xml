@@ -1,0 +1,35 @@
+<resources>
+    <string name="backup_json_title">导出 JSON 备份</string>
+    <string name="backup_json_scope">明文保存所有对话版本、附件、预设、长期记忆（含公共仓库）和便签。手账摘录、打卡和画室作品请用 ZIP。</string>
+    <string name="backup_archive_title">导出完整备份（ZIP）</string>
+    <string name="backup_archive_scope">包括 JSON 中的内容，另含手账周刊与摘录、打卡、画室、部分个人设置和每个对话的 Markdown 文稿。可加密，不含 API 密钥。</string>
+    <string name="backup_archive_details">包含各版本对话、附件、预设、记忆与公共仓库、便签、手账周刊与待编摘录、打卡记录和现存照片、奖励图、生图记录、素材卡及自制贴纸。另含助手资料、全局提示词、部分外观与语音偏好和可迁移的 MCP 地址。</string>
+    <string name="backup_exclusions">不包含服务连接和密钥、MCP 凭据、生日、未发送的消息草稿或待确认建议。已删除的原图无法找回。用量与余额需另选。普通 ZIP 未加密，含私人内容。</string>
+    <string name="backup_archive_days">上次导出 ZIP 或加密备份距今 %1$d 天</string>
+    <string name="backup_section_memory">长期记忆</string>
+    <string name="backup_section_warehouse">公共记忆仓库</string>
+    <string name="backup_section_notes">便签</string>
+    <string name="backup_section_checkins">打卡与奖励</string>
+    <string name="backup_section_zine">手账周刊</string>
+    <string name="backup_section_excerpts">摘录</string>
+    <string name="backup_section_images">生图记录</string>
+    <string name="backup_section_vault">素材卡</string>
+    <string name="backup_section_stickers">自制贴纸</string>
+    <string name="backup_section_preferences">助手资料与偏好</string>
+    <string name="backup_section_mcp">MCP 地址</string>
+    <string name="backup_section_usage">用量或余额</string>
+    <string name="backup_found_sections">备份中还检测到 %1$s。</string>
+    <string name="backup_personal_merge">以上导入方式只决定如何处理对话。个人记录以本机为先，去重补入；设置仅在符合恢复条件时填补。容量不足或文件缺失时可能只恢复一部分。</string>
+    <string name="backup_import_partial">部分数据未能导入（%1$s）· 已写入 %2$d 个对话、%3$d 条消息</string>
+    <string name="backup_presets_count">" · 写入预设 %1$d 个"</string>
+    <string name="backup_personal_counts">\n个人记录共 %1$d 项，新增 %2$d 项，未新增 %3$d 项（含重复、无效或未能恢复的记录）。设置和用量另计。</string>
+    <string name="backup_needs_zip">" · 部分个人记录缺少配套 ZIP，已跳过"</string>
+    <string name="backup_excerpts_count">" · 手账摘录 %1$d 条"</string>
+    <string name="backup_covers_count">" · 待用封面 %1$d 张"</string>
+    <string name="backup_zine_settings">" · 已恢复周刊设置"</string>
+    <string name="backup_zine_failed">" · 手账读写失败，未能恢复手账"</string>
+    <string name="backup_memory_skipped">" · 可用容量不足，%1$d 条记忆未导入"</string>
+    <string name="backup_memory_failed">" · 长期记忆读写失败，请核对本机记忆和仓库"</string>
+    <string name="backup_checkin_settings">" · 已补入打卡或奖励设置"</string>
+    <string name="backup_checkin_missing">" · %1$d 项打卡或奖励记录的图片缺失或无法复制，已跳过"</string>
+</resources>

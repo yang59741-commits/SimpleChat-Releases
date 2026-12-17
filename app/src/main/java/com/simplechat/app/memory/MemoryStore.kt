@@ -57,6 +57,34 @@ data class MemoryEntry(
     val remindedAt: Long? = null,
     val createdAt: Long = 0L,
     val origin: String = "",
+    /** Cumulative count of turns where this entry was genuinely referenced/recalled. */
+    val referenceCount: Int = 0,
+    /** Global non-incognito turn counter when last referenced, created, or promoted. */
+    val lastReferencedTurn: Long = 0L,
+    /** Epoch millis when last referenced (0L for legacy entries until first touch). */
+    val lastReferencedAt: Long = 0L,
+    /** Exponentially decayed activity score at lastReferencedTurn. */
+    val decayScore: Double = 0.0,
+    /** Global turn counter when last promoted from Public Warehouse (0L = never promoted). */
+    val promotedAtTurn: Long = 0L,
+    /** Epoch millis when last promoted from Public Warehouse. */
+    val promotedAt: Long = 0L,
+    /** 新增时的对话轮次。旧数据为 null，第 0 轮创建的条目也有完整保护期。 */
+    val createdAtTurn: Long? = null,
+)
+
+/**
+ * 剥离后台提醒投递状态与使用统计（引用次数、衰减分、晋升冷却），
+ * 确保后台活跃度记账不会破坏乐观锁并发检测、撤回凭证或整理预览。
+ */
+internal fun MemoryEntry.contentIdentity(): MemoryEntry = copy(
+    remindedAt = null,
+    referenceCount = 0,
+    lastReferencedTurn = 0L,
+    lastReferencedAt = 0L,
+    decayScore = 0.0,
+    promotedAtTurn = 0L,
+    promotedAt = 0L,
 )
 
 @Serializable
@@ -71,6 +99,14 @@ data class MemoryState(
     val backgroundReminderCloud: Boolean = false,
     val pausedConversationIds: Set<String> = emptySet(),
     val consolidationUndoEntries: List<MemoryEntry>? = null,
+    val consolidationUndoHistory: List<MemoryUndoSnapshot> = emptyList(),
+    val autoExtractSuggestions: Boolean = true,
+    val chatSuggestionQueue: Map<String, List<VoiceMemoryExtractor.Candidate>> = emptyMap(),
+    val voiceSuggestionQueue: Map<String, List<VoiceMemoryExtractor.Candidate>> = emptyMap(),
+    /** Legacy field retained ONLY for one-time auto-migration into Public Warehouse on upgrade. */
+    val archivedGoals: List<MemoryEntry> = emptyList(),
+    /** Monotonic counter incremented once per completed non-incognito, non-roleplay turn when memory is enabled. */
+    val globalTurnCounter: Long = 0L,
 )
 
 data class MemoryBatchSaveResult(
@@ -87,6 +123,7 @@ internal data class MemorySaveResult(
     val status: String,
     val entry: MemoryEntry? = null,
     val mutation: MemoryMutation? = null,
+    val evictedEntry: MemoryEntry? = null,
 )
 
 class MemoryStore internal constructor(
@@ -94,12 +131,15 @@ class MemoryStore internal constructor(
     private val encrypt: (String) -> String?,
     private val decrypt: (String) -> String,
     private val appContext: Context? = null,
+    internal val warehouseStore: MemoryWarehouseStore? = null,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
-    constructor(context: Context) : this(
+    constructor(context: Context, warehouseStore: MemoryWarehouseStore? = null) : this(
         prefs = context.applicationContext.getSharedPreferences("simplechat_memory", Context.MODE_PRIVATE),
         encrypt = SecretBox::encrypt,
         decrypt = SecretBox::decrypt,
         appContext = context.applicationContext,
+        warehouseStore = warehouseStore,
     )
 
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
@@ -118,13 +158,46 @@ class MemoryStore internal constructor(
     fun cachedStateOrNull(): MemoryState? =
         cachedState?.takeIf { (encrypted, _) -> prefs.getString(STATE_KEY, null) == encrypted }?.second
 
-    suspend fun read(): MemoryState = withContext(Dispatchers.IO) { mutex.withLock { readLocked() } }
+    suspend fun read(): MemoryState = withLockedState { it }
 
-    suspend fun setEnabled(enabled: Boolean) = update { it.copy(enabled = enabled) }
+    /** 跨层操作始终先锁活跃区再锁仓库。只用于本地读写，网络请求放在锁外。 */
+    internal suspend fun <T> withLockedState(block: suspend (MemoryState) -> T): T = withContext(Dispatchers.IO) {
+        mutex.withLock { block(migrateLegacyArchivedGoalsLocked(readLocked())) }
+    }
+
+    /** 读取去重后的公共记忆仓库视图（崩溃残留时 Active 优先）。 */
+    suspend fun readWarehouse(): MemoryWarehouseState = withContext(Dispatchers.IO) {
+        val ws = warehouseStore ?: return@withContext MemoryWarehouseState()
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            val activeIds = state.entries.mapTo(HashSet(state.entries.size)) { it.id }
+            ws.readDeduplicated(activeIds)
+        }
+    }
+
+    suspend fun setEnabled(enabled: Boolean) = update {
+        if (enabled) it.copy(enabled = true) else it.copy(enabled = false, chatSuggestionQueue = emptyMap(), voiceSuggestionQueue = emptyMap())
+    }
+
+    suspend fun setAutoExtractSuggestions(enabled: Boolean) = update { it.copy(autoExtractSuggestions = enabled) }
+
+    internal suspend fun updateSuggestionQueue(id: String, voice: Boolean,
+        transform: (List<VoiceMemoryExtractor.Candidate>) -> List<VoiceMemoryExtractor.Candidate>) = update { state ->
+        val queue = if (voice) state.voiceSuggestionQueue else state.chatSuggestionQueue
+        val next = if (state.enabled && id !in state.pausedConversationIds &&
+            (state.writeMode == MemoryWriteMode.HYBRID || voice && state.writeMode == MemoryWriteMode.AUTO))
+            transform(queue[id].orEmpty()) else emptyList()
+        val result = if (next.isEmpty()) queue - id else queue + (id to next)
+        if (voice) state.copy(voiceSuggestionQueue = result) else state.copy(chatSuggestionQueue = result)
+    }
 
     suspend fun setWriteMode(mode: String) {
         if (mode !in MemoryWriteMode.ALL) return
-        update { if (it.writeMode == mode) it else it.copy(writeMode = mode) }
+        update { state ->
+            state.copy(writeMode = mode,
+                chatSuggestionQueue = if (mode == MemoryWriteMode.HYBRID) state.chatSuggestionQueue else emptyMap(),
+                voiceSuggestionQueue = if (mode == MemoryWriteMode.READ_ONLY) emptyMap() else state.voiceSuggestionQueue)
+        }
     }
 
     suspend fun setRemindersEnabled(enabled: Boolean) = update {
@@ -140,7 +213,8 @@ class MemoryStore internal constructor(
         if (id.isEmpty()) return
         update { state ->
             val next = if (paused) state.pausedConversationIds + id else state.pausedConversationIds - id
-            if (next == state.pausedConversationIds) state else state.copy(pausedConversationIds = next)
+            if (paused) state.copy(pausedConversationIds = next, chatSuggestionQueue = state.chatSuggestionQueue - id,
+                voiceSuggestionQueue = state.voiceSuggestionQueue - id) else state.copy(pausedConversationIds = next)
         }
     }
 
@@ -149,64 +223,125 @@ class MemoryStore internal constructor(
         val toRemove = ids.toSet()
         update { state ->
             val next = state.pausedConversationIds - toRemove
-            if (next == state.pausedConversationIds) state else state.copy(pausedConversationIds = next)
+            state.copy(pausedConversationIds = next, chatSuggestionQueue = state.chatSuggestionQueue - toRemove,
+                voiceSuggestionQueue = state.voiceSuggestionQueue - toRemove)
         }
     }
 
     suspend fun clearPausedConversations() = update { state ->
-        if (state.pausedConversationIds.isEmpty()) state else state.copy(pausedConversationIds = emptySet())
+        state.copy(pausedConversationIds = emptySet(), chatSuggestionQueue = emptyMap(), voiceSuggestionQueue = emptyMap())
     }
 
-    suspend fun undoConsolidation(): Boolean = restore { state ->
-        val snapshot = state.consolidationUndoEntries ?: return@restore state to false
-        state.copy(entries = snapshot, consolidationUndoEntries = null, lastError = "") to true
-    }
-
-    suspend fun upsert(entry: MemoryEntry, original: MemoryEntry? = null) = update { state ->
-        val content = MemoryRules.clean(entry.content)
-        val topic = MemoryRules.cleanTopic(entry.topic)
-        val category = entry.category.takeIf { it in MemoryRules.CATEGORIES }.orEmpty()
-        if (entry.id.isBlank()) throw AppTextException(R.string.err_memory_id_empty)
-        val duplicate = state.entries.firstOrNull { it.id != entry.id && MemoryRules.key(it.content) == MemoryRules.key(content) }
-        if (duplicate != null) throw AppTextException(R.string.err_memory_duplicate)
-        val current = state.entries.firstOrNull { it.id == entry.id }
-        if (current == null && state.entries.size >= MemoryRules.MAX_ENTRIES) throw AppTextException(R.string.err_memory_full)
-        val preserveReminder = original != null && current != null && entry.remindAt == original.remindAt
-        val now = System.currentTimeMillis()
-        val createdAt = current?.createdAt?.takeIf { it > 0L }
-            ?: entry.createdAt.takeIf { it > 0L }
-            ?: now
-        val origin = entry.origin.ifBlank {
-            current?.origin?.ifBlank { MemoryOrigin.MANUAL } ?: MemoryOrigin.MANUAL
+    suspend fun undoConsolidation(): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            val latest = state.effectiveUndoHistory.firstOrNull() ?: return@withLock false
+            applyUndoHistorySnapshotLocked(state, latest.id)
         }
-        val next = entry.copy(
-            content = content,
-            topic = topic,
-            category = category,
-            updatedAt = now,
-            remindAt = if (preserveReminder) current.remindAt else entry.remindAt,
-            remindedAt = if (preserveReminder) current.remindedAt else entry.remindedAt,
-            createdAt = createdAt,
-            origin = origin,
-        )
-        state.copy(
-            entries = if (current != null) state.entries.map { if (it.id == entry.id) next else it } else state.entries + next,
-            lastError = "",
-        )
+    }
+
+    /**
+     * 按历史快照 ID 回退活跃记忆状态（最多保留近 3 次撤回操作）：
+     * 保留已投递提醒的 `remindedAt`，弹出 `0..idx` 记录并保留更早记录，同时清理公共仓库中的同 ID 副本。
+     */
+    suspend fun undoHistorySnapshot(snapshotId: String): Boolean = withContext(Dispatchers.IO) {
+        if (snapshotId.isBlank()) return@withContext false
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            applyUndoHistorySnapshotLocked(state, snapshotId)
+        }
+    }
+
+    private suspend fun applyUndoHistorySnapshotLocked(state: MemoryState, snapshotId: String): Boolean {
+        fun commit(warehouse: MemoryWarehouseState): Pair<MemoryWarehouseState, Boolean> {
+            val (next, remaining) = state.planHistoryUndo(snapshotId, warehouse) ?: return warehouse to false
+            // 两层锁内核对仓库版本，先落活跃区，再清理实际撤回的归档。
+            writeLocked(state, next)
+            return remaining to true
+        }
+        return warehouseStore?.restore(::commit) ?: commit(MemoryWarehouseState()).second
+    }
+
+    suspend fun upsert(entry: MemoryEntry, original: MemoryEntry? = null) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            val content = MemoryRules.clean(entry.content)
+            val topic = MemoryRules.cleanTopic(entry.topic)
+            val category = entry.category.takeIf { it in MemoryRules.CATEGORIES }.orEmpty()
+            if (entry.id.isBlank()) throw AppTextException(R.string.err_memory_id_empty)
+            val duplicate = state.entries.firstOrNull { it.id != entry.id && MemoryRules.key(it.content) == MemoryRules.key(content) }
+            if (duplicate != null) throw AppTextException(R.string.err_memory_duplicate)
+            val current = state.entries.firstOrNull { it.id == entry.id }
+            val now = nowMs()
+            val victim = if (current == null && state.entries.size >= MemoryRules.MAX_ENTRIES) {
+                MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter)
+                    ?: throw AppTextException(R.string.err_memory_full)
+            } else {
+                null
+            }
+            val preserveReminder = original != null && current != null && entry.remindAt == original.remindAt
+            val createdAt = current?.createdAt?.takeIf { it > 0L }
+                ?: entry.createdAt.takeIf { it > 0L }
+                ?: now
+            val origin = entry.origin.ifBlank {
+                current?.origin?.ifBlank { MemoryOrigin.MANUAL } ?: MemoryOrigin.MANUAL
+            }
+            val next = entry.copy(
+                content = content,
+                topic = topic,
+                category = category,
+                updatedAt = now,
+                remindAt = if (preserveReminder) current.remindAt else entry.remindAt,
+                remindedAt = if (preserveReminder) current.remindedAt else entry.remindedAt,
+                createdAt = createdAt,
+                origin = origin,
+                referenceCount = current?.referenceCount ?: entry.referenceCount,
+                lastReferencedTurn = current?.lastReferencedTurn ?: state.globalTurnCounter,
+                lastReferencedAt = current?.lastReferencedAt ?: now,
+                decayScore = current?.decayScore ?: MemoryTiering.INITIAL_DECAY_SCORE,
+                promotedAtTurn = current?.promotedAtTurn ?: entry.promotedAtTurn,
+                promotedAt = current?.promotedAt ?: entry.promotedAt,
+                createdAtTurn = if (current == null) state.globalTurnCounter else current.createdAtTurn,
+            )
+            if (victim != null && warehouseStore != null) {
+                warehouseStore.upsertEntries(
+                    listOf(
+                        WarehouseEntry(
+                            entry = victim,
+                            archivedAt = now,
+                            archivedAtTurn = state.globalTurnCounter,
+                            reason = WarehouseReason.CAPACITY_EVICTED,
+                        ),
+                    ),
+                )
+            }
+            val nextEntries = if (current != null) {
+                state.entries.map { if (it.id == entry.id) next else it }
+            } else {
+                (if (victim != null) state.entries.filterNot { it.id == victim.id } else state.entries) + next
+            }
+            val nextState = state.copy(entries = nextEntries, lastError = "")
+            if (nextState != state) {
+                writeLocked(state, MemoryRules.invalidateChangedReceipts(state, nextState))
+            }
+        }
     }
 
     internal suspend fun saveSuggestions(
         candidates: List<VoiceMemoryExtractor.Candidate>,
         origin: String,
-    ): MemoryBatchSaveResult {
-        return restore { initialState ->
+    ): MemoryBatchSaveResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val initialState = migrateLegacyArchivedGoalsLocked(readLocked())
             var state = initialState
             var savedCount = 0
             var firstError: String? = null
             val processed = mutableListOf<VoiceMemoryExtractor.Candidate>()
+            val evicted = mutableListOf<MemoryEntry>()
+            val now = nowMs()
             for (item in candidates) {
                 val (next, result) = try {
-                    MemoryRules.confirmSuggestion(state, item, origin)
+                    MemoryRules.confirmSuggestion(state, item, origin, now)
                 } catch (error: AppTextException) {
                     if (firstError == null) firstError = resolveError(error)
                     continue
@@ -215,6 +350,7 @@ class MemoryStore internal constructor(
                     state = next
                     savedCount++
                     processed += item
+                    result.evictedEntry?.let(evicted::add)
                 } else if (result.status == "existing") {
                     processed += item
                 } else if (firstError == null) {
@@ -227,7 +363,22 @@ class MemoryStore internal constructor(
                     firstError = resolveError(AppTextException(error))
                 }
             }
-            state to MemoryBatchSaveResult(savedCount, firstError, processed)
+            if (state != initialState) {
+                if (evicted.isNotEmpty() && warehouseStore != null) {
+                    warehouseStore.upsertEntries(
+                        evicted.map { entry ->
+                            WarehouseEntry(
+                                entry = entry,
+                                archivedAt = now,
+                                archivedAtTurn = state.globalTurnCounter,
+                                reason = WarehouseReason.CAPACITY_EVICTED,
+                            )
+                        },
+                    )
+                }
+                writeLocked(initialState, MemoryRules.invalidateChangedReceipts(initialState, state))
+            }
+            MemoryBatchSaveResult(savedCount, firstError, processed)
         }
     }
 
@@ -243,26 +394,417 @@ class MemoryStore internal constructor(
     }
 
     internal suspend fun applyConsolidation(plan: MemoryConsolidation.Plan): Boolean = restore { state ->
-        val next = plan.applyTo(state)?.copy(consolidationUndoEntries = state.entries)
-        (next ?: state) to (next != null)
+        val applied = plan.applyTo(state) ?: return@restore state to false
+        val topics = plan.changes.map { it.topic.trim() }.filter { it.isNotEmpty() }.distinct()
+        val summary = when {
+            topics.isEmpty() -> ""
+            topics.size <= 2 -> topics.joinToString("、").take(60)
+            else -> "${topics.take(2).joinToString("、")} 等 ${plan.changes.size} 项".take(60)
+        }
+        val history = MemoryRules.pushUndoHistory(
+            state = state,
+            kind = MemoryUndoSnapshot.KIND_CONSOLIDATION,
+            summary = summary,
+            entriesAfter = applied.entries,
+            nowMs = nowMs(),
+        )
+        applied.copy(
+            consolidationUndoEntries = null,
+            consolidationUndoHistory = history,
+        ) to true
     }
 
-    internal suspend fun undoMutation(mutation: MemoryMutation): Boolean = restore { state ->
-        val next = MemoryRules.undoMutation(state, mutation)
-        (next ?: state) to (next != null)
+    internal suspend fun undoMutation(mutation: MemoryMutation): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            val id = mutation.memoryId
+            val now = nowMs()
+            if (mutation.action == "restored") {
+                if (!mutation.canUndo || state.undoOperations[id] != mutation.operationId) return@withLock false
+                val current = state.entries.firstOrNull { it.id == id } ?: return@withLock false
+                if (warehouseStore != null) {
+                    warehouseStore.upsertEntries(
+                        listOf(
+                            WarehouseEntry(
+                                entry = current,
+                                archivedAt = now,
+                                archivedAtTurn = state.globalTurnCounter,
+                                reason = WarehouseReason.MANUAL_ARCHIVED,
+                            ),
+                        ),
+                    )
+                }
+                val next = state.copy(
+                    entries = state.entries.filterNot { it.id == id },
+                    undoOperations = state.undoOperations - id,
+                    lastError = "",
+                )
+                writeLocked(state, MemoryRules.invalidateChangedReceipts(state, next))
+                return@withLock true
+            }
+            val (next, evicted) = MemoryRules.undoMutationWithEviction(state, mutation)
+            if (next == null) return@withLock false
+            if (evicted != null && warehouseStore != null) {
+                warehouseStore.upsertEntries(
+                    listOf(
+                        WarehouseEntry(
+                            entry = evicted,
+                            archivedAt = now,
+                            archivedAtTurn = state.globalTurnCounter,
+                            reason = WarehouseReason.CAPACITY_EVICTED,
+                        ),
+                    ),
+                )
+            }
+            writeLocked(state, MemoryRules.invalidateChangedReceipts(state, next))
+            true
+        }
     }
 
-    suspend fun delete(id: String) = update { it.copy(entries = it.entries.filterNot { entry -> entry.id == id }) }
-    internal suspend fun deleteStaleGoals(reviewed: List<MemoryEntry>): Int = restore { state ->
-        MemoryStaleness.removeReviewed(state, reviewed, System.currentTimeMillis())
+    suspend fun delete(id: String) = update { state ->
+        val removed = state.entries.firstOrNull { it.id == id } ?: return@update state
+        val remaining = state.entries.filterNot { it.id == id }
+        val history = MemoryRules.pushUndoHistory(
+            state = state,
+            kind = MemoryUndoSnapshot.KIND_DELETE,
+            summary = MemoryRules.undoSummaryForEntries(listOf(removed)),
+            entriesAfter = remaining,
+            nowMs = nowMs(),
+        )
+        state.copy(entries = remaining, consolidationUndoHistory = history)
+    }
+
+    internal suspend fun deleteSelected(ids: Set<String>) = update { state ->
+        if (ids.isEmpty()) return@update state
+        val removed = state.entries.filter { it.id in ids }
+        if (removed.isEmpty()) return@update state
+        val remaining = state.entries.filterNot { it.id in ids }
+        val history = MemoryRules.pushUndoHistory(
+            state = state,
+            kind = MemoryUndoSnapshot.KIND_DELETE,
+            summary = MemoryRules.undoSummaryForEntries(removed),
+            entriesAfter = remaining,
+            nowMs = nowMs(),
+        )
+        state.copy(entries = remaining, consolidationUndoHistory = history)
+    }
+
+    internal suspend fun setCategory(ids: Set<String>, category: String) = update { state ->
+        require(category in MemoryRules.CATEGORIES)
+        val now = System.currentTimeMillis()
+        state.copy(entries = state.entries.map { entry ->
+            if (entry.id in ids && entry.category != category) entry.copy(category = category, updatedAt = now) else entry
+        })
+    }
+    internal suspend fun deleteStaleGoals(reviewed: List<MemoryEntry>): Int = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            val now = nowMs()
+            val (planned, removedCount) = MemoryStaleness.removeReviewed(state, reviewed, now)
+            if (removedCount == 0) return@withLock 0
+            val remainingIds = planned.entries.mapTo(HashSet()) { it.id }
+            val removedGoals = state.entries.filterNot { it.id in remainingIds }
+            val next = if (warehouseStore != null) {
+                warehouseStore.upsertEntries(
+                    removedGoals.map { goal ->
+                        WarehouseEntry(
+                            entry = goal,
+                            archivedAt = now,
+                            archivedAtTurn = state.globalTurnCounter,
+                            reason = WarehouseReason.STALE_GOAL_ARCHIVED,
+                        )
+                    },
+                )
+                planned.copy(archivedGoals = emptyList())
+            } else {
+                planned
+            }
+            writeLocked(state, MemoryRules.invalidateChangedReceipts(state, next))
+            removedCount
+        }
     }
 
     internal suspend fun keepStaleGoal(reviewed: MemoryEntry): Boolean = restore { state ->
-        MemoryStaleness.keepReviewed(state, reviewed, System.currentTimeMillis())
+        MemoryStaleness.keepReviewed(state, reviewed, nowMs())
     }
 
-    suspend fun clear() = update {
-        it.copy(entries = emptyList(), undoOperations = emptyMap(), consolidationUndoEntries = null, lastError = "")
+    /** 手动将活跃记忆迁入公共记忆仓库（目的端先行，零丢失）。 */
+    suspend fun demoteToWarehouse(
+        id: String,
+        reason: String = WarehouseReason.MANUAL_ARCHIVED,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val ws = warehouseStore ?: return@withContext false
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            val target = state.entries.firstOrNull { it.id == id } ?: return@withLock false
+            if (MemoryReminderTime.isPendingReminder(target)) {
+                throw AppTextException(R.string.memory_warehouse_pending_reminder)
+            }
+            val now = nowMs()
+            ws.upsertEntries(
+                listOf(
+                    WarehouseEntry(
+                        entry = target,
+                        archivedAt = now,
+                        archivedAtTurn = state.globalTurnCounter,
+                        reason = reason,
+                    ),
+                ),
+            )
+            val remaining = state.entries.filterNot { it.id == id }
+            val history = MemoryRules.pushUndoHistory(
+                state = state,
+                kind = MemoryUndoSnapshot.KIND_ARCHIVE,
+                summary = MemoryRules.undoSummaryForEntries(listOf(target)),
+                entriesAfter = remaining,
+                nowMs = now,
+            )
+            val next = state.copy(
+                entries = remaining,
+                consolidationUndoHistory = history,
+                lastError = "",
+            )
+            writeLocked(state, MemoryRules.invalidateChangedReceipts(state, next))
+            true
+        }
+    }
+
+    /** 从公共记忆仓库或可逆遗忘压缩簇将原始记忆恢复并提升回活跃层（3 步崩溃安全提交）。 */
+    suspend fun promoteFromWarehouse(entryId: String): PromoteResult =
+        promoteFromWarehouseInternal(
+            entryId = entryId,
+            toolCheck = null,
+            recordMutation = false,
+            onCommitted = null,
+        )
+
+    internal suspend fun restoreFromWarehouseTool(
+        entryId: String,
+        conversationId: String,
+        sessionMode: String,
+        onCommitted: ((MemoryMutation) -> Unit)? = null,
+    ): PromoteResult = promoteFromWarehouseInternal(
+        entryId = entryId,
+        toolCheck = { state -> state.allowsToolWrite(conversationId, sessionMode) },
+        recordMutation = true,
+        onCommitted = onCommitted,
+    )
+
+    private suspend fun promoteFromWarehouseInternal(
+        entryId: String,
+        toolCheck: ((MemoryState) -> Boolean)?,
+        recordMutation: Boolean,
+        onCommitted: ((MemoryMutation) -> Unit)?,
+    ): PromoteResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            if (toolCheck != null && !toolCheck(state)) {
+                return@withLock PromoteResult("disabled")
+            }
+            val now = nowMs()
+            val alreadyActive = state.entries.firstOrNull { it.id == entryId }
+            if (alreadyActive != null) {
+                val touched = alreadyActive.copy(
+                    referenceCount = alreadyActive.referenceCount + 1,
+                    lastReferencedTurn = state.globalTurnCounter,
+                    lastReferencedAt = now,
+                    decayScore = maxOf(
+                        MemoryTiering.effectiveScore(alreadyActive, state.globalTurnCounter) +
+                            MemoryTiering.WEIGHT_TOOL_RECALL_OR_UPDATE,
+                        MemoryTiering.PROMOTED_MIN_DECAY_SCORE,
+                    ),
+                )
+                val next = state.copy(
+                    entries = state.entries.map { if (it.id == entryId) touched else it },
+                )
+                writeLocked(state, next)
+                warehouseStore?.let { ws -> runCatching { ws.pruneActiveDuplicates(setOf(entryId)) } }
+                return@withLock PromoteResult("already_active", entry = touched)
+            }
+            val ws = warehouseStore ?: return@withLock PromoteResult("not_found")
+            val found = ws.findEntryOrSnapshot(entryId) ?: return@withLock PromoteResult("not_found")
+            val (rawEntry, fromClusterId) = found
+            val sameContent = state.entries.firstOrNull { MemoryRules.key(it.content) == MemoryRules.key(rawEntry.content) }
+            if (sameContent != null) {
+                return@withLock PromoteResult("duplicate", entry = sameContent)
+            }
+            val victim = if (state.entries.size >= MemoryRules.MAX_ENTRIES) {
+                MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter)
+                    ?: return@withLock PromoteResult("full")
+            } else {
+                null
+            }
+            val promoted = MemoryTiering.promoteEntry(rawEntry, state.globalTurnCounter, now)
+            currentCoroutineContext().ensureActive()
+            var committedMutation: MemoryMutation? = null
+            withContext(NonCancellable) {
+                // Step 1: stage capacity eviction victim into warehouse while keeping rawEntry in warehouse.
+                if (victim != null) {
+                    ws.upsertEntries(
+                        listOf(
+                            WarehouseEntry(
+                                entry = victim,
+                                archivedAt = now,
+                                archivedAtTurn = state.globalTurnCounter,
+                                reason = WarehouseReason.CAPACITY_EVICTED,
+                            ),
+                        ),
+                    )
+                }
+                // Step 2: commit updated Active list to SharedPreferences.
+                val nextEntries = (if (victim != null) state.entries.filterNot { it.id == victim.id } else state.entries) + promoted
+                val nextUndo = state.undoOperations.toMutableMap()
+                if (victim != null) nextUndo.remove(victim.id)
+                if (recordMutation) {
+                    val operationId = UUID.randomUUID().toString()
+                    committedMutation = MemoryMutation(
+                        action = "restored",
+                        memoryId = promoted.id,
+                        topic = promoted.topic,
+                        content = promoted.content,
+                        category = promoted.category,
+                        sourceConversationId = promoted.sourceConversationId,
+                        sourceMessageId = promoted.sourceMessageId,
+                        pinned = promoted.pinned,
+                        operationId = operationId,
+                        remindAt = promoted.remindAt,
+                        evidence = promoted.evidence,
+                    )
+                    nextUndo.remove(promoted.id)
+                    nextUndo[promoted.id] = operationId
+                }
+                val nextState = state.copy(
+                    entries = nextEntries,
+                    undoOperations = nextUndo,
+                    lastError = "",
+                )
+                writeLocked(state, nextState)
+                // Step 3: remove promoted entry from warehouse (and unwrap 1-left cluster / clean any active duplicates).
+                val activeIds = nextEntries.mapTo(HashSet(nextEntries.size)) { it.id }
+                ws.removeEntryOrSnapshot(promoted.id, activeIds = activeIds)
+                if (fromClusterId != null) {
+                    runCatching { ws.incrementClusterRecall(listOf(fromClusterId)) }
+                }
+                committedMutation?.let { onCommitted?.invoke(it) }
+            }
+            PromoteResult(
+                status = "promoted",
+                entry = promoted,
+                evictedEntry = victim,
+                mutation = committedMutation,
+                fromClusterId = fromClusterId,
+            )
+        }
+    }
+
+    /**
+     * 回合后使用度记账与主动冷迁（仅非隐身、非角色扮演的已完成回合调用）：
+     * - 递增 `globalTurnCounter`；
+     * - 按三类真实使用信号更新命中条目的衰减分与引用次数（被动注入绝不计入）；
+     * - 将满足 N=20 轮 + 7 天护栏 + 非保护条件的冷记忆迁入公共记忆仓库（单轮最多 8 条）。
+     */
+    suspend fun recordTurnUsage(
+        conversationId: String,
+        userText: String,
+        citedMemoryIds: Set<String> = emptySet(),
+        recalledOrUpdatedIds: Set<String> = emptySet(),
+        semanticScores: Map<String, Float> = emptyMap(),
+        nowMs: Long = this.nowMs(),
+    ): TurnUsageResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            if (!state.enabled || (conversationId.isNotBlank() && conversationId in state.pausedConversationIds)) {
+                return@withLock TurnUsageResult(turnCounter = state.globalTurnCounter)
+            }
+            val nextTurn = state.globalTurnCounter + 1L
+            val hits = MemoryTiering.collectTurnHits(
+                activeEntries = state.entries,
+                citedMemoryIds = citedMemoryIds,
+                recalledOrUpdatedIds = recalledOrUpdatedIds,
+                userText = userText,
+                semanticScores = semanticScores,
+            )
+            val touchedEntries = MemoryTiering.applyTurnHits(state.entries, hits, nextTurn, nowMs)
+            val ws = warehouseStore
+            val staleToMigrate = if (ws != null) {
+                MemoryTiering.selectStaleMigrations(touchedEntries, nextTurn, nowMs)
+            } else {
+                emptyList()
+            }
+            var migrated = emptyList<MemoryEntry>()
+            if (staleToMigrate.isNotEmpty() && ws != null) {
+                try {
+                    ws.upsertEntries(
+                        staleToMigrate.map { entry ->
+                            WarehouseEntry(
+                                entry = entry,
+                                archivedAt = nowMs,
+                                archivedAtTurn = nextTurn,
+                                reason = WarehouseReason.STALE_UNREFERENCED,
+                            )
+                        },
+                    )
+                    migrated = staleToMigrate
+                } catch (failure: AppTextException) {
+                    // 仓库满时保留活跃条目，仍允许本轮触发压缩以腾出空间。
+                    if (failure.text.resId != R.string.memory_warehouse_full) throw failure
+                }
+            }
+            val migratedIds = migrated.mapTo(HashSet()) { it.id }
+            val remainingEntries = if (migratedIds.isEmpty()) {
+                touchedEntries
+            } else {
+                touchedEntries.filterNot { it.id in migratedIds }
+            }
+            val nextState = MemoryRules.invalidateChangedReceipts(
+                state,
+                state.copy(
+                    entries = remainingEntries,
+                    globalTurnCounter = nextTurn,
+                ),
+            )
+            writeLocked(state, nextState)
+            val shouldCompress = ws != null && state.writeMode != MemoryWriteMode.READ_ONLY &&
+                MemoryTiering.canAutoCompress(ws.read(), nowMs)
+            TurnUsageResult(
+                turnCounter = nextTurn,
+                touchedCount = hits.size,
+                migratedEntries = migrated,
+                shouldTriggerCompression = shouldCompress,
+            )
+        }
+    }
+
+    /** 跨层安全撤销仓库压缩：自动排除已晋升回活跃层的条目。 */
+    suspend fun undoWarehouseCompression(): Boolean = withContext(Dispatchers.IO) {
+        val ws = warehouseStore ?: return@withContext false
+        mutex.withLock {
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
+            val activeIds = state.entries.mapTo(HashSet(state.entries.size)) { it.id }
+            ws.undoCompression(activeIds)
+        }
+    }
+
+    suspend fun clear(includeWarehouse: Boolean = true) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val state = readLocked()
+            val cleared = state.copy(
+                entries = emptyList(),
+                archivedGoals = emptyList(),
+                chatSuggestionQueue = emptyMap(),
+                voiceSuggestionQueue = emptyMap(),
+                undoOperations = emptyMap(),
+                consolidationUndoEntries = null,
+                consolidationUndoHistory = emptyList(),
+                lastError = "",
+            )
+            if (cleared != state) {
+                writeLocked(state, MemoryRules.invalidateChangedReceipts(state, cleared))
+            }
+            if (includeWarehouse) {
+                warehouseStore?.clear()
+            }
+        }
     }
 
     suspend fun recordError(message: String) = update { it.copy(lastError = message) }
@@ -274,13 +816,26 @@ class MemoryStore internal constructor(
         onCommitted: ((MemoryMutation) -> Unit)? = null,
     ): MemorySaveResult = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val state = readLocked()
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
             if (!state.allowsToolWrite(request.conversationId, sessionMode) ||
                 (request.remindAt != null && !state.remindersEnabled)) return@withLock MemorySaveResult("disabled")
-            val (next, result) = MemoryRules.saveFromTool(state, request, snapshot)
+            val now = nowMs()
+            val (next, result) = MemoryRules.saveFromTool(state, request, snapshot, now)
             currentCoroutineContext().ensureActive()
             if (next != state) {
                 withContext(NonCancellable) {
+                    if (result.evictedEntry != null && warehouseStore != null) {
+                        warehouseStore.upsertEntries(
+                            listOf(
+                                WarehouseEntry(
+                                    entry = result.evictedEntry,
+                                    archivedAt = now,
+                                    archivedAtTurn = state.globalTurnCounter,
+                                    reason = WarehouseReason.CAPACITY_EVICTED,
+                                ),
+                            ),
+                        )
+                    }
                     writeLocked(state, next)
                     result.mutation?.let { onCommitted?.invoke(it) }
                 }
@@ -297,7 +852,7 @@ class MemoryStore internal constructor(
         onCommitted: ((MemoryMutation) -> Unit)? = null,
     ): MemorySaveResult = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val state = readLocked()
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
             if (!state.allowsToolWrite(conversationId, sessionMode)) return@withLock MemorySaveResult("disabled")
             val (next, result) = MemoryRules.deleteFromTool(state, memoryId, snapshot)
             currentCoroutineContext().ensureActive()
@@ -318,13 +873,44 @@ class MemoryStore internal constructor(
      * 备份恢复：在同一把锁里读本机、算合并结果、写回去（见 `PersonalArchive.mergeMemory`）。
      * 本机读不出来时抛 [AppTextException] —— 绝不能拿空状态去覆盖一份只是暂时解不开的记忆。
      */
-    internal suspend fun <T> restore(plan: (MemoryState) -> Pair<MemoryState, T>): T = withContext(Dispatchers.IO) {
+    internal suspend fun <T> restore(plan: suspend (MemoryState) -> Pair<MemoryState, T>): T = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val state = readLocked()
+            val state = migrateLegacyArchivedGoalsLocked(readLocked())
             val (next, result) = plan(state)
             if (next != state) writeLocked(state, MemoryRules.invalidateChangedReceipts(state, next))
             result
         }
+    }
+
+    /** 升级后一次性将遗留的 `MemoryState.archivedGoals` 迁入公共记忆仓库（目的端先行，零丢失）。 */
+    private suspend fun migrateLegacyArchivedGoalsLocked(state: MemoryState): MemoryState {
+        val ws = warehouseStore ?: return state
+        if (state.archivedGoals.isEmpty()) return state
+        val warehouseState = runCatching { ws.read() }.getOrNull() ?: return state
+        val activeIds = state.entries.mapTo(HashSet(state.entries.size)) { it.id }
+        val existingWarehouseIds = buildSet {
+            warehouseState.entries.forEach { add(it.entry.id) }
+            warehouseState.clusters.forEach { cluster -> cluster.rawSnapshots.forEach { add(it.id) } }
+        }
+        val now = nowMs()
+        val toMigrate = state.archivedGoals
+            .distinctBy { it.id }
+            .filter { it.id !in activeIds && it.id !in existingWarehouseIds }
+            .map { goal ->
+                WarehouseEntry(
+                    entry = goal,
+                    archivedAt = now,
+                    archivedAtTurn = state.globalTurnCounter,
+                    reason = WarehouseReason.STALE_GOAL_ARCHIVED,
+                )
+            }
+        if (toMigrate.isNotEmpty()) {
+            val migratedOk = runCatching { ws.upsertEntries(toMigrate) }.isSuccess
+            if (!migratedOk) return state
+        }
+        val next = state.copy(archivedGoals = emptyList())
+        writeLocked(state, next)
+        return next
     }
 
     private fun resolveError(error: AppTextException): String = appContext?.let { context ->
@@ -388,7 +974,8 @@ internal data class MemoryWrite(
 )
 
 internal object MemoryRules {
-    const val MAX_ENTRIES = 80
+    const val MAX_ENTRIES = 160
+    const val MAX_UNDO_HISTORY = 3
     const val MAX_LENGTH = 500
     const val MAX_TOPIC_LENGTH = 80
     private val stickerNoise = Regex("""\[\[sticker:[^\]\r\n]+]]|[（(]\s*发送了「[^」\r\n]*」表情\s*[）)]""")
@@ -592,7 +1179,10 @@ internal object MemoryRules {
     )
 
     fun confirmSuggestion(
-        state: MemoryState, item: VoiceMemoryExtractor.Candidate, origin: String,
+        state: MemoryState,
+        item: VoiceMemoryExtractor.Candidate,
+        origin: String,
+        nowMs: Long = System.currentTimeMillis(),
     ): Pair<MemoryState, MemorySaveResult> {
         if (!state.enabled || item.sourceConversationId in state.pausedConversationIds ||
             state.writeMode == MemoryWriteMode.READ_ONLY ||
@@ -605,7 +1195,7 @@ internal object MemoryRules {
             return state to MemorySaveResult("existing", previous)
         }
         if (item.existingId != null && (previous == null ||
-                (item.previousEntry != null && item.previousEntry != previous.copy(remindedAt = item.previousEntry.remindedAt)) ||
+                (item.previousEntry != null && item.previousEntry.contentIdentity() != previous.contentIdentity()) ||
                 (item.previousContent.isNotEmpty() && item.previousContent != previous.content))) {
             return state to MemorySaveResult("conflict")
         }
@@ -616,45 +1206,54 @@ internal object MemoryRules {
             memoryId = item.existingId, remindAt = item.remindAt, clearReminder = item.clearReminder,
             origin = origin.ifBlank { item.origin }.ifBlank { MemoryOrigin.MODEL_SUGGEST },
         )
-        val (next, result) = saveFromTool(state, write, state.entries)
+        val (next, result) = saveFromTool(state, write, state.entries, nowMs)
         if (result.status == "existing" && item.existingId != null && result.entry?.id != item.existingId) {
             return state to MemorySaveResult("conflict")
         }
         // Confirmed suggestions have no inline undo pill; keep receipts only for untouched entries.
-        return next.copy(undoOperations = state.undoOperations) to result
+        val keptReceipts = result.evictedEntry?.let { state.undoOperations - it.id } ?: state.undoOperations
+        return next.copy(undoOperations = keptReceipts) to result
     }
 
-    fun saveFromTool(state: MemoryState, request: MemoryWrite, snapshot: List<MemoryEntry>): Pair<MemoryState, MemorySaveResult> {
+    fun saveFromTool(
+        state: MemoryState,
+        request: MemoryWrite,
+        snapshot: List<MemoryEntry>,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Pair<MemoryState, MemorySaveResult> {
         fun unchanged(status: String, entry: MemoryEntry? = null) = state to MemorySaveResult(status, entry)
         if (!state.enabled) return unchanged("disabled")
         val content = clean(request.content)
         val topic = request.topic.trim().replace(whitespace, " ")
         if (topic.isBlank() || topic.length > MAX_TOPIC_LENGTH) return unchanged("invalid_topic")
         val previous = request.memoryId?.let { id -> snapshot.firstOrNull { it.id == id } }
+        val livePrevious = previous?.let { prev -> state.entries.firstOrNull { it.id == prev.id } }
         if (request.memoryId != null) {
             if (previous == null) return unchanged("not_found")
-            if (state.entries.firstOrNull { it.id == previous.id } != previous) return unchanged("conflict")
-        } else if (state.entries != snapshot) {
+            if (livePrevious == null || livePrevious.contentIdentity() != previous.contentIdentity()) {
+                return unchanged("conflict")
+            }
+        } else if (state.entries.map { it.contentIdentity() } != snapshot.map { it.contentIdentity() }) {
             // A new topic was chosen against the full list. Re-read if that list changed.
             return unchanged("conflict")
         }
-        val nextRemindAt = if (request.clearReminder) null else request.remindAt ?: previous?.remindAt
+        val nextRemindAt = if (request.clearReminder) null else request.remindAt ?: livePrevious?.remindAt
         val nextRemindedAt = when {
             request.clearReminder -> null
-            request.remindAt != null && request.remindAt != previous?.remindAt -> null
-            else -> previous?.remindedAt
+            request.remindAt != null && request.remindAt != livePrevious?.remindAt -> null
+            else -> livePrevious?.remindedAt
         }
         val sameContent = state.entries.firstOrNull { key(it.content) == key(content) }
         if (sameContent != null) {
-            if (previous == null || sameContent.id != previous.id) {
+            if (livePrevious == null || sameContent.id != livePrevious.id) {
                 val wantsReminderChange = (request.clearReminder && sameContent.remindAt != null) ||
                     (request.remindAt != null && request.remindAt != sameContent.remindAt)
                 return if (wantsReminderChange) unchanged("update_required", sameContent)
                 else unchanged("existing", sameContent)
             }
-            val reminderChanged = nextRemindAt != previous.remindAt
-            val topicChanged = topic != previous.topic
-            val categoryChanged = request.category != previous.category
+            val reminderChanged = nextRemindAt != livePrevious.remindAt
+            val topicChanged = topic != livePrevious.topic
+            val categoryChanged = request.category != livePrevious.category
             if (!reminderChanged && !topicChanged && !categoryChanged) {
                 return unchanged("existing", sameContent)
             }
@@ -663,42 +1262,82 @@ internal object MemoryRules {
             it.id != request.memoryId && it.topic.isNotBlank() && key(it.topic) == key(topic)
         }
         if (sameTopic != null) {
-            val keepingOwnTopic = previous != null && previous.topic.isNotBlank() && key(previous.topic) == key(topic)
+            val keepingOwnTopic = livePrevious != null && livePrevious.topic.isNotBlank() && key(livePrevious.topic) == key(topic)
             if (!keepingOwnTopic) return unchanged("update_required", sameTopic)
         }
-        if (previous == null && state.entries.size >= MAX_ENTRIES) return unchanged("full")
-        val now = System.currentTimeMillis()
-        val entry = (previous ?: MemoryEntry(content = content, createdAt = now)).copy(
-            content = content,
-            topic = topic,
-            category = request.category,
-            evidence = request.evidence,
-            sourceConversationId = request.conversationId,
-            sourceMessageId = request.messageId,
-            updatedAt = now,
-            remindAt = nextRemindAt,
-            remindedAt = nextRemindedAt,
-            createdAt = previous?.createdAt?.takeIf { it > 0L } ?: now,
-            origin = request.origin.ifBlank {
-                previous?.origin?.ifBlank { MemoryOrigin.MODEL_CHAT } ?: MemoryOrigin.MODEL_CHAT
-            },
+        val victim = if (livePrevious == null && state.entries.size >= MAX_ENTRIES) {
+            MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter) ?: return unchanged("full")
+        } else {
+            null
+        }
+        val entry = if (livePrevious != null) {
+            livePrevious.copy(
+                content = content,
+                topic = topic,
+                category = request.category,
+                evidence = request.evidence,
+                sourceConversationId = request.conversationId,
+                sourceMessageId = request.messageId,
+                updatedAt = nowMs,
+                remindAt = nextRemindAt,
+                remindedAt = nextRemindedAt,
+                createdAt = livePrevious.createdAt.takeIf { it > 0L } ?: nowMs,
+                origin = request.origin.ifBlank {
+                    livePrevious.origin.ifBlank { MemoryOrigin.MODEL_CHAT }
+                },
+            )
+        } else {
+            MemoryTiering.initializeNewEntry(
+                MemoryEntry(
+                    content = content,
+                    topic = topic,
+                    category = request.category,
+                    evidence = request.evidence,
+                    sourceConversationId = request.conversationId,
+                    sourceMessageId = request.messageId,
+                    updatedAt = nowMs,
+                    remindAt = nextRemindAt,
+                    remindedAt = nextRemindedAt,
+                    createdAt = nowMs,
+                    origin = request.origin.ifBlank { MemoryOrigin.MODEL_CHAT },
+                ),
+                currentTurn = state.globalTurnCounter,
+                nowMs = nowMs,
+            )
+        }
+        val entries = if (livePrevious == null) {
+            (if (victim != null) state.entries.filterNot { it.id == victim.id } else state.entries) + entry
+        } else {
+            state.entries.map { if (it.id == entry.id) entry else it }
+        }
+        return recordMutation(
+            state = state,
+            entries = entries,
+            action = if (livePrevious == null) "saved" else "updated",
+            entry = entry,
+            before = livePrevious,
+            evictedEntry = victim,
         )
-        val entries = if (previous == null) state.entries + entry else state.entries.map { if (it.id == entry.id) entry else it }
-        return recordMutation(state, entries, if (previous == null) "saved" else "updated", entry, previous)
     }
 
     fun deleteFromTool(state: MemoryState, memoryId: String, snapshot: List<MemoryEntry>): Pair<MemoryState, MemorySaveResult> {
         fun unchanged(status: String, entry: MemoryEntry? = null) = state to MemorySaveResult(status, entry)
         if (!state.enabled) return unchanged("disabled")
         val previous = snapshot.firstOrNull { it.id == memoryId } ?: return unchanged("not_found")
-        if (state.entries.firstOrNull { it.id == previous.id } != previous) return unchanged("conflict")
-        if (previous.pinned) return unchanged("pinned_protected", previous)
+        val livePrevious = state.entries.firstOrNull { it.id == previous.id }
+        if (livePrevious == null || livePrevious.contentIdentity() != previous.contentIdentity()) return unchanged("conflict")
+        if (livePrevious.pinned) return unchanged("pinned_protected", livePrevious)
         val entries = state.entries.filterNot { it.id == memoryId }
-        return recordMutation(state, entries, "deleted", previous, previous)
+        return recordMutation(state, entries, "deleted", livePrevious, livePrevious)
     }
 
     private fun recordMutation(
-        state: MemoryState, entries: List<MemoryEntry>, action: String, entry: MemoryEntry, before: MemoryEntry?,
+        state: MemoryState,
+        entries: List<MemoryEntry>,
+        action: String,
+        entry: MemoryEntry,
+        before: MemoryEntry?,
+        evictedEntry: MemoryEntry? = null,
     ): Pair<MemoryState, MemorySaveResult> {
         val operationId = UUID.randomUUID().toString()
         val mutation = MemoryMutation(
@@ -720,6 +1359,7 @@ internal object MemoryRules {
             evidence = entry.evidence,
         )
         val undoOperations = state.undoOperations.toMutableMap()
+        if (evictedEntry != null) undoOperations.remove(evictedEntry.id)
         // Keep insertion order by the latest operation, including when a live entry becomes a deletion.
         undoOperations.remove(entry.id)
         undoOperations[entry.id] = operationId
@@ -729,35 +1369,92 @@ internal object MemoryRules {
             deletedIds.dropLast(MAX_ENTRIES).forEach(undoOperations::remove)
         }
         val next = state.copy(entries = entries, lastError = "", undoOperations = undoOperations)
-        return next to MemorySaveResult(action, entry, mutation)
+        return next to MemorySaveResult(action, entry, mutation, evictedEntry)
     }
 
     fun invalidateChangedReceipts(before: MemoryState, after: MemoryState): MemoryState {
         if (after.undoOperations.isEmpty() || before.entries == after.entries) return after
-        val old = before.entries.associateBy({ it.id }) { it.copy(remindedAt = null) }
-        val current = after.entries.associateBy({ it.id }) { it.copy(remindedAt = null) }
+        val old = before.entries.associateBy({ it.id }) { it.contentIdentity() }
+        val current = after.entries.associateBy({ it.id }) { it.contentIdentity() }
         return after.copy(undoOperations = after.undoOperations.filterKeys { old[it] == current[it] })
+    }
+
+    fun undoSummaryForEntries(entries: List<MemoryEntry>): String {
+        if (entries.isEmpty()) return ""
+        fun snippet(entry: MemoryEntry): String =
+            entry.topic.trim().ifEmpty { entry.content.trim() }.replace(whitespace, " ").take(32)
+        return if (entries.size == 1) {
+            snippet(entries.single())
+        } else {
+            "${snippet(entries.first())} 等 ${entries.size} 条".take(60)
+        }
+    }
+
+    fun pushUndoHistory(
+        state: MemoryState,
+        kind: String,
+        summary: String,
+        entriesAfter: List<MemoryEntry>,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<MemoryUndoSnapshot> {
+        val snapshot = MemoryUndoSnapshot(
+            createdAt = nowMs,
+            kind = kind,
+            summary = summary,
+            entriesBefore = state.entries,
+            activeCountBefore = state.entries.size,
+            activeCountAfter = entriesAfter.size,
+            changesAfter = memoryChangesAfter(state.entries, entriesAfter),
+        )
+        return (listOf(snapshot) + state.effectiveUndoHistory).take(MAX_UNDO_HISTORY)
     }
 
     fun invalidateConsolidationUndo(before: MemoryState, after: MemoryState): MemoryState =
         if (before.consolidationUndoEntries != null && before.consolidationUndoEntries == after.consolidationUndoEntries &&
-            before.entries != after.entries) after.copy(consolidationUndoEntries = null) else after
+            before.entries.map { it.contentIdentity() } != after.entries.map { it.contentIdentity() }) {
+            after.copy(consolidationUndoEntries = null)
+        } else {
+            after
+        }
 
-    fun undoMutation(state: MemoryState, mutation: MemoryMutation): MemoryState? {
+    fun undoMutation(state: MemoryState, mutation: MemoryMutation): MemoryState? =
+        undoMutationWithEviction(state, mutation).first
+
+    internal fun undoMutationWithEviction(
+        state: MemoryState,
+        mutation: MemoryMutation,
+    ): Pair<MemoryState?, MemoryEntry?> {
         val id = mutation.memoryId
-        if (!mutation.canUndo || state.undoOperations[id] != mutation.operationId) return null
+        if (!mutation.canUndo || state.undoOperations[id] != mutation.operationId) return null to null
         val old = mutation.previousEntry
-        if (old != null && state.entries.any { it.id != id && key(it.content) == key(old.content) }) return null
+        if (old != null && state.entries.any { it.id != id && key(it.content) == key(old.content) }) return null to null
         val current = state.entries.firstOrNull { it.id == id }
+        var evicted: MemoryEntry? = null
         val entries = when (mutation.action) {
-            "saved" -> if (current != null) state.entries.filterNot { it.id == id } else return null
+            "saved", "restored" -> if (current != null) state.entries.filterNot { it.id == id } else return null to null
             "updated" -> if (current != null && old != null) state.entries.map {
                 if (it.id != id) it else if (old.remindAt == current.remindAt) old.copy(remindedAt = current.remindedAt) else old
-            } else return null
-            "deleted" -> if (current == null && old != null && state.entries.size < MAX_ENTRIES) state.entries + old else return null
-            else -> return null
+            } else return null to null
+            "deleted" -> {
+                if (current != null || old == null) return null to null
+                if (state.entries.size >= MAX_ENTRIES) {
+                    val victim = MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter)
+                        ?: return null to null
+                    evicted = victim
+                    state.entries.filterNot { it.id == victim.id } + old
+                } else {
+                    state.entries + old
+                }
+            }
+            else -> return null to null
         }
-        return state.copy(entries = entries, undoOperations = state.undoOperations - id, lastError = "")
+        val evictedVictim = evicted
+        val nextUndo = if (evictedVictim != null) {
+            state.undoOperations - id - evictedVictim.id
+        } else {
+            state.undoOperations - id
+        }
+        return state.copy(entries = entries, undoOperations = nextUndo, lastError = "") to evictedVictim
     }
 }
 

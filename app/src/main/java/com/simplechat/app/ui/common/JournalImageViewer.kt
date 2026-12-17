@@ -1,26 +1,35 @@
 package com.simplechat.app.ui.common
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,7 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -48,7 +61,8 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -58,8 +72,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import com.simplechat.app.R
 
 private val ViewerPaper = Color(0xFF211B18)
@@ -75,24 +87,19 @@ internal fun JournalImageViewer(
     count: String? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     zoomState: MutableFloatState = rememberSaveable { mutableFloatStateOf(1f) },
-    content: @Composable BoxScope.(Float) -> Unit,
+    content: @Composable ViewerImageScope.() -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val zoomed = zoomState.floatValue > 1.02f
-        val view = LocalView.current
-        SideEffect {
-            val window = (view.parent as? DialogWindowProvider)?.window
-            if (window != null) {
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = false
-                    isAppearanceLightNavigationBars = false
-                }
-            }
-        }
-
+        ApplyDialogSystemBars(dark = true)
+        var chromeVisible by rememberSaveable { mutableStateOf(true) }
+        val imageScope = remember(zoomState) { ViewerImageScope(zoomState) { chromeVisible = !chromeVisible } }
+        var pull by remember { mutableFloatStateOf(0f) }
+        val density = LocalDensity.current
+        val drag = rememberDraggableState { delta -> pull = (pull + delta).coerceAtLeast(0f) }
         CompositionLocalProvider(LocalContentColor provides ViewerInk) {
             Column(
                 modifier = Modifier
@@ -101,7 +108,7 @@ internal fun JournalImageViewer(
                     .windowInsetsPadding(WindowInsets.safeDrawing),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(
+                if (chromeVisible) Row(
                     modifier = Modifier.widthIn(max = Space.ContentMaxWidth).fillMaxWidth().padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -147,16 +154,24 @@ internal fun JournalImageViewer(
                     )
                 }
                 Box(
-                    modifier = Modifier.weight(1f).widthIn(max = Space.ContentMaxWidth).fillMaxWidth().clipToBounds(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                        .draggable(drag, Orientation.Vertical, enabled = !zoomed, onDragStopped = { velocity ->
+                            if (pull > with(density) { 96.dp.toPx() } ||
+                                (pull > with(density) { 24.dp.toPx() } && velocity > with(density) { 900.dp.toPx() })
+                            ) onDismiss()
+                            else animate(pull, 0f, animationSpec = tween(150)) { value, _ -> pull = value }
+                        })
+                        .graphicsLayer { translationY = pull },
                     contentAlignment = Alignment.Center,
                 ) {
-                    content(zoomState.floatValue)
+                    imageScope.content()
                 }
-                if (footer != null) {
+                if (chromeVisible && footer != null) {
                     CompositionLocalProvider(LocalContentColor provides ViewerFineInk) {
                         Column(
                             modifier = Modifier.widthIn(max = Space.ContentMaxWidth).fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.33f)
+                                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             content = footer,
                         )
@@ -167,6 +182,44 @@ internal fun JournalImageViewer(
     }
 }
 
+internal sealed interface LoadedImage {
+    data object Loading : LoadedImage
+    data class Ready(val bitmap: ImageBitmap) : LoadedImage
+    data object Missing : LoadedImage
+
+    val bitmapOrNull: ImageBitmap? get() = (this as? Ready)?.bitmap
+}
+
+internal fun ImageBitmap?.asLoadedImage(): LoadedImage = this?.let(LoadedImage::Ready) ?: LoadedImage.Missing
+
+internal class ViewerImageScope(private val zoom: MutableFloatState, private val toggleChrome: () -> Unit) {
+    @Composable
+    fun Picture(
+        image: LoadedImage,
+        description: String,
+        original: ImageBitmap? = null,
+        missingAction: (@Composable () -> Unit)? = null,
+    ) {
+        when (image) {
+            LoadedImage.Loading -> CircularProgressIndicator(color = ViewerInk)
+            LoadedImage.Missing -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.viewer_image_missing), color = ViewerFineInk)
+                missingAction?.invoke()
+            }
+            is LoadedImage.Ready -> ZoomableViewerSurface(image.bitmap, description, zoom, original, toggleChrome)
+        }
+    }
+}
+
+/** Translation needed to keep a point of the image under the same finger during a zoom. */
+internal fun anchoredZoomPan(pan: Offset, anchor: Offset, viewport: IntSize, ratio: Float): Offset {
+    val fromCenter = anchor - Offset(viewport.width / 2f, viewport.height / 2f)
+    return fromCenter + (pan - fromCenter) * ratio
+}
+
 /**
  * 共享可缩放看图画布：
  * - 真双指捏合缩放（1x–4x）、放大后拖拽平移、双击 1x ⇄ 2.2x 切换；
@@ -174,7 +227,7 @@ internal fun JournalImageViewer(
  * - 传入 [originalBitmap] 时，**长按画面任意处瞬时透视修改前原图**（带「原图」小邮戳与轻震），松手立即恢复。
  */
 @Composable
-internal fun ZoomableViewerSurface(
+private fun ZoomableViewerSurface(
     bitmap: ImageBitmap,
     contentDescription: String,
     zoomState: MutableFloatState,
@@ -183,6 +236,9 @@ internal fun ZoomableViewerSurface(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var zoomAnimation by remember { mutableStateOf<Job?>(null) }
+    val latestTap by rememberUpdatedState(onSingleTap)
     var scale by zoomState
     var pan by remember { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -205,16 +261,19 @@ internal fun ZoomableViewerSurface(
             .fillMaxSize()
             .clipToBounds()
             .onSizeChanged { viewport = it }
-            .pointerInput(originalBitmap, onSingleTap, zoomState) {
+            .pointerInput(originalBitmap, bitmap, zoomState) {
                 detectTapGestures(
-                    onTap = { if (scale <= 1.02f) onSingleTap?.invoke() },
-                    onDoubleTap = {
-                        if (scale > 1.15f) {
-                            scale = 1f
-                            pan = Offset.Zero
-                        } else {
-                            scale = 2.2f
-                            pan = Offset.Zero
+                    onTap = { latestTap?.invoke() },
+                    onDoubleTap = { point ->
+                        val from = scale
+                        val target = if (from > 1.15f) 1f else 2.2f
+                        val start = pan
+                        zoomAnimation?.cancel()
+                        zoomAnimation = scope.launch {
+                            animate(from, target, animationSpec = tween(190)) { value, _ ->
+                                scale = value
+                                pan = clampPan(anchoredZoomPan(start, point, viewport, value / from), value)
+                            }
                         }
                     },
                     onLongPress = if (originalBitmap != null) {
@@ -232,6 +291,7 @@ internal fun ZoomableViewerSurface(
             .pointerInput(bitmap, zoomState) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    zoomAnimation?.cancel()
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
@@ -246,8 +306,10 @@ internal fun ZoomableViewerSurface(
                             val centroidSize = event.calculateCentroidSize(useCurrent = false)
                             if (centroidSize > 0f || zoomChange != 1f || panChange != Offset.Zero) {
                                 val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
+                                val anchor = event.calculateCentroid(useCurrent = false)
+                                val anchored = anchoredZoomPan(pan, anchor, viewport, nextScale / scale)
+                                pan = clampPan(anchored + panChange, nextScale)
                                 scale = nextScale
-                                pan = clampPan(pan + panChange, nextScale)
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         } else if (scale > 1.02f && !peekingOriginal) {
@@ -274,7 +336,8 @@ internal fun ZoomableViewerSurface(
                     scaleY = scale
                     translationX = pan.x
                     translationY = pan.y
-                },
+                }
+                .transparencyGrid(shown.asAndroidBitmap().hasAlpha(), shown.width.toFloat() / shown.height),
         )
         if (peekingOriginal && originalBitmap != null) {
             Box(

@@ -74,6 +74,23 @@ data class DraftEntity(
     }
 }
 
+/** 附件独立于正文保存，避免每次输入都改写图片。草稿清除时级联删除。 */
+@Entity(
+    tableName = "draft_attachments",
+    foreignKeys = [
+        ForeignKey(
+            entity = DraftEntity::class,
+            parentColumns = ["conversationId"],
+            childColumns = ["conversationId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+class DraftAttachmentEntity(
+    @PrimaryKey val conversationId: String,
+    val payload: ByteArray,
+)
+
 /**
  * 消息 —— **树**，不是位置栈。
  *

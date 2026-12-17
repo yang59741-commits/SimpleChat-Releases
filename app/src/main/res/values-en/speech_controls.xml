@@ -1,0 +1,16 @@
+<resources>
+    <string name="speech_code_notice">There is a code sample on screen.</string>
+    <string name="speech_power">" to the power of "</string>
+    <string name="speech_subscript">" subscript "</string>
+    <string name="speech_squared">" squared "</string>
+    <string name="speech_cubed">" cubed "</string>
+    <string name="speech_formula">See the formula on screen</string>
+    <string name="speech_greek">alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega</string>
+    <string name="speech_loading">Synthesizing</string>
+    <string name="speech_playing">Reading aloud</string>
+    <string name="speech_paused">Reading paused</string>
+    <string name="speech_pause">Pause</string>
+    <string name="speech_resume">Resume</string>
+    <string name="speech_configure">Configure speech service</string>
+    <string name="speech_position">%1$s · Block %2$d, part %3$d</string>
+</resources>

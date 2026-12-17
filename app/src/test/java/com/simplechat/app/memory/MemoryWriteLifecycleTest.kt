@@ -116,7 +116,6 @@ class MemoryWriteLifecycleTest {
             conversationId = "chat", messageId = "m", userText = "I like black tea",
             read = { live }, save = { _, _ -> error("implicit writes require confirmation") }, reportError = { error(it) },
             writeMode = MemoryWriteMode.HYBRID, preseededSnapshot = listOf(tea), onSuggestion = { queued += it },
-            currentWriteAllowed = { live.allowsToolWrite("chat", MemoryWriteMode.HYBRID) },
         )
         val args = """{"memory_id":"tea","topic":"tea","category":"preference","content":"I like black tea","evidence":"I like black tea","remind_at":"2999-04-02 07:00"}"""
         assertEquals("queued_for_confirmation", status(session.execute("save_memory", args)))

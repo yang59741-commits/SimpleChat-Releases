@@ -154,7 +154,7 @@ internal fun RewardCard(
                                 size = 60,
                                 onClick = onOpenPhoto,
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                                isPlaceholder = record.isPlaceholder,
+                                isPlaceholder = record.isPlaceholder || photo == null,
                             )
                         }
                     }
@@ -250,7 +250,7 @@ internal fun RewardCard(
                         enabled = !locked,
                     )
                     image == null -> CapsuleButton(
-                        text = stringResource(R.string.v3_med_photo_view),
+                        text = stringResource(if (photo == null) R.string.daily_checkin_details else R.string.v3_med_photo_view),
                         leadingIcon = AppIcons.Image,
                         onClick = onOpenPhoto,
                         modifier = Modifier.sizeIn(minHeight = 48.dp),
@@ -292,7 +292,7 @@ private fun PhotoBubble(
 ) {
     val colors = LocalChatColors.current
     val primary = MaterialTheme.colorScheme.primary
-    val label = stringResource(R.string.med_reward_photo_cd)
+    val label = stringResource(if (isPlaceholder) R.string.daily_checkin_details else R.string.med_reward_photo_cd)
     Box(
         modifier = modifier
             .size(size.dp)
@@ -306,7 +306,7 @@ private fun PhotoBubble(
         contentAlignment = Alignment.Center,
     ) {
         when {
-            isPlaceholder -> Icon(AppIcons.Pill, null, tint = primary, modifier = Modifier.size((size * 0.42f).dp))
+            isPlaceholder -> Icon(AppIcons.CircleCheck, null, tint = primary, modifier = Modifier.size((size * 0.42f).dp))
             thumb != null -> Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
             else -> Icon(AppIcons.Camera, null, tint = colors.actionText, modifier = Modifier.size(20.dp))
         }
@@ -315,7 +315,7 @@ private fun PhotoBubble(
 
 /** 超过 30 天归档后的打卡证明占位卡：使用默认手账打卡徽章图标替代原实拍图。 */
 @Composable
-internal fun DefaultPillPlaceholderCard(
+internal fun ArchivedCheckInCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -343,7 +343,7 @@ internal fun DefaultPillPlaceholderCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = AppIcons.Pill,
+                imageVector = AppIcons.CircleCheck,
                 contentDescription = stringResource(R.string.v3_med_photo_archived_title),
                 tint = primary,
                 modifier = Modifier.size(48.dp),
@@ -460,7 +460,7 @@ internal fun RewardDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val locale = LocalConfiguration.current.locales[0]
-    val image = rememberPhoto(reward, maxSide = 1600)
+    val image = rememberPhotoState(reward, maxSide = 1600)
     val thumb = rememberPhoto(photo?.takeUnless { record.isPlaceholder }, maxSide = 240)
     val dayFormat = DateTimeFormatter.ofPattern(stringResource(R.string.med_day_title), locale)
     var wallpaperMenu by remember { mutableStateOf(false) }
@@ -480,10 +480,15 @@ internal fun RewardDialog(
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
+    val galleryPermission = rememberGalleryPermission()
     val saveToGallery: () -> Unit = {
         if (!savingGallery) {
             savingGallery = true
             scope.launch {
+                if (!galleryPermission()) {
+                    savingGallery = false
+                    return@launch
+                }
                 val result = MedicationMediaSaver.saveJpegToGallery(
                     context = context,
                     sourceFile = reward,
@@ -554,31 +559,16 @@ internal fun RewardDialog(
                 }
             }
         },
-    ) { zoom ->
-        Box(
-            modifier = Modifier.align(Alignment.Center).aspectRatio(9f / 16f, matchHeightConstraintsFirst = true)
-                .clip(SketchShapes.CardNeat),
-        ) {
-            if (image != null) {
-                Image(
-                    bitmap = image,
-                    contentDescription = stringResource(R.string.v3_med_reward_cd),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = zoom
-                        scaleY = zoom
-                    }.clickable(onClick = onDismiss),
-                )
-            } else {
-                CircularProgressIndicator(color = LocalContentColor.current, modifier = Modifier.align(Alignment.Center))
-            }
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Picture(image, stringResource(R.string.v3_med_reward_cd))
             info.milestone?.let { MilestoneBadge(it, Modifier.align(Alignment.TopStart).padding(14.dp)) }
             PhotoBubble(
                 thumb = thumb,
                 size = 68,
                 onClick = onOpenPhoto,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                isPlaceholder = record.isPlaceholder,
+                isPlaceholder = record.isPlaceholder || photo == null,
             )
         }
     }

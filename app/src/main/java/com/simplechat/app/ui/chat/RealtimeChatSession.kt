@@ -28,14 +28,16 @@ internal class RealtimeChatSession(
     val callId: String = UUID.randomUUID().toString()
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private val writeLock = Mutex()
+    private val pendingWrites = Job(scope.coroutineContext[Job])
     private val transcript = linkedMapOf<String, VoiceMemoryExtractor.Turn>()
     @Volatile private var latestVisualDescription: String = ""
     private var conversationId: String? = null
     private var finished = false
     private var photoJob: Job? = null
 
-    fun launchPhoto(block: suspend () -> Unit) {
-        if (!finished) photoJob = scope.launch { block() }
+    fun launchPhoto(block: suspend () -> Unit): Job? {
+        if (finished) return null
+        return scope.launch { block() }.also { photoJob = it }
     }
 
     fun currentInstructions(): String =
@@ -106,7 +108,7 @@ internal class RealtimeChatSession(
     ) {
         val cleaned = text.trim()
         if (finished || cleaned.isEmpty()) return
-        scope.launch {
+        scope.launch(pendingWrites) {
             writeLock.withLock {
                 try {
                     val id = conversationId ?: resolveConversation().also { conversationId = it }
@@ -144,8 +146,11 @@ internal class RealtimeChatSession(
         if (finished) return
         finished = true
         photoJob?.cancel()
+        pendingWrites.complete()
         scope.launch {
             try {
+                pendingWrites.join()
+                photoJob?.join()
                 val turns = writeLock.withLock { transcript.values.toList() }
                 conversationId?.let { onFinished(it, turns) }
             } finally {

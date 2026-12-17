@@ -80,7 +80,7 @@ internal class AnthropicStreamParser(private val json: Json) {
         // 错误对象优先：它可能出现在任何 type 名下，甚至没有 type
         errorMessage(obj)?.let {
             searchInputs.clear()
-            return Result.Events(listOf(StreamEvent.Error(it)))
+            return Result.Events(listOf(com.simplechat.app.net.streamError(obj, it)))
         }
 
         return when (obj.string("type")) {

@@ -39,6 +39,7 @@ data class NetworkPreferences(
     val image: String = "DIRECT",
     val asr: String = "DIRECT",
     val tts: String = "DIRECT",
+    val search: String = "DIRECT",
 ) {
     internal fun modeFor(service: String): String = when (service) {
         "chat" -> chat
@@ -47,6 +48,7 @@ data class NetworkPreferences(
         "image" -> image
         "asr" -> asr
         "tts" -> tts
+        "search" -> search
         else -> throw AppTextException(AppText.of(R.string.err_route_unknown_service, service))
     }.also {
         if (it != "DIRECT" && it != "SYSTEM") {
@@ -55,7 +57,7 @@ data class NetworkPreferences(
     }
 
     internal fun validate() {
-        listOf("chat", "vision", "embedding", "image", "asr", "tts").forEach(::modeFor)
+        listOf("chat", "vision", "embedding", "image", "asr", "tts", "search").forEach(::modeFor)
     }
 }
 
@@ -118,10 +120,12 @@ object NetworkRouting {
         synchronized(loadLock) {
             if (loaded) return
             val preferences = app.getSharedPreferences("network_routing", Context.MODE_PRIVATE)
-            val parsed = preferences.getString("preferences", null)?.let {
-                json.decodeFromString<NetworkPreferences>(it)
-            } ?: NetworkPreferences()
-            parsed.validate()
+            val parsed = try {
+                preferences.getString("preferences", null)?.let { json.decodeFromString<NetworkPreferences>(it).also(NetworkPreferences::validate) }
+                    ?: NetworkPreferences()
+            } catch (_: IllegalArgumentException) {
+                NetworkPreferences()
+            }
             storage = preferences
             if (!userSaved) {
                 current.value = parsed
@@ -150,7 +154,13 @@ object NetworkRouting {
 
     fun client(base: OkHttpClient, service: String): OkHttpClient {
         ensureLoaded()
-        val mode = current.value.modeFor(service)
+        return buildClient(base, current.value.modeFor(service))
+    }
+
+    internal fun webPageClient(base: OkHttpClient, system: Boolean): OkHttpClient =
+        buildClient(base, if (system) "SYSTEM" else "DIRECT")
+
+    private fun buildClient(base: OkHttpClient, mode: String): OkHttpClient {
         val builder = base.newBuilder()
         if (mode == "SYSTEM") {
             // Keep mode-specific pools; a changed default network must not reuse old VPN sockets.
@@ -173,8 +183,7 @@ object NetworkRouting {
         val network = manager.allNetworks.mapNotNull { candidate ->
             val capabilities = manager.getNetworkCapabilities(candidate) ?: return@mapNotNull null
             if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
-                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             ) return@mapNotNull null
             val priority = when {
                 candidate == active -> 3
@@ -182,7 +191,7 @@ object NetworkRouting {
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
                 else -> 0
             }
-            candidate to priority
+            candidate to priority + if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 10 else 0
         }.maxByOrNull { it.second }?.first
             ?: throw AppTextIOException(AppText.of(R.string.err_route_no_physical_network))
         val route = route(mode, network)

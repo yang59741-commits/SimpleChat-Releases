@@ -44,23 +44,32 @@ internal class ChatBannerController(
     private val onChanged: (String?) -> Unit,
     var autoDismissMs: Long = DEFAULT_AUTO_DISMISS_MS,
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    private val onModeChanged: (ChatBannerDismissMode) -> Unit = {},
 ) {
     private var current: String? = null
+    private var currentMode: ChatBannerDismissMode = ChatBannerDismissMode.PERSISTENT
     private var token = 0L
     private var dismissJob: Job? = null
 
     val message: String? get() = current
+    val dismissMode: ChatBannerDismissMode get() = currentMode
 
-    fun setPersistent(value: String?) {
+    private fun applyBanner(value: String?, mode: ChatBannerDismissMode) {
         token++
         dismissJob?.cancel()
         dismissJob = null
         current = value
+        currentMode = if (value == null) ChatBannerDismissMode.PERSISTENT else mode
+        onModeChanged(currentMode)
         onChanged(value)
     }
 
+    fun setPersistent(value: String?) {
+        applyBanner(value, ChatBannerDismissMode.PERSISTENT)
+    }
+
     fun showTransient(value: String, durationMs: Long = autoDismissMs) {
-        setPersistent(value)
+        applyBanner(value, ChatBannerDismissMode.TRANSIENT)
         val expectedToken = token
         val job = scope.launch {
             pause(durationMs)
@@ -68,6 +77,8 @@ internal class ChatBannerController(
                 token++
                 dismissJob = null
                 current = null
+                currentMode = ChatBannerDismissMode.PERSISTENT
+                onModeChanged(currentMode)
                 onChanged(null)
             }
         }
@@ -85,6 +96,6 @@ internal class ChatBannerController(
     }
 
     companion object {
-        const val DEFAULT_AUTO_DISMISS_MS = 3_000L
+        const val DEFAULT_AUTO_DISMISS_MS = 5_000L
     }
 }

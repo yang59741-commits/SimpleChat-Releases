@@ -1,0 +1,25 @@
+<resources>
+    <string name="guide_next">下一步</string>
+    <string name="guide_previous">上一步</string>
+    <string name="guide_skip">跳过</string>
+    <string name="guide_placeholder">占位 · %1$s</string>
+    <string name="guide_progress">%1$d / %2$d</string>
+    <string name="guide_pose_wake">揉眼睛</string>
+    <string name="guide_pose_morning">挥爪问好</string>
+    <string name="guide_pose_lunch">捧饭团</string>
+    <string name="guide_pose_afternoon">戴眼镜看书</string>
+    <string name="guide_pose_evening">捧热饮</string>
+    <string name="guide_pose_night">抱枕打盹</string>
+    <string name="guide_pose_memory">翻记忆卡</string>
+    <string name="guide_pose_compression">整理卷宗</string>
+    <string name="guide_pose_binding">装订手账</string>
+    <string name="guide_pose_check_in">盖爪印</string>
+    <string name="guide_pose_welcome">挥爪欢迎</string>
+    <string name="guide_pose_introduce">指向自己</string>
+    <string name="guide_pose_write">握笔示范</string>
+    <string name="guide_pose_hold">长按气泡</string>
+    <string name="guide_pose_new_chat">举起新纸</string>
+    <string name="guide_pose_tools">打开工具箱</string>
+    <string name="guide_pose_setup">连接插头</string>
+    <string name="guide_pose_ready">递出手账</string>
+</resources>

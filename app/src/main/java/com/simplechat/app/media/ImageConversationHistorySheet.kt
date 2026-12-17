@@ -1,5 +1,6 @@
 package com.simplechat.app.media
 
+import com.simplechat.app.ui.common.favoritePop
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,9 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
+import androidx.compose.material3.OutlinedTextField
+import com.simplechat.app.ui.common.AppConfirmDialog
+import com.simplechat.app.ui.common.transparencyGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -86,6 +93,9 @@ internal fun ImageConversationHistorySheet(
     onOpenConversation: (String) -> Unit,
     onUseReference: (Attachment) -> Unit,
     onArchiveAction: (ImageGeneration, ArchivedImageAction) -> Unit,
+    onBatchSave: (List<ImageGeneration>) -> Unit,
+    onBatchDelete: (List<ImageGeneration>) -> Unit,
+    selectedCardIds: Set<String> = emptySet(),
     onPickVaultCard: ((VaultCard) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -103,6 +113,22 @@ internal fun ImageConversationHistorySheet(
     }
     val favorites = remember(artworks) { artworks.filter { it.favorite } }
 
+    var query by rememberSaveable { mutableStateOf("") }
+    var ratio by rememberSaveable { mutableStateOf(ImageAspectPreset.AUTO) }
+    var transparentOnly by rememberSaveable { mutableStateOf(false) }
+    var multi by rememberSaveable { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
+    var deletingCard by remember { mutableStateOf<VaultCard?>(null) }
+    deletingCard?.let { card ->
+        AppConfirmDialog(
+            title = stringResource(R.string.vault_confirm_delete_title),
+            message = stringResource(R.string.vault_confirm_delete_body, card.name),
+            confirmText = stringResource(R.string.action_delete),
+            destructive = true,
+            onDismiss = { deletingCard = null },
+            onConfirm = { vaultStore.deleteCustomCard(card.id); deletingCard = null },
+        )
+    }
     var tab by rememberSaveable { mutableStateOf(GalleryTab.ALL) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = if (tab == GalleryTab.SESSIONS) selectedId?.takeIf { it in groups } else null
@@ -193,7 +219,29 @@ internal fun ImageConversationHistorySheet(
                 }
 
                 tab == GalleryTab.ALL || tab == GalleryTab.FAVORITES -> {
-                    val list = if (tab == GalleryTab.FAVORITES) favorites else artworks
+                    val list = (if (tab == GalleryTab.FAVORITES) favorites else artworks).filter { record ->
+                        val image = record.image
+                        val actualRatio = if (image != null && image.height > 0 && image.width > 0) image.width.toFloat() / image.height else record.options.preset.ratio
+                        (ratio == ImageAspectPreset.AUTO || kotlin.math.abs(actualRatio - ratio.ratio) < 0.05f) &&
+                            (!transparentOnly || record.options.transparent) &&
+                            (record.prompt.contains(query.trim(), true) || record.vaultLabels.any { it.contains(query.trim(), true) })
+                    }
+                    OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                        label = { Text(stringResource(R.string.studio_search)) }, modifier = Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CapsuleButton(text = if (ratio == ImageAspectPreset.AUTO) stringResource(R.string.studio_any_ratio) else ratio.apiLabel,
+                            onClick = { ratio = ImageAspectPreset.entries[(ratio.ordinal + 1) % ImageAspectPreset.entries.size] })
+                        CapsuleButton(text = stringResource(R.string.imagegen_opt_transparent), selected = transparentOnly,
+                            onClick = { transparentOnly = !transparentOnly })
+                        CapsuleButton(text = stringResource(R.string.studio_multi), selected = multi,
+                            onClick = { multi = !multi; picked = emptySet() })
+                        if (multi && picked.isNotEmpty()) {
+                            val batch = artworks.filter { it.id in picked }
+                            CapsuleButton(text = stringResource(R.string.action_save), onClick = { onBatchSave(batch); picked = emptySet() })
+                            CapsuleButton(text = stringResource(R.string.action_delete), enabled = canEditArchive,
+                                onClick = { onBatchDelete(batch); picked = emptySet() })
+                        }
+                    }
                     if (list.isEmpty()) {
                         Text(
                             text = stringResource(
@@ -204,17 +252,21 @@ internal fun ImageConversationHistorySheet(
                             color = colors.onSurfaceVariant,
                         )
                     } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
+                        LazyVerticalStaggeredGrid(
+                            columns = StaggeredGridCells.Adaptive(148.dp),
                             modifier = Modifier.heightIn(max = 480.dp),
                             contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalItemSpacing = 10.dp,
                         ) {
-                            items(list, key = { it.id }) { record ->
+                            staggeredItems(list, key = { it.id }) { record ->
                                 GalleryPolaroidTile(
                                     record = record,
-                                    onOpen = { onArchiveAction(record, ArchivedImageAction.View) },
+                                    selected = record.id in picked,
+                                    onOpen = {
+                                        if (multi) picked = if (record.id in picked) picked - record.id else picked + record.id
+                                        else onArchiveAction(record, ArchivedImageAction.View)
+                                    },
                                     onToggleFavorite = { onArchiveAction(record, ArchivedImageAction.Favorite) },
                                     onUseReference = record.image?.takeIf(canUseReference)?.let { img -> { onUseReference(img) } },
                                     onAction = if (canEditArchive) ({ act -> onArchiveAction(record, act) }) else null,
@@ -244,9 +296,9 @@ internal fun ImageConversationHistorySheet(
                                 VaultCardRow(
                                     card = card,
                                     vaultStore = vaultStore,
-                                    selected = false,
+                                    selected = card.id in selectedCardIds,
                                     onPick = onPickVaultCard?.let { cb -> { cb(card) } },
-                                    onDelete = if (card.fromReward) null else ({ vaultStore.deleteCustomCard(card.id) }),
+                                    onDelete = if (card.fromReward) null else ({ deletingCard = card }),
                                 )
                             }
                         }
@@ -328,6 +380,7 @@ internal fun ImageConversationHistorySheet(
 private fun GalleryPolaroidTile(
     record: ImageGeneration,
     onOpen: () -> Unit,
+    selected: Boolean,
     onToggleFavorite: () -> Unit,
     onUseReference: (() -> Unit)?,
     onAction: ((ArchivedImageAction) -> Unit)?,
@@ -350,9 +403,10 @@ private fun GalleryPolaroidTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.92f)
+                .aspectRatio((if (image.width > 0 && image.height > 0) image.width.toFloat() / image.height else record.options.preset.ratio).coerceIn(0.42f, 2.4f))
                 .clip(SketchShapes.Small)
-                .background(paper.fieldBackground),
+                .background(paper.fieldBackground)
+                .transparencyGrid(record.options.transparent || bitmap?.asAndroidBitmap()?.hasAlpha() == true),
         ) {
             if (bitmap != null) {
                 Image(
@@ -373,10 +427,12 @@ private fun GalleryPolaroidTile(
             ) {
                 Text(
                     text = if (record.favorite) "★" else "☆",
+                    modifier = Modifier.favoritePop(record.favorite),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (record.favorite) Color(0xFFFFD166) else Color.White,
                 )
             }
+            if (selected) Text(stringResource(R.string.studio_marked), color = Color.White, modifier = Modifier.background(Color.DarkGray, SketchShapes.Chip).padding(4.dp))
             if (record.options.transparent) {
                 Text(
                     text = "PNG",

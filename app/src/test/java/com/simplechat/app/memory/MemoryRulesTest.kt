@@ -118,15 +118,35 @@ class MemoryRulesTest {
         assertEquals("", saved.lastError)
     }
 
-    @Test fun `disabled and full memories remain unchanged`() {
+    @Test fun `disabled and full memories behave safely with 160 capacity eviction and hard protection`() {
         val disabled = MemoryState(enabled = false)
         val request = MemoryWrite("偏好中文", "回答语言", "preference", "中文", "source", "message")
         assertSame(disabled, MemoryRules.saveFromTool(disabled, request, disabled.entries).first)
         assertEquals("disabled", MemoryRules.saveFromTool(disabled, request, disabled.entries).second.status)
-        val full = MemoryState(entries = (1..80).map { MemoryEntry(content = "memory $it") })
-        assertSame(full, MemoryRules.saveFromTool(full, request, full.entries).first)
-        assertEquals("full", MemoryRules.saveFromTool(full, request, full.entries).second.status)
-        assertEquals("existing", MemoryRules.saveFromTool(full, request.copy(content = "memory 1"), full.entries).second.status)
+
+        // 160 unpinned entries triggers capacity eviction instead of failing with "full".
+        val fullUnpinned = MemoryState(
+            entries = (1..MemoryRules.MAX_ENTRIES).map { i ->
+                MemoryEntry(id = "u-$i", content = "memory $i", updatedAt = i.toLong(), category = "goal")
+            },
+        )
+        val (evictedState, evictedResult) = MemoryRules.saveFromTool(fullUnpinned, request, fullUnpinned.entries)
+        assertEquals("saved", evictedResult.status)
+        assertNotNull(evictedResult.evictedEntry)
+        assertEquals("u-1", evictedResult.evictedEntry!!.id)
+        assertEquals(MemoryRules.MAX_ENTRIES, evictedState.entries.size)
+        assertFalse(evictedState.entries.any { it.id == "u-1" })
+        assertTrue(evictedState.entries.any { it.content == "偏好中文" })
+
+        // 160 pinned entries are hard-protected and still return "full".
+        val fullPinned = MemoryState(
+            entries = (1..MemoryRules.MAX_ENTRIES).map { i ->
+                MemoryEntry(id = "p-$i", content = "memory $i", pinned = true)
+            },
+        )
+        assertSame(fullPinned, MemoryRules.saveFromTool(fullPinned, request, fullPinned.entries).first)
+        assertEquals("full", MemoryRules.saveFromTool(fullPinned, request, fullPinned.entries).second.status)
+        assertEquals("existing", MemoryRules.saveFromTool(fullPinned, request.copy(content = "memory 1"), fullPinned.entries).second.status)
     }
 
     @Test fun `topic match outranks content match and pinned memories stay in core slots`() {

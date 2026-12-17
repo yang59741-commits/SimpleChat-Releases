@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.data.Attachment
 import com.simplechat.app.db.CompactionEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -188,6 +189,42 @@ class RequestOrderingTest {
             path.contents(),
             orderedOutgoingMessages(path, compaction("不存在的消息")).contents(),
         )
+    }
+
+    @Test
+    fun `retry excludes later turns and their recap while retaining an earlier recap`() {
+        val history = ReplyHistory("conv", chain(10), "m5")
+        val later = compaction("m7").copy(summary = "后续对话")
+        val earlier = compaction("m1").copy(id = "earlier")
+
+        assertEquals(listOf("c0", "c1", "c2", "c3", "c4"), history.ancestors.contents())
+        assertEquals(null, history.activeCompaction(listOf(later)))
+        val selected = history.activeCompaction(listOf(earlier, later))
+        assertEquals(earlier, selected)
+        assertEquals(listOf("c2", "c3", "c4"), orderedOutgoingMessages(history.ancestors, selected).contents())
+    }
+
+    @Test
+    fun `only a direct reply or retry can resend the parent user's original files`() {
+        val pdf = Attachment(Attachment.Kind.ORIGINAL, "notes.pdf", "application/pdf", "", path = "stored.pdf")
+        val path = chain(6).toMutableList()
+        path[2] = path[2].copy(content = "", attachments = listOf(pdf))
+        val retry = ReplyHistory("conv", path, "m3")
+        assertEquals(path[2], retry.currentAttachmentTurn(continuing = false))
+        assertEquals(null, retry.currentAttachmentTurn(continuing = true))
+
+        val edited = msg("edited", "m2", MessageRole.ASSISTANT, "编辑后的回答")
+        val next = msg("next", "edited", MessageRole.ASSISTANT, "", MessageStatus.STREAMING)
+        val afterEdit = ReplyHistory("conv", path.take(3) + edited + next, next.id)
+        assertEquals(null, afterEdit.currentAttachmentTurn(continuing = false))
+    }
+
+    @Test
+    fun `a recap scoped to a later fork cannot affect an older reply`() {
+        val scoped = compaction("m1").copy(scopeMessageId = "m6")
+        val path = chain(10)
+        assertEquals(null, ReplyHistory("conv", path, "m5").activeCompaction(listOf(scoped)))
+        assertEquals(scoped, ReplyHistory("conv", path, "m9").activeCompaction(listOf(scoped)))
     }
 
     private fun compaction(throughId: String) = CompactionEntity(

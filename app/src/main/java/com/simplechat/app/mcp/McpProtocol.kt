@@ -34,6 +34,9 @@ data class McpServerConfig(
     val lastSyncedAt: Long = 0L,
     val connectionVersion: String = "",
     val tokenUnavailable: Boolean = false,
+    val allowLanHttp: Boolean = false,
+    val headers: Map<String, String> = emptyMap(),
+    val disabledTools: Set<String> = emptySet(),
 )
 
 /**
@@ -46,7 +49,21 @@ data class McpServerConfig(
  */
 internal object McpProtocol {
 
-    const val PROTOCOL_VERSION = "2025-03-26"
+    const val PROTOCOL_VERSION = "2025-11-25"
+    val supportedVersions = setOf(PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05")
+    private val managedHeaders = setOf("authorization", "host", "connection", "content-length", "content-type", "accept", "transfer-encoding", "mcp-session-id", "mcp-protocol-version", "proxy-authorization", "cookie")
+
+    fun parseHeaders(raw: String): Map<String, String>? {
+        val result = linkedMapOf<String, String>()
+        for (line in raw.lineSequence().filter { it.isNotBlank() }) {
+            val name = line.substringBefore(':').trim()
+            val value = line.substringAfter(':', "").trim()
+            if (value.isEmpty() || name.lowercase() in managedHeaders || !name.matches(Regex("[A-Za-z0-9-]+")) ||
+                value.any { it.code !in 32..126 } || result.keys.any { it.equals(name, ignoreCase = true) }) return null
+            result[name] = value
+        }
+        return result
+    }
     const val HEADER_SESSION_ID = "Mcp-Session-Id"
     const val MAX_TOOL_RESULT_CHARS = 16_000
     const val MAX_TOOLS_PER_SERVER = 40
@@ -61,11 +78,11 @@ internal object McpProtocol {
         data class Failure(val message: String) : RpcOutcome
     }
 
-    fun isValidServerUrl(raw: String): Boolean {
+    fun isValidServerUrl(raw: String, allowLanHttp: Boolean = false): Boolean {
         val parsed = raw.trim().toHttpUrlOrNull() ?: return false
         if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
         return parsed.scheme == "https" ||
-            (parsed.scheme == "http" && parsed.host in setOf("localhost", "127.0.0.1"))
+            (parsed.scheme == "http" && (parsed.host in setOf("localhost", "127.0.0.1") || (allowLanHttp && isLanAddress(raw))))
     }
 
     fun sameOrigin(left: String, right: String): Boolean {

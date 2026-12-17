@@ -27,6 +27,7 @@ data class ImageGenerationState(
     val loading: Boolean = true,
     val error: String? = null,
     val loaded: Boolean = false,
+    val damagedCount: Int = 0,
     val pendingRequests: List<ImageGeneration> = emptyList(),
 )
 
@@ -39,6 +40,7 @@ class ImageGenerationController(
     private val generateWithOptions: suspend (MediaConfig, String, List<Attachment>, ImageOptions) -> Attachment,
     private val onChanged: suspend (ImageGeneration) -> Unit = {},
     private val onSucceeded: suspend (ImageGeneration) -> Unit = {},
+    private val saveChatSticker: (suspend (Attachment, String) -> Unit)? = null,
     private val filterPendingSync: (suspend (List<ImageGeneration>) -> List<ImageGeneration>)? = null,
 ) {
     /** 兼容既有 3 参数生图构造（单元测试与无自定义选项调用方）。 */
@@ -89,7 +91,7 @@ class ImageGenerationController(
             val loadedIds = records.mapTo(mutableSetOf()) { it.id }
             synchronized(jobs) {
                 mutableState.update { value ->
-                    value.copy(records = records, loading = false, loaded = true,
+                    value.copy(records = records, loading = false, loaded = true, damagedCount = historyStore.damagedCount,
                         pendingRequests = value.pendingRequests.filterNot { it.id in loadedIds })
                 }
             }
@@ -140,6 +142,8 @@ class ImageGenerationController(
         sketchNote: String = "",
         vaultLabels: List<String> = emptyList(),
         usageSource: String = if (managedReply) "panel" else "chat",
+        effectivePrompt: String = prompt,
+        stickerLabel: String = "",
     ): String {
         require(prompt.isNotBlank()) { "Image description is empty" }
         val startRequest = synchronized(jobs) {
@@ -147,6 +151,8 @@ class ImageGenerationController(
             val original = ImageGeneration(
                 id = id,
                 prompt = prompt,
+                effectivePrompt = effectivePrompt,
+                stickerLabel = stickerLabel,
                 referenceImages = references,
                 referenceSource = referenceSource,
                 sourceConversationId = sourceConversationId,
@@ -249,14 +255,24 @@ class ImageGenerationController(
             publish(record)
             currentCoroutineContext().ensureActive()
             val references = record.referenceImages.map { materialize(it) }
-            val image = generateWithOptions(snapshot, record.prompt, references, record.options)
+            val image = generateWithOptions(snapshot, record.effectivePrompt, references, record.options)
             val seconds = ((System.nanoTime() - started) / 1_000_000_000).toInt().coerceAtLeast(1)
             val costFen = ImageOptions.estimatedCostFen(references.size, record.options, ImageOptions.pricingModel(snapshot), image)
             withContext(NonCancellable) {
-                val result = try { historyStore.complete(record.id, image, seconds, costFen) }
+                // 只在这次网络请求成功时入库。历史回放、切换会话、恢复备份都不能重复创建贴纸。
+                val stickerSaveFailed = if (record.isChatSticker) {
+                    try {
+                        checkNotNull(saveChatSticker).invoke(image, record.stickerLabel)
+                        false
+                    } catch (error: Exception) {
+                        report(error)
+                        true
+                    }
+                } else false
+                val result = try { historyStore.complete(record.id, image, seconds, costFen, stickerSaveFailed) }
                 catch (writeError: Exception) {
                     report(writeError)
-                    record.copy(status = ImageGenerationStatus.SUCCEEDED, image = image, seconds = seconds, estimatedCostFen = costFen)
+                    record.copy(status = ImageGenerationStatus.SUCCEEDED, image = image, seconds = seconds, estimatedCostFen = costFen, stickerSaveFailed = stickerSaveFailed)
                 }
                 completed = true
                 publish(result)

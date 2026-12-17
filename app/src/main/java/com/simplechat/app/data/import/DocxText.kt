@@ -23,9 +23,11 @@ package com.simplechat.app.data.import
 internal fun docxXmlToText(xml: String): String =
     xml
         // 1. 段落 / 换行 / 制表符 —— 必须在剥标签之前
+        .replace(Regex("""</w:p>\s*</w:tc>"""), "\t")
         .replace("</w:p>", "\n")
-        .replace("<w:br/>", "\n")
-        .replace("<w:br />", "\n")
+        .replace("</w:tc>", "\t")
+        .replace("</w:tr>", "\n")
+        .replace(Regex("""<w:br\b[^>]*/>"""), "\n")
         .replace("<w:cr/>", "\n")
         .replace("<w:tab/>", "\t")
         // 2. 剥掉所有标签

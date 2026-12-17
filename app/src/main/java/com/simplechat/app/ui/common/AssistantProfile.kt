@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.common
 
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -15,15 +16,14 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,9 +32,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,28 +52,21 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +76,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.simplechat.app.App
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.PageGuide
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.TourLink
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
@@ -102,7 +100,7 @@ import kotlin.math.min
  *
  * 名字存在 DataStore；日间主头像存到 filesDir/assistant/avatar.png（与 CharacterKitStore 的 avatar_day.png 同步），
  * 夜间主头像存到 filesDir/character_kit/avatar_night.png（22:00–06:00 自动切换）。
- * 均未自定义时显示温暖中性的蜡笔手账首字/星芒圆章，不含任何私人内置图片。
+ * 全局形象优先于各独立槽位。未配置时，使用随应用发布的日夜头像和侧栏图。
  */
 
 /** 头像存成多大的正方形。顶栏 76dp、名片 86dp，xxxhdpi 下 344px，512 够用。 */
@@ -145,26 +143,11 @@ private suspend fun decodeAvatar(context: Context, uri: Uri): Bitmap? = withCont
     }.getOrNull()
 }
 
-/** 先写临时文件再改名，写到一半被杀也不会留下半张图。 */
-private suspend fun writeAvatar(context: Context, bitmap: Bitmap): Boolean = withContext(Dispatchers.IO) {
-    runCatching {
-        val file = avatarFile(context)
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, "avatar.tmp")
-        tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            check(tmp.renameTo(file))
-        }
-        true
-    }.getOrDefault(false)
-}
-
 /**
- * 当前的助手名字与头像。[avatar] 为 null 表示未配置自定义头像（渲染中性手账星芒/首字圆章）或正在解码。
+ * 当前的助手名字与头像。[avatar] 为 null 表示自定义头像还在读，先只画底色。
  *
- * @property bundledAvatar true 表示当前未配置自定义主头像（处于默认中性占位状态）。
- * @property ready 配置已从 DataStore 与角色素材库读出，且（若设置了自定义头像）已完成当前版本的首次解码尝试。
+ * @property bundledAvatar 用的是内置头像（没自定义过）。侧边栏据此决定要不要给每个对话轮换内置头像。
+ * @property ready 配置已从 DataStore 读出，且（若设置了自定义头像）已完成当前版本的首次解码尝试。
  */
 @Immutable
 data class AssistantProfile(
@@ -177,6 +160,27 @@ data class AssistantProfile(
 private class CustomAvatarResult(
     val key: String,
     val bitmap: ImageBitmap?,
+)
+
+private val ConversationAvatarRes = intArrayOf(
+    R.drawable.assistant_avatar_1,
+    R.drawable.assistant_avatar_2,
+    R.drawable.assistant_avatar_3,
+    R.drawable.assistant_avatar_4,
+    R.drawable.assistant_avatar_5,
+    R.drawable.assistant_avatar_6,
+    R.drawable.assistant_avatar_7,
+    R.drawable.assistant_avatar_8,
+    R.drawable.assistant_avatar_9,
+    R.drawable.assistant_avatar_10,
+    R.drawable.assistant_avatar_11,
+    R.drawable.assistant_avatar_12,
+    R.drawable.assistant_avatar_13,
+    R.drawable.assistant_avatar_14,
+    R.drawable.assistant_avatar_15,
+    R.drawable.assistant_avatar_16,
+    R.drawable.assistant_avatar_17,
+    R.drawable.assistant_avatar_18,
 )
 
 /**
@@ -203,6 +207,8 @@ internal object ConversationAvatarCache {
         val decoded = CharacterAssetSlot.DrawerSlots.mapNotNull { slot ->
             val file = kitStore.slotFile(slot)
             if (file.isFile && file.length() > 0L) decodeCircularFile(file, targetPx) else null
+        }.ifEmpty {
+            ConversationAvatarRes.map { decodeCircularDrawable(context.resources, it, targetPx) }
         }
         synchronized(this) {
             cachedSignature = signature
@@ -218,8 +224,93 @@ internal object ConversationAvatarCache {
             cachedSizePx = 0
             cached = null
         }
+        BundledAssistantAvatarCache.clear()
         clearCharacterKitCache()
     }
+}
+
+private val BundledAvatarMaxDisplaySize = 86.dp
+
+/** 内置日/夜主头像与画室画家头像按目标显示尺寸异步降采样并缓存，避免首帧主线程同步全尺寸解码 512×512 webp。 */
+private object BundledAssistantAvatarCache {
+    @Volatile private var cachedSizePx: Int = 0
+    @Volatile private var dayAvatar: ImageBitmap? = null
+    @Volatile private var nightAvatar: ImageBitmap? = null
+    @Volatile private var painterAvatar: ImageBitmap? = null
+
+    fun get(night: Boolean, targetPx: Int): ImageBitmap? {
+        if (cachedSizePx != targetPx) return null
+        return if (night) nightAvatar else dayAvatar
+    }
+
+    fun getPainter(targetPx: Int): ImageBitmap? {
+        if (cachedSizePx != targetPx) return null
+        return painterAvatar
+    }
+
+    fun loadOrGet(resources: Resources, night: Boolean, targetPx: Int): ImageBitmap? {
+        get(night, targetPx)?.let { return it }
+        val resId = if (night) R.drawable.assistant_avatar_night else R.drawable.assistant_avatar_default
+        val decoded = decodeSampledResource(resources, resId, targetPx) ?: return null
+        synchronized(this) {
+            if (cachedSizePx != targetPx) {
+                cachedSizePx = targetPx
+                dayAvatar = null
+                nightAvatar = null
+                painterAvatar = null
+            }
+            if (night) nightAvatar = decoded else dayAvatar = decoded
+        }
+        return decoded
+    }
+
+    fun loadOrGetPainter(resources: Resources, targetPx: Int): ImageBitmap? {
+        getPainter(targetPx)?.let { return it }
+        val decoded = decodeSampledResource(resources, R.drawable.assistant_avatar_painter, targetPx) ?: return null
+        synchronized(this) {
+            if (cachedSizePx != targetPx) {
+                cachedSizePx = targetPx
+                dayAvatar = null
+                nightAvatar = null
+                painterAvatar = null
+            }
+            painterAvatar = decoded
+        }
+        return decoded
+    }
+
+    fun clear() {
+        synchronized(this) {
+            cachedSizePx = 0
+            dayAvatar = null
+            nightAvatar = null
+            painterAvatar = null
+        }
+    }
+
+}
+
+internal fun decodeSampledResource(resources: Resources, resId: Int, targetPx: Int): ImageBitmap? = runCatching {
+    val safeTarget = targetPx.coerceIn(128, AvatarPx)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeResource(resources, resId, bounds)
+    var sample = 1
+    val shortSide = min(bounds.outWidth, bounds.outHeight)
+    while (shortSide > 0 && shortSide / (sample * 2) >= safeTarget * 7 / 8) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    BitmapFactory.decodeResource(resources, resId, options)?.asImageBitmap()
+}.getOrNull()
+
+private fun decodeCircularDrawable(resources: Resources, resId: Int, targetPx: Int): ImageBitmap {
+    val edge = targetPx.coerceAtLeast(32)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeResource(resources, resId, bounds)
+    var sample = 1
+    val shortSide = min(bounds.outWidth, bounds.outHeight)
+    while (shortSide / (sample * 2) >= edge) sample *= 2
+    val raw = BitmapFactory.decodeResource(resources, resId, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?: return Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888).asImageBitmap()
+    return cropCircularAvatar(raw, edge)
 }
 
 private fun decodeCircularFile(file: File, targetPx: Int): ImageBitmap? = runCatching {
@@ -232,6 +323,10 @@ private fun decodeCircularFile(file: File, targetPx: Int): ImageBitmap? = runCat
     while (shortSide / (sample * 2) >= edge) sample *= 2
     val raw = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
         ?: return null
+    cropCircularAvatar(raw, edge)
+}.getOrNull()
+
+private fun cropCircularAvatar(raw: Bitmap, edge: Int): ImageBitmap {
     val output = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(output)
     val scale = edge.toFloat() / min(raw.width, raw.height).coerceAtLeast(1)
@@ -249,14 +344,10 @@ private fun decodeCircularFile(file: File, targetPx: Int): ImageBitmap? = runCat
     val r = edge / 2f
     canvas.drawCircle(r, r, r, paint)
     raw.recycle()
-    output.asImageBitmap()
-}.getOrNull()
+    return output.asImageBitmap()
+}
 
-/**
- * 侧边栏会话行用的自定义头像集（来自用户在「角色形象与画风工坊」中上传或绘制的 1..6 枚侧边栏形象）。
- *
- * 未配置时返回空列表，由侧边栏渲染干净的蜡笔手账柔和色块圆章。
- */
+/** 统一形象启用时和只有主头像时，交给侧栏直接使用 profile.avatar，保留圆形裁切。 */
 @Composable
 fun rememberConversationAvatars(size: Dp = 34.dp): List<ImageBitmap> {
     val context = LocalContext.current
@@ -264,7 +355,8 @@ fun rememberConversationAvatars(size: Dp = 34.dp): List<ImageBitmap> {
     val kitState by kitStore.state.collectAsStateWithLifecycle()
     val targetPx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(32) }
     val signature = kitState.drawerSignature
-    if (kitState.drawerCount == 0) return emptyList()
+    if (!kitState.initialized || kitState.overrideVersion > 0L) return emptyList()
+    if (kitState.drawerCount == 0 && !rememberAssistantProfile().bundledAvatar) return emptyList()
     val cached = ConversationAvatarCache.get(signature, targetPx)
     val loaded by produceState(initialValue = cached.orEmpty(), key1 = signature, key2 = targetPx) {
         val hit = ConversationAvatarCache.get(signature, targetPx)
@@ -364,10 +456,39 @@ internal fun rememberIsNightAvatarTime(): Boolean {
 }
 
 private val LocalAssistantProfile = compositionLocalOf<AssistantProfile?> { null }
+private val LocalBundledAssistantAvatar = compositionLocalOf<ImageBitmap?> { null }
 
-/** 公开版不再内置私人角色头像，返回 null（由中性手账占位徽记渲染）。 */
 @Composable
-internal fun rememberBundledAssistantAvatar(): ImageBitmap? = null
+internal fun rememberBundledAssistantAvatar(): ImageBitmap? {
+    LocalBundledAssistantAvatar.current?.let { return it }
+    val night = rememberIsNightAvatarTime()
+    val context = LocalContext.current
+    val targetPx = with(LocalDensity.current) { BundledAvatarMaxDisplaySize.roundToPx().coerceIn(128, AvatarPx) }
+    val cached = BundledAssistantAvatarCache.get(night, targetPx)
+    val loaded by produceState(initialValue = cached, key1 = night, key2 = targetPx) {
+        val hit = BundledAssistantAvatarCache.get(night, targetPx)
+        value = hit ?: withContext(Dispatchers.IO) {
+            BundledAssistantAvatarCache.loadOrGet(context.resources, night, targetPx)
+        }
+    }
+    return cached ?: loaded
+}
+
+/** 生图画室专用：戴画家帽的小狼头像（与聊天顶栏头像同规格缓存，内存吃紧时一并清理）。 */
+@Composable
+internal fun rememberPainterAssistantAvatar(): ImageBitmap? {
+    rememberCharacterOverride()?.let { return it }
+    val context = LocalContext.current
+    val targetPx = with(LocalDensity.current) { BundledAvatarMaxDisplaySize.roundToPx().coerceIn(128, AvatarPx) }
+    val cached = BundledAssistantAvatarCache.getPainter(targetPx)
+    val loaded by produceState(initialValue = cached, key1 = targetPx) {
+        val hit = BundledAssistantAvatarCache.getPainter(targetPx)
+        value = hit ?: withContext(Dispatchers.IO) {
+            BundledAssistantAvatarCache.loadOrGetPainter(context.resources, targetPx)
+        }
+    }
+    return cached ?: loaded
+}
 
 @Composable
 fun rememberAssistantProfile(): AssistantProfile {
@@ -375,25 +496,32 @@ fun rememberAssistantProfile(): AssistantProfile {
     val context = LocalContext.current
     val store = remember { (context.applicationContext as App).container.settingsStore }
     val stored by store.flow.collectAsStateWithLifecycle(initialValue = null)
-    return rememberAssistantProfile(stored)
+    return rememberAssistantProfile(stored, rememberBundledAssistantAvatar())
 }
 
 @Composable
 internal fun ProvideAssistantProfile(stored: StoredSettings?, content: @Composable () -> Unit) {
+    val bundled = rememberBundledAssistantAvatar()
     CompositionLocalProvider(
-        LocalAssistantProfile provides rememberAssistantProfile(stored),
+        LocalAssistantProfile provides rememberAssistantProfile(stored, bundled),
+        LocalBundledAssistantAvatar provides bundled,
         content = content,
     )
 }
 
 @Composable
-private fun rememberAssistantProfile(stored: StoredSettings?): AssistantProfile {
+private fun rememberAssistantProfile(stored: StoredSettings?, bundled: ImageBitmap?): AssistantProfile {
     val context = LocalContext.current
     val kitStore = remember(context) { CharacterKitStore.get(context) }
     val kitState by kitStore.state.collectAsStateWithLifecycle()
     val night = rememberIsNightAvatarTime()
     val defaultName = stringResource(R.string.assistant_default_name)
 
+    val name = stored?.resolvedAssistantName(defaultName) ?: defaultName
+    if (kitState.overrideVersion > 0L) {
+        val appearance = rememberCharacterOverride()
+        return AssistantProfile(name, appearance, bundledAvatar = false, ready = stored != null && appearance != null)
+    }
     val dayVersion = maxOf(stored?.assistantAvatarVersion ?: 0L, kitState.slotVersion(CharacterAssetSlot.AVATAR_DAY))
     val nightVersion = kitState.slotVersion(CharacterAssetSlot.AVATAR_NIGHT)
     val useNightSlot = night && nightVersion > 0L
@@ -427,45 +555,33 @@ private fun rememberAssistantProfile(stored: StoredSettings?): AssistantProfile 
     }
 
     val matchedCustom = loadedCustom?.takeIf { it.key == activeKey }
-    val ready = stored != null && kitState.initialized && (activeKey == "none" || matchedCustom != null)
+    val useBundled = activeKey == "none" || (matchedCustom != null && matchedCustom.bitmap == null)
     val avatar = when {
-        stored == null -> null
-        activeKey == "none" -> null
-        matchedCustom != null -> matchedCustom.bitmap
+        stored == null || !kitState.initialized -> null
+        useBundled -> bundled
         else -> loadedCustom?.bitmap
     }
     return AssistantProfile(
-        name = stored?.assistantName?.ifBlank { null } ?: defaultName,
+        name = name,
         avatar = avatar,
-        bundledAvatar = avatar == null,
-        ready = ready,
+        bundledAvatar = useBundled && avatar != null,
+        ready = avatar != null && (useBundled || matchedCustom != null),
     )
 }
 
 /**
  * 头像内底色：
- * - 浅色沿用暖米纸色 `#F3EFE7`；
- * - 深色用中暖褐 `#56493D`，让深浅主题下自定义头像与中性徽记轮廓都清晰柔和。
+ * - 浅色沿用 demo `.wolf` 的 `#F3EFE7` 暖米纸色；
+ * - 深色用中暖褐 `#56493D`（不直接用过暗的夜纸或输入框底，让深墨色蜡笔轮廓与耳朵层次依然清晰）。
  */
 internal fun assistantAvatarBackgroundColor(dark: Boolean): Color =
     if (dark) Color(0xFF56493D) else Color(0xFFF3EFE7)
 
-internal fun assistantPlaceholderBackgroundColor(dark: Boolean, night: Boolean): Color = when {
-    dark && night -> Color(0xFF3E354B)
-    dark -> Color(0xFF524438)
-    night -> Color(0xFFEDE6F5)
-    else -> Color(0xFFF6ECDC)
-}
-
 @Composable
-private fun avatarBackground(hasAvatar: Boolean): Color {
-    val dark = LocalIsDarkTheme.current
-    if (hasAvatar) return assistantAvatarBackgroundColor(dark)
-    val night = rememberIsNightAvatarTime()
-    return assistantPlaceholderBackgroundColor(dark, night)
-}
+private fun avatarBackground(): Color =
+    assistantAvatarBackgroundColor(LocalIsDarkTheme.current)
 
-/** 深色模式下对主头像 / 自定义头像的轻度暖暗调光：压掉高光刺眼感，融入暖褐夜间手账。 */
+/** 深色模式下对主头像 / 自定义头像的轻度暖暗调光：压掉高光白毛的刺眼感，融入暖褐夜间手账。 */
 internal val DarkAvatarFilterSoft: ColorFilter = ColorFilter.colorMatrix(
     ColorMatrix(
         floatArrayOf(
@@ -477,7 +593,7 @@ internal val DarkAvatarFilterSoft: ColorFilter = ColorFilter.colorMatrix(
     ),
 )
 
-/** 深色模式下对侧边栏自带浅底小头像的柔和压暗：拉低成暖旧纸色，不抢会话列表文字。 */
+/** 深色模式下对侧边栏内置不透明浅底小头像的柔和压暗：把浅底拉低成暖旧纸色，不抢会话列表文字。 */
 private val DarkAvatarFilterMuted: ColorFilter = ColorFilter.colorMatrix(
     ColorMatrix(
         floatArrayOf(
@@ -490,11 +606,10 @@ private val DarkAvatarFilterMuted: ColorFilter = ColorFilter.colorMatrix(
 )
 
 /**
- * 圆形头像：硬投影 + 蜡笔描边。
- * 未配置自定义图片时，绘制精致温暖的蜡笔手账中性首字/星芒圆章（自动适配日/夜与深浅主题）。
+ * 圆形头像：硬投影 + 蜡笔描边（demo `.ava` / `.card .wolf`）。
  * 给了 [onClick] 就带按下压一下的反馈。
  *
- * @param darkMuted 深色模式下是否用更柔和的压暗档（适合侧边栏自带不透明浅底的小头像）。
+ * @param darkMuted 深色模式下是否用更柔和的压暗档（适合侧边栏自带不透明浅底的内置小头像）。
  */
 @Composable
 fun AssistantAvatar(
@@ -506,17 +621,19 @@ fun AssistantAvatar(
     onClick: (() -> Unit)? = null,
     darkMuted: Boolean = false,
     preClipped: Boolean = false,
+    illustration: (@Composable () -> Unit)? = null,
 ) {
-    val bg = avatarBackground(hasAvatar = avatar != null)
+    val bg = avatarBackground()
     val dark = LocalIsDarkTheme.current
     val base = modifier.size(size)
     val skipClip = preClipped && borderWidth <= 0.dp && onClick == null && avatar != null
     val decorated = if (onClick != null) {
         base.crayonPressable(CircleShape, bg, onClick, borderWidth = borderWidth, seed = 11)
     } else if (skipClip) {
-        // 抽屉自定义头像已预裁为圆形透明底，直接绘制位图避免路径模板裁切
+        // 抽屉内置头像已预裁为圆形透明底，直接绘制位图避免路径模板裁切
         base
     } else if (borderWidth <= 0.dp) {
+        // 列表里的小头像（demo `.conv .wolf`）：只有底色，不描边、不投影
         base.background(bg, CircleShape)
     } else {
         base.hardShadow(CircleShape).background(bg, CircleShape).crayonBorder(CircleShape, width = borderWidth, seed = 11)
@@ -524,8 +641,10 @@ fun AssistantAvatar(
     val label = if (contentDescription == null) Modifier else Modifier.semantics {
         this.contentDescription = contentDescription
     }
-    Box(decorated.then(label), contentAlignment = Alignment.Center) {
-        if (avatar != null) {
+    Box(decorated.then(label)) {
+        if (illustration != null) {
+            Box(Modifier.matchParentSize().clip(CircleShape)) { illustration() }
+        } else if (avatar != null) {
             Image(
                 bitmap = avatar,
                 contentDescription = null,
@@ -537,180 +656,16 @@ fun AssistantAvatar(
                 },
                 modifier = if (skipClip) Modifier.matchParentSize() else Modifier.matchParentSize().clip(CircleShape),
             )
-        } else {
-            NeutralJournalAvatarEmblem(
-                avatarSize = size,
-                nameHint = contentDescription,
-            )
         }
     }
 }
+
+private enum class CardDestination { Close, EditProfile, Studio }
 
 /**
- * 无自定义头像时的蜡笔手账中性徽记：
- * - 小尺寸（<= 28dp）：绘制一枚清晰干练的四角手账星芒；
- * - 中大尺寸（> 28dp）：柔和虚线内环 + 日间星芒/夜间新月点缀 + 居中首字（默认为 `Fu`）。
- */
-@Composable
-private fun NeutralJournalAvatarEmblem(
-    avatarSize: Dp,
-    nameHint: String?,
-) {
-    val dark = LocalIsDarkTheme.current
-    val night = rememberIsNightAvatarTime()
-    val primary = MaterialTheme.colorScheme.primary
-    val inkColor = if (dark) Color(0xFFEDE3D3) else Color(0xFF3A2E2A)
-    val ringColor = primary.copy(alpha = if (dark) 0.42f else 0.34f)
-    val monogram = remember(nameHint) { extractAvatarMonogram(nameHint) }
-    val compact = avatarSize <= 28.dp
-
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val minDim = size.minDimension
-            val center = Offset(size.width / 2f, size.height / 2f)
-
-            if (compact) {
-                drawFourPointStar(
-                    center = center,
-                    radius = minDim * 0.32f,
-                    fillColor = primary,
-                    strokeColor = inkColor,
-                    strokeWidth = (minDim * 0.06f).coerceAtLeast(1.1f),
-                )
-                return@Canvas
-            }
-
-            // 细腻手账虚线内圈
-            val dash = (minDim * 0.065f).coerceIn(2.5f, 8f)
-            val gap = (minDim * 0.055f).coerceIn(2f, 7f)
-            drawCircle(
-                color = ringColor,
-                radius = minDim * 0.41f,
-                center = center,
-                style = Stroke(
-                    width = (minDim * 0.024f).coerceIn(1.2f, 2.8f),
-                    cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, gap)),
-                ),
-            )
-
-            // 右上角日间暖星 / 夜间新月轻点缀
-            val accentCenter = Offset(size.width * 0.72f, size.height * 0.28f)
-            val accentR = minDim * 0.115f
-            if (night) {
-                drawTinyCrescent(
-                    center = accentCenter,
-                    radius = accentR,
-                    color = primary,
-                )
-            } else {
-                drawFourPointStar(
-                    center = accentCenter,
-                    radius = accentR,
-                    fillColor = primary,
-                    strokeColor = inkColor.copy(alpha = 0.75f),
-                    strokeWidth = (minDim * 0.018f).coerceIn(1f, 2f),
-                )
-            }
-
-            // 左下角极小手账圆点
-            drawCircle(
-                color = primary.copy(alpha = 0.55f),
-                radius = (minDim * 0.028f).coerceIn(1.4f, 3.6f),
-                center = Offset(size.width * 0.27f, size.height * 0.73f),
-            )
-        }
-
-        if (!compact) {
-            if (monogram != null) {
-                val fontSp = (avatarSize.value * if (monogram.length >= 2) 0.32f else 0.38f).coerceIn(12f, 48f).sp
-                Text(
-                    text = monogram,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = fontSp,
-                        lineHeight = fontSp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = inkColor,
-                    maxLines = 1,
-                )
-            } else {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val minDim = size.minDimension
-                    drawFourPointStar(
-                        center = Offset(size.width / 2f, size.height / 2f),
-                        radius = minDim * 0.24f,
-                        fillColor = primary,
-                        strokeColor = inkColor,
-                        strokeWidth = (minDim * 0.032f).coerceIn(1.4f, 3.2f),
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun extractAvatarMonogram(nameHint: String?): String? {
-    val trimmed = nameHint?.trim().orEmpty()
-    if (trimmed.isEmpty()) return null
-    if (trimmed.equals("Fu", ignoreCase = true) || trimmed.startsWith("Fu ", ignoreCase = true)) {
-        return "Fu"
-    }
-    val first = trimmed.firstOrNull { it.isLetterOrDigit() } ?: return null
-    return first.uppercase()
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFourPointStar(
-    center: Offset,
-    radius: Float,
-    fillColor: Color,
-    strokeColor: Color,
-    strokeWidth: Float,
-) {
-    val inner = radius * 0.28f
-    val path = Path().apply {
-        moveTo(center.x, center.y - radius)
-        quadraticTo(center.x + inner * 0.35f, center.y - inner * 0.35f, center.x + radius, center.y)
-        quadraticTo(center.x + inner * 0.35f, center.y + inner * 0.35f, center.x, center.y + radius)
-        quadraticTo(center.x - inner * 0.35f, center.y + inner * 0.35f, center.x - radius, center.y)
-        quadraticTo(center.x - inner * 0.35f, center.y - inner * 0.35f, center.x, center.y - radius)
-        close()
-    }
-    drawPath(path = path, color = fillColor)
-    drawPath(
-        path = path,
-        color = strokeColor,
-        style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
-    )
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTinyCrescent(
-    center: Offset,
-    radius: Float,
-    color: Color,
-) {
-    val path = Path().apply {
-        moveTo(center.x + radius * 0.15f, center.y - radius)
-        cubicTo(
-            center.x - radius * 0.95f, center.y - radius * 0.85f,
-            center.x - radius * 0.95f, center.y + radius * 0.85f,
-            center.x + radius * 0.25f, center.y + radius,
-        )
-        cubicTo(
-            center.x - radius * 0.25f, center.y + radius * 0.65f,
-            center.x - radius * 0.25f, center.y - radius * 0.65f,
-            center.x + radius * 0.15f, center.y - radius,
-        )
-        close()
-    }
-    drawPath(path = path, color = color)
-}
-
-/**
- * 角色名片（点聊天顶栏头像弹出）：大头像、名字、标签、信息行、角色形象与画风工坊入口与全局提示词。
+ * 角色名片（demo 点头像弹出的 `.card`）：大头像、名字、几个标签、一列「键 · 值」。
  *
- * @param rows 名片下半截的信息行（模型、消息数……），由调用方按当前对话给。
- * @param onOpenCharacterStudio 打开「角色形象与画风工坊」的回调；留空时自动尝试使用 [LocalOpenCharacterStudio]。
+ * @param rows 名片下半截的信息行（模型、思考档位……），由调用方按当前对话给。
  */
 @Composable
 fun AssistantCardSheet(
@@ -731,7 +686,41 @@ fun AssistantCardSheet(
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val promptLabel = stringResource(R.string.assistant_global_prompt)
-    CrayonSheet(onDismiss = { if (!saving) onDismiss() }) {
+    var pendingDestination by rememberSaveable { mutableStateOf<CardDestination?>(null) }
+    val dirty = editedPrompt != null && prompt != stored?.globalSystemPrompt
+    fun leave(destination: CardDestination) {
+        when (destination) {
+            CardDestination.Close -> onDismiss()
+            CardDestination.EditProfile -> onEditProfile()
+            CardDestination.Studio -> {
+                onDismiss()
+                openStudio?.invoke()
+            }
+        }
+    }
+    fun requestExit(destination: CardDestination) {
+        if (saving) return
+        if (dirty) pendingDestination = destination else leave(destination)
+    }
+    fun save(destination: CardDestination) {
+        if (saving || stored == null) return
+        saving = true
+        scope.launch {
+            try {
+                store.setGlobalSystemPrompt(prompt)
+                Toast.makeText(context, R.string.assistant_global_prompt_saved, Toast.LENGTH_SHORT).show()
+                leave(destination)
+            } catch (_: IOException) {
+                Toast.makeText(context, R.string.assistant_global_prompt_save_failed, Toast.LENGTH_SHORT).show()
+            } finally {
+                saving = false
+            }
+        }
+    }
+    CrayonSheet(onDismiss = { requestExit(CardDestination.Close) }, dismissEnabled = !saving, confirmDismiss = dirty) {
+        PageGuide(TourChapter.CARD, ready = stored != null && !saving && pendingDestination == null) { link ->
+            if (link == TourLink.IDENTITY) requestExit(CardDestination.EditProfile)
+        }
         Column(
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
                 .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 2.dp),
@@ -746,7 +735,10 @@ fun AssistantCardSheet(
             )
             if (tags.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     tags.forEach { tag ->
                         Text(
                             text = tag,
@@ -771,13 +763,15 @@ fun AssistantCardSheet(
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                         color = colors.placeholder,
                     )
-                    Spacer(Modifier.weight(1f).padding(horizontal = 8.dp))
+                    Spacer(Modifier.size(8.dp))
                     Text(
                         text = value,
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -804,7 +798,7 @@ fun AssistantCardSheet(
                     maxLines = 6,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = promptLabel }
+                    modifier = Modifier.fillMaxWidth().guideAnchor(GuideTarget.GlobalPrompt).semantics { contentDescription = promptLabel }
                         .background(colors.fieldBackground, SketchShapes.Small)
                         .crayonBorder(SketchShapes.Small, width = 1.6.dp)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -821,82 +815,52 @@ fun AssistantCardSheet(
             }
             if (openStudio != null) {
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .crayonPressable(
-                            shape = SketchShapes.CardNeat,
-                            background = colors.capsuleSelected,
-                            onClick = {
-                                if (!saving) {
-                                    onDismiss()
-                                    openStudio()
-                                }
-                            },
-                            shadow = false,
-                            borderWidth = 1.4.dp,
-                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                            seed = 29,
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Palette,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.fu_studio_entry_with_hint),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = AppIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                SheetButton(
+                    text = stringResource(R.string.fu_studio_entry_with_hint),
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { requestExit(CardDestination.Studio) },
+                )
             }
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SheetButton(stringResource(R.string.assistant_edit_profile), onClick = onEditProfile,
-                modifier = Modifier.weight(1f), enabled = !saving)
-            SheetButton(stringResource(R.string.action_close), onClick = onDismiss,
+            SheetButton(stringResource(R.string.assistant_edit_profile), onClick = { requestExit(CardDestination.EditProfile) },
+                modifier = Modifier.weight(1f).guideAnchor(GuideTarget.EditCard), enabled = !saving)
+            SheetButton(stringResource(R.string.action_close), onClick = { requestExit(CardDestination.Close) },
                 modifier = Modifier.weight(1f), enabled = !saving)
             SheetButton(
                 text = stringResource(R.string.action_save),
                 primary = true,
                 modifier = Modifier.weight(1f),
-                enabled = stored != null && prompt != stored?.globalSystemPrompt && !saving,
-                onClick = {
-                    saving = true
-                    scope.launch {
-                        try {
-                            store.setGlobalSystemPrompt(prompt)
-                            Toast.makeText(context, R.string.assistant_global_prompt_saved, Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        } catch (_: IOException) {
-                            Toast.makeText(context, R.string.assistant_global_prompt_save_failed, Toast.LENGTH_SHORT).show()
-                        } finally {
-                            saving = false
-                        }
-                    }
-                },
+                enabled = dirty && stored != null && !saving,
+                onClick = { save(CardDestination.Close) },
             )
+        }
+    }
+    pendingDestination?.let { destination ->
+        JournalDialog(onDismissRequest = { pendingDestination = null }) {
+            Text(stringResource(R.string.assistant_unsaved_prompt), style = MaterialTheme.typography.titleMedium)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                JournalDialogAction(stringResource(R.string.action_cancel), onClick = { pendingDestination = null })
+                JournalDialogAction(stringResource(R.string.services_discard_confirm), destructive = true, onClick = {
+                    pendingDestination = null
+                    leave(destination)
+                })
+                JournalDialogAction(stringResource(R.string.action_save), primary = true, onClick = {
+                    pendingDestination = null
+                    save(destination)
+                })
+            }
         }
     }
 }
 
 /**
- * 改助手的名字和主头像。点「保存」才落盘（同步到 CharacterKitStore 的日间主头像槽位）；中途关掉什么都不变。
+ * 改助手的名字和头像。点「保存」才落盘；中途关掉什么都不变。
  */
 @Composable
 fun AssistantProfileSheet(
@@ -908,10 +872,11 @@ fun AssistantProfileSheet(
     val scope = rememberCoroutineScope()
     val store = remember { (context.applicationContext as App).container.settingsStore }
     val kitStore = remember(context) { CharacterKitStore.get(context) }
-    val current = rememberAssistantProfile()
-    val defaultName = stringResource(R.string.assistant_default_name)
-    val stored by store.flow.collectAsStateWithLifecycle(initialValue = null)
+    val kitState by kitStore.state.collectAsStateWithLifecycle()
     val openStudio = onOpenCharacterStudio ?: LocalOpenCharacterStudio.current
+    val defaultName = stringResource(R.string.assistant_default_name)
+    val bundled = rememberBundledAssistantAvatar()
+    val stored by store.flow.collectAsStateWithLifecycle(initialValue = null)
 
     // 名字框里放用户自己起的名字；没起过就留空、灰字提示默认名
     var name by remember(stored == null) { mutableStateOf(stored?.assistantName.orEmpty()) }
@@ -920,8 +885,10 @@ fun AssistantProfileSheet(
     var saving by remember { mutableStateOf(false) }
     val failedText = stringResource(R.string.assistant_avatar_failed)
 
+    var decoding by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
+            decoding = true
             scope.launch {
                 val bitmap = decodeAvatar(context, uri)
                 if (bitmap != null) {
@@ -930,20 +897,44 @@ fun AssistantProfileSheet(
                 } else {
                     Toast.makeText(context, failedText, Toast.LENGTH_SHORT).show()
                 }
+                decoding = false
             }
         }
     }
 
-    val preview: ImageBitmap? = remember(picked, resetToDefault, current.avatar) {
-        when {
-            picked != null -> picked!!.asImageBitmap()
-            resetToDefault -> null
-            else -> current.avatar
+    val dayVersion = maxOf(stored?.assistantAvatarVersion ?: 0L, kitState.slotVersion(CharacterAssetSlot.AVATAR_DAY))
+    val dayAvatar by produceState<ImageBitmap?>(null, dayVersion) {
+        value = if (dayVersion > 0L) kitStore.loadSlotBitmap(CharacterAssetSlot.AVATAR_DAY, AvatarPx) else null
+    }
+    val preview = picked?.asImageBitmap() ?: if (resetToDefault) bundled else dayAvatar ?: bundled
+    val hasCustom = picked != null || (!resetToDefault && dayVersion > 0L)
+
+    fun saveProfile() {
+        if (saving || decoding || stored == null) return
+        saving = true
+        scope.launch {
+            try {
+                val bitmap = picked
+                when {
+                    bitmap != null -> {
+                        if (!kitStore.saveSlotBitmap(CharacterAssetSlot.AVATAR_DAY, bitmap)) throw IOException("Avatar write failed")
+                    }
+                    resetToDefault -> {
+                        if (!kitStore.clearSlot(CharacterAssetSlot.AVATAR_DAY)) throw IOException("Avatar reset failed")
+                    }
+                }
+                store.setAssistantName(name)
+                onDismiss()
+            } catch (_: IOException) {
+                Toast.makeText(context, R.string.assistant_profile_save_failed, Toast.LENGTH_SHORT).show()
+            } finally {
+                saving = false
+            }
         }
     }
-    val hasCustom = picked != null || (!resetToDefault && ((stored?.assistantAvatarVersion ?: 0L) > 0L || current.avatar != null))
 
-    CrayonSheet(onDismiss = onDismiss) {
+    CrayonSheet(onDismiss = onDismiss, dismissEnabled = !saving) {
+        PageGuide(TourChapter.IDENTITY, ready = stored != null && !saving && !decoding)
         Text(
             text = stringResource(R.string.assistant_profile),
             style = MaterialTheme.typography.titleMedium,
@@ -954,20 +945,25 @@ fun AssistantProfileSheet(
         Row(verticalAlignment = Alignment.CenterVertically) {
             AssistantAvatar(
                 avatar = preview,
+                modifier = Modifier.guideAnchor(GuideTarget.ProfilePhoto),
                 size = 76.dp,
-                contentDescription = name.ifBlank { defaultName },
-                onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                contentDescription = stringResource(R.string.assistant_avatar_change),
+                onClick = if (saving || decoding) null else ({
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }),
             )
             Spacer(Modifier.size(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 SheetButton(
                     text = stringResource(R.string.assistant_avatar_change),
+                    enabled = !saving && !decoding,
                     onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (hasCustom) {
                     SheetButton(
                         text = stringResource(R.string.assistant_avatar_reset),
+                        enabled = !saving && !decoding,
                         onClick = {
                             picked = null
                             resetToDefault = true
@@ -993,12 +989,14 @@ fun AssistantProfileSheet(
         ) {
             BasicTextField(
                 value = name,
+                enabled = stored != null && !saving,
                 onValueChange = { name = it.take(24) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
+                keyboardActions = KeyboardActions(onDone = { saveProfile() }),
+                modifier = Modifier.fillMaxWidth().guideAnchor(GuideTarget.ProfileName),
                 decorationBox = { inner ->
                     Box {
                         if (name.isEmpty()) {
@@ -1013,82 +1011,35 @@ fun AssistantProfileSheet(
                 },
             )
         }
+        if (kitState.overrideVersion > 0L) {
+            Text(
+                stringResource(R.string.character_switch_edit_day),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
         if (openStudio != null) {
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .crayonPressable(
-                        shape = SketchShapes.CardNeat,
-                        background = colors.capsuleSelected,
-                        onClick = {
-                            if (!saving) {
-                                onDismiss()
-                                openStudio()
-                            }
-                        },
-                        shadow = false,
-                        borderWidth = 1.3.dp,
-                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                        seed = 37,
-                    )
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = AppIcons.Palette,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.fu_studio_entry_with_hint),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(
-                    imageVector = AppIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            SheetButton(
+                text = stringResource(R.string.fu_studio_entry_with_hint),
+                enabled = !saving && !decoding,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    onDismiss()
+                    openStudio()
+                },
+            )
         }
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SheetButton(stringResource(R.string.action_cancel), onClick = onDismiss, modifier = Modifier.weight(1f))
+            SheetButton(stringResource(R.string.action_cancel), onClick = { if (!saving) onDismiss() },
+                modifier = Modifier.weight(1f), enabled = !saving)
             SheetButton(
                 text = stringResource(R.string.action_save),
                 primary = true,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    if (saving) return@SheetButton
-                    saving = true
-                    scope.launch {
-                        val bitmap = picked
-                        when {
-                            bitmap != null -> {
-                                if (writeAvatar(context, bitmap)) {
-                                    store.setAssistantAvatarVersion(System.currentTimeMillis())
-                                    kitStore.syncDayAvatarFromExternal(bitmap = bitmap, cleared = false)
-                                } else {
-                                    Toast.makeText(context, failedText, Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                            resetToDefault -> {
-                                withContext(Dispatchers.IO) { avatarFile(context).delete() }
-                                store.setAssistantAvatarVersion(0L)
-                                kitStore.syncDayAvatarFromExternal(bitmap = null, cleared = true)
-                            }
-                        }
-                        store.setAssistantName(name)
-                        onDismiss()
-                    }
-                },
+                modifier = Modifier.weight(1f).guideAnchor(GuideTarget.ProfileSave),
+                enabled = stored != null && !saving && !decoding,
+                onClick = { saveProfile() },
             )
         }
     }

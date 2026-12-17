@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zine_cover_model_title">月份栏杂志封面</string>
+    <string name="zine_cover_model_original">未启用</string>
+    <string name="zine_cover_model_monetwl">猫猫站 · %1$s</string>
+    <string name="zine_cover_model_hint">杂志封面按量另计费。要随周刊一起绘制，请开启「自动绘制周刊封面」。自动装订时还需开启「允许后台使用云端模型」。\n\n猫猫站会收到原封面插画、排版参考图、期号、日期、标题、题记、话题名和心情标签。应用会过滤打卡相关词和明显的敏感标识，不发送打卡实拍、邮戳地点或话题原话。\n\n拉取模型和绘图沿用下方连接与聊天网络设置。生图密钥在本机加密保存。</string>
+    <string name="zine_cover_route_title">猫猫站聊天连接</string>
+    <string name="zine_cover_route_add">请在 API 设置中添加名称含「猫猫」或「Monetwl」的 HTTPS 连接。</string>
+    <string name="zine_magazine_route_missing">猫猫站连接已失效或地址已变，请在周刊设置中重新选择连接。</string>
+    <string name="zine_cover_model_remove">移除本机杂志封面密钥，停止新绘制</string>
+    <string name="zine_cover_model_key">猫猫站生图 API Key</string>
+    <string name="zine_cover_model_keep">留空沿用已保存的密钥</string>
+    <string name="zine_cover_model_invalid">请使用 sk- 开头的生图密钥，不能使用 mqb_ 余额查询令牌。</string>
+    <string name="zine_cover_model_fetch">拉取模型</string>
+    <string name="zine_cover_model_fetch_failed">拉取失败，请检查生图密钥和聊天网络设置。</string>
+    <string name="zine_cover_model_empty">该密钥下没有可用于封面的生图模型。</string>
+    <string name="zine_cover_model_unsupported">当前保存的封面模型已不再支持，请重新拉取并选择模型，或移除该配置。</string>
+    <string name="zine_cover_model_save_failed">未能保存封面设置，请重试。</string>
+    <string name="zine_magazine_add">补画杂志封面 · %1$d 期可选</string>
+    <string name="zine_magazine_busy">正在绘制杂志封面 · %1$d 期</string>
+    <string name="zine_magazine_choose">补画杂志封面</string>
+    <string name="zine_magazine_notice">请选择一期。补画按量计费，周刊原封面和内页保持不变。\n\n猫猫站会收到原封面插画、排版参考图、期号、日期、标题、题记、话题名和心情标签。应用会过滤打卡相关词和明显的敏感标识，不发送打卡实拍、邮戳地点或话题原话。</string>
+    <string name="zine_magazine_preview">查看封面</string>
+    <string name="zine_magazine_pager">杂志封面  %1$d / %2$d</string>
+    <string name="zine_magazine_issue">VOL.%1$02d · %2$s</string>
+    <string name="zine_magazine_confirm_artwork">这期旧刊没有标记原图来源。请核对下图，确认是插画后再继续。</string>
+    <string name="zine_magazine_confirm">绘制一张</string>
+    <string name="zine_magazine_done">已补画杂志封面</string>
+    <string name="zine_magazine_failed">杂志封面未能绘制，请稍后重试。</string>
+    <string name="zine_magazine_redraw">重画封面</string>
+    <string name="zine_magazine_redraw_confirm">确认重画</string>
+    <string name="zine_magazine_redraw_notice">重画会更换排版并按量计费。仅替换月份栏杂志封面，周刊原封面保持不变。\n\n猫猫站会收到原封面插画、排版参考图、期号、日期、标题、题记、话题名和心情标签。应用会过滤打卡相关词和明显的敏感标识，不发送打卡实拍、邮戳地点或话题原话。</string>
+    <string name="zine_magazine_redrawn">已重画杂志封面</string>
+</resources>

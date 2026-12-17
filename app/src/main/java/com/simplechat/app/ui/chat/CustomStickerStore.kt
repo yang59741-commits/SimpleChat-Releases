@@ -19,6 +19,9 @@ import com.simplechat.app.media.MediaApi
 import com.simplechat.app.media.MediaConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.Locale
 import kotlin.math.PI
@@ -53,7 +56,6 @@ data class CustomStickerRecord(
         id = id,
         label = label,
         englishLabel = label,
-        medication = false,
         customFile = file,
         sceneHint = sceneHint,
     )
@@ -87,6 +89,7 @@ class CustomStickerStore(filesDir: File) {
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     @Volatile
     private var loaded = false
+    private var indexReadFailure: Throwable? = null
     @Volatile
     private var pendingWriteJob: Job? = null
     private val _flow = MutableStateFlow<List<CustomStickerRecord>>(emptyList())
@@ -110,6 +113,16 @@ class CustomStickerStore(filesDir: File) {
     fun read(): List<CustomStickerRecord> {
         ensureLoaded()
         return _flow.value
+    }
+
+    /** 聊天生图已完成，仅在本机整理尺寸和边缘，不重复提取主体。 */
+    suspend fun saveChatSticker(
+        context: Context,
+        image: Attachment,
+        label: String,
+    ): CustomStickerRecord = withContext(Dispatchers.IO) {
+        val png = generatedStickerPng(context, image, STICKER_CANVAS_EDGE, ::formatOpaqueStickerBitmap)
+        saveProcessedPng(label, png, addOutline = false)
     }
 
     /** 判断附件图像是否已经带有透明通道（无需再走一次透明重提）。 */
@@ -237,12 +250,20 @@ class CustomStickerStore(filesDir: File) {
         } else {
             pngBytes
         }
-        File(dir, fileName).writeBytes(finalBytes)
         val record = CustomStickerRecord(id = id, label = cleanLabel, file = fileName)
         synchronized(this) {
             ensureLoaded()
-            val next = _flow.value.filterNot { it.id == id } + record
-            persist(next)
+            indexReadFailure?.let { throw java.io.IOException("Unreadable sticker index", it) }
+            val file = File(dir, fileName)
+            val fresh = id != idOverride
+            if (fresh) check(_flow.value.none { it.id == id } && file.createNewFile()) { "Sticker ID already in use" }
+            try {
+                file.writeBytes(finalBytes)
+                persist(_flow.value.filterNot { it.id == id } + record)
+            } catch (error: Throwable) {
+                if (fresh) file.delete()
+                throw error
+            }
         }
         return record
     }
@@ -388,14 +409,11 @@ class CustomStickerStore(filesDir: File) {
                 .stickers
                 .filter { SAFE_ID.matches(it.id) && isImageName(it.file) && File(dir, it.file).isFile }
                 .distinctBy { it.id }
-        }.getOrDefault(emptyList())
+        }.onFailure { indexReadFailure = it }.getOrDefault(emptyList())
     }
 
     @Synchronized
     private fun persist(records: List<CustomStickerRecord>, filesToDelete: List<File> = emptyList()) {
-        loaded = true
-        _flow.value = records
-        syncToRegistry(records)
         if (isMainThread()) {
             pendingWriteJob = persistScope.launch {
                 writeToDisk(records, filesToDelete)
@@ -407,6 +425,9 @@ class CustomStickerStore(filesDir: File) {
             }
             writeToDisk(records, filesToDelete)
         }
+        // 后台保存只有在图片和索引均写入成功后才可供聊天和自制面板使用。
+        _flow.value = records
+        syncToRegistry(records)
     }
 
     private fun writeToDisk(records: List<CustomStickerRecord>, filesToDelete: List<File>) {
@@ -414,8 +435,13 @@ class CustomStickerStore(filesDir: File) {
         val tmp = File(dir, "stickers.json.tmp")
         val text = json.encodeToString(CustomStickerBundle(stickers = records))
         tmp.writeText(text, Charsets.UTF_8)
-        if (!tmp.renameTo(stateFile)) {
-            stateFile.writeText(text, Charsets.UTF_8)
+        try {
+            try {
+                Files.move(tmp.toPath(), stateFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), stateFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
             tmp.delete()
         }
         filesToDelete.forEach { runCatching { it.delete() } }

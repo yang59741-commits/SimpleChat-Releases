@@ -2,6 +2,7 @@ package com.simplechat.app
 
 import android.content.res.Configuration
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -9,13 +10,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -30,7 +31,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.simplechat.app.data.AppLanguage
 import com.simplechat.app.data.LocaleHelper
+import com.simplechat.app.data.SplashBirthday
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.medication.LocalMedicationPrivacy
 import com.simplechat.app.medication.MedicationLaunch
 import com.simplechat.app.medication.MedicationReminder
 import com.simplechat.app.memory.MemoryCheckInLaunch
@@ -54,6 +57,8 @@ import kotlinx.coroutines.launch
 private data class AppRootConfig(
     val languageId: String,
     val themeModeId: String,
+    val coldStartAnimation: Boolean,
+    val splashBirthday: SplashBirthday?,
     val accentColorId: String,
     val followSystemFont: Boolean,
     val fontScale: Float,
@@ -64,6 +69,8 @@ private data class AppRootConfig(
 private fun StoredSettings.toAppRootConfig() = AppRootConfig(
     languageId = languageId,
     themeModeId = themeModeId,
+    coldStartAnimation = coldStartAnimation,
+    splashBirthday = splashBirthday,
     accentColorId = accentColorId,
     followSystemFont = followSystemFont,
     fontScale = fontScale,
@@ -78,11 +85,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private var showSplash by mutableStateOf(false)
+    private var shareProgress by mutableStateOf<Pair<Int, Int>?>(null)
+    private var shareImportJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         val launchStartMs = SystemClock.elapsedRealtime()
-        val settingsStore = (application as App).container.settingsStore
+        val container = (application as App).container
+        val settingsStore = container.settingsStore
+        val medicationStore = container.medicationStore
+        val privacyFlow = medicationStore.flow.map { it.privacyEnabled }.distinctUntilChanged()
         val initialConfig = settingsStore.currentOrNull()?.toAppRootConfig()
         if (initialConfig != null) {
             LocaleHelper.onLanguageChanged(AppLanguage.fromId(initialConfig.languageId))
@@ -93,6 +105,13 @@ class MainActivity : ComponentActivity() {
             !settingsLoaded.get() && (SystemClock.elapsedRealtime() - launchStartMs) < 250L
         }
         super.onCreate(savedInstanceState)
+        val launchDark = when (initialConfig?.themeModeId ?: settingsStore.launchThemeModeId()) {
+            ThemeMode.LIGHT.name -> false
+            ThemeMode.DARK.name -> true
+            else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        }
+        val launchPaper = if (launchDark) PageBgDark else PageBgLight
+        window.setBackgroundDrawable(ColorDrawable(launchPaper.toArgb()))
         enableEdgeToEdge()
 
         // 系统重建后保留原有导航，只在首次创建时消费启动 intent。
@@ -107,6 +126,7 @@ class MainActivity : ComponentActivity() {
             .map { it.toAppRootConfig() }
             .distinctUntilChanged()
             .onEach {
+                if (!it.coldStartAnimation) showSplash = false
                 settingsLoaded.set(true)
                 LocaleHelper.onLanguageChanged(AppLanguage.fromId(it.languageId))
             }
@@ -115,12 +135,15 @@ class MainActivity : ComponentActivity() {
             val storedConfig by rootConfigFlow.collectAsStateWithLifecycle(
                 initialValue = initialConfig,
             )
+            // 隐私状态尚未读出时保留启动底色，不能先用未保护状态绘制一帧。
+            val privateCheckIn = privacyFlow.collectAsStateWithLifecycle(
+                initialValue = medicationStore.currentPrivacyOrNull(),
+            ).value
             val current = storedConfig
 
             // 冷启首帧配置尚在 IO 读取（通常数毫秒且在系统启动幕掩护内）：仅画纸底，避免 RootScreen 按默认态白组合一遍。
-            if (current == null) {
-                val dark = isSystemInDarkTheme()
-                Box(Modifier.fillMaxSize().background(if (dark) PageBgDark else PageBgLight))
+            if (current == null || privateCheckIn == null) {
+                Box(Modifier.fillMaxSize().background(launchPaper))
                 return@setContent
             }
 
@@ -150,6 +173,7 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(
                 LocalContext provides localized,
+                LocalMedicationPrivacy provides privateCheckIn,
                 LocalConfiguration provides configuration,
                 LocalResources provides localized.resources,
             ) {
@@ -171,16 +195,24 @@ class MainActivity : ComponentActivity() {
                             onOpenZineIssueHandled = { openZineIssueId.value = null },
                             memoryCheckIn = memoryCheckIn.value,
                             onMemoryCheckInHandled = { memoryCheckIn.value = null },
-                            showSplash = showSplash,
+                            showSplash = showSplash && current.coldStartAnimation,
+                            splashBirthday = current.splashBirthday,
                             onSplashFinished = { showSplash = false },
                         )
+                        shareProgress?.let { (currentItem, total) ->
+                            androidx.compose.material3.AlertDialog(onDismissRequest = { shareImportJob?.cancel() },
+                                text = { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.share_item_progress, currentItem, total)) },
+                                confirmButton = { androidx.compose.material3.TextButton(onClick = { shareImportJob?.cancel() }) {
+                                    androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.action_cancel))
+                                } })
+                        }
                     }
                 }
             }
         }
     }
 
-    /** 点每日事宜提醒通知进来 → 直达打卡页（可能还要直接拉起相机）。App 已在前台时走 [onNewIntent]。 */
+    /** 点打卡提醒通知进来 → 直达打卡页（可能还要直接拉起相机）。App 已在前台时走 [onNewIntent]。 */
     private val medicationLaunch = mutableStateOf<MedicationLaunch?>(null)
 
     /** 点实时更新 / 超级岛 / 语音通话通知进来 → 直达对应会话或通话页。 */
@@ -233,10 +265,17 @@ class MainActivity : ComponentActivity() {
             showSplash = false
             handled = true
             // 趁 Activity 持有的外部 URI 临时读权限仍有效，立即在后台解码图片与文档。
-            lifecycleScope.launch {
-                val prepared = ExternalShare.prepare(this@MainActivity, request, canReadStream)
-                if (!prepared.isEmpty || prepared.notes.isNotEmpty()) {
-                    incomingShare.value = prepared
+            val previous = shareImportJob
+            shareImportJob = lifecycleScope.launch {
+                previous?.cancel()
+                previous?.join()
+                try {
+                    val prepared = ExternalShare.prepare(this@MainActivity, request, canReadStream) { index, total ->
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { shareProgress = index to total }
+                    }
+                    if (!prepared.isEmpty || prepared.notes.isNotEmpty()) incomingShare.value = prepared
+                } finally {
+                    shareProgress = null
                 }
             }
         }

@@ -11,25 +11,22 @@
     <string name="v3_med_reference_slot_empty">参考图暂未添加</string>
     <string name="v3_med_progress_title">连续打卡</string>
 
-    <!-- 每日事宜自定义与快捷建议 -->
-    <string name="checkin_default_title">每日事宜</string>
-    <string name="checkin_project_section">每日事宜</string>
+    <!-- 每日打卡自定义与快捷建议 -->
+    <string name="checkin_default_title">每日打卡</string>
+    <string name="checkin_project_section">每日打卡</string>
     <string name="checkin_project_label">打卡事项名称</string>
     <string name="checkin_project_current">当前事宜：%1$s</string>
-    <string name="checkin_project_empty">未设置事项名称（默认：每日事宜）</string>
+    <string name="checkin_project_empty">未设置事项名称（默认：每日打卡）</string>
     <string name="checkin_rename_project">修改名称</string>
-    <string name="checkin_project_dialog_title">设置每日事宜名称</string>
-    <string name="checkin_project_dialog_hint">输入你想每天坚持的事宜名称，留空则显示「每日事宜」，也可点下方标签一键填入：</string>
-    <string name="checkin_project_placeholder">例如：喝水、运动、阅读、早睡</string>
+    <string name="checkin_project_dialog_title">设置每日打卡名称</string>
+    <string name="checkin_project_dialog_hint">输入你想每天坚持的事宜名称，留空则显示「每日打卡」，也可点下方标签一键填入：</string>
+    <string name="checkin_project_placeholder">喝水、运动、阅读</string>
     <string name="checkin_project_clear">恢复默认</string>
     <string name="checkin_preset_water">喝水</string>
     <string name="checkin_preset_workout">运动</string>
     <string name="checkin_preset_read">阅读</string>
-    <string name="checkin_preset_sleep">早睡</string>
-    <string name="checkin_preset_vocab">背单词</string>
-    <string name="checkin_preset_journal">写手账</string>
 
-    <!-- 通用每日事宜打卡文案 -->
+    <!-- 通用每日打卡文案 -->
     <string name="v3_med_today_pending">今天还没打卡</string>
     <string name="v3_med_today_pending_named">今天还没完成「%1$s」</string>
     <string name="v3_med_today_done">今天已打卡</string>
@@ -45,15 +42,15 @@
     <string name="v3_med_reminder_time">打卡时间</string>
     <string name="v3_med_not_yet">还没到打卡时间，%1$s 起才能打卡</string>
     <string name="v3_med_too_late">已超过 %1$d 小时的补打卡时限，这次不算打卡</string>
-    <string name="v3_med_gate_hint_off">聊天不受每日事宜打卡影响。</string>
+    <string name="v3_med_gate_hint_off">聊天不受每日打卡影响。</string>
 
     <!-- 通知与聊天联动文案 -->
-    <string name="v3_med_channel_name">每日事宜提醒</string>
+    <string name="v3_med_channel_name">每日打卡提醒</string>
     <string name="v3_med_notify_title">该完成今日打卡了</string>
     <string name="v3_med_notify_title_named">该打卡了：%1$s</string>
     <string name="v3_med_notify_title_again">今天还没打卡</string>
     <string name="v3_med_notify_title_again_named">还没打卡：%1$s</string>
-    <string name="v3_med_notify_body">完成今天的每日事宜后，拍张照片即可打卡</string>
+    <string name="v3_med_notify_body">完成今天的每日打卡后，拍张照片即可打卡</string>
     <string name="v3_med_notify_body_named">完成「%1$s」后，拍张照片完成今日打卡</string>
     <string name="v3_med_notify_body_streak_named">「%1$s」已连续打卡 %2$d 天了，拍张照打卡，别让记录断掉</string>
     <string name="v3_med_chat_banner">已过 %1$s，今日事宜还没打卡</string>

@@ -53,13 +53,13 @@ val TextSecondaryLight = Color(0xFF705D50)
 val TextSecondaryDark = Color(0xFFB2A294)
 val InactiveTabLight = Color(0xFF8C7462)
 val InactiveTabDark = Color(0xFFA6968A)
-val PlaceholderLight = Color(0xFFC2B3A2)
-val PlaceholderDark = Color(0xFF75685D)
+val PlaceholderLight = Color(0xFF8D7B68)
+val PlaceholderDark = Color(0xFFAD9D8C)
 /** 旁白 / 动作描写（`--act`）。 */
 val ActionTextLight = Color(0xFF8C7462)
 val ActionTextDark = Color(0xFFB8A390)
-/** 台词强调（`--say`）。 */
-val SayTextLight = Color(0xFFC0582F)
+/** 默认柿子橙的强调文字，在浅色纸面和选中底色上比按钮用色更深。 */
+val SayTextLight = Color(0xFFA34723)
 val SayTextDark = Color(0xFFEC9A72)
 
 // ── 表面 ─────────────────────────────────────────────────

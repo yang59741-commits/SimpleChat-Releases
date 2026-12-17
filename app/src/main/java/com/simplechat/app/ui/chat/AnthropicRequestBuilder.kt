@@ -52,6 +52,7 @@ internal fun buildAnthropicRequest(
     promptCaching: Boolean = false,
     nativeClaude: Boolean = false,
     recap: String? = null,
+    continuationInstruction: () -> String = { com.simplechat.app.data.Res.get(com.simplechat.app.R.string.chat_resume_instruction) },
 ): AnthropicRequest {
     val messages = mutableListOf<AnthropicMessageParam>()
     var pendingImageContext: AnthropicMessageParam? = null
@@ -122,7 +123,7 @@ internal fun buildAnthropicRequest(
             )
         }
         if (nativeClaude) messages += AnthropicMessageParam(
-            AnthropicMessageParam.RoleUser, JsonPrimitive("Continue the interrupted answer from where it stopped."),
+            AnthropicMessageParam.RoleUser, JsonPrimitive(continuationInstruction()),
         )
     }
 
@@ -212,8 +213,8 @@ private fun userParam(message: UiMessage, assistantStickersEnabled: Boolean): An
      * 服务端只会回 `unsupported image`，而且整个会话每轮都会失败。
      * 少一张图 < 整个会话发不出去。
      */
-    val images = message.attachments.filter { it.isImage && it.data.isNotBlank() }
-    if (images.isEmpty()) {
+    val media = message.attachments.filter { it.isOriginal || (it.isImage && it.data.isNotBlank()) }
+    if (media.isEmpty()) {
         return AnthropicMessageParam(
             role = AnthropicMessageParam.RoleUser,
             content = JsonPrimitive(text),
@@ -223,16 +224,17 @@ private fun userParam(message: UiMessage, assistantStickersEnabled: Boolean): An
         role = AnthropicMessageParam.RoleUser,
         content = buildJsonArray {
             // 先图后文：块数组是有序的，图片放在问题前面才符合"这是我看的资料"的语序
-            images.forEach { image ->
+            media.forEach { attachment ->
+                val pdf = attachment.isOriginal
+                if (pdf) require(attachment.mime == "application/pdf" && attachment.data.isNotBlank())
                 addJsonObject {
-                    put("type", "image")
+                    put("type", if (pdf) "document" else "image")
                     put(
                         "source",
                         buildJsonObject {
                             put("type", "base64")
-                            // 协议 enum 只认四个值（见 ApiImage.legalMediaType）
-                            put("media_type", ApiImage.legalMediaType(image.mime))
-                            put("data", image.data)
+                            put("media_type", if (pdf) attachment.mime else ApiImage.legalMediaType(attachment.mime))
+                            put("data", attachment.data)
                         },
                     )
                 }

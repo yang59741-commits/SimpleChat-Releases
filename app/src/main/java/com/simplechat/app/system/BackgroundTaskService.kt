@@ -24,6 +24,11 @@ class BackgroundTaskService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val coordinator = (application as? App)?.container?.backgroundTasks
         when (intent?.action) {
+            ACTION_STOP_TASK -> {
+                coordinator?.stopTask(intent.getStringExtra("task").orEmpty(), intent.getLongExtra("started", -1L), intent.getBooleanExtra("image", false))
+                if (coordinator?.currentSummary() == null) stopCleanly()
+                return START_NOT_STICKY
+            }
             ACTION_STOP_ALL -> {
                 coordinator?.stopAllActiveTasks()
                 stopCleanly()
@@ -75,6 +80,7 @@ class BackgroundTaskService : Service() {
     }.getOrDefault(false)
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        timedOut = true
         stopCleanly()
     }
 
@@ -94,12 +100,16 @@ class BackgroundTaskService : Service() {
         const val ACTION_START_OR_UPDATE = "com.simplechat.app.system.BG_TASK_SYNC"
         const val ACTION_STOP = "com.simplechat.app.system.BG_TASK_STOP"
         const val ACTION_STOP_ALL = "com.simplechat.app.system.BG_TASK_STOP_ALL"
+        const val ACTION_STOP_TASK = "com.simplechat.app.system.BG_TASK_STOP_ONE"
 
         @Volatile
         var running: Boolean = false
             private set
+        @Volatile private var timedOut = false
+        internal fun resetTimeout() { timedOut = false }
 
         fun startOrUpdate(context: Context, summary: LiveTaskSummary) {
+            if (timedOut) return
             val appContext = context.applicationContext
             if (running) {
                 // 服务已在前台运行时直接刷新通知，避免反复走 startForegroundService 的系统调度开销。

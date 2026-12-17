@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sent_original_open">上次请求 · %1$d 条消息 · %2$d 张图 · %3$d 个原文件</string>
+    <string name="sent_original_count_hint">直传了 %1$d 个原文件。本地 token 估算不含服务端解析原文件的开销。</string>
+    <string name="sent_original_name">原文件 · %1$s</string>
+    <string name="sent_original_unnamed">原文件（无文件名）</string>
+</resources>

@@ -491,50 +491,38 @@ class AnthropicRequestBuilderTest {
 
     @Test
     fun `历史消息里的表情统一归一为末尾单张标准标记且不泄露中文方括号标签`() {
-        val previousStickers = AlieStickers.customFlow.value
-        AlieStickers.setCustomStickers(
-            listOf(
-                AlieSticker(id = "custom_hug", label = "抱抱", englishLabel = "hug", customFile = "custom_hug.png"),
-                AlieSticker(id = "custom_shy", label = "害羞", englishLabel = "shy", customFile = "custom_shy.png"),
-                AlieSticker(id = "custom_sweat", label = "流汗", englishLabel = "sweat", customFile = "custom_sweat.png"),
-            ),
+        val path = listOf(
+            user("抱一下\n[[sticker:alie_hug]]"),
+            assistant("[表情：害羞]\n\n呜……被抓包了。\n\n[[sticker:alie_sweat]]"),
+            user("继续"),
         )
-        try {
-            val path = listOf(
-                user("抱一下\n[[sticker:custom_hug]]"),
-                assistant("[表情：害羞]\n\n呜……被抓包了。\n\n[[sticker:custom_sweat]]"),
-                user("继续"),
-            )
-            val enabledReq = buildAnthropicRequest(
-                model = "deepseek-flash",
-                systemPrompt = "",
-                path = path,
-                searchEnabled = false,
-                thinkingEnabled = false,
-                requestTitle = false,
-                latestReminder = null,
-                assistantStickersEnabled = true,
-            )
-            assertEquals("抱一下\n[[sticker:custom_hug]]", enabledReq.messages[0].content.jsonPrimitive.content)
-            val assistantBlocks = enabledReq.messages[1].content.jsonArray
-            assertEquals(1, assistantBlocks.size)
-            assertEquals("呜……被抓包了。\n[[sticker:custom_sweat]]", assistantBlocks[0].asObject()["text"]!!.jsonPrimitive.content)
+        val enabledReq = buildAnthropicRequest(
+            model = "deepseek-flash",
+            systemPrompt = "",
+            path = path,
+            searchEnabled = false,
+            thinkingEnabled = false,
+            requestTitle = false,
+            latestReminder = null,
+            assistantStickersEnabled = true,
+        )
+        assertEquals("抱一下\n[[sticker:alie_hug]]", enabledReq.messages[0].content.jsonPrimitive.content)
+        val assistantBlocks = enabledReq.messages[1].content.jsonArray
+        assertEquals(1, assistantBlocks.size)
+        assertEquals("呜……被抓包了。\n[[sticker:alie_sweat]]", assistantBlocks[0].asObject()["text"]!!.jsonPrimitive.content)
 
-            val disabledReq = buildAnthropicRequest(
-                model = "deepseek-flash",
-                systemPrompt = "",
-                path = path,
-                searchEnabled = false,
-                thinkingEnabled = false,
-                requestTitle = false,
-                latestReminder = null,
-                assistantStickersEnabled = false,
-            )
-            assertEquals("抱一下\n（发送了「抱抱」表情）", disabledReq.messages[0].content.jsonPrimitive.content)
-            assertEquals("呜……被抓包了。", disabledReq.messages[1].content.jsonArray[0].asObject()["text"]!!.jsonPrimitive.content)
-        } finally {
-            AlieStickers.setCustomStickers(previousStickers)
-        }
+        val disabledReq = buildAnthropicRequest(
+            model = "deepseek-flash",
+            systemPrompt = "",
+            path = path,
+            searchEnabled = false,
+            thinkingEnabled = false,
+            requestTitle = false,
+            latestReminder = null,
+            assistantStickersEnabled = false,
+        )
+        assertEquals("抱一下\n（发送了「抱抱」表情）", disabledReq.messages[0].content.jsonPrimitive.content)
+        assertEquals("呜……被抓包了。", disabledReq.messages[1].content.jsonArray[0].asObject()["text"]!!.jsonPrimitive.content)
     }
 
     @Test

@@ -1,0 +1,9 @@
+<resources>
+    <string name="inspiration_personal">Personal ideas</string>
+    <string name="inspiration_draft_hint">Tap a card to add it to your draft. Edit before sending.</string>
+    <string name="inspiration_source_character">From characters</string>
+    <string name="inspiration_source_memory">From memory topics</string>
+    <string name="inspiration_source_weekly">From the latest issue</string>
+    <string name="inspiration_clip_done">Added to the %1$s weekly issue</string>
+    <string name="inspiration_cover_done">Added to the %1$s weekly issue and set as cover</string>
+</resources>

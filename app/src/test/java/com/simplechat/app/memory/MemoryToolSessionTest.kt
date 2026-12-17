@@ -59,14 +59,28 @@ class MemoryToolSessionTest {
         assertEquals("conflict", result.status)
     }
 
-    @Test fun `full library allows updates and disabled library never writes`() {
-        val full = MemoryState(entries = listOf(old) + (1..79).map { MemoryEntry(content = "条目$it") })
-        assertEquals("updated", MemoryRules.saveFromTool(full, write(), full.entries).second.status)
+    @Test fun `full pinned library allows updates, unpinned full library evicts, and disabled library never writes`() {
+        val fullPinned = MemoryState(
+            entries = listOf(old.copy(pinned = true)) + (1 until MemoryRules.MAX_ENTRIES).map {
+                MemoryEntry(content = "条目$it", pinned = true)
+            },
+        )
+        assertEquals("updated", MemoryRules.saveFromTool(fullPinned, write(), fullPinned.entries).second.status)
         val newTopic = write(id = null).copy(topic = "其他话题")
-        assertEquals("full", MemoryRules.saveFromTool(full, newTopic, full.entries).second.status)
-        val disabled = full.copy(enabled = false)
-        assertSame(disabled, MemoryRules.saveFromTool(disabled, write(), full.entries).first)
-        assertEquals("disabled", MemoryRules.saveFromTool(disabled, write(), full.entries).second.status)
+        assertEquals("full", MemoryRules.saveFromTool(fullPinned, newTopic, fullPinned.entries).second.status)
+        val disabled = fullPinned.copy(enabled = false)
+        assertSame(disabled, MemoryRules.saveFromTool(disabled, write(), fullPinned.entries).first)
+        assertEquals("disabled", MemoryRules.saveFromTool(disabled, write(), fullPinned.entries).second.status)
+
+        val fullUnpinned = MemoryState(
+            entries = listOf(old) + (1 until MemoryRules.MAX_ENTRIES).map {
+                MemoryEntry(id = "e-$it", content = "条目$it", updatedAt = it.toLong(), category = "goal")
+            },
+        )
+        val (afterEvict, evictResult) = MemoryRules.saveFromTool(fullUnpinned, newTopic, fullUnpinned.entries)
+        assertEquals("saved", evictResult.status)
+        assertNotNull(evictResult.evictedEntry)
+        assertEquals(MemoryRules.MAX_ENTRIES, afterEvict.entries.size)
     }
 
     @Test fun `session requires full read and grounded evidence before writes`() = runBlocking {
@@ -100,6 +114,8 @@ class MemoryToolSessionTest {
         // Third actual mutation hits the 2-mutation cap.
         assertEquals("limit", status(session.execute("save_memory", thirdSave)))
         assertEquals(3, writes)
+        // MAX_READS is 3 (1st read happened earlier, so 2nd and 3rd succeed, 4th hits limit).
+        assertEquals("ok", status(session.execute("read_memories", "{}")))
         assertEquals("ok", status(session.execute("read_memories", "{}")))
         assertEquals("limit", status(session.execute("read_memories", "{}")))
 

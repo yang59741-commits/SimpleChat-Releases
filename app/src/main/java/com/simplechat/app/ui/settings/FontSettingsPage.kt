@@ -23,6 +23,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.ui.common.AppSlider
 import com.simplechat.app.ui.common.SketchShapes
@@ -66,7 +68,7 @@ internal fun FontPage(
         baseDensity.fontScale / stored.fontScale * fontSizeSteps[shown].first
 
     SettingsSectionLabel(stringResource(R.string.settings_font_size))
-    SettingsCard {
+    SettingsCard(Modifier.guideAnchor(GuideTarget.FontSize)) {
         SettingsSwitchRow(
             label = stringResource(R.string.value_follow_system),
             icon = null,
@@ -98,7 +100,7 @@ internal fun FontPage(
     }
 
     SettingsSectionLabel(stringResource(R.string.font_preview_label))
-    SettingsCard {
+    SettingsCard(Modifier.guideAnchor(GuideTarget.FontPreview)) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

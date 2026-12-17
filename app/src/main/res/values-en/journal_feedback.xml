@@ -1,0 +1,9 @@
+<resources>
+    <string name="journal_clip_failed">Couldn’t save to the journal. Your selection and note are still here. Please try again.</string>
+    <string name="journal_remove_failed">Couldn’t remove the excerpt and note. Please try again.</string>
+    <string name="journal_source">%1$s · %2$s · Version %3$d</string>
+    <string name="journal_source_open">View original message</string>
+    <string name="journal_source_unavailable">Original chat not linked</string>
+    <string name="journal_source_missing">This version of the message is unavailable. Your excerpt is still in the journal.</string>
+    <string name="journal_edit_failed">Couldn’t save this issue. Your edits are still here. Please try again.</string>
+</resources>

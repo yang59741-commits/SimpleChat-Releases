@@ -1,0 +1,40 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="312dp" android:height="52dp"
+    android:viewportWidth="312" android:viewportHeight="52">
+    <!-- 平视合起的精装书脊。两条封皮包边都与书脊平行。 -->
+    <path android:fillColor="#40364863"
+        android:pathData="M4,26 H309 V44 Q309,51 301,51 H14 Q4,51 4,44 Z" />
+    <path android:fillColor="#7D332C" android:strokeColor="#482E32" android:strokeWidth="1.8"
+        android:pathData="M8,2 Q150,1.5 304,2 Q309,2 309,6 V44 Q309,48 304,48 L8,48 Q3,48 3,44 V6 Q3,2 8,2 Z" />
+    <path android:strokeColor="#622D2A" android:strokeWidth="1.2"
+        android:pathData="M11,5 Q155,4 301,5 Q308,5 308,14 V36 Q308,44 301,44 Q178,45 11,44 Q4,44 4,36 V14 Q4,5 11,5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="0" android:startY="4" android:endX="0" android:endY="45">
+                <item android:offset="0" android:color="#E28663" />
+                <item android:offset="0.19" android:color="#B44D3C" />
+                <item android:offset="0.58" android:color="#A74233" />
+                <item android:offset="0.87" android:color="#963C30" />
+                <item android:offset="1" android:color="#722F2B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:strokeColor="#DC8260" android:strokeWidth="1.1" android:strokeLineCap="round"
+        android:pathData="M9,3 Q129,2.6 303,3 M9,46 Q190,46.6 303,46" />
+    <path android:strokeColor="#E8A570" android:strokeWidth="0.95" android:strokeLineJoin="round"
+        android:pathData="M13,8 Q135,7.5 299,8 Q303,8 303,13 V36 Q303,41 299,41 Q140,41.5 13,41 Q9,41 9,36 V13 Q9,8 13,8 Z" />
+    <path android:strokeColor="#723328" android:strokeWidth="3.3"
+        android:pathData="M36,6 Q34.5,25 36,43 M41,6 Q39.5,25 41,43 M241,6 Q242.5,25 241,43 M246,6 Q247.5,25 246,43 M298,6 Q299.5,25 298,43" />
+    <path android:strokeColor="#F3C488" android:strokeWidth="1.4"
+        android:pathData="M35,6 Q33.5,25 35,43 M40,6 Q38.5,25 40,43 M240,6 Q241.5,25 240,43 M245,6 Q246.5,25 245,43 M297,6 Q298.5,25 297,43" />
+    <group android:translateX="22" android:translateY="25" android:rotation="-9">
+        <path android:fillColor="#FFE1A2"
+            android:pathData="M-6,4 Q-3,-2 0,-2 T6,4 Q7,9 2,7 Q0,6.5 -2,7 Q-7,9 -6,4 Z
+                              M-8.5,-0.3 C-11,-4 -7,-6 -5,-2 C-3,1 -6,3 -8.5,-0.3 Z
+                              M-4.7,-5 a2.1,3 0,1 0,4.2,0 a2.1,3 0,1 0,-4.2,0 Z
+                              M0.5,-5 a2.1,3 0,1 0,4.2,0 a2.1,3 0,1 0,-4.2,0 Z
+                              M8.5,-0.3 C11,-4 7,-6 5,-2 C3,1 6,3 8.5,-0.3 Z" />
+    </group>
+    <path android:strokeColor="#EDBB82" android:strokeLineCap="round" android:strokeWidth="1.2"
+        android:pathData="M17,36 Q22,38 27,36 M17,14 Q22,12 27,14" />
+</vector>

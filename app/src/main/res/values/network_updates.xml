@@ -1,0 +1,17 @@
+<resources>
+    <string name="net_update_ready">有新版本</string>
+    <string name="net_tools_finished">本轮工具调用已完成，结果可在上方记录中查看。</string>
+    <string name="net_context_limit">超过了模型的上下文长度，请先压缩对话或缩短输入。</string>
+    <string name="net_image_limit">模型无法读取这张图片，请更换支持看图的模型或移除图片。</string>
+    <string name="net_search_route">联网搜索</string>
+    <string name="net_diagnostics">当前网络</string>
+    <string name="net_diagnostics_detail">物理网络 %1$s · VPN %2$s · 系统验证 %3$s</string>
+    <string name="net_test_route">测试聊天网关连通性</string>
+    <string name="net_test_response">已连接 · HTTP %1$d</string>
+    <string name="net_all_direct">所有服务直连</string>
+    <string name="net_all_system">所有服务跟随系统</string>
+    <string name="net_yes">有</string><string name="net_no">无</string>
+    <string name="net_cooldown_duration">该网关所有密钥均在冷却，约 %1$s 后可重试。可在密钥管理中重置。</string>
+    <string name="net_tool_count_limit">本轮搜索工具调用数量超过上限。</string>
+    <string name="net_tool_data_limit">搜索工具参数过长，请缩短问题后重试。</string>
+</resources>

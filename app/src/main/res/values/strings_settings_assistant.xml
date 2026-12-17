@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_assistant_title">设置助手</string>
+    <string name="settings_assistant_subtitle">独立隔离 · 不写入聊天与记忆</string>
+    <string name="settings_assistant_entry_pill">问助手</string>
+    <string name="settings_assistant_search_placeholder">搜索设置项，或点右侧问助手…</string>
+    <string name="settings_assistant_search_empty">没找到匹配的设置项，试试直接问设置助手</string>
+    <string name="settings_assistant_search_ask_btn">去问设置助手「%1$s」</string>
+    <string name="settings_assistant_input_placeholder">问设置怎么配，或让助手生成修改提案…</string>
+    <string name="settings_assistant_input_offline_placeholder">当前未配置 API Key，可先用上方本地搜索与体检…</string>
+    <string name="settings_assistant_clear">清空</string>
+    <string name="settings_assistant_close">关闭</string>
+    <string name="settings_assistant_stop">停止</string>
+    <string name="settings_assistant_send">发送</string>
+
+    <string name="settings_assistant_slash_title">/setting · 打开设置助手</string>
+    <string name="settings_assistant_slash_hint">独立窗口回答设置问题并生成安全修改提案，不污染当前对话</string>
+    <string name="settings_assistant_banner_troubleshoot">帮我排查</string>
+    <string name="settings_assistant_banner_rollback">回退上次设置</string>
+    <string name="settings_assistant_rollback_done">已回退上次设置变更</string>
+
+    <string name="settings_assistant_health_title">离线配置体检</string>
+    <string name="settings_assistant_health_all_good">核心连接与配置状态正常</string>
+    <string name="settings_assistant_offline_notice">离线模式：无需 API Key 也可本地搜索设置、检查异常并直达对应页面；配好密钥后可由模型诊断或生成修改提案。</string>
+    <string name="settings_assistant_credential_warn">检测到疑似 API 密钥或令牌：请勿在对话中发送敏感密钥，密钥和网关地址请点击下方跳转手动安全填写。</string>
+    <string name="settings_assistant_fallback_badge">纯文本兼容模式</string>
+
+    <string name="settings_assistant_quick_1">为什么我调的温度或思考没生效？</string>
+    <string name="settings_assistant_quick_2">帮我配一个省钱又能联网的日常模式</string>
+    <string name="settings_assistant_quick_3">检查我当前的模型、上下文和记忆配置</string>
+    <string name="settings_assistant_quick_4">帮我把字号调大一点并自动折叠思考</string>
+
+    <string name="settings_proposal_title">设置修改提案</string>
+    <string name="settings_proposal_security_note">密钥、网关地址和清空操作永不允许模型自动修改；以下变更需你确认后才生效。</string>
+    <string name="settings_proposal_scope_global">全局</string>
+    <string name="settings_proposal_scope_conversation">仅当前会话</string>
+    <string name="settings_proposal_scope_ephemeral">仅本轮</string>
+    <string name="settings_proposal_risk_l1">可逆</string>
+    <string name="settings_proposal_risk_l2">含影响/费用</string>
+    <string name="settings_proposal_apply">应用已选 (%1$d)</string>
+    <string name="settings_proposal_cancel">取消</string>
+    <string name="settings_proposal_applied">已应用</string>
+    <string name="settings_proposal_undone">已撤销</string>
+    <string name="settings_proposal_dismissed">已取消</string>
+    <string name="settings_proposal_undo">撤销本次变更</string>
+    <string name="settings_proposal_rejected_title">以下高危或无效项已自动拦截（请手动修改）</string>
+    <string name="settings_nav_go_prefix">前往：%1$s</string>
+</resources>

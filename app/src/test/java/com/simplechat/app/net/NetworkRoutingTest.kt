@@ -25,7 +25,7 @@ class NetworkRoutingTest {
 
     @Test fun `all services default to direct`() {
         val preferences = NetworkPreferences()
-        listOf("chat", "vision", "embedding", "image", "asr", "tts").forEach {
+        listOf("chat", "vision", "embedding", "image", "asr", "tts", "search").forEach {
             assertEquals("DIRECT", preferences.modeFor(it))
         }
     }
@@ -33,6 +33,9 @@ class NetworkRoutingTest {
     @Test fun `routing is chosen independently per service`() {
         val preferences = NetworkPreferences(chat = "SYSTEM", embedding = "SYSTEM", image = "SYSTEM", tts = "SYSTEM")
         assertEquals("SYSTEM", preferences.modeFor("chat"))
+        assertEquals("DIRECT", preferences.modeFor("search"))
+        assertEquals("SYSTEM", NetworkPreferences(search = "SYSTEM").modeFor("search"))
+        assertEquals("DIRECT", NetworkPreferences(search = "SYSTEM").modeFor("chat"))
         assertEquals("DIRECT", preferences.modeFor("vision"))
         assertEquals("SYSTEM", preferences.modeFor("embedding"))
         assertEquals("SYSTEM", preferences.modeFor("image"))

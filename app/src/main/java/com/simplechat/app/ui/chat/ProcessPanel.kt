@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import com.simplechat.app.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,20 +93,21 @@ fun ProcessPanel(
                 seconds = reasoningSeconds?.coerceAtLeast(1),
             ),
             expanded = expanded && hasReasoningText,
-            enabled = !reasoningStreaming && hasReasoningText,
+            enabled = hasReasoningText,
             onToggle = onToggleExpand,
             running = reasoningStreaming,
             reasoningTimerStartedAt = reasoningTimerStartedAt,
         )
 
         when {
-            reasoningStreaming && hasReasoningText -> {
+            reasoningStreaming && !expanded && hasReasoningText -> {
                 Spacer(Modifier.size(6.dp))
                 PeekLine(reasoning)
             }
             expanded && hasReasoningText -> {
                 Spacer(Modifier.size(8.dp))
                 FullContent(reasoning)
+                CollapseReasoningAction(onToggleExpand)
             }
             else -> Unit
         }
@@ -210,10 +214,7 @@ internal fun peekFragment(reasoning: String): String {
 @Composable
 private fun FullContent(reasoning: String) {
     val colors = LocalChatColors.current
-    Text(
-        text = reasoning,
-        style = ProcessTextStyle,
-        color = colors.processText,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .drawBehind {
@@ -222,5 +223,16 @@ private fun FullContent(reasoning: String) {
                 drawRoundRect(colors.processBar, Offset(x, 0f), Size(width, size.height), CornerRadius(width / 2f))
             }
             .padding(start = 12.5.dp),
-    )
+    ) {
+        remember(reasoning) { textChunks(reasoning) }.forEach { chunk ->
+            Text(chunk, style = ProcessTextStyle, color = colors.processText)
+        }
+    }
+}
+
+@Composable
+internal fun CollapseReasoningAction(onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Text(stringResource(R.string.chat_collapse_reasoning))
+    }
 }

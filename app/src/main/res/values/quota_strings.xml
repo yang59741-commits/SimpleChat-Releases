@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="quota_title">额度监控</string>
-    <string name="quota_account_monetwl">Monetwl</string>
+    <string name="quota_account_monetwl">Monetwl（猫猫站）</string>
     <string name="quota_account_deepseek">DeepSeek · %1$s</string>
     <string name="quota_chip_ok">充足</string>
     <string name="quota_chip_warn">注意</string>

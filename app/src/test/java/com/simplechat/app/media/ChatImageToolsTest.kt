@@ -121,17 +121,17 @@ class ChatImageToolsTest {
         val charImg1 = Attachment(Attachment.Kind.IMAGE, "char1.jpg", "image/jpeg", "AQID")
         val charImg2 = Attachment(Attachment.Kind.IMAGE, "char2.jpg", "image/jpeg", "BAUG")
         val card = VaultCard(
-            id = "char-fu",
+            id = "char-alie",
             kind = VaultCardKind.CHARACTER,
-            name = "Fu",
-            note = "暖色手账风外套",
+            name = "阿烈",
+            note = "白狼耳外套",
             imageFiles = listOf("char1.jpg", "char2.jpg"),
         )
         var captured: ChatImageRequest? = null
         val tools = ChatImageTools.enhanced(
-            userText = "帮我画一张 Fu 在雨夜散步的透明贴纸，不要水印",
+            userText = "帮我画一张阿烈在雨夜散步的透明贴纸，不要水印",
             slots = mapOf(
-                card.toolId to ChatImageReferenceSlot.VaultCardSlot(card.toolId, "角色卡:Fu", card) {
+                card.toolId to ChatImageReferenceSlot.VaultCardSlot(card.toolId, "角色卡:阿烈", card) {
                     listOf(charImg1, charImg2)
                 },
             ),
@@ -149,13 +149,13 @@ class ChatImageToolsTest {
         assertEquals("succeeded", status(raw))
         val req = requireNotNull(captured)
         assertEquals(listOf(charImg1, charImg2), req.references)
-        assertEquals(listOf("Fu"), req.vaultLabels)
+        assertEquals(listOf("阿烈"), req.vaultLabels)
         assertEquals("雨夜小巷里撑伞散步", req.sketchNote)
         assertEquals("1728x2304", req.options.effectiveSize)
         assertTrue(req.options.transparent)
         assertFalse(req.options.watermark)
         assertTrue(req.prompt.contains("图1-图2"))
-        assertTrue(req.prompt.contains("Fu"))
+        assertTrue(req.prompt.contains("阿烈"))
         assertTrue(req.prompt.contains("小雨 16°C"))
     }
 

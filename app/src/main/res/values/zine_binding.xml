@@ -1,0 +1,7 @@
+<resources>
+    <string name="zine_bind_current">装订本周</string>
+    <string name="zine_bind_previous">装订上周</string>
+    <string name="zine_polish_unavailable">未能取得 AI 编排，原刊已保留。请检查文本模型与网络后重试。</string>
+    <string name="zine_polish_edited">这期周刊刚刚被修改，请重新发起润色。</string>
+    <string name="zine_background_cloud_explained">开启后，自动装订可向已配置的模型发送本周素材并生成封面，可能产生费用。网络暂时中断时会先保存离线刊，再重试润色。关闭时自动装订仅使用本地素材。</string>
+</resources>

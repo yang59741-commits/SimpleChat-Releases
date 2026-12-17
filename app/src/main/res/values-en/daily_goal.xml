@@ -1,0 +1,17 @@
+<resources>
+    <string name="daily_goal_title">Daily goal</string>
+    <string name="daily_goal_intro_title">What would you like to do every day?</string>
+    <string name="daily_goal_intro">Pick a goal or write your own, then choose your daily check-in time. Take a photo when the time comes to mark your calendar.</string>
+    <string name="daily_goal_pick_time">Choose a time</string>
+    <string name="daily_goal_reminder">Remind me every day</string>
+    <string name="daily_goal_edit_hint">Changing the name keeps your records and streak. Leave it blank to use the default name.</string>
+    <string name="daily_goal_name">Goal name (up to 32 characters)</string>
+    <string name="daily_goal_window">Check in with a photo within %1$d h of the start time, even with reminders off.</string>
+    <string name="daily_goal_chat">When chat reminders are on, the model may receive your goal name and check-in status.</string>
+    <string name="daily_goal_later">Set up later</string>
+    <string name="daily_goal_private">Hide goal and photos</string>
+    <string name="daily_goal_private_hint">Hide the name and original photos on this page. Reminders and chat prompts omit the name. Turn off to edit. Records and backups stay intact.</string>
+    <string name="daily_goal_current">Daily goal · %1$s</string>
+    <string name="daily_goal_empty">Set a daily goal</string>
+    <string name="daily_goal_edit">Edit</string>
+</resources>

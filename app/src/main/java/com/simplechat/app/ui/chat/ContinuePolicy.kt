@@ -29,12 +29,14 @@ internal fun canContinueReply(
                     else -> true
                 }
             }
-        if (!hasContinuableBlock) return false
+        if (!hasContinuableBlock && message.content.isBlank()) return false
     }
-    if (message.timeline.any { it is ReplyBlock.ToolUse || it is ReplyBlock.SearchResult || it is ReplyBlock.FetchResult }) return false
+    if (message.timeline.any { it is ReplyBlock.ToolUse || it is ReplyBlock.SearchResult || it is ReplyBlock.FetchResult } &&
+        message.content.isBlank()) return false
     return when (message.status) {
         MessageStatus.STOPPED -> true
-        MessageStatus.DONE -> message.stopReason == ReplyMaxTokens || (openAiPrefix && message.stopReason == "length")
+        MessageStatus.ERROR -> message.content.isNotBlank()
+        MessageStatus.DONE -> message.stopReason == ReplyMaxTokens || message.stopReason == "length"
         else -> false
     }
 }

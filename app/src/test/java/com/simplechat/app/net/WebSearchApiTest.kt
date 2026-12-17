@@ -76,7 +76,9 @@ class WebSearchApiTest {
         assertEquals("example.com", source.siteName)
         assertEquals("Facts", source.snippet)
         assertTrue(WebSearchApi.parseSources("""{"results":[]}""").isEmpty())
-        expect(R.string.web_err_badresponse) { WebSearchApi.parseSources("""{"results":[{"url":"http://unsafe.test"}]}""") }
+        assertTrue(WebSearchApi.parseSources("""{"results":[{"url":"http://unsafe.test"}]}""").isEmpty())
+        val mixed = """{"results":[12,{"url":"https://bad.example","title":42},{"url":"https://ok.example/article","title":"Kept","content":"Verified snippet"}]}"""
+        assertEquals("Kept", WebSearchApi.parseSources(mixed).single().title)
     }
 
     @Test fun `results and snippets remain within context limits without starving tail results`() {
@@ -105,7 +107,7 @@ class WebSearchApiTest {
     }
 
     @Test fun `malformed responses report a resource id without exposing payloads`() {
-        listOf("secret-key", "[]", "{}", """{"results":{}}""", """{"results":[{"url":"https://example.com","title":42,"content":"secret-key"}]}""").forEach { raw ->
+        listOf("secret-key", "[]", "{}", """{"results":{}}""").forEach { raw ->
             expect(R.string.web_err_badresponse) { WebSearchApi.parseSources(raw) }
         }
     }

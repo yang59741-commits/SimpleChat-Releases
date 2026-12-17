@@ -1,0 +1,27 @@
+<resources>
+    <string name="studio_history_damaged">画册有 %1$d 条记录无法读取，已隔离，其他作品可正常使用。</string>
+    <string name="studio_markup_failed">标注图导出失败。请检查原图后重试。</string>
+    <string name="studio_markup_redo">重做</string>
+    <string name="studio_markup_reset">复位缩放</string>
+    <string name="studio_markup_discard">放弃本次标注及修改指令？</string>
+    <string name="studio_pen_thin">细笔</string>
+    <string name="studio_pen_normal">中笔</string>
+    <string name="studio_pen_thick">粗笔</string>
+    <string name="studio_ref_limit">参考图上限为 %1$d 张（含素材卡和原图锚点）。</string>
+    <string name="studio_failed_bar">画室生成失败 · 点按查看</string>
+    <string name="studio_inspire_char">画「%1$s」在暖黄台灯下的窗边喝热可可，手账蜡笔水彩风</string>
+    <string name="studio_inspire_topic">把「%1$s」画成一张手账拍立得插画，柔和纸面质感</string>
+    <string name="studio_inspire_zine">为手账周刊《%1$s》画一张温暖的封面插画</string>
+    <string name="studio_inspire_extra">画一间雨夜里亮着灯的旧书店</string>
+    <string name="studio_shuffle">换一组灵感</string>
+    <string name="studio_save_as">另存为…</string>
+    <string name="studio_spend">今日约 ¥%1$.2f · 本月约 ¥%2$.2f</string>
+    <string name="studio_peek_hint">点图后长按比对原图</string>
+    <string name="studio_clear_refs">清空参考图</string>
+    <string name="studio_search">搜索提示词或素材卡</string>
+    <string name="studio_any_ratio">所有画幅</string>
+    <string name="studio_multi">多选</string>
+    <string name="studio_batch_delete">删除所选的 %1$d 幅画作？</string>
+    <string name="studio_batch_saved">已保存 %1$d 幅，失败 %2$d 幅。</string>
+    <string name="studio_marked">已选</string>
+</resources>

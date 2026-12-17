@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="code_enable_wrap">自动换行</string>
+    <string name="code_disable_wrap">取消换行</string>
+    <string name="code_fullscreen">全屏阅读</string>
+</resources>

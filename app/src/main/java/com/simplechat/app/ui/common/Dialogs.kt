@@ -68,6 +68,7 @@ internal fun JournalDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        ApplyDialogSystemBars()
         val colors = LocalChatColors.current
         val shape = SketchShapes.Card
         Column(
@@ -117,18 +118,20 @@ fun AppTextInputDialog(
         )
         Spacer(Modifier.size(14.dp))
 
-        Box(
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.fieldBackground, shape)
                 .crayonBorder(shape, colors.outline, width = 1.dp, seed = 3)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(start = 12.dp, end = 4.dp),
         ) {
             BasicTextField(
                 value = value,
                 onValueChange = { value = it },
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(vertical = 12.dp)
                     .focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurface,
@@ -137,7 +140,7 @@ fun AppTextInputDialog(
                 singleLine = true,
                 // 键盘上的「完成」= 保存，不必再伸手去点按钮
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onConfirm(value.text) }),
+                keyboardActions = KeyboardActions(onDone = { if (value.text.isNotBlank()) onConfirm(value.text) }),
                 decorationBox = { inner ->
                     Box {
                         if (value.text.isEmpty() && placeholder.isNotEmpty()) {
@@ -151,6 +154,17 @@ fun AppTextInputDialog(
                     }
                 },
             )
+            if (value.text.isNotEmpty()) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button) {
+                        value = TextFieldValue("")
+                        focusRequester.requestFocus()
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(AppIcons.Close, stringResource(R.string.action_clear), modifier = Modifier.size(18.dp))
+                }
+            }
         }
 
         Spacer(Modifier.size(18.dp))
@@ -164,6 +178,7 @@ fun AppTextInputDialog(
             JournalDialogAction(
                 stringResource(R.string.action_save),
                 primary = true,
+                enabled = value.text.isNotBlank(),
                 onClick = { onConfirm(value.text) },
             )
         }
@@ -187,7 +202,7 @@ fun AppConfirmDialog(
 }
 
 /**
- * 轻量圆圈问号「?」说明按钮：视觉保持克制（18dp 圆圈），点击热区 28dp，
+ * 轻量圆圈问号「?」说明按钮：视觉保持克制（18dp 圆圈），点击热区 40dp，
  * 点击后弹出手账风说明弹窗，避免大段说明文字直接堆在页面上造成认知负担。
  */
 @Composable
@@ -202,7 +217,7 @@ fun HelpInfoButton(
 
     Box(
         modifier = modifier
-            .size(28.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .semantics { contentDescription = desc }
             .clickable(role = Role.Button) { open = true },
@@ -218,9 +233,8 @@ fun HelpInfoButton(
             Text(
                 text = "?",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 11.sp,
+                    lineHeight = MaterialTheme.typography.labelSmall.fontSize,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -285,7 +299,7 @@ fun HelpInfoButton(
 }
 
 @Composable
-private fun JournalConfirmContents(
+private fun ColumnScope.JournalConfirmContents(
     title: String,
     message: String?,
     confirmText: String,
@@ -315,7 +329,7 @@ private fun JournalConfirmContents(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.weight(1f, fill = false).padding(top = 6.dp).verticalScroll(rememberScrollState()),
         )
     }
     FlowRow(

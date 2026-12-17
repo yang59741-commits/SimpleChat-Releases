@@ -73,7 +73,7 @@ class EmbeddingApi(baseClient: OkHttpClient = OkHttpClient()) {
         val cacheKey = "${config.embeddingSignature}|$instruct|$clipped"
         synchronized(queryCacheLock) { queryCache[cacheKey] }?.let { return it }
 
-        val dims = config.embeddingDimensions.coerceIn(64, 2048)
+        val dims = config.embeddingDimensions
         val vector = if (isBailianCompatibleEndpoint(config.embeddingBaseUrl)) {
             try {
                 embedBailianQuery(config, clipped, dims, instruct)
@@ -94,7 +94,7 @@ class EmbeddingApi(baseClient: OkHttpClient = OkHttpClient()) {
     suspend fun embedDocuments(config: MediaConfig, texts: List<String>): List<ByteArray> {
         if (texts.isEmpty()) return emptyList()
         check(config.hasEmbedding) { "Embedding service is not configured" }
-        val dims = config.embeddingDimensions.coerceIn(64, 2048)
+        val dims = config.embeddingDimensions
         val results = ArrayList<ByteArray>(texts.size)
         for (batch in texts.chunked(BATCH_SIZE)) {
             results += embedOpenAiBatch(config, batch, dims)
@@ -111,7 +111,7 @@ class EmbeddingApi(baseClient: OkHttpClient = OkHttpClient()) {
         val payload = buildJsonObject {
             put("model", config.embeddingModel.trim())
             put("input", buildJsonArray { batch.forEach(::add) })
-            put("dimensions", dims)
+            if (dims != 0) put("dimensions", dims)
             put("encoding_format", "float")
         }
         val root = postJson(url, config.embeddingApiKey.trim(), payload)
@@ -144,7 +144,7 @@ class EmbeddingApi(baseClient: OkHttpClient = OkHttpClient()) {
             }
             putJsonObject("parameters") {
                 put("text_type", "query")
-                put("dimension", dims)
+                if (dims != 0) put("dimension", dims)
                 put("instruct", instruct)
             }
         }
@@ -157,9 +157,9 @@ class EmbeddingApi(baseClient: OkHttpClient = OkHttpClient()) {
     }
 
     private fun parseAndQuantize(arr: JsonArray, expectedDims: Int): ByteArray {
-        check(arr.size == expectedDims) { "Unexpected embedding dimension: expected $expectedDims, got ${arr.size}" }
-        val floats = FloatArray(expectedDims)
-        for (i in 0 until expectedDims) {
+        check(arr.isNotEmpty() && (expectedDims == 0 || arr.size == expectedDims)) { "Unexpected embedding dimension: expected $expectedDims, got ${arr.size}" }
+        val floats = FloatArray(arr.size)
+        for (i in floats.indices) {
             val v = (arr[i] as? JsonPrimitive)?.doubleOrNull ?: error("Invalid float at $i")
             floats[i] = v.toFloat()
         }

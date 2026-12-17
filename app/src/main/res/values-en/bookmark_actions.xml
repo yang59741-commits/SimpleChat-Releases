@@ -1,0 +1,11 @@
+<resources>
+    <string name="bookmark_action_preview_sticker">View</string>
+    <string name="bookmark_action_clip">Clip</string>
+    <string name="bookmark_action_remember">Save</string>
+    <string name="bookmark_action_draw">Draw</string>
+    <string name="bookmark_menu_description">Message action bookmark</string>
+    <string name="bookmark_select_copy_title">Copy &amp; select</string>
+    <string name="bookmark_copy_all">Copy all</string>
+    <string name="bookmark_copy_or_select">Copy or select text</string>
+    <string name="bookmark_regen_menu">Regenerate or switch model</string>
+</resources>

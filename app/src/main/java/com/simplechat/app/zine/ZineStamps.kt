@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalContext
+import com.simplechat.app.App
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -840,6 +842,13 @@ internal fun rememberCustomStampImage(file: File?): ImageBitmap? {
         image = decoded
     }
     return image
+}
+
+@Composable
+internal fun ZineSettings.seasonBadge(animal: ZineSeasonAnimal): File? {
+    val name = customStampFile(animal) ?: return null
+    val app = LocalContext.current.applicationContext as? App ?: return null
+    return app.container.zineStore.seasonStampFile(name)
 }
 
 @Composable

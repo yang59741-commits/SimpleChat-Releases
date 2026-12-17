@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.time.Instant
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -27,6 +28,29 @@ internal object BalanceAccounts {
 
 internal class BalanceSnapshotStore(context: Context) : BalanceSnapshots {
     private val preferences = context.applicationContext.snapshotPreferences
+
+    suspend fun backup(): Map<String, String> = preferences.data.first().asMap().entries.mapNotNull { (key, value) ->
+        val account = key.name.removePrefix("samples.")
+        if (key.name.startsWith("samples.") && value is String) account to value else null
+    }.toMap()
+
+    suspend fun restore(incoming: Map<String, String>): Int {
+        var added = 0
+        preferences.edit { prefs ->
+            for ((account, raw) in incoming) {
+                if (account.isBlank() || account.length > 200) continue
+                val existing = decodeSamples(prefs[key(account)])
+                val seen = existing.mapTo(mutableSetOf()) { it.at }
+                val fresh = decodeSamples(raw).filter { seen.add(it.at) }
+                if (fresh.isEmpty()) continue
+                val merged = (existing + fresh).sortedBy { it.at }.takeLast(QuotaThresholds.MAX_SAMPLES)
+                prefs[key(account)] = encodeSamples(merged)
+                val addedTimes = fresh.mapTo(HashSet()) { it.at }
+                added += merged.count { it.at in addedTimes }
+            }
+        }
+        return added
+    }
 
     override fun samples(account: String): Flow<List<BalanceSample>> =
         preferences.data.map { decodeSamples(it[key(account)]) }.distinctUntilChanged()

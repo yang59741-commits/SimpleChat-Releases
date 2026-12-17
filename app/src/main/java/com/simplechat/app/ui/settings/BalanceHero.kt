@@ -28,6 +28,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.balance.BalanceError
 import com.simplechat.app.balance.BalanceUiState
 import com.simplechat.app.balance.DeepSeekBalance
@@ -120,7 +122,7 @@ internal fun BalanceHeroCard(
     ).maxOrNull()
 
     Column(
-        Modifier.fillMaxWidth()
+        Modifier.guideAnchor(GuideTarget.BalanceOverview).fillMaxWidth()
             .hardShadow(SketchShapes.Card)
             .crayonBorder(SketchShapes.Card, color = heroLine.copy(alpha = 0.82f), width = 1.6.dp)
             .clip(SketchShapes.Card)
@@ -129,7 +131,7 @@ internal fun BalanceHeroCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                stringResource(R.string.balance_hero_title),
+                if (totals.total == null && totals.deepSeekOther != null) stringResource(R.string.balance_foreign_title, totals.deepSeekOther.currency) else stringResource(R.string.balance_hero_title),
                 style = MaterialTheme.typography.labelMedium,
                 color = heroSub,
                 modifier = Modifier.weight(1f).padding(top = 8.dp),
@@ -141,7 +143,8 @@ internal fun BalanceHeroCard(
             )
         }
         Column(Modifier.padding(end = 8.dp)) {
-            HeroAmount(totals.total?.money())
+            HeroAmount((totals.total ?: totals.deepSeekOther?.total)?.money(),
+                if (totals.total == null && totals.deepSeekOther != null) currencySymbol(totals.deepSeekOther.currency, "").trim() else stringResource(R.string.balance_currency_symbol))
             Spacer(Modifier.height(14.dp))
             HeroFooter(
                 badge = stringResource(heroBadge(monetwl, deepSeek, configured, refreshing)),
@@ -228,12 +231,12 @@ private fun HeroRefreshButton(refreshing: Boolean, enabled: Boolean, onClick: ()
 }
 
 @Composable
-private fun HeroAmount(amount: String?) {
+private fun HeroAmount(amount: String?, symbol: String) {
     Text(
         text = buildAnnotatedString {
             if (amount != null) {
                 withStyle(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Normal, color = HeroInk.copy(alpha = 0.88f))) {
-                    append(stringResource(R.string.balance_currency_symbol))
+                    append(symbol)
                     append(" ")
                 }
                 append(amount)

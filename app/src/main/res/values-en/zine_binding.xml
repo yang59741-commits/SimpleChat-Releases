@@ -1,0 +1,7 @@
+<resources>
+    <string name="zine_bind_current">Bind this week</string>
+    <string name="zine_bind_previous">Bind last week</string>
+    <string name="zine_polish_unavailable">AI editing was unavailable. Your issue was preserved. Check the text model and connection, then try again.</string>
+    <string name="zine_polish_edited">This issue changed during editing. Start the polish again.</string>
+    <string name="zine_background_cloud_explained">Automatic binding can send weekly material to your configured model and generate a cover. Charges may apply. A temporary network failure saves a local issue for a later retry. Turn this off for local-only automatic binding.</string>
+</resources>

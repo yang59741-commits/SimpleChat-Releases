@@ -8,7 +8,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
-/** Reuse the working credential; rejection cools that key, rate limiting pauses the provider. */
+/** Record each credential's cooldown so independent credentials can continue serving searches. */
 internal class SearchKeyPool(
     private val now: () -> Long = { System.nanoTime() / 1_000_000L },
     private val pause: suspend (Long) -> Unit = { delay(it) },
@@ -17,11 +17,11 @@ internal class SearchKeyPool(
     private val mutex = Mutex()
     private val cooldowns = mutableMapOf<String, Long>()
     private var preferred: String? = null
-    private var retryAt: Long? = null
+    private val rateLimited = mutableSetOf<String>()
     private var lastStartedAt: Long? = null
 
     suspend fun <T> search(keys: List<String>, attempt: suspend (String) -> T): T = concurrency.withPermit {
-        require(keys.isNotEmpty())
+        if (keys.isEmpty()) throw AppTextException(R.string.web_err_missing_key)
         val attempted = mutableSetOf<String>()
         repeat(keys.size) {
             val key = acquireKey(keys, attempted)
@@ -29,29 +29,35 @@ internal class SearchKeyPool(
             try {
                 return@withPermit attempt(key)
             } catch (error: SearchKeyRejected) {
-                mutex.withLock { cooldowns[key] = now() + KEY_COOLDOWN_MS }
+                mutex.withLock { cooldowns[key] = now() + KEY_COOLDOWN_MS; rateLimited.remove(key) }
             } catch (error: SearchRateLimited) {
                 mutex.withLock {
                     val until = now() + error.retryAfterMs.coerceAtLeast(1000L)
-                    retryAt = retryAt?.let { maxOf(it, until) } ?: until
+                    cooldowns[key] = maxOf(cooldowns[key] ?: 0, until)
+                    rateLimited += key
                 }
-                throw AppTextException(R.string.web_err_rate_cooling_down)
             }
         }
-        throw AppTextException(R.string.web_err_keys_cooling_down)
+        throw mutex.withLock { cooldownError(keys) }
     }
+
+    suspend fun resetCooldown() = mutex.withLock { cooldowns.clear(); rateLimited.clear() }
+
+    private fun cooldownError(keys: List<String>) = AppTextException(
+        if (keys.any { it in rateLimited }) R.string.web_err_rate_cooling_down else R.string.web_err_keys_cooling_down,
+    )
 
     private suspend fun acquireKey(keys: List<String>, attempted: Set<String>): String {
         val switchAt = if (attempted.isEmpty()) null else now() + SWITCH_DELAY_MS
         while (true) {
             val wait = mutex.withLock {
                 val current = now()
-                if (retryAt?.let { it > current } == true) throw AppTextException(R.string.web_err_rate_cooling_down)
                 cooldowns.entries.removeAll { it.value <= current }
+                rateLimited.retainAll(cooldowns.keys)
                 val start = preferred?.let(keys::indexOf)?.coerceAtLeast(0) ?: 0
                 val key = keys.indices.asSequence().map { keys[(start + it) % keys.size] }
                     .firstOrNull { it !in attempted && it !in cooldowns }
-                    ?: throw AppTextException(R.string.web_err_keys_cooling_down)
+                    ?: throw cooldownError(keys)
                 val spacing = lastStartedAt?.let { it + MIN_INTERVAL_MS - current } ?: 0L
                 val remaining = maxOf(spacing, switchAt?.minus(current) ?: 0L)
                 if (remaining <= 0) {

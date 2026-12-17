@@ -90,7 +90,8 @@ fun rememberMedicationCapture(onResult: (MedicationCaptureResult) -> Unit): Medi
                 onSuccess = { photo ->
                     store.checkIn(day, photo)
                     MedicationReminder.onCheckedIn(context)
-                    MedicationCaptureResult.Success(day, MedicationSchedule.streak(store.read().records.keys, day))
+                    com.simplechat.app.zine.ZineScheduler.onMedicationCheckedIn(context, day)
+                    MedicationCaptureResult.Success(day, MedicationSchedule.streak(store.read().streakDays, day))
                 },
                 onFailure = { MedicationCaptureResult.Failed },
             )

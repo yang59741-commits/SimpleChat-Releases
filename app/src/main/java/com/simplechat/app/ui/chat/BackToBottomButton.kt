@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -71,7 +72,7 @@ internal fun BackToBottomButton(
     } else null
 
     Box(
-        modifier.size(32.dp)
+        modifier.size(44.dp)
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
@@ -79,6 +80,7 @@ internal fun BackToBottomButton(
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .clickable(role = Role.Button, onClick = onClick)
+            .padding(6.dp)
             .drawWithContent {
                 drawImage(face.value)
                 drawContent()

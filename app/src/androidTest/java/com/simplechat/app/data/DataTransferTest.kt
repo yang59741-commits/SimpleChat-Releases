@@ -1,5 +1,6 @@
 package com.simplechat.app.data
 
+import android.content.Context
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,7 +9,9 @@ import com.simplechat.app.net.Citation
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.WebSource
 import com.simplechat.app.ui.chat.ConversationMode
+import com.simplechat.app.ui.chat.MessageRole
 import com.simplechat.app.ui.chat.MessageStatus
+import com.simplechat.app.ui.chat.UiMessage
 import com.simplechat.app.ui.chat.buildTimelineView
 import com.simplechat.app.ui.chat.localReferences
 import java.io.File
@@ -242,6 +245,76 @@ class DataTransferTest {
     }
 
     @Test
+    fun originalSurvivesDraftRecoverySendingAndDeletionOfEitherCopy() = runBlocking {
+        val run = UUID.randomUUID().toString()
+        val database = "draft-original-$run.db"
+        val root = File(app.cacheDir, "draft-original-$run").apply { mkdirs() }
+        val storage = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir(): File = root
+            override fun getCacheDir(): File = File(root, "cache").apply { mkdirs() }
+        }
+        val bytes = "%PDF-1.7\n% draft\n%%EOF".toByteArray()
+        val previous = "drafts/$run/report.pdf"
+        val original = Attachment(
+            Attachment.Kind.ORIGINAL, "report.pdf", "application/pdf",
+            data = "", path = previous, byteCount = bytes.size,
+        )
+        try {
+            val oldFile = File(AttachmentFiles.dirOf(storage), previous)
+            val oldDirectory = requireNotNull(oldFile.parentFile).apply { mkdirs() }
+            oldFile.writeBytes(bytes)
+            val orphan = File(oldDirectory, "abandoned.pdf").apply { writeBytes(bytes) }
+            withDatabase(database) { db ->
+                ChatDraftStore(db, storage).save("", "", listOf(original))
+            }
+            withDatabase(database) { db ->
+                val repo = ChatRepository(db, storage)
+                val drafts = repo.draftStore
+                try {
+                    // 本次进程刚选中的文件尚未写库，旧进程的空键草稿已持久化。
+                    val pending = OriginalFileImport.readOriginal(
+                        OriginalDraftFiles.directory(storage), "pending.pdf", "", bytes.size.toLong(), emptyList(),
+                    ) { bytes.inputStream() }
+                    drafts.cleanOrphanOriginals()
+                    repo.cleanOrphanAttachments()
+                    assertFalse(orphan.exists())
+                    assertArrayEquals(bytes, AttachmentFiles.read(storage, pending.path))
+                    val restored = drafts.load("").attachments
+                    assertEquals(listOf(original), restored)
+                    assertArrayEquals(bytes, oldFile.readBytes())
+
+                    val id = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "test")
+                    drafts.save(id, "", restored, moveFrom = "")
+                    drafts.cleanOrphanOriginals()
+                    assertTrue(drafts.load("").attachments.isEmpty())
+                    val message = repo.appendUserMessage(id, "read", drafts.load(id).attachments)
+                    val sent = repo.messageAttachments(message.id).single()
+                    assertTrue(sent.isStored && !OriginalDraftFiles.owns(sent) && sent.data.isEmpty())
+                    drafts.releaseOriginals(restored)
+                    assertTrue(oldFile.exists())
+                    drafts.save(id, "", emptyList())
+                    drafts.releaseOriginals(restored)
+                    assertFalse(oldFile.exists())
+                    assertArrayEquals(bytes, AttachmentFiles.read(storage, sent.path))
+
+                    drafts.save(id, "", listOf(sent))
+                    repo.deleteMessage(message.id)
+                    assertNull(AttachmentFiles.read(storage, sent.path))
+                    val copy = drafts.load(id).attachments.single()
+                    assertTrue(OriginalDraftFiles.owns(copy) && copy.data.isEmpty())
+                    assertArrayEquals(bytes, AttachmentFiles.read(storage, copy.path))
+                } finally {
+                    repo.searchIndexer.awaitPendingRequests()
+                }
+            }
+        } finally {
+            app.deleteDatabase(database)
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun archiveAndPlainTextPreserveTheActiveBranchAndOrphanSweepRespectsOwnership() = runBlocking {
         val run = UUID.randomUUID().toString()
         val root = File(app.cacheDir, "transfer-$run").apply { mkdirs() }
@@ -255,6 +328,16 @@ class DataTransferTest {
         val imageData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4H2oMAAPeAYg+TNG3AAAAAElFTkSuQmCC"
         val image = Attachment(Attachment.Kind.IMAGE, "sample.png", "image/png", imageData, 1, 1)
         val document = Attachment(Attachment.Kind.TEXT, "sample.txt", data = "attached text")
+        val bytes = "%PDF-1.4\n% test\n%%EOF".toByteArray()
+        val original = Attachment(
+            Attachment.Kind.ORIGINAL, "report.pdf", "application/pdf",
+            java.util.Base64.getEncoder().encodeToString(bytes), byteCount = bytes.size,
+        )
+        val inline = listOf(UiMessage("inline", MessageRole.USER, "question", listOf(original, document), model = null))
+        for (exported in listOf(formatConversationText("test", inline), formatConversationMarkdown("test", "model", inline))) {
+            assertTrue(exported.contains(original.name) && exported.contains(document.data))
+            assertFalse(exported.contains(original.data))
+        }
         val url = "https://example.com/synthetic"
         val blocks = listOf(
             ReplyBlock.ToolUse("s", "deepseek_web_search", "search", "search", listOf("test")),
@@ -262,7 +345,7 @@ class DataTransferTest {
             ReplyBlock.Text("active answer", listOf(Citation(url))),
         )
         val conversation = BackupConversation("c", "Archive title", "CREATIVE", createdAt = 1, updatedAt = 4, messages = listOf(
-            BackupMessage("u", role = "user", content = "question", attachments = listOf(image, document), createdAt = 1),
+            BackupMessage("u", role = "user", content = "question", attachments = listOf(image, document, original), createdAt = 1),
             BackupMessage("old", "u", active = false, role = "assistant", content = "old answer", createdAt = 2),
             BackupMessage("new", "u", variantIndex = 1, role = "assistant", content = "active answer", timeline = blocks, createdAt = 3),
         ))
@@ -283,10 +366,14 @@ class DataTransferTest {
                 assertNull(AttachmentFiles.read(from, orphan))
                 assertArrayEquals(java.util.Base64.getDecoder().decode(imageData), AttachmentFiles.read(from, stored.path))
                 assertTrue(external.exists())
+                val sourceOriginal = repo.messageAttachments("u").single { it.isOriginal }
+                assertTrue(sourceOriginal.isStored && sourceOriginal.data.isEmpty())
+                assertArrayEquals(bytes, AttachmentFiles.read(from, sourceOriginal.path))
                 val txt = requireNotNull(repo.exportConversationText("c"))
                 assertTrue(txt.startsWith("Archive title"))
                 assertTrue(txt.contains("sample.png") && txt.contains("attached text") && txt.contains("active answer"))
                 assertFalse(txt.contains("old answer") || txt.contains(imageData))
+                assertTrue(txt.contains(original.name) && !txt.contains(original.data))
                 archive.outputStream().use { repo.exportArchive(it) }
             }
             ZipFile(archive).use { zip ->
@@ -294,6 +381,7 @@ class DataTransferTest {
                 val md = zip.getInputStream(doc).bufferedReader().use { it.readText() }
                 assertTrue(md.startsWith("# Archive title") && md.contains("sample.png") && md.contains("attached text"))
                 assertFalse(md.contains("old answer") || md.contains(imageData))
+                assertTrue(md.contains(original.name) && !md.contains(original.data))
             }
             withDatabase(destDb) { db ->
                 val repo = ChatRepository(db, to)
@@ -304,6 +392,11 @@ class DataTransferTest {
                 val restored = Json { ignoreUnknownKeys = true }
                     .decodeFromString<BackupFile>(requireNotNull(repo.exportConversation("c"))).conversations.single()
                 assertEquals(imageData, restored.messages.single { it.id == "u" }.attachments.first().data)
+                assertEquals(original, restored.messages.single { it.id == "u" }.attachments.single { it.isOriginal })
+                val restoredOriginal = repo.messageAttachments("u").single { it.isOriginal }
+                assertTrue(restoredOriginal.data.isEmpty() && restoredOriginal.path?.endsWith(".pdf") == true)
+                assertEquals(bytes.size, restoredOriginal.byteCount)
+                assertArrayEquals(bytes, AttachmentFiles.read(to, restoredOriginal.path))
                 assertEquals(false, restored.messages.single { it.id == "old" }.active)
                 assertEquals(listOf("u", "new"), repo.loadActivePath("c").map { it.id })
                 val recovered = restored.messages.single { it.id == "new" }.timeline

@@ -322,7 +322,7 @@ class AutonomousMemoryUpgradeTest {
         }
 
         // Sticker noise stripped before grounding
-        val userWithStickers = "[[sticker:custom_happy]] 我平时喜欢喝冰美式 （发送了「开心」表情）"
+        val userWithStickers = "[[sticker:alie_happy]] 我平时喜欢喝冰美式 （发送了「开心」表情）"
         assertTrue(MemoryRules.isEvidenceGrounded("我平时喜欢喝冰美式", userWithStickers))
         assertNull(MemoryRules.requestRejection(userWithStickers, "喜欢喝冰美式", "我平时喜欢喝冰美式", "preference"))
 

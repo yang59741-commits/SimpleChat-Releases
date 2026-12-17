@@ -2,4 +2,6 @@
 <paths>
     <cache-path name="captures" path="captures/" />
     <cache-path name="updates" path="updates/" />
+    <files-path name="reward_wallpapers" path="medication/reward/" />
+    <cache-path name="zine_posters" path="zine-posters/" />
 </paths>

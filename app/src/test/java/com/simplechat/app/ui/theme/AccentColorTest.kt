@@ -1,6 +1,8 @@
 package com.simplechat.app.ui.theme
 
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** V3 只留几支蜡笔色：旧版本存下的主题色一律迁到默认的柿子橙。 */
@@ -22,5 +24,36 @@ class AccentColorTest {
     @Test
     fun `新主题色原样读回`() {
         for (c in AccentColor.entries) assertEquals(c, AccentColor.fromId(c.name))
+    }
+
+    @Test
+    fun `强调和选中态跟随主题色，纸面气泡和功能色保持不变`() {
+        for (dark in listOf(false, true)) {
+            val palettes = AccentColor.entries.map { chatColors(dark, it) }
+            assertEquals("sayText dark=$dark", palettes.size, palettes.distinctBy { it.sayText }.size)
+            assertEquals("emphasisHighlight dark=$dark", palettes.size, palettes.distinctBy { it.emphasisHighlight }.size)
+            assertEquals("capsuleSelected dark=$dark", palettes.size, palettes.distinctBy { it.capsuleSelected }.size)
+
+            val fixedColors = palettes.map {
+                listOf(
+                    it.pageBackground, it.card, it.aiBubble, it.userBubble, it.onUserBubble, it.userBubbleLine,
+                    it.warning, it.warningText, it.danger, it.dangerText,
+                )
+            }
+            assertEquals("dark=$dark", 1, fixedColors.distinct().size)
+        }
+    }
+
+    @Test
+    fun `日夜各主题的强调文字在气泡和选中底色上均清晰可读`() {
+        for (dark in listOf(false, true)) for (accent in AccentColor.entries) {
+            val colors = chatColors(dark, accent)
+            val ink = colors.sayText.luminance()
+            for ((name, surface) in listOf("aiBubble" to colors.aiBubble, "capsuleSelected" to colors.capsuleSelected)) {
+                val bg = surface.luminance()
+                val contrast = (maxOf(ink, bg) + 0.05f) / (minOf(ink, bg) + 0.05f)
+                assertTrue("$accent dark=$dark sayText/$name contrast=$contrast", contrast >= 4.5f)
+            }
+        }
     }
 }

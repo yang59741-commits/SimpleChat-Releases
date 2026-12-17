@@ -2,12 +2,16 @@ package com.simplechat.app.net
 
 import com.simplechat.app.BuildConfig
 import com.simplechat.app.data.ContextBudget
+import com.simplechat.app.data.GatewayCredentials
 import com.simplechat.app.net.anthropic.AnthropicApi
 import com.simplechat.app.net.anthropic.AnthropicRequest
 import com.simplechat.app.net.anthropic.anthropicMessagesUrl
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -31,7 +35,11 @@ class ChatApi(
     private val sseClient: SseClient,
     private val anthropicApi: AnthropicApi,
     private val json: Json,
+    private val keyPool: GatewayKeyPool = GatewayKeyPool(),
 ) {
+
+    internal fun preferredKey(credentials: GatewayCredentials): String =
+        keyPool.peekPreferredKey(credentials)
 
     /**
      * 走 Anthropic 兼容通道发起流式对话（扩展模式：搜索 / 读链接 / 引用 / 服务端标题）。
@@ -45,19 +53,26 @@ class ChatApi(
         request: AnthropicRequest,
         extraHeaders: Map<String, String> = emptyMap(),
         memoryTools: MemoryTools? = null,
-    ): Flow<StreamEvent> = anthropicApi.streamMessage(
-        url = anthropicMessagesUrl(baseUrl),
-        apiKey = apiKey,
-        request = request,
-        extraHeaders = extraHeaders,
-        memoryTools = memoryTools,
-    )
+        credentials: GatewayCredentials? = null,
+        uploads: ChatUploads? = null,
+    ): Flow<StreamEvent> {
+        val effectiveCredentials = credentials ?: GatewayCredentials.single(apiKey)
+        return anthropicApi.streamMessage(
+            url = anthropicMessagesUrl(baseUrl),
+            credentials = effectiveCredentials,
+            keyPool = keyPool,
+            request = request,
+            extraHeaders = extraHeaders,
+            memoryTools = memoryTools,
+            uploads = uploads,
+        )
+    }
 
     /**
      * 发起流式对话。
      *
      * 参数条件化规则：
-     * - 指定了 [offReasoningEffort]（例如某些中转网关要求关闭思考时传 `low`）且当前未开启思考
+     * - 指定了 [offReasoningEffort]（如猫猫站统一在关闭思考时发 `low`）且当前未开启思考
      *   → 不发 `thinking`，改发 `reasoning_effort = offReasoningEffort`
      * - 模型不支持思考且无 [offReasoningEffort] → 完全不带 `thinking` / `reasoning_effort` 字段
      * - 思考开启 → **省略 `temperature`**（思考模式下它会被静默忽略）
@@ -80,6 +95,9 @@ class ChatApi(
         historyRead: (suspend (HistoryReadQuery) -> String)? = null,
         historyReadable: () -> Collection<String> = { emptyList() },
         memoryTools: MemoryTools? = null,
+        credentials: GatewayCredentials? = null,
+        uploads: ChatUploads? = null,
+        requireTerminalEvent: Boolean = false,
     ): Flow<StreamEvent> {
         val request = buildChatRequest(
             model = model,
@@ -92,51 +110,121 @@ class ChatApi(
             topP = topP,
             baseUrl = baseUrl,
         )
+        val effectiveCredentials = credentials ?: GatewayCredentials.single(apiKey)
+        val url = chatCompletionsUrl(baseUrl)
 
-        if (search != null || historySearch != null || memoryTools != null) return SearchChatStream(search, { next ->
-            sseClient.stream(chatCompletionsUrl(baseUrl), apiKey, next, extraHeaders)
-        }, historySearch, historyRead, memoryTools, historyReadable).stream(request)
+        if (search != null || historySearch != null || memoryTools != null) {
+            return flow {
+                var preferredKeyId: String? = null
+                emitAll(
+                    SearchChatStream(
+                        search = search,
+                        complete = { next ->
+                            keyPool.executeStream(
+                                credentials = effectiveCredentials,
+                                preferredKeyId = preferredKeyId,
+                                onKeySucceeded = { keyId -> preferredKeyId = keyId },
+                            ) { key, onHttpFailure ->
+                                sseClient.streamAttempt(
+                                    url, key, next, extraHeaders, uploads, onHttpFailure,
+                                    requireTerminalEvent = requireTerminalEvent,
+                                )
+                            }
+                        },
+                        historySearch = historySearch,
+                        historyRead = historyRead,
+                        memoryTools = memoryTools,
+                        historyReadable = historyReadable,
+                    ).stream(request),
+                )
+            }
+        }
 
-        return sseClient.stream(
-            url = chatCompletionsUrl(baseUrl),
-            apiKey = apiKey,
-            request = request,
-            extraHeaders = extraHeaders,
-        )
+        return keyPool.executeStream(effectiveCredentials) { key, onHttpFailure ->
+            sseClient.streamAttempt(
+                url = url,
+                apiKey = key,
+                request = request,
+                extraHeaders = extraHeaders,
+                uploads = uploads,
+                failureSink = onHttpFailure,
+                requireTerminalEvent = requireTerminalEvent,
+            )
+        }
     }
 
     /**
-     * 拉取模型列表及其元数据（如 `context_length` / `context_window` / `max_output_tokens`）。
+     * 拉取模型列表及其元数据（单密钥直连，不经过密钥池故障切换，供单 Key 测试使用）。
      * 失败不抛异常，由调用方决定提示方式。
      */
-    suspend fun fetchModelMetadata(baseUrl: String, apiKey: String): Result<List<RemoteModelInfo>> =
+    suspend fun fetchModelMetadata(baseUrl: String, apiKey: String, style: ApiStyle? = null): Result<List<RemoteModelInfo>> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val builder = Request.Builder().url(modelsUrl(baseUrl)).get()
-                if (com.simplechat.app.net.anthropic.isNativeClaudeEndpoint(baseUrl)) {
-                    builder.header("anthropic-version", "2023-06-01")
-                    if (apiKey.isNotBlank()) builder.header("x-api-key", apiKey)
-                } else if (apiKey.isNotBlank()) {
-                    builder.header("Authorization", "Bearer $apiKey")
-                }
-                val request = builder.build()
-                NetworkRouting.client(client, "chat").withChatRedirectPolicy(request).newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        error("HTTP ${response.code}")
-                    }
-                    val text = response.body?.string().orEmpty()
-                    json.decodeFromString(ModelListDto.serializer(), text)
-                        .data
-                        .map {
-                            RemoteModelInfo(
-                                id = it.id,
-                                contextWindow = it.resolvedContextWindow,
-                                maxOutputTokens = it.resolvedMaxOutputTokens,
-                            )
-                        }
-                }
+            try {
+                Result.success(fetchModelMetadataOnce(baseUrl, apiKey, style))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Result.failure(error)
             }
         }
+
+    /**
+     * 拉取模型列表及其元数据（经由 [GatewayKeyPool] 调度与故障切换）。
+     * 失败不抛异常，由调用方决定提示方式。
+     */
+    suspend fun fetchModelMetadata(baseUrl: String, credentials: GatewayCredentials, style: ApiStyle? = null): Result<List<RemoteModelInfo>> =
+        withContext(Dispatchers.IO) {
+            keyPool.execute(
+                credentials = credentials,
+                classifyFailure = { error ->
+                    (error as? GatewayHttpException)?.let {
+                        GatewayKeyPool.UnaryFailureInfo(
+                            httpCode = it.code,
+                            serverMessage = it.serverMessage,
+                            rawBody = it.rawBody,
+                            retryAfterMs = it.retryAfterMs,
+                        )
+                    }
+                },
+            ) { key ->
+                fetchModelMetadataOnce(baseUrl, key, style)
+            }
+        }
+
+    private fun fetchModelMetadataOnce(baseUrl: String, apiKey: String, style: ApiStyle?): List<RemoteModelInfo> {
+        val builder = Request.Builder().url(modelsUrl(baseUrl, style)).get()
+        if (com.simplechat.app.net.anthropic.isNativeClaudeEndpoint(baseUrl) ||
+            (style == ApiStyle.ANTHROPIC && !com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(baseUrl))) {
+            builder.header("anthropic-version", "2023-06-01")
+            if (apiKey.isNotBlank()) builder.header("x-api-key", apiKey)
+        } else if (apiKey.isNotBlank()) {
+            builder.header("Authorization", "Bearer $apiKey")
+        }
+        val request = builder.build()
+        return NetworkRouting.client(client, "chat").withChatRedirectPolicy(request).newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val raw = runCatching { response.body.string() }.getOrNull()
+                val serverMessage = SseLineParser(json).parseErrorMessage(raw)
+                val retryAfterMs = GatewayKeyPool.parseRetryAfterMs(response.header("Retry-After"))
+                throw GatewayHttpException(
+                    code = response.code,
+                    serverMessage = serverMessage,
+                    rawBody = raw?.take(500),
+                    retryAfterMs = retryAfterMs,
+                )
+            }
+            val text = response.body.string()
+            json.decodeFromString(ModelListDto.serializer(), text)
+                .data
+                .map {
+                    RemoteModelInfo(
+                        id = it.id,
+                        contextWindow = it.resolvedContextWindow,
+                        maxOutputTokens = it.resolvedMaxOutputTokens,
+                    )
+                }
+        }
+    }
 
     /**
      * 拉取模型列表。OpenCode Go 的 `/models` 无需鉴权（设计文档 §5.2）。
@@ -192,6 +280,8 @@ class ChatApi(
             val minimumEffort = ModelCatalog.nativeMinimumReasoningEffort(model.id, baseUrl)
             val openAiReasoning = minimumEffort != null || isOpenAiReasoningModel(model.id)
             val nativeOpenAi = isNativeOpenAiEndpoint(baseUrl)
+            val deepSeek = com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(baseUrl) ||
+                (baseUrl.isBlank() && model.id.startsWith("deepseek", ignoreCase = true))
             val isGemini = !nativeOpenAi && (isGeminiEndpoint(baseUrl) || isGeminiModel(model.id))
             val effectiveOutputCap = ContextBudget.effectiveMaxOutputTokens(model, maxTokens)
             val normalizedReasoningEffort = if (minimumEffort == null && (openAiReasoning || nativeOpenAi || isGemini)) {
@@ -207,7 +297,7 @@ class ChatApi(
                 stream = true,
                 streamOptions = StreamOptionsDto(includeUsage = true),
                 thinking = when {
-                    openAiReasoning || nativeOpenAi || isGemini -> null
+                    !deepSeek -> null
                     thinkingActive -> ThinkingDto.Enabled
                     fallbackOffEffort != null -> null
                     !model.supportsThinking -> null
@@ -220,8 +310,8 @@ class ChatApi(
                 },
                 maxTokens = if (openAiReasoning) null else effectiveOutputCap,
                 maxCompletionTokens = if (openAiReasoning) effectiveOutputCap else null,
-                temperature = if (openAiReasoning || thinkingActive) null else temperature,
-                topP = if (openAiReasoning || !thinkingActive) null else topP,
+                temperature = if (openAiReasoning || (deepSeek && thinkingActive)) null else temperature,
+                topP = if (openAiReasoning || (deepSeek && !thinkingActive)) null else topP,
             )
         }
 
@@ -290,16 +380,14 @@ object MessageContent {
                 },
             )
         }
-        images.forEach { image ->
-            add(
-                buildJsonObject {
-                    put("type", "image_url")
-                    putJsonObject("image_url") {
-                        put("url", image.dataUrl)
-                        put("detail", image.detail)
-                    }
-                },
-            )
+        images.forEach { add(imagePart(it)) }
+    }
+
+    internal fun imagePart(image: ImageInput) = buildJsonObject {
+        put("type", "image_url")
+        putJsonObject("image_url") {
+            put("url", image.dataUrl)
+            put("detail", image.detail)
         }
     }
 }

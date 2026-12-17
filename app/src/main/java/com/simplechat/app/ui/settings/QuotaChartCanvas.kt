@@ -47,13 +47,13 @@ internal class QuotaDateFormats(locale: Locale, private val zone: ZoneId) {
     private val short = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "Md"), locale)
     private val long = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale)
 
-    fun axis(millis: Long): String = short.format(Instant.ofEpochMilli(millis).atZone(zone))
+    private val clock = DateTimeFormatter.ofPattern("HH:mm", locale)
+    fun axis(millis: Long, shortSpan: Boolean = false): String = (if (shortSpan) clock else short).format(Instant.ofEpochMilli(millis).atZone(zone))
     fun day(millis: Long): String = long.format(Instant.ofEpochMilli(millis).atZone(zone))
     fun day(date: LocalDate): String = long.format(date)
 }
 
 // 画布固定高度（dp）：A = 余额面板，B = 日消耗条带；条带为空时整块收起。
-private val PadLeft = 40.dp
 private val PadRight = 10.dp
 private val BalanceTop = 10.dp
 private val BalanceBottom = 140.dp
@@ -81,6 +81,8 @@ internal fun QuotaChartCanvas(
     val primary = MaterialTheme.colorScheme.primary
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val leftPx = with(density) { maxOf(32.dp.toPx(), measurer.measure(axisNumber(maxOf(model.yMax, model.maxSpend)), labelStyle).size.width + 12.dp.toPx()) }
     val spendCaption = stringResource(R.string.quota_axis_spend)
     val topUpLabel = model.points.lastOrNull { it.topUp > 0 }?.let { stringResource(R.string.quota_label_topup, money(it.topUp)) }
     val runOutLabel = model.projection?.takeIf { it.runsOut }
@@ -112,20 +114,20 @@ internal fun QuotaChartCanvas(
                 )
             }
             // 点按与拖动分成两个 pointerInput：竖向滚动页面里，只有明显的横向拖动才会被图表接走。
-            .pointerInput(model) {
-                detectTapGestures { currentOnSelect(readingAt(model, it.x)) }
+            .pointerInput(model, leftPx) {
+                detectTapGestures { currentOnSelect(readingAt(model, it.x, leftPx)) }
             }
-            .pointerInput(model) {
+            .pointerInput(model, leftPx) {
                 detectHorizontalDragGestures(
-                    onDragStart = { currentOnSelect(readingAt(model, it.x)) },
+                    onDragStart = { currentOnSelect(readingAt(model, it.x, leftPx)) },
                     onHorizontalDrag = { change, _ ->
-                        currentOnSelect(readingAt(model, change.position.x))
+                        currentOnSelect(readingAt(model, change.position.x, leftPx))
                         change.consume()
                     },
                 )
             },
     ) {
-        val left = PadLeft.toPx()
+        val left = leftPx.coerceAtMost(size.width * 0.4f)
         val right = size.width - PadRight.toPx()
         val plotWidth = right - left
         val a0 = BalanceTop.toPx()
@@ -224,7 +226,11 @@ internal fun QuotaChartCanvas(
             val tx = x(lastTopUp.atMillis)
             val ty = y(lastTopUp.value)
             dot(primary, colors.card, Offset(tx, ty))
-            haloLabel(measurer, topUpLabel, labelStyle, colors.card, tx, maxOf(0f, ty - 22.dp.toPx()), size.width)
+            val heightPx = measurer.measure(topUpLabel, labelStyle).size.height
+            val projectedY = projection?.takeIf { it.runsOut }?.let { y(it.toValue) - 24.dp.toPx() }
+            var labelTop = maxOf(0f, ty - 22.dp.toPx())
+            if (projectedY != null && kotlin.math.abs(labelTop - projectedY) < heightPx + 4.dp.toPx()) labelTop = projectedY + heightPx + 4.dp.toPx()
+            haloLabel(measurer, topUpLabel, labelStyle, colors.card, tx, labelTop, size.width)
         }
 
         // 最新一个点永远标出；选中点叠一根竖线。
@@ -245,19 +251,25 @@ internal fun QuotaChartCanvas(
 
         // 横轴：4 个刻度，两端的标签向内收，不会被裁掉。
         val labelY = (if (showSpend) b1 else a1) + 6.dp.toPx()
+        var lastLabel = ""
+        var labelRight = -1f
         for (i in 0..3) {
             val millis = model.startMillis + ((model.endMillis - model.startMillis) * i / 3)
-            val text = dates.axis(millis)
+            val text = dates.axis(millis, model.endMillis - model.startMillis < 86_400_000L)
             val width = measurer.measure(text, labelStyle).size.width
             val cx = (x(millis) - width / 2f).coerceIn(0f, size.width - width)
-            drawText(measurer, text, Offset(cx, labelY), labelStyle)
+            if (text != lastLabel && cx >= labelRight) {
+                drawText(measurer, text, Offset(cx, labelY), labelStyle)
+                labelRight = cx + width + 3.dp.toPx()
+                lastLabel = text
+            }
         }
     }
 }
 
 /** 手指横坐标 → 最近的读数下标（时间轴上线性换算，两端钳在绘图区内）。 */
-private fun PointerInputScope.readingAt(model: QuotaChartModel, x: Float): Int {
-    val left = PadLeft.toPx()
+private fun PointerInputScope.readingAt(model: QuotaChartModel, x: Float, leftPx: Float): Int {
+    val left = leftPx.coerceAtMost(size.width * 0.4f)
     val plotWidth = (size.width - left - PadRight.toPx()).coerceAtLeast(1f)
     val fraction = ((x - left) / plotWidth).coerceIn(0f, 1f)
     return model.nearestReading(model.startMillis + (fraction * (model.endMillis - model.startMillis)).toLong())

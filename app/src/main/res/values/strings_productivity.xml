@@ -32,7 +32,7 @@
     <!-- 3.4 轻量级 Remote MCP（Streamable HTTP） -->
     <string name="settings_mcp">Remote MCP 工具</string>
     <string name="mcp_section_title">Streamable HTTP 工具服务</string>
-    <string name="mcp_intro_hint">通过标准 MCP Streamable HTTP 协议连接远端或局域网工具服务。配置并同步后，可在输入框上方按需点亮「MCP」开关启用。 请使用 HTTPS。仅本机 localhost 或 127.0.0.1 可使用 HTTP。 最多同步 40 个工具。</string>
+    <string name="mcp_intro_hint">通过标准 MCP Streamable HTTP 协议连接远端或局域网工具服务。配置并同步后，可在输入框上方按需点亮「MCP」开关启用。 公网服务须使用 HTTPS。局域网 HTTP 需在该服务上单独允许。 最多同步 40 个工具。</string>
     <string name="mcp_add_server">添加 MCP 服务</string>
     <string name="mcp_add_server_hint">填入 Streamable HTTP 端点地址与可选 Bearer Token</string>
     <string name="mcp_edit_server">编辑 MCP 服务</string>
@@ -48,7 +48,7 @@
     <string name="mcp_field_url">端点 URL</string>
     <string name="mcp_field_token">Bearer Token（可选）</string>
     <string name="mcp_field_token_placeholder">不需要鉴权可留空</string>
-    <string name="mcp_invalid_url">请使用 HTTPS。仅本机 localhost 或 127.0.0.1 可使用 HTTP。</string>
+    <string name="mcp_invalid_url">公网服务须使用 HTTPS。局域网 HTTP 需在该服务上单独允许。</string>
     <string name="mcp_lan_denied">访问局域网服务需要附近设备权限。</string>
     <string name="mcp_lan_retry">允许访问局域网并重新同步</string>
     <string name="mcp_save_failed">令牌未能安全保存，请解锁设备后重试。</string>

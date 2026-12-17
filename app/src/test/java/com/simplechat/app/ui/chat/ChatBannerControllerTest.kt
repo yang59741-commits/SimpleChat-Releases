@@ -152,4 +152,31 @@ class ChatBannerControllerTest {
         )
         assertNull(memorySuggestionBannerPayload(null, null))
     }
+
+    @Test
+    fun defaultAutoDismissIsFiveSecondsAndTracksDismissMode() = runBlocking {
+        assertEquals(5_000L, ChatBannerController.DEFAULT_AUTO_DISMISS_MS)
+        val gate = CompletableDeferred<Unit>()
+        val modes = mutableListOf<ChatBannerDismissMode>()
+        val controller = ChatBannerController(
+            scope = this,
+            onChanged = {},
+            pause = { gate.await() },
+            onModeChanged = { modes += it },
+        )
+        controller.showTransient("已存入 1 条记忆")
+        assertEquals(ChatBannerDismissMode.TRANSIENT, controller.dismissMode)
+        gate.complete(Unit)
+        yield()
+        assertEquals(ChatBannerDismissMode.PERSISTENT, controller.dismissMode)
+        assertEquals(listOf(ChatBannerDismissMode.TRANSIENT, ChatBannerDismissMode.PERSISTENT), modes)
+    }
+
+    @Test
+    fun foldedTailItemsCollapsesOnlyAboveThreshold() {
+        assertEquals(listOf(1, 2, 3) to 0, foldedTailItems(listOf(1, 2, 3), expanded = false))
+        assertEquals(listOf(1, 2) to 2, foldedTailItems(listOf(1, 2, 3, 4), expanded = false))
+        assertEquals(listOf(1, 2) to 4, foldedTailItems(listOf(1, 2, 3, 4, 5, 6), expanded = false))
+        assertEquals(listOf(1, 2, 3, 4, 5, 6) to 0, foldedTailItems(listOf(1, 2, 3, 4, 5, 6), expanded = true))
+    }
 }

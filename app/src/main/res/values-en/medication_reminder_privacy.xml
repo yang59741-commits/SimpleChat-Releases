@@ -1,0 +1,14 @@
+<resources>
+    <string name="checkin_privacy_channel">Daily check-in reminders</string>
+    <string name="checkin_privacy_notify_title">Time to check in</string>
+    <string name="checkin_privacy_notify_again">Your daily check-in is still open</string>
+    <string name="checkin_privacy_notify_body">Take a photo to check in for today.</string>
+    <string name="checkin_privacy_chip">Check in</string>
+    <string name="checkin_privacy_banner">Past %1$s · Your check-in is still open</string>
+    <string name="checkin_privacy_gate_title">Check in first?</string>
+    <string name="checkin_privacy_gate_message">It is past %1$s and your check-in is still open. Your message will be sent automatically after you check in with a photo.</string>
+    <string name="checkin_privacy_gate_streak">It is past %1$s. You have a %2$d-day streak. Your message will be sent automatically after you check in with a photo.</string>
+    <string name="checkin_privacy_gate_milestone">It is past %1$s. Keep your %2$d-day streak going to unlock the %3$d-day badge. Your message will be sent automatically after you check in with a photo.</string>
+    <string name="checkin_privacy_not_yet">Photo check-in opens at %1$s.</string>
+    <string name="checkin_privacy_too_late">The %1$d-hour check-in window has closed. No check-in was recorded.</string>
+</resources>

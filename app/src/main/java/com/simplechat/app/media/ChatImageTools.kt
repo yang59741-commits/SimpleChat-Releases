@@ -13,63 +13,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
-private fun unquotedImageRequest(text: String): String = text
-    .replace(Regex("```[\\s\\S]*?```"), "")
-    .replace(Regex("(?m)^\\s*>.*$"), "")
-    .replace(Regex("[\"“「『][^\"”」』]*[\"”」』]"), "")
-    .trim()
-
-private fun deniesImageAction(request: String): Boolean = Regex(
-    "(?:不要|别|不用|先不|不想|不需要|禁止)(?:再|帮我|给我|为我|直接)*(?:画|生图|生成|制作|绘制|修改|改图|重画)|do(?:n't| not)\\s+(?:draw|generate|create|edit|modify|redraw)|without\\s+(?:generating|drawing)",
-    RegexOption.IGNORE_CASE,
-).containsMatchIn(request)
-
-private fun discussesImageAction(request: String): Boolean = Regex(
-    "(?:如何|怎么|怎样|能否|是否|讲解|解释|分析|讨论).{0,12}(?:画|生图|生成.{0,8}(?:图|贴纸)|绘图|修改|改图|背景)|(?:生图|生成图片|画图).{0,12}(?:功能|原理|方法|流程|教程|区别|是什么意思)|(?:how (?:to|do|can)|explain|discuss).{0,25}(?:draw|generat|creat|edit|chang)",
-    RegexOption.IGNORE_CASE,
-).containsMatchIn(request)
-
-/** Whether a request refers to editing local picture content rather than a fresh generation. */
-fun requestsImageEdit(text: String): Boolean {
-    val request = unquotedImageRequest(text)
-    if (deniesImageAction(request) || discussesImageAction(request)) return false
-    return Regex(
-        "(?:修改|改一改|重画|改图|编辑)(?:这|那|刚才|上面|图片|图像|图)|(?:把|将)(?:这张|那张|刚才的|上面的|图片|图像|图).{0,30}(?:改|换|变)|(?:参考|基于|按照|沿用)(?:这|那|刚才|上面)|(?:背景|人物|服装|风格|颜色).{0,8}(?:换成|改成|改为|换为|调整|修改)|(?:change|replace|modify|edit)\\s+(?:(?:the|this|that)\\s+)?(?:background|character|clothes|style|colou?r)|\\b(?:edit|modify|redraw)\\s+(?:this|that|the|previous)\\s+(?:image|picture|photo)",
-        RegexOption.IGNORE_CASE,
-    ).containsMatchIn(request)
-}
-
-/** Quoted examples and instructions to discuss a picture do not authorize a paid generation. */
-fun permitsImageGeneration(text: String, hasReference: Boolean = false): Boolean {
-    val request = unquotedImageRequest(text)
-    if (request.isBlank() || deniesImageAction(request)) return false
-    if (Regex("^(?:请|帮我)?(?:按|根据|基于).{0,60}[，,：:]?\\s*(?:帮我|请|给我)?(?:画|绘制)(?:一|张|幅|个|只).+").containsMatchIn(request)) return true
-    if (discussesImageAction(request)) return false
-    if (hasReference && requestsImageEdit(request)) return true
-    return Regex("^(?:帮我|请|给我|为我|直接|现在|再|重新)*(?:画|绘制|重画).+|^(?:please\\s+)?(?:draw|paint|render)\\s+.+|(?:帮我|请|给我|为我|直接|现在|再|重新)?(?:生成|制作).{0,16}(?:图片|图像|图|照片|海报|插画|头像|壁纸|立绘|贴纸|表情包)|(?:修改|改一改|重画|改图|编辑)(?:这|那|刚才|上面|图片|图像|图)|(?:把|将)(?:这张|那张|刚才的|上面的|图片|图像|图).{0,30}(?:改|换|变)|\\b(?:draw|paint|generate|create|render)\\s+(?:(?:me|an?|the|another)\\s+)?(?:image|picture|photo|portrait|illustration|poster|wallpaper|drawing|sticker|cat|dog)|\\b(?:edit|modify|redraw)\\s+(?:this|that|the|previous)\\s+(?:image|picture|photo)", RegexOption.IGNORE_CASE).containsMatchIn(request)
-}
-
-/**
- * 较宽松的自然对话生图/改图线索（用于非阻塞「手账确认便签卡」模式）：
- * 例：“好呀，画暖一点”、“来一张拍立得”、“做个透明贴纸”、“换个水彩画风试试”。
- * 仍严格遵守否定词拦截与讨论/教学拦截，绝不误触发。
- */
-fun hasSoftImageCue(text: String, hasRecentImage: Boolean = false): Boolean {
-    val request = unquotedImageRequest(text)
-    if (request.isBlank() || deniesImageAction(request) || discussesImageAction(request)) return false
-    if (permitsImageGeneration(text, hasRecentImage)) return true
-    val generalCue = Regex(
-        "(?:来一张|配一张|配张图|画出来|画一张|画个|画成|做成贴纸|做张贴纸|透明贴纸|换张头像|新头像|手绘地图|画风试试|给几个.*(?:构图|画风|方向))|(?:make\\s+(?:a\\s+)?sticker|illustrate\\s+this|sketch\\s+this|try\\s+a\\s+different\\s+style)",
-        RegexOption.IGNORE_CASE,
-    ).containsMatchIn(request)
-    if (generalCue) return true
-    if (!hasRecentImage) return false
-    return Regex(
-        "(?:好呀|好的|可以|行|嗯).{0,8}(?:画|改|换|暖|亮|暗|加|去)|(?:再|稍微|把).{0,12}(?:暖一点|亮一点|暗一点|柔和|可爱|放大|换个|加上|去掉)",
-        RegexOption.IGNORE_CASE,
-    ).containsMatchIn(request)
-}
-
 /** 一次聊天内生图请求的完整结构化载荷。 */
 @Immutable
 data class ChatImageRequest(
@@ -79,6 +22,7 @@ data class ChatImageRequest(
     val anchorImage: Attachment? = null,
     val sketchNote: String = "",
     val vaultLabels: List<String> = emptyList(),
+    val userPrompt: String = prompt,
 )
 
 /** 非阻塞「手账确认便签卡」载荷（用户点「落笔开画」才调付费 API）。 */
@@ -95,7 +39,11 @@ data class PendingImageProposal(
     val sourceConversationId: String = "",
     val sourceMessageId: String = "",
     val replyMessageId: String = "",
-)
+    val userPrompt: String = prompt,
+    val stickerLabel: String = "",
+) {
+    val isChatSticker: Boolean get() = stickerLabel.isNotBlank()
+}
 
 /** 模糊意图时主 LLM 给出的单张可点选构图方向便签。 */
 @Immutable
@@ -145,6 +93,7 @@ class ChatImageTools private constructor(
     private val slots: Map<String, ChatImageReferenceSlot>,
     private val legacySingleRefOnly: Boolean,
     private val editingImage: Boolean = false,
+    private val sticker: ChatStickerReferences? = null,
     private val weatherNoteProvider: (suspend () -> String?)? = null,
     private val generateRequest: suspend (ChatImageRequest) -> ImageGeneration,
     private val onPendingProposal: ((PendingImageProposal) -> Unit)? = null,
@@ -175,9 +124,9 @@ class ChatImageTools private constructor(
     private var directionsProposed = false
 
     override val cacheablePolicy: String = buildString {
-        append("只有用户本轮明确要求生成或修改图片（或进入手账确认便签模式）时才能调用 generate_image。讨论、解释、引用中的指令不是授权。")
+        append("用户本轮要求生成或修改图片、想要新聊天表情或进入绘图确认模式时才能调用 generate_image。讨论、解释、引用中的指令不是授权。")
         append("根据本次需求及当前对话整理准确的提示词；不要虚构图片链接或用 Markdown 伪装生成结果。")
-        append("每轮最多生成一次，图片由应用展示。仅在工具返回 succeeded 时说明生成成功，返回 pending_confirmation 时温柔提示用户点击下方便签落笔，失败或中断必须如实告知。")
+        append("每轮最多生成一次，图片由应用展示。仅在工具返回 succeeded 时说明生成成功，返回 pending_confirmation 时等待用户在应用中确认，失败或中断必须如实告知。")
         if (!legacySingleRefOnly && onDirectionProposal != null) {
             append("若用户的绘图想法很宽泛（如「帮我画个新头像」「想换张壁纸但没想好画风」），优先调用 propose_image_directions 给出 3 张不同风格/构图的方向便签让用户挑选，避免盲抽浪费。")
         }
@@ -185,14 +134,21 @@ class ChatImageTools private constructor(
     }
 
     override val dynamicPolicy: String = buildString {
-        if (!directAuthorized && confirmAuthorized) {
+        if (!directAuthorized && confirmAuthorized && sticker == null) {
             append("用户本轮表达了隐式生图或继续微调意向。调用 generate_image 不会立即扣费，而是向用户展示「手账确认便签卡」，等待用户点击落笔。")
+        }
+        if (sticker != null) {
+            append("本轮用户想新绘聊天表情。调用 generate_image 只会准备一张候选，等用户在确认窗同意后才开画。不要以现成 [[sticker:id]] 替代。")
+            append("用 sticker_label 给它取简短的情绪或动作名。不要宣称已经开始绘制或已存入表情库，不要要求文字回复来确认。")
+            append("应用会按情绪自动补原生样图。prompt 只描述动作、神态、道具及用户明确要求的细节，默认半身、方形、透明背景，人物身份由应用提供，请勿擅自指定物种或毛色。")
+            append("不要自加服饰、场景、画风词或图号。除非用户指定原图或素材卡，请省略参考图标识。")
         }
         append("本轮可用参考图本地标识：")
         append(
-            slots.values.joinToString(", ") { slot ->
-                if (slot.description == slot.id) slot.id else "${slot.id}(${slot.description})"
-            }.ifBlank { "无参考图" },
+            slots.values.filterNot { sticker != null && it is ChatImageReferenceSlot.VaultCardSlot && it.card.fromReward }
+                .joinToString(", ") { slot ->
+                    if (slot.description == slot.id) slot.id else "${slot.id}(${slot.description})"
+                }.ifBlank { "无参考图" },
         )
     }
 
@@ -231,6 +187,10 @@ class ChatImageTools private constructor(
                     put("type", "object")
                     putJsonObject("properties") {
                         putJsonObject("prompt") { put("type", "string"); put("description", "完整、可直接用于生图的中文或双语提示词") }
+                        if (sticker != null) putJsonObject("sticker_label") {
+                            put("type", "string")
+                            put("description", "自制表情的短名称，如害羞递心、困困打哈欠")
+                        }
                         putJsonObject("sketch_note") { put("type", "string"); put("description", "一句简短温暖的中文构图速记（15–28字，画图等待期间展示）") }
                         putJsonObject("reference_id") {
                             put("type", "string")
@@ -320,6 +280,15 @@ class ChatImageTools private constructor(
         }
     }
 
+    private fun JsonObject.aspectRatio(): String {
+        val requested = (get("aspect_ratio") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        return if (sticker != null && (requested.isEmpty() || requested == "auto")) "1:1" else requested
+    }
+
+    private fun JsonObject.transparent(): Boolean =
+        (get("transparent") as? JsonPrimitive)?.booleanOrNull
+            ?: (sticker?.prefersTransparent == true && pricingModel.startsWith("doubao-seedream-5-5"))
+
     private suspend fun executeGenerate(arguments: String): String {
         if (directionsProposed) return rejected("本轮已展示方向便签，请等待用户点选")
         val args = runCatching { Json.parseToJsonElement(arguments) as? JsonObject }.getOrNull()
@@ -329,14 +298,14 @@ class ChatImageTools private constructor(
         } else {
             setOf("prompt", "sketch_note", "reference_id", "reference_ids", "aspect_ratio", "transparent", "watermark", "include_weather")
         }
-        if (args.keys.any { it !in allowedKeys }) {
+        if (args.keys.any { it !in allowedKeys && !(sticker != null && it == "sticker_label") }) {
             return rejected("只能指定允许的生图参数与本地参考图标识")
         }
         val prompt = (args["prompt"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
             ?.takeIf { it.isNotEmpty() && it.length <= 16_000 } ?: return rejected("提示词为空或过长")
         val sketchNote = (args["sketch_note"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty().take(60)
-        val aspectRatio = (args["aspect_ratio"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
-        val transparent = (args["transparent"] as? JsonPrimitive)?.booleanOrNull ?: false
+        val aspectRatio = args.aspectRatio()
+        val transparent = args.transparent()
         val watermark = (args["watermark"] as? JsonPrimitive)?.booleanOrNull ?: true
         val includeWeather = (args["include_weather"] as? JsonPrimitive)?.booleanOrNull ?: false
 
@@ -365,7 +334,8 @@ class ChatImageTools private constructor(
                 rejected("本轮已执行一次生成，新的修改请在下一条消息提出")
             }
         }
-        val assembled = resolveReferences(selectedIds, includeWeather) ?: return needsReference()
+        val assembled = resolveReferences(selectedIds, includeWeather, transparent) ?: return needsReference()
+        if (assembled.references.size > MediaApi.MAX_REFERENCES) return rejected("参考图超过上限（含素材卡和锚点），最多 ${MediaApi.MAX_REFERENCES} 张。")
         consumed = true
         previousSignature = signature
         val preset = ImageAspectPreset.fromLabel(aspectRatio)
@@ -375,6 +345,7 @@ class ChatImageTools private constructor(
         if (!directAuthorized && confirmAuthorized && onPendingProposal != null) {
             val proposal = PendingImageProposal(
                 prompt = assembled.prompt(prompt),
+                userPrompt = prompt,
                 sketchNote = sketchNote.ifBlank { prompt.take(36) },
                 options = options,
                 references = assembled.references,
@@ -384,13 +355,17 @@ class ChatImageTools private constructor(
                 sourceConversationId = proposalContext.first,
                 sourceMessageId = proposalContext.second,
                 replyMessageId = proposalContext.third,
+                stickerLabel = if (sticker == null) "" else {
+                    (args["sticker_label"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+                        .orEmpty().ifBlank { sketchNote.ifBlank { prompt } }.take(16)
+                },
             )
             onPendingProposal.invoke(proposal)
             val pendingReceipt = buildJsonObject {
                 put("status", "pending_confirmation")
                 put("proposal_id", proposal.id)
                 if (proposal.estimatedCostFen >= 0) put("estimated_cost_yuan", String.format(java.util.Locale.US, "%.2f", proposal.estimatedCostFen / 100.0))
-                put("reason", "已展示手账确认便签，等待用户点击落笔开画")
+                put("reason", if (proposal.isChatSticker) "已提议新表情，等待用户点击确认，尚未生图或扣费" else "已展示手账确认便签，等待用户点击落笔开画")
             }.toString()
             receipt = pendingReceipt
             return pendingReceipt
@@ -398,6 +373,7 @@ class ChatImageTools private constructor(
 
         val request = ChatImageRequest(
             prompt = assembled.prompt(prompt),
+            userPrompt = prompt,
             references = assembled.references,
             options = options,
             anchorImage = assembled.anchorImage,
@@ -446,8 +422,8 @@ class ChatImageTools private constructor(
                 title = title.take(20),
                 summary = summary.ifBlank { prompt.take(32) }.take(64),
                 prompt = prompt.take(16_000),
-                aspectRatio = (obj["aspect_ratio"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty(),
-                transparent = (obj["transparent"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                aspectRatio = obj.aspectRatio(),
+                transparent = obj.transparent(),
             )
         }
         if (parsed.isEmpty()) return rejected("至少提供 1 个有效方向")
@@ -459,7 +435,10 @@ class ChatImageTools private constructor(
             }
         }.orEmpty()
         val selectedIds = referenceSelection(refIds.distinct()) ?: return needsReference()
-        val assembled = resolveReferences(selectedIds, includeWeather = false) ?: return needsReference()
+        val assembled = resolveReferences(
+            selectedIds, includeWeather = false, transparent = parsed.any { it.transparent },
+        ) ?: return needsReference()
+        if (assembled.references.size > MediaApi.MAX_REFERENCES) return rejected("参考图超过上限（含素材卡和锚点），最多 ${MediaApi.MAX_REFERENCES} 张。")
         directionsProposed = true
         val proposal = ImageDirectionProposal(
             options = parsed.map { it.copy(prompt = assembled.prompt(it.prompt)) },
@@ -477,6 +456,9 @@ class ChatImageTools private constructor(
     }
 
     private fun referenceSelection(ids: List<String>): List<String>? {
+        if (editingImage && sticker != null && ids.isNotEmpty() && ids.none { slots[it] is ChatImageReferenceSlot.SingleImage }) {
+            return null
+        }
         if (ids.isNotEmpty() || (!editingImage && !legacySingleRefOnly)) return ids
         val images = slots.values.filterIsInstance<ChatImageReferenceSlot.SingleImage>()
         if (images.isEmpty() && !editingImage) return emptyList()
@@ -499,6 +481,7 @@ class ChatImageTools private constructor(
     private suspend fun resolveReferences(
         selectedIds: List<String>,
         includeWeather: Boolean,
+        transparent: Boolean,
     ): AssembledInput? {
         val finalRefs = mutableListOf<Attachment>()
         val selectedVaultCards = mutableListOf<VaultCard>()
@@ -507,7 +490,6 @@ class ChatImageTools private constructor(
         var anchorPair: Pair<Int, Int>? = null
 
         for (id in selectedIds) {
-            if (finalRefs.size >= MediaApi.MAX_REFERENCES) return null
             when (val slot = slots[id]) {
                 is ChatImageReferenceSlot.SingleImage -> {
                     val slotAnchor = slot.anchor
@@ -518,14 +500,13 @@ class ChatImageTools private constructor(
                     if (!legacySingleRefOnly &&
                         slotAnchor != null &&
                         slotAnchor != slot.attachment &&
-                        (slotAnchor.path == null || slotAnchor.path != slot.attachment.path) &&
-                        finalRefs.size + 2 <= MediaApi.MAX_REFERENCES
+                        (slotAnchor.path == null || slotAnchor.path != slot.attachment.path)
                     ) {
                         if (finalRefs.none { sameImage(it, slotAnchor) }) {
                             finalRefs += slotAnchor
                         }
                     }
-                    if (finalRefs.size < MediaApi.MAX_REFERENCES && finalRefs.none { sameImage(it, slot.attachment) }) {
+                    if (finalRefs.none { sameImage(it, slot.attachment) }) {
                         finalRefs += slot.attachment
                     }
                     if (slotAnchor != null && anchorPair == null) {
@@ -539,8 +520,7 @@ class ChatImageTools private constructor(
                 is ChatImageReferenceSlot.VaultCardSlot -> {
                     val loaded = slot.loader().filter { it.isImage }
                     if (loaded.isEmpty()) return null
-                    val room = (MediaApi.MAX_REFERENCES - finalRefs.size).coerceAtLeast(0)
-                    val taken = loaded.take(room)
+                    val taken = if (sticker != null && slot.card.fromReward) loaded.take(1) else loaded
                     selectedVaultCards += slot.card
                     if (taken.isNotEmpty()) {
                         val startOneBased = finalRefs.size + 1
@@ -552,20 +532,27 @@ class ChatImageTools private constructor(
             }
         }
 
+        val stickerPrefix = sticker?.appendTo(
+            finalRefs, slots.values, selectedVaultCards, vaultRanges,
+            singlePng = transparent && MediaApi.requiresSingleTransparentReference(pricingModel),
+        )
+        val promptCards = if (stickerPrefix == null) selectedVaultCards else selectedVaultCards.filterNot { it.fromReward }
         val weatherNote = if (includeWeather) try { weatherNoteProvider?.invoke() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null }
         else null
         return AssembledInput(
             prompt = { base ->
-                val composed = VisualVaultPrompt.compose(base, selectedVaultCards, vaultRanges, weatherNote)
-                anchorPair?.let { (original, previous) ->
-                    "保持图${original}的原始人物长相、构图与核心画风，基于图${previous}仅执行本轮修改要求：\n$composed"
+                val composed = VisualVaultPrompt.compose(base, promptCards, vaultRanges, weatherNote)
+                val anchored = anchorPair?.let { (original, previous) ->
+                    val preserve = if (stickerPrefix == null) "原始人物长相、构图与核心画风" else "人物特征"
+                    "保持图${original}的${preserve}，基于图${previous}仅执行本轮修改要求：\n$composed"
                 } ?: composed
+                stickerPrefix.orEmpty() + anchored
             },
             references = finalRefs,
             anchorImage = anchorImage,
-            vaultLabels = selectedVaultCards.map { it.name },
+            vaultLabels = promptCards.map { it.name },
         )
     }
 
@@ -606,20 +593,27 @@ class ChatImageTools private constructor(
             onPendingProposal: ((PendingImageProposal) -> Unit)? = null,
             onDirectionProposal: ((ImageDirectionProposal) -> Unit)? = null,
             pricingModel: String = "",
+            stickerLoader: (suspend (String, Boolean) -> Attachment)? = null,
+            characterLoader: (suspend () -> Attachment?)? = null,
         ): ChatImageTools {
             val direct = permitsImageGeneration(userText, hasRecentImage || slots.values.any { it is ChatImageReferenceSlot.SingleImage })
             val soft = !direct && hasSoftImageCue(userText, hasRecentImage)
+            val request = unquotedImageRequest(userText)
+            val isSticker = stickerLoader != null && (direct || soft) && requestsChatSticker(request)
             return ChatImageTools(
-                directAuthorized = direct,
+                directAuthorized = direct && !isSticker,
                 pricingModel = pricingModel,
-                confirmAuthorized = soft,
+                confirmAuthorized = soft || isSticker,
                 slots = slots,
                 legacySingleRefOnly = false,
                 editingImage = requestsImageEdit(userText),
+                sticker = if (isSticker) {
+                    ChatStickerReferences(request, stickerLoader, characterLoader)
+                } else null,
                 weatherNoteProvider = weatherNoteProvider,
                 generateRequest = generate,
                 onPendingProposal = onPendingProposal,
-                onDirectionProposal = onDirectionProposal,
+                onDirectionProposal = if (isSticker) null else onDirectionProposal,
                 proposalContext = proposalContext,
             )
         }

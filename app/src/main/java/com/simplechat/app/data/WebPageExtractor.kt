@@ -104,15 +104,15 @@ internal object WebPageExtractor {
     }
 
     /** 通过 OkHttp 抓取网页并封装成可直接发送的文本附件。 */
-    suspend fun fetchAsAttachment(client: OkHttpClient, url: String): Result<Attachment> =
+    suspend fun fetchAsAttachment(client: OkHttpClient, url: String, allowProxy: Boolean = false): Result<Attachment> =
         withContext(Dispatchers.IO) {
             runCatching {
                 if (!isSafePublicUrl(url)) {
                     throw AppTextException(R.string.err_webpage_invalid_url)
                 }
                 val parsed = url.toHttpUrlOrNull() ?: throw AppTextException(R.string.err_webpage_invalid_url)
-                val routed = NetworkRouting.client(client, "search")
-                openPublicPage(routed, parsed).use { response ->
+                val routed = NetworkRouting.webPageClient(client, allowProxy)
+                openPublicPage(routed, parsed, allowProxy).use { response ->
                     if (!response.isSuccessful) {
                         throw AppTextException(R.string.err_webpage_http, response.code)
                     }
@@ -126,9 +126,9 @@ internal object WebPageExtractor {
                     if (mime.isNotEmpty() && !isTextualMime(mime)) {
                         throw AppTextException(R.string.err_webpage_unsupported_type, mime)
                     }
-                    val charset = contentType?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-                    val rawBytes = readBoundedBytes(body.byteStream(), MAX_BODY_BYTES)
-                    val rawText = String(rawBytes, charset)
+                    val rawBytes = readBoundedBytes(body.byteStream(), MAX_BODY_BYTES + 1)
+                    val truncatedByBytes = rawBytes.size > MAX_BODY_BYTES
+                    val rawText = decodeWebBody(rawBytes, MAX_BODY_BYTES, contentType?.charset())
                     if (rawText.isBlank()) throw AppTextException(R.string.err_webpage_empty)
 
                     val isHtml = mime.contains("html") || mime.contains("xml") ||
@@ -143,22 +143,26 @@ internal object WebPageExtractor {
                             name = fileName,
                             mime = "text/markdown",
                             data = page.markdown,
+                            sourceTruncated = truncatedByBytes || page.truncated,
                         )
                     } else {
-                        val clipped = rawText.trim().take(MAX_EXTRACTED_CHARS)
+                        val text = rawText.trim()
+                        val truncated = text.length > MAX_EXTRACTED_CHARS
+                        val clipped = text.take(MAX_EXTRACTED_CHARS)
                         val host = parsed.host
                         Attachment(
                             kind = Attachment.Kind.TEXT,
                             name = sanitizeFileName(host) + ".txt",
                             mime = "text/plain",
                             data = "Source: $finalUrl\n\n$clipped",
+                            sourceTruncated = truncatedByBytes || truncated,
                         )
                     }
                 }
             }
         }
 
-    internal fun openPublicPage(route: OkHttpClient, initial: HttpUrl): Response {
+    internal fun openPublicPage(route: OkHttpClient, initial: HttpUrl, allowProxy: Boolean = false): Response {
         val resolver = route.dns
         val client = route.newBuilder()
             .connectionPool(ConnectionPool())
@@ -180,16 +184,18 @@ internal object WebPageExtractor {
         var current = initial
         repeat(11) { hop ->
             if (!isSafePublicUrl(current.toString())) throw AppTextException(R.string.err_webpage_invalid_url)
-            // A forwarding proxy resolves the target itself. Never bypass a configured proxy.
             val proxy = route.proxy ?: route.proxySelector.select(current.toUri()).firstOrNull()
-            if (proxy != null && proxy.type() != Proxy.Type.DIRECT) {
-                throw AppTextException(R.string.err_webpage_proxy_destination)
-            }
+            val hopClient = if (proxy != null && proxy.type() != Proxy.Type.DIRECT) {
+                if (!allowProxy) throw AppTextException(R.string.err_webpage_proxy_destination)
+                // OkHttp resolves and validates the target first. The tunnel receives only that numeric address.
+                client.newBuilder().connectionPool(ConnectionPool()).socketFactory(PublicPageProxySockets(proxy)).build()
+            } else client
             val request = Request.Builder().url(current)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
                 .header("Accept", "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,*/*;q=0.5")
                 .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
                 .build()
-            val response = client.newCall(request).execute()
+            val response = hopClient.newCall(request).execute()
             if (!response.isRedirect) return response
             current = response.use {
                 if (hop == 10) throw AppTextException(R.string.err_webpage_http, it.code)

@@ -1,0 +1,11 @@
+<resources>
+    <string name="bookmark_action_preview_sticker">看大图</string>
+    <string name="bookmark_action_clip">夹手账</string>
+    <string name="bookmark_action_remember">记下来</string>
+    <string name="bookmark_action_draw">去画图</string>
+    <string name="bookmark_menu_description">消息操作书签</string>
+    <string name="bookmark_select_copy_title">复制 / 选词</string>
+    <string name="bookmark_copy_all">复制全部</string>
+    <string name="bookmark_copy_or_select">复制或选词</string>
+    <string name="bookmark_regen_menu">重新生成或换模型</string>
+</resources>

@@ -1,0 +1,8 @@
+<resources>
+    <string name="chat_original_deepseek_pdf">DeepSeek stores and bills PDF uploads separately. Use File to extract text or page images, or choose a connection that accepts inline PDFs.</string>
+    <string name="chat_original_endpoint_unsupported">This endpoint does not accept these files. Choose a compatible model or gateway.</string>
+    <string name="chat_original_pdf_only">This protocol only accepts PDF files. For audio or video, choose an OpenAI-compatible gateway that supports the format.</string>
+    <string name="chat_original_video_gateway">This endpoint does not accept video. Choose a gateway with video input support.</string>
+    <string name="chat_original_audio_format">This endpoint accepts only WAV or MP3 audio. Choose a supported format or a compatible gateway.</string>
+    <string name="chat_original_history">(Previous attachment: %1$s. The original file was not resent.)</string>
+</resources>

@@ -11,6 +11,11 @@ import org.junit.Test
  * 段落标记被当成标签剥掉（整篇挤成一坨）、实体还原顺序颠倒（凭空多出尖括号）。
  */
 class DocxTextTest {
+    @Test fun tableCellsAndAttributedBreaksRemainDistinct() {
+        val xml = """<w:tr><w:tc><w:p>A</w:p></w:tc><w:tc><w:p>B<w:br w:type="page"/>C</w:p></w:tc></w:tr>"""
+        assertEquals("A\tB\nC", docxXmlToText(xml))
+    }
+
 
     private fun docx(vararg paragraphs: String): String = buildString {
         append("""<?xml version="1.0" encoding="UTF-8"?>""")

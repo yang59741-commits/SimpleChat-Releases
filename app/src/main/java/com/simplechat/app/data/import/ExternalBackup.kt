@@ -7,10 +7,12 @@ import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.ApiImage
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.ImportFailure
+import com.simplechat.app.data.ImportSource
 import com.simplechat.app.data.BackupConversation
 import com.simplechat.app.data.BackupFile
 import com.simplechat.app.data.BackupMessage
 import com.simplechat.app.data.BackupPreset
+import com.simplechat.app.data.OriginalFileImport
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.archive.ChatArchive
 import java.io.File
@@ -20,6 +22,7 @@ import java.util.zip.ZipFile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -92,6 +95,8 @@ object ExternalBackup {
          */
         val storeImage: ((bytes: ByteArray, mime: String) -> String?)? = null,
         val missingAttachment: (String) -> String = { Res.get(R.string.import_missing_attachment, it) },
+        /** 预览只核对资源条目，不解码、内联或写出图片。 */
+        val previewOnly: Boolean = false,
     )
 
     data class Parsed(
@@ -155,12 +160,8 @@ object ExternalBackup {
         }
         if (format == CHATBOX_FORMAT) {
             // 单文件形态：没有 ZIP 条目可用，图片只能放弃
-            return buildParsed(
-                sessions = root["sessions"].asObjectList(),
-                manifest = root,
-                imageOf = { null },
-                naming = naming,
-            )
+            val sessions = root["sessions"].asObjectList()
+            return chatboxSource(sessions.asSequence(), sessions.size, root, { null }, naming).materialize()
         }
 
         throw AppTextException(R.string.err_unrecognised_format, format ?: "null")
@@ -172,14 +173,45 @@ object ExternalBackup {
      * 返回 null 表示"不是我们的包"，调用方接着按 Chatbox 处理。
      * 同一份 `BackupFile` 模型贯穿两种导出形态，所以这里不需要任何映射。
      */
-    private fun readOwnArchive(zip: ZipFile): BackupFile? =
-        ChatArchive.readBackupJson { name ->
+    private fun readOwnArchive(zip: ZipFile): BackupFile? {
+        val streaming = com.simplechat.app.data.archive.StreamingChatArchive
+        val metadata = streaming.metadata(zip)
+        if (metadata != null) {
+            // This explicit materializing API also supports callers that do not own a Room repository.
+            val conversations = streaming.conversations(zip, metadata).map { conversation ->
+                conversation.copy(messages = conversation.messages.map { message ->
+                    message.copy(attachments = message.attachments.map { a ->
+                        val path = a.path ?: return@map a
+                        if (!streaming.isAttachmentEntry(a, path)) throw AppTextException(R.string.err_archive_damaged)
+                        val entry = zip.getEntry(path) ?: throw AppTextException(R.string.err_archive_damaged)
+                        val bytes = zip.getInputStream(entry).use { input ->
+                            if (!a.isOriginal) input.readBytes() else {
+                                if (entry.size !in 1L..OriginalFileImport.MAX_INLINE_BYTES.toLong()) {
+                                    throw AppTextException(R.string.err_archive_damaged)
+                                }
+                                val body = ByteArray(entry.size.toInt())
+                                java.io.DataInputStream(input).readFully(body)
+                                if (input.read() != -1) throw AppTextException(R.string.err_archive_damaged)
+                                body
+                            }
+                        }
+                        a.copy(
+                            path = null, data = Base64.getEncoder().encodeToString(bytes),
+                            byteCount = if (a.isOriginal) bytes.size else a.byteCount,
+                        )
+                    })
+                })
+            }.toList()
+            return metadata.copy(conversations = conversations, conversationEntries = emptyList())
+        }
+        return ChatArchive.readBackupJson { name ->
             // 读单个条目失败（包被截断）不该把整次导入变成一句英文异常：
             // 读不到就当"不是我们的归档"，交给后面的分支给出更准确的判断
             runCatching {
                 zip.getEntry(name)?.let { entry -> zip.getInputStream(entry).readBytes() }
             }.getOrNull()
         }
+    }
 
     // ── ZIP 形态的 Chatbox 备份 ───────────────────────────
     /**
@@ -241,100 +273,69 @@ object ExternalBackup {
         }
     }
 
-    /** 真正的 ZIP 解析：只看中央目录，不复制、不整包读。 */
-    private fun parseZip(zip: ZipFile, naming: ImportNaming, onProgress: (Float) -> Unit): Parsed {
-                /*
-                 * 先认**自己的**归档（`manifest.format = simplechat-archive`）：
-                 * 里面就是一份完整的 `backup.json`，与单文件 JSON 备份同一套模型，
-                 * 所以无需另写一套解析 —— 直接交给 [BackupFile]。
-                 *
-                 * 这一步必须排在 Chatbox 分支之前：两种包的 `manifest.json` 都叫这个名字，
-                 * 靠 format 字段区分。
-                 */
-                val ours = readOwnArchive(zip)
-                if (ours != null) return Parsed(Source.SIMPLE_CHAT, ours)
+    private fun parseZip(zip: ZipFile, naming: ImportNaming, onProgress: (Float) -> Unit): Parsed =
+        openArchive(zip, naming, onProgress).materialize()
 
-                /*
-                 * DeepSeek 官方导出：`manifest.json` 里是 `export_format_version`，
-                 * 与另外两种的 `format` 字段**天然不冲突**，但仍排在自家之后、
-                 * Chatbox 之前 —— 顺序只影响"同一份包被谁认领"，不存在歧义时无所谓。
-                 */
-                val deepSeekFailures = mutableListOf<ImportFailure>()
-                var deepSeekDroppedImages = 0
-                val deepSeek = DeepSeekHistory.open(
-                    zip = zip,
-                    naming = naming,
-                    onProgress = onProgress,
-                    onFailure = { deepSeekFailures += it },
-                    onImageDropped = { deepSeekDroppedImages++ },
-                )
-                if (deepSeek != null) {
-                    return Parsed(
-                        source = Source.DEEPSEEK,
-                        file = BackupFile(
-                            exportedAt = System.currentTimeMillis(),
-                            conversations = deepSeek.toList(),
-                        ),
-                        // 分支从 v1.1.1 起整棵保留（见 DeepSeekHistory.mapSession），
-                        // 所以这里**不再**挂"只导入了当前分支"那条提示
-                        warnings = listOf(AppText.of(R.string.import_deepseek_archive_limit)),
-                        expected = deepSeek.expected,
-                        failures = deepSeekFailures,
-                        droppedImages = deepSeekDroppedImages,
-                    )
-                }
+    /** 显式 parse API 保留完整返回值。仓库预览和写入在 ZIP 打开期间直接消费序列。 */
+    private fun ImportSource.materialize(): Parsed {
+        if (parsed.source == Source.SIMPLE_CHAT) return parsed
+        val rows = conversations.toList()
+        return parsed.copy(file = parsed.file.copy(conversations = rows), droppedImages = droppedImages())
+    }
 
-                val manifestEntry = zip.getEntry("manifest.json")
-                    ?: throw AppTextException(R.string.err_no_manifest)
+    internal fun openArchive(zip: ZipFile, naming: ImportNaming, onProgress: (Float) -> Unit): ImportSource {
+        val ours = readOwnArchive(zip)
+        if (ours != null) return ImportSource(Parsed(Source.SIMPLE_CHAT, ours), zip = zip)
 
-                val manifest = runCatching {
-                    json.parseToJsonElement(zip.getInputStream(manifestEntry).readBytes().decodeToString())
-                        .jsonObject
-                }.getOrNull() ?: throw AppTextException(R.string.err_manifest_parse)
-
-                val format = manifest["format"]?.jsonPrimitive?.contentOrNull
-                if (format != CHATBOX_FORMAT) {
-                    throw AppTextException(R.string.err_not_chatbox, format ?: "null")
-                }
-
-                // 真实路径是 sessions/<id>/session.json（带一层子目录）
-                val sessions = zip.entries().asSequence()
-                    .filter {
-                        !it.isDirectory && it.name.startsWith("sessions/") && it.name.endsWith(".json")
-                    }
-                    .mapNotNull { entry ->
-                        runCatching {
-                            json.parseToJsonElement(zip.getInputStream(entry).readBytes().decodeToString())
-                                .jsonObject
-                        }.getOrNull()
-                    }
-                    .toList()
-
-                // storageKey → 资源。只收 kind=image，头像（kind=avatar）不是消息附件。
-                val resources = indexResources(manifest)
-
-                /*
-                 * 图片：消息里只有一个 storageKey，真正的字节在 ZIP 的 resources 里。
-                 *
-                 * ZipFile 是随机访问，所以"要先知道要哪些图、才能去读"这件事
-                 * 在这里不构成问题 —— 不需要再扫一遍包。
-                 */
-                val needed = sessions.flatMap { imageKeysOf(it) }.toSet()
-                val images = needed.mapNotNull { key ->
-                    val ref = resources[key] ?: return@mapNotNull null
-                    val entry = zip.getEntry(ref.path) ?: return@mapNotNull null
-                    // 单个图片条目读失败（包被截断）只丢这张图；数量由 Parsed.droppedImages 记账
-                    val blob = runCatching { zip.getInputStream(entry).readBytes() }.getOrNull()
-                        ?: return@mapNotNull null
-                    key to buildImageAttachment(ref, blob, naming)
-                }.toMap()
-
-        return buildParsed(
-            sessions = sessions,
-            manifest = manifest,
-            imageOf = images::get,
-            naming = naming,
+        val failures = mutableListOf<ImportFailure>()
+        var missing = 0
+        val deepSeek = DeepSeekHistory.open(
+            zip, naming, onProgress, onFailure = failures::add, onImageDropped = { missing++ },
         )
+        if (deepSeek != null) {
+            val parsed = Parsed(
+                Source.DEEPSEEK, BackupFile(exportedAt = System.currentTimeMillis()),
+                warnings = listOf(AppText.of(R.string.import_deepseek_archive_limit)),
+                expected = deepSeek.expected, failures = failures,
+            )
+            return ImportSource(parsed, deepSeek, droppedImages = { missing })
+        }
+
+        val manifestEntry = zip.getEntry("manifest.json") ?: throw AppTextException(R.string.err_no_manifest)
+        val manifest = runCatching {
+            zip.getInputStream(manifestEntry).use { json.parseToJsonElement(it.readBytes().decodeToString()).jsonObject }
+        }.getOrNull() ?: throw AppTextException(R.string.err_manifest_parse)
+        val format = manifest["format"]?.jsonPrimitive?.contentOrNull
+        if (format != CHATBOX_FORMAT) throw AppTextException(R.string.err_not_chatbox, format ?: "null")
+
+        val entries = zip.entries().asSequence().filter {
+            !it.isDirectory && it.name.startsWith("sessions/") && it.name.endsWith(".json")
+        }.toList()
+        val sessions = entries.asSequence().mapNotNull { entry ->
+            onProgress(0f)
+            runCatching {
+                zip.getInputStream(entry).use { json.parseToJsonElement(it.readBytes().decodeToString()).jsonObject }
+            }.getOrElse {
+                failures += ImportFailure(null, entry.name, ImportFailure.Reason.UNREADABLE)
+                null
+            }
+        }
+
+        val resources = indexResources(manifest)
+        val stored = mutableMapOf<String, Attachment>()
+        fun imageOf(key: String): Attachment? {
+            stored[key]?.let { return it }
+            val ref = resources[key] ?: return null
+            val entry = zip.getEntry(ref.path) ?: return null
+            if (entry.isDirectory || entry.size == 0L) return null
+            if (naming.previewOnly) return Attachment(Attachment.Kind.IMAGE, ref.path, ref.mime, "")
+            val blob = runCatching { zip.getInputStream(entry).use { it.readBytes() } }.getOrNull() ?: return null
+            val image = buildImageAttachment(ref, blob, naming)
+            // 同一个资源可能被多个会话引用。只缓存成功落盘的引用，不累积内联图片。
+            if (image.isStored) stored[key] = image
+            return image
+        }
+        return chatboxSource(sessions, entries.size, manifest, ::imageOf, naming, failures)
     }
 
     /** 一个资源条目在 manifest 里的登记信息。 */
@@ -364,18 +365,6 @@ object ExternalBackup {
         return out
     }
 
-    /** 一条会话里所有被引用到的图片 key。 */
-    private fun imageKeysOf(session: JsonObject): Set<String> {
-        val keys = mutableSetOf<String>()
-        for (message in session["messages"].asObjectList()) {
-            for (part in message["contentParts"].asObjectList()) {
-                if (part["type"]?.jsonPrimitive?.contentOrNull != "image") continue
-                part["storageKey"]?.jsonPrimitive?.contentOrNull?.let { keys += it }
-            }
-        }
-        return keys
-    }
-
     private fun buildImageAttachment(
         ref: ResourceRef,
         blob: ByteArray,
@@ -402,49 +391,36 @@ object ExternalBackup {
 
     // ── 会话与消息 ────────────────────────────────────────
 
-    private fun buildParsed(
-        sessions: List<JsonObject>,
+    private fun chatboxSource(
+        sessions: Sequence<JsonObject>,
+        expected: Int,
         manifest: JsonObject,
         imageOf: (String) -> Attachment?,
         naming: ImportNaming,
-    ): Parsed {
-        val warnings = mutableListOf<AppText>()
-        val failures = mutableListOf<ImportFailure>()
+        failures: MutableList<ImportFailure> = mutableListOf(),
+    ): ImportSource {
         var droppedImages = 0
-
         val conversations = sessions.mapNotNull { session ->
             val conversation = runCatching {
                 parseSession(session, imageOf, naming) { droppedImages++ }
             }.getOrNull()
             if (conversation == null) {
-                // 读不出来也要记账：归档里有几条会话、进来几条，用户对得上账
                 failures += ImportFailure(
-                    title = session["name"]?.jsonPrimitive?.contentOrNull,
-                    reference = session["id"]?.jsonPrimitive?.contentOrNull,
+                    title = (session["name"] as? JsonPrimitive)?.contentOrNull,
+                    reference = (session["id"] as? JsonPrimitive)?.contentOrNull,
                     reason = ImportFailure.Reason.EMPTY,
                 )
             }
             conversation
-        }
-
-        if (conversations.isEmpty()) {
-            throw AppTextException(R.string.err_no_sessions)
-        }
-
-        warnings += AppText.of(R.string.warn_single_branch)
-
-        return Parsed(
+        }.ifEmpty { throw AppTextException(R.string.err_no_sessions) }
+        val parsed = Parsed(
             source = Source.CHATBOX,
-            file = BackupFile(
-                exportedAt = System.currentTimeMillis(),
-                conversations = conversations,
-                presets = parseCopilots(manifest),
-            ),
-            warnings = warnings,
-            expected = sessions.size,
+            file = BackupFile(exportedAt = System.currentTimeMillis(), presets = parseCopilots(manifest)),
+            warnings = listOf(AppText.of(R.string.warn_single_branch)),
+            expected = expected,
             failures = failures,
-            droppedImages = droppedImages,
         )
+        return ImportSource(parsed, conversations, droppedImages = { droppedImages })
     }
 
     private fun parseSession(

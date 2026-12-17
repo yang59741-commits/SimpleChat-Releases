@@ -1,0 +1,34 @@
+<resources>
+    <string name="sw_context">Context and compaction</string>
+    <string name="sw_services">Multimodal and extension services</string>
+    <string name="sw_system_font">System size</string>
+    <string name="sw_summary_result">%1$s · %2$d completed, %3$d failed</string>
+    <string name="sw_move_up">Move up</string>
+    <string name="sw_move_down">Move down</string>
+    <string name="sw_copy_preset">Duplicate preset</string>
+    <string name="sw_copy_name">%1$s copy</string>
+    <string name="sw_search_model">Search models</string>
+    <string name="sw_restricted">Restricted setting</string>
+    <string name="sw_recipe_offline">Low-data offline</string>
+    <string name="sw_recipe_writing">Long-form writing</string>
+    <string name="sw_recipe_night">Quiet nights</string>
+    <string name="sw_offline_recipe">Propose a low-data setup that disables web search and automatic cloud journal editing.</string>
+    <string name="sw_writing_recipe">Propose a long-form writing setup with automatic compaction and literary summaries.</string>
+    <string name="sw_night_recipe">Propose a quiet-night setup with live notifications, background voice calls and proactive memory reminders disabled.</string>
+    <string name="sw_embedding_model">Enter an embedding model.</string>
+    <string name="sw_export_template">Export a credential-free template</string>
+    <string name="sw_more_keys">Add search key</string>
+    <string name="sw_url_presets">Common endpoints</string>
+    <string name="sw_test_endpoint">Test model list connection</string>
+    <string name="sw_test_all">Test all enabled keys</string>
+    <string name="sw_default_model">Set as default model</string>
+    <string name="sw_custom_window">Custom context window</string>
+    <string name="sw_max_out">Maximum output tokens</string>
+    <string name="sw_token_reset">Leave blank to restore the model default</string>
+    <string name="sw_key_preview">Add %1$d keys and skip %2$d duplicates or invalid entries.</string>
+    <string name="sw_tts_hint">The standard model uses its native tone. Choose the expressive model for tone instructions. Audio is cached for seven days.</string>
+    <string name="sw_service_ok">Connection succeeded</string>
+    <string name="sw_test_search">Test search connection</string>
+    <string name="sw_test_speech">Preview cloud voice</string>
+    <string name="sw_keys_cooling">Keys cooling down</string>
+</resources>

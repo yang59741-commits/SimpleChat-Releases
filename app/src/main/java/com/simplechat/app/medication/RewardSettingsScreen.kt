@@ -59,6 +59,11 @@ import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.dashedBorder
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.PageGuide
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.TourReplayButton
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.settings.ChoiceDialog
 import com.simplechat.app.ui.settings.RowDivider
 import com.simplechat.app.ui.settings.SettingsCard
@@ -119,6 +124,14 @@ internal fun RewardSettingsScreen(
     var cityError by remember { mutableStateOf<String?>(null) }
     var cityChoices by remember { mutableStateOf<List<WeatherPlace>>(emptyList()) }
 
+    val galleryPermission = rememberGalleryPermission()
+    var replay by rememberSaveable { mutableStateOf(false) }
+    PageGuide(
+        TourChapter.REWARD,
+        ready = editing == null && !cityDialog && cityChoices.isEmpty() && importing == null && batchSavingProgress == null,
+        replay = replay,
+    ) { replay = false }
+
     val importFailed: (String) -> Unit = { message ->
         importing = null
         importError = resources.getString(R.string.reward_ref_failed, message)
@@ -161,7 +174,9 @@ internal fun RewardSettingsScreen(
             .fillMaxSize()
             .paper(),
     ) {
-        SettingsTopBar(title = stringResource(R.string.reward_settings_title), onBack = onBack)
+        SettingsTopBar(title = stringResource(R.string.reward_settings_title), onBack = onBack) {
+            TourReplayButton { replay = true }
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
@@ -198,6 +213,7 @@ internal fun RewardSettingsScreen(
                     RewardSettings.MAX_CHARACTER_REFS,
                 ),
                 help = stringResource(R.string.reward_character_hint),
+                modifier = Modifier.guideAnchor(GuideTarget.RewardSource),
             )
             SettingsCard {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -249,6 +265,7 @@ internal fun RewardSettingsScreen(
             SettingsSectionLabel(
                 text = stringResource(R.string.reward_section_styles, settings.styles.size, RewardSettings.MAX_STYLES),
                 help = stringResource(R.string.reward_styles_hint),
+                modifier = Modifier.guideAnchor(GuideTarget.RewardStyle),
             )
             SettingsCard {
                 settings.styles.forEachIndexed { index, style ->
@@ -312,7 +329,7 @@ internal fun RewardSettingsScreen(
                 text = stringResource(R.string.reward_section_other),
                 help = otherHelp,
             )
-            SettingsCard {
+            SettingsCard(modifier = Modifier.guideAnchor(GuideTarget.RewardSave)) {
                 SettingsSwitchRow(
                     label = stringResource(R.string.reward_watermark),
                     hint = stringResource(R.string.reward_watermark_hint),
@@ -334,6 +351,10 @@ internal fun RewardSettingsScreen(
                         val targets = undownloadedDays.toList()
                         batchSavingProgress = 0 to targets.size
                         scope.launch {
+                            if (!galleryPermission()) {
+                                batchSavingProgress = null
+                                return@launch
+                            }
                             var saved = 0
                             var failed = 0
                             val snapshot = store.read()

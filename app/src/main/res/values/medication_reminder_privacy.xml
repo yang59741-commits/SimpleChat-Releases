@@ -1,0 +1,14 @@
+<resources>
+    <string name="checkin_privacy_channel">每日打卡提醒</string>
+    <string name="checkin_privacy_notify_title">到打卡时间了</string>
+    <string name="checkin_privacy_notify_again">今天还没打卡</string>
+    <string name="checkin_privacy_notify_body">拍张照片，完成今天的打卡吧。</string>
+    <string name="checkin_privacy_chip">待打卡</string>
+    <string name="checkin_privacy_banner">已过 %1$s，今天还没打卡</string>
+    <string name="checkin_privacy_gate_title">要先打卡吗？</string>
+    <string name="checkin_privacy_gate_message">已过 %1$s，今天还没打卡。拍照打卡后，这条消息会自动发出。</string>
+    <string name="checkin_privacy_gate_streak">已过 %1$s，你已连续打卡 %2$d 天。拍照打卡后，这条消息会自动发出。</string>
+    <string name="checkin_privacy_gate_milestone">已过 %1$s，你已连续打卡 %2$d 天。今天打卡就能解锁「连续 %3$d 天」，拍照打卡后消息会自动发出。</string>
+    <string name="checkin_privacy_not_yet">还没到打卡时间，%1$s 起可以拍照打卡。</string>
+    <string name="checkin_privacy_too_late">已超过 %1$d 小时的打卡时限，本次未记录。</string>
+</resources>

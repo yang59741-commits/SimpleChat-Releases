@@ -53,19 +53,49 @@ class LiveUpdatePlannerTest {
     @Test
     fun imageGenerationStagesAdvanceMonotonicallyWithElapsedTime() {
         assertEquals(ImageGenStage.COMPOSING, LiveUpdatePlanner.imageStageForElapsed(0))
-        assertEquals(ImageGenStage.COMPOSING, LiveUpdatePlanner.imageStageForElapsed(9))
-        assertEquals(ImageGenStage.COLORING, LiveUpdatePlanner.imageStageForElapsed(10))
-        assertEquals(ImageGenStage.COLORING, LiveUpdatePlanner.imageStageForElapsed(21))
-        assertEquals(ImageGenStage.REFINING, LiveUpdatePlanner.imageStageForElapsed(22))
+        assertEquals(ImageGenStage.COMPOSING, LiveUpdatePlanner.imageStageForElapsed(5))
+        assertEquals(ImageGenStage.COLORING, LiveUpdatePlanner.imageStageForElapsed(6))
+        assertEquals(ImageGenStage.COLORING, LiveUpdatePlanner.imageStageForElapsed(14))
+        assertEquals(ImageGenStage.REFINING, LiveUpdatePlanner.imageStageForElapsed(15))
 
         val task = ActiveImageTask(id = "i1", conversationId = "c1", prompt = "  Sunset cat  ", startedAtMs = 1_000L)
-        val summary = LiveUpdatePlanner.summarize(emptyList(), listOf(task), nowMs = 15_000L)
+        val summary = LiveUpdatePlanner.summarize(emptyList(), listOf(task), nowMs = 10_000L)
         assertNotNull(summary)
         requireNotNull(summary)
         assertEquals(LiveTaskKind.IMAGE, summary.kind)
         assertEquals(ImageGenStage.COLORING, summary.imageStage)
         assertEquals(ImageGenStage.COLORING.progress, summary.progress)
         assertEquals("Sunset cat", summary.title)
+        assertEquals(LiveStageBadge.PALETTE, LiveUpdatePlanner.badgeForTask(summary))
+    }
+
+    @Test
+    fun stageBadgesMatchInAppProcessAnimations() {
+        fun chatBadge(phase: ChatStreamPhase) = LiveUpdatePlanner.badgeForTask(
+            LiveTaskSummary(
+                kind = LiveTaskKind.CHAT,
+                conversationId = "c1",
+                taskCount = 1,
+                progress = phase.progress,
+                startedAtMs = 0L,
+                chatPhase = phase,
+            ),
+        )
+        assertEquals(LiveStageBadge.COFFEE, chatBadge(ChatStreamPhase.PREPARING))
+        assertEquals(LiveStageBadge.SCRIBBLE, chatBadge(ChatStreamPhase.THINKING))
+        assertEquals(LiveStageBadge.SEARCH, chatBadge(ChatStreamPhase.SEARCHING))
+        assertEquals(LiveStageBadge.HISTORY, chatBadge(ChatStreamPhase.HISTORY_LOOKUP))
+        assertEquals(LiveStageBadge.PALETTE, chatBadge(ChatStreamPhase.IMAGE_TOOL))
+        assertEquals(LiveStageBadge.QUILL, chatBadge(ChatStreamPhase.RESPONDING))
+
+        assertEquals(LiveStageBadge.CALL, LiveUpdatePlanner.badgeForVoiceCall(CallLivePhase.CONNECTING))
+        assertEquals(LiveStageBadge.VOICE_BARS, LiveUpdatePlanner.badgeForVoiceCall(CallLivePhase.LISTENING))
+        assertEquals(LiveStageBadge.VOICE_BARS, LiveUpdatePlanner.badgeForVoiceCall(CallLivePhase.SPEAKING))
+        assertEquals(LiveStageBadge.CALL, LiveUpdatePlanner.badgeForVoiceCall(CallLivePhase.CONNECTED))
+        assertEquals(LiveStageBadge.MIC_OFF, LiveUpdatePlanner.badgeForVoiceCall(CallLivePhase.MUTED))
+
+        assertEquals(LiveStageBadge.CHAT_DONE, LiveUpdatePlanner.badgeForCompleted(LiveTaskKind.CHAT))
+        assertEquals(LiveStageBadge.PALETTE, LiveUpdatePlanner.badgeForCompleted(LiveTaskKind.IMAGE))
     }
 
     @Test
@@ -81,13 +111,13 @@ class LiveUpdatePlannerTest {
 
     @Test
     fun voiceCallChronometerOnlyShowsWhileActivelyConnected() {
-        val connecting = VoiceCallLiveSnapshot("Fu", CallLivePhase.CONNECTING, connectedAtEpochMs = 1000L)
-        val muted = VoiceCallLiveSnapshot("Fu", CallLivePhase.MUTED, connectedAtEpochMs = 1000L)
-        val speaking = VoiceCallLiveSnapshot("Fu", CallLivePhase.SPEAKING, connectedAtEpochMs = 1000L)
-        val unanchored = VoiceCallLiveSnapshot("Fu", CallLivePhase.CONNECTED, connectedAtEpochMs = 0L)
+        val connecting = VoiceCallLiveSnapshot("Alie", CallLivePhase.CONNECTING, connectedAtEpochMs = 1000L)
+        val muted = VoiceCallLiveSnapshot("Alie", CallLivePhase.MUTED, connectedAtEpochMs = 1000L)
+        val speaking = VoiceCallLiveSnapshot("Alie", CallLivePhase.SPEAKING, connectedAtEpochMs = 1000L)
+        val unanchored = VoiceCallLiveSnapshot("Alie", CallLivePhase.CONNECTED, connectedAtEpochMs = 0L)
 
         assertFalse(connecting.showChronometer)
-        assertFalse(muted.showChronometer)
+        assertTrue(muted.showChronometer)
         assertFalse(unanchored.showChronometer)
         assertTrue(speaking.showChronometer)
     }

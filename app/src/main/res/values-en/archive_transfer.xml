@@ -1,0 +1,14 @@
+<resources>
+    <string name="backup_missing_attachment">The original for “%1$s” is missing. The backup could not be completed.</string>
+    <string name="backup_password_required">Enter the backup password.</string>
+    <string name="backup_password_invalid">The password is incorrect or the file is damaged. Select the backup and enter its password again.</string>
+    <string name="backup_unlock">Unlock backup</string>
+    <string name="backup_encrypt">Protect with a password</string>
+    <string name="backup_include_usage">Include usage ledger and balance snapshots</string>
+    <string name="backup_password_hint">Keep your password. You will need it to restore this backup.</string>
+    <string name="backup_password">Backup password</string>
+    <string name="backup_password_confirm">Confirm password</string>
+    <string name="backup_days_ago">Days since your last full backup · %1$d</string>
+    <string name="backup_working">Exporting backup…</string>
+    <string name="backup_export_percent">Exporting · %1$d%%</string>
+</resources>

@@ -34,8 +34,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1.0-public"
+        versionCode = 4
+        versionName = "1.3.0-public"
         vectorDrawables { useSupportLibrary = true }
     }
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
@@ -175,6 +175,8 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
 
     implementation(libs.okhttp)
+    implementation(libs.httpcore5)
+    implementation(libs.tink.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.onnxruntime.android)
 

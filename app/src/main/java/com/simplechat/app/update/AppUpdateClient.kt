@@ -28,6 +28,7 @@ internal class UpdateFailure(val reason: Reason) : IOException(reason.name) {
     enum class Reason { RATE_LIMIT, INVALID_RELEASE, INVALID_DOWNLOAD }
 }
 
+@Serializable
 internal data class AppRelease(
     val versionName: String,
     val notes: String,
@@ -35,6 +36,11 @@ internal data class AppRelease(
     val sha256: String,
     val fileName: String = "Fu-chat-$versionName.apk",
 ) {
+    val readableNotes: String get() = notes.lineSequence().map { raw ->
+        val line = raw.trim().removePrefix("### ").removePrefix("## ").removePrefix("# ")
+        val text = line.replace("**", "").replace("__", "")
+        if (text.startsWith("- ") || text.startsWith("* ")) "• " + text.drop(2) else text
+    }.joinToString("\n").trim()
     val downloadUrl: String get() = "https://github.com/$REPOSITORY/releases/download/v$versionName/$fileName"
 }
 
@@ -124,8 +130,8 @@ internal suspend fun findAppUpdate(
     return bestRelease?.let(::validatedRelease)
 }
 
-internal object AppUpdateClient {
-    private val client = OkHttpClient.Builder()
+internal class AppUpdateClient(private val base: OkHttpClient) {
+    private fun client() = com.simplechat.app.net.NetworkRouting.client(base, "chat").newBuilder()
         .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -157,7 +163,7 @@ internal object AppUpdateClient {
 
     private suspend fun <T> fetch(request: Request, read: (Response, Call) -> T): T =
         suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
+            val call = client().newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {

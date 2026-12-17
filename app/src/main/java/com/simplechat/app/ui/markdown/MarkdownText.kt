@@ -1,5 +1,18 @@
 package com.simplechat.app.ui.markdown
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import com.mikepenz.markdown.model.MarkdownDimens
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Brush
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -119,7 +132,10 @@ import com.simplechat.app.R
 import com.simplechat.app.data.LocaleHelper
 import com.simplechat.app.ui.chat.preferHorizontalScroll
 import com.simplechat.app.ui.common.AppIcons
+import androidx.compose.material3.Icon
 import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.common.MarkMessageBlock
+import com.simplechat.app.ui.common.rememberMessageLinePart
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.theme.CodeTextStyle
 import com.simplechat.app.ui.theme.CrayonGrapeDark
@@ -243,14 +259,10 @@ internal fun MarkdownBody(
                 )
             }
         }
-        if (formulas.isEmpty()) {
-            renderBlocks(modifier)
-        } else {
-            BoxWithConstraints(modifier) {
-                val containerWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.POSITIVE_INFINITY
-                CompositionLocalProvider(LocalInlineFormulaContainerWidthPx provides containerWidthPx) {
-                    renderBlocks(Modifier)
-                }
+        BoxWithConstraints(modifier) {
+            val containerWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.POSITIVE_INFINITY
+            CompositionLocalProvider(LocalInlineFormulaContainerWidthPx provides containerWidthPx) {
+                renderBlocks(Modifier)
             }
         }
     }
@@ -411,11 +423,40 @@ private val StreamingNoOpAnimations: MarkdownAnimations = DefaultMarkdownAnimati
 
 private val DefaultMarkdownComponents: MarkdownComponents by lazy { markdownComponents() }
 
+@Composable
+private fun UnderlinedHeading(content: @Composable () -> Unit) {
+    val ink = MaterialTheme.colorScheme.primary
+    Box(Modifier.drawBehind {
+        val y = size.height - 1.dp.toPx()
+        val w = minOf(size.width, 124.dp.toPx())
+        drawLine(ink.copy(alpha = .57f), Offset(0f, y), Offset(w, y - 1.dp.toPx()), 2.8.dp.toPx(), StrokeCap.Round)
+        drawLine(ink.copy(alpha = .35f), Offset(w * .06f, y - 2.dp.toPx()), Offset(w * .81f, y), 1.5.dp.toPx(), StrokeCap.Round)
+    }) { content() }
+}
+
+// 保留原有的嵌套引用、链接、公式和选字处理，只替换左边那一笔。
+private val journalQuote: MarkdownComponent = { model ->
+    val base = LocalMarkdownDimens.current
+    val dims = remember(base) { object : MarkdownDimens by base { override val blockQuoteThickness = 0.dp } }
+    val ink = MaterialTheme.colorScheme.primary
+    CompositionLocalProvider(LocalMarkdownDimens provides dims) {
+        Box(Modifier.drawBehind {
+            val x = 3.dp.toPx()
+            val pad = minOf(size.height * .15f, 5.dp.toPx())
+            drawLine(ink.copy(alpha = .65f), Offset(x, pad), Offset(x * .68f, size.height - pad), x, StrokeCap.Round)
+            drawLine(ink.copy(alpha = .28f), Offset(x * 1.75f, pad), Offset(x, size.height * .77f), x * .48f, StrokeCap.Round)
+        }) { DefaultMarkdownComponents.blockQuote(model) }
+    }
+}
+
 private fun buildMarkdownComponents(hasFormulas: Boolean, streamingTail: Boolean): MarkdownComponents =
     if (!hasFormulas) {
         markdownComponents(
+            heading1 = { model -> UnderlinedHeading { DefaultMarkdownComponents.heading1(model) } },
+            setextHeading1 = { model -> UnderlinedHeading { DefaultMarkdownComponents.setextHeading1(model) } },
+            blockQuote = journalQuote,
             codeFence = { model -> CollapsibleCodeFence(model, streamingTail) },
-            codeBlock = highlightedCodeBlock,
+            codeBlock = messageCodeBlock,
             table = scrollableTable,
             unorderedList = bulletList,
             orderedList = orderedList,
@@ -433,16 +474,17 @@ private fun buildMarkdownComponents(hasFormulas: Boolean, streamingTail: Boolean
                     MarkdownParagraph(content, node, style = typography.paragraph.fittingInlineFormulas(content, node))
                 }
             },
-            heading1 = { it.headingWithFormulas(it.typography.h1) },
+            blockQuote = journalQuote,
+            heading1 = { model -> UnderlinedHeading { model.headingWithFormulas(model.typography.h1) } },
             heading2 = { it.headingWithFormulas(it.typography.h2) },
             heading3 = { it.headingWithFormulas(it.typography.h3) },
             heading4 = { it.headingWithFormulas(it.typography.h4) },
             heading5 = { it.headingWithFormulas(it.typography.h5) },
             heading6 = { it.headingWithFormulas(it.typography.h6) },
-            setextHeading1 = { it.headingWithFormulas(it.typography.h1, MarkdownTokenTypes.SETEXT_CONTENT) },
+            setextHeading1 = { model -> UnderlinedHeading { model.headingWithFormulas(model.typography.h1, MarkdownTokenTypes.SETEXT_CONTENT) } },
             setextHeading2 = { it.headingWithFormulas(it.typography.h2, MarkdownTokenTypes.SETEXT_CONTENT) },
             codeFence = { model -> CollapsibleCodeFence(model, streamingTail) },
-            codeBlock = highlightedCodeBlock,
+            codeBlock = messageCodeBlock,
             table = scrollableTable,
             unorderedList = bulletList,
             orderedList = orderedList,
@@ -464,18 +506,20 @@ private data class MarkdownAppearance(
     val extendedSpans: MarkdownExtendedSpans,
 )
 
+internal val LocalReadingBodyStyle = compositionLocalOf<TextStyle?> { null }
+
 @Composable
 private fun ProvideMarkdownAppearance(content: @Composable (MarkdownAppearance) -> Unit) {
     val colors = LocalChatColors.current
     val scheme = MaterialTheme.colorScheme
     // 正文样式按语种分档（多语言 §4：中西文均左对齐，行高与断行分档）。
     // 两份样式都是常量，不产生分配；也不进参数 —— 参数变了就不会跳过重组。
-    val defaultBodyStyle = markdownBodyStyle(LocaleHelper.isCjkUi(LocalContext.current))
+    val defaultBodyStyle = LocalReadingBodyStyle.current ?: markdownBodyStyle(LocaleHelper.isCjkUi(LocalContext.current))
 
     // demo `.bub code{background:#e7dcc8}`：比气泡底深一档，在 AI 气泡里看得出来
     val codeBackground = colors.processBar
-    val linkStyles = remember(scheme.primary) {
-        TextLinkStyles(style = SpanStyle(color = scheme.primary, textDecoration = TextDecoration.Underline))
+    val linkStyles = remember(colors.sayText) {
+        TextLinkStyles(style = SpanStyle(color = colors.sayText, textDecoration = TextDecoration.Underline))
     }
     val markdownColors = markdownColor(
         text = scheme.onBackground,
@@ -509,14 +553,19 @@ private fun ProvideMarkdownAppearance(content: @Composable (MarkdownAppearance) 
     )
     val defaultAnimations = markdownAnimations()
     val memoryAccent = if (LocalIsDarkTheme.current) CrayonGrapeDark else CrayonGrapeLight
-    val extendedSpans = remember(colors.processText, colors.sayText, memoryAccent) {
+    val citationInk = MaterialTheme.colorScheme.onSurfaceVariant
+    val onWebCitation = LocalWebCitationPreview.current
+    val extendedSpans = remember(citationInk, colors.processText, colors.sayText, memoryAccent, onWebCitation) {
         DefaultMarkdownExtendedSpans {
-            remember(colors.processText, colors.sayText, memoryAccent) {
+            // 渲染库在每个正文节点的 onTextLayout 分发这里的 painter，包括没有行内代码的纯文本。
+            val part = rememberMessageLinePart()
+            remember(citationInk, colors.processText, colors.sayText, memoryAccent, onWebCitation, part) {
                 ExtendedSpans(
-                    RoundedInlineCodePainter(),
+                    RoundedInlineCodePainter(onLineCount = part?.let { it::update }),
                     CitationSpanPainter(
-                        foreground = colors.processText,
-                        background = colors.processText.copy(alpha = 0.14f),
+                        foreground = citationInk,
+                        onWebCitation = onWebCitation,
+                        background = citationInk.copy(alpha = 0.10f),
                         memoryForeground = memoryAccent,
                         memoryBackground = memoryAccent.copy(alpha = 0.16f),
                         conversationForeground = colors.sayText,
@@ -551,12 +600,21 @@ private fun MarkdownBlockView(
     val linkStyles = appearance.linkStyles
     // demo `.bub b{color:var(--say)}`：加粗 = 说出口的重点，染成「说话」色
     val annotatorSettingsRef = remember { arrayOfNulls<AnnotatorSettings>(1) }
-    val annotator = remember(colors.sayText, formulas, hasStreamingCursor) {
+    val highlighter = colors.emphasisHighlight
+    val annotator = remember(colors.sayText, scheme.onBackground, highlighter, formulas, hasStreamingCursor) {
         val say = colors.sayText
         markdownAnnotator { content, child ->
             val settings = annotatorSettingsRef[0]
             if (child.type == MarkdownElementTypes.STRONG && settings != null) {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = say)) {
+                // 只标记短语，整段粗体和含行内代码、公式的强调保留干净底色。
+                val mark = child.endOffset - child.startOffset <= 52 &&
+                    child.children.all { it.type == MarkdownTokenTypes.TEXT || it.type == MarkdownTokenTypes.EMPH || it.type == MarkdownTokenTypes.WHITE_SPACE } &&
+                    (formulaMap.isEmpty() || child.getTextInNode(content).none { it in formulaMap })
+                withStyle(SpanStyle(
+                    fontWeight = FontWeight.Bold,
+                    color = if (mark) lerp(say, scheme.onBackground, .34f) else say,
+                    background = if (mark) highlighter else Color.Unspecified,
+                )) {
                     buildMarkdownAnnotatedString(content, child, settings)
                 }
                 true
@@ -753,7 +811,7 @@ private val InlineFormulaSafeIndentMargin = 120.dp
 
 @Composable
 private fun ConstrainedInlineFormulas(
-    fadeColor: Color = LocalFormulaFadeColor.current ?: LocalChatColors.current.aiBubble,
+    fadeColor: Color = LocalFormulaFadeColor.current ?: MaterialTheme.colorScheme.surface,
     nodeContent: String? = null,
     node: ASTNode? = null,
     knownSafeMaxWidthPx: Float? = null,
@@ -974,89 +1032,17 @@ private val CollapsedCodeHeight = 300.dp
  *    跨行时上下粘连，引用角标也会退化成普通链接。这里按单元格独立挂上 `ExtendedSpans`。
  */
 private val scrollableTable: MarkdownComponent = { model ->
-    Box(
-        Modifier
-            // 横滚优先于消息索引的左滑（§34.4）
-            .preferHorizontalScroll()
-            .horizontalScroll(rememberScrollState()),
-    ) {
-        MarkdownTable(
-            content = model.content,
-            node = model.node,
-            style = model.typography.table,
-            headerBlock = { content, header, tableWidth, style ->
-                TableRowCells(
-                    content = content,
-                    row = header,
-                    tableWidth = tableWidth,
-                    style = style.copy(fontWeight = FontWeight.Bold),
-                    rowIndex = 0,
-                    isHeader = true,
-                )
-            },
-            rowBlock = { content, row, tableWidth, style ->
-                TableRowCells(
-                    content = content,
-                    row = row,
-                    tableWidth = tableWidth,
-                    style = style,
-                    rowIndex = LocalTableRowIndex.current,
-                    isHeader = false,
-                )
-            },
-        )
-    }
-}
-
-@Composable
-private fun TableRowCells(
-    content: String,
-    row: ASTNode,
-    tableWidth: Dp,
-    style: TextStyle,
-    rowIndex: Int,
-    isHeader: Boolean,
-) {
-    val cellPadding = LocalMarkdownDimens.current.tableCellPadding
+    MarkMessageBlock()
+    val content = remember(model.content) { model.content.replace(TableCellBreak, '\n') }
     val settings = annotatorSettings()
-    val cells = remember(row) { row.children.filter { it.type == GFMTokenTypes.CELL } }
-    val density = LocalDensity.current
-    val minCellContentWidthPx = remember(tableWidth, cells.size, cellPadding, density) {
-        with(density) { (tableWidth / cells.size.coerceAtLeast(1) - cellPadding * 2).toPx() }.coerceAtLeast(0f)
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.widthIn(min = tableWidth),
-    ) {
-        cells.forEachIndexed { columnIndex, cell ->
-            Column(
-                modifier = Modifier
-                    .padding(cellPadding)
-                    .weight(1f)
-                    .semantics {
-                        if (isHeader) heading()
-                        collectionItemInfo = CollectionItemInfo(
-                            rowIndex = rowIndex,
-                            rowSpan = 1,
-                            columnIndex = columnIndex,
-                            columnSpan = 1,
-                        )
-                    },
-            ) {
-                ConstrainedInlineFormulas(
-                    fadeColor = LocalMarkdownColors.current.tableBackground,
-                    nodeContent = content,
-                    node = cell,
-                    knownSafeMaxWidthPx = minCellContentWidthPx,
-                ) {
-                    TableCellText(
-                        content = content,
-                        cell = cell,
-                        style = style.fittingInlineFormulas(content, cell),
-                        annotatorSettings = settings,
-                    )
-                }
-            }
+    JournalMarkdownTable(model) { cell, style, availableWidthPx ->
+        ConstrainedInlineFormulas(
+            fadeColor = LocalMarkdownColors.current.tableBackground,
+            nodeContent = content,
+            node = cell,
+            knownSafeMaxWidthPx = availableWidthPx,
+        ) {
+            TableCellText(content, cell, style.fittingInlineFormulas(content, cell), settings)
         }
     }
 }
@@ -1099,7 +1085,7 @@ private fun TableCellText(
     val hasLinks = remember(styledText) {
         styledText.getLinkAnnotations(0, styledText.length).isNotEmpty()
     }
-    val textModifier = Modifier
+    val textModifier = Modifier.fillMaxWidth()
         .let { if (extendedSpans != null) it.drawBehind(extendedSpans) else it }
         .let { if (hasLinks) it.semantics(mergeDescendants = true) {} else it }
     MarkdownBasicText(
@@ -1143,7 +1129,7 @@ private val orderedList: MarkdownComponent = { model ->
         node = model.node,
         style = MarkdownMarkerStyle,
         depth = model.listDepth,
-        markerModifier = { Modifier.width(MarkerColumnWidth).padding(top = MarkerTopOffset) },
+        markerModifier = { Modifier.widthIn(min = MarkerColumnWidth).padding(top = MarkerTopOffset) },
         listModifier = { Modifier },
     )
 }
@@ -1175,21 +1161,30 @@ private fun TaskCheckBox(checked: Boolean) {
             .border(1.5.dp, if (checked) accent else colors.divider, TaskBoxShape),
     ) {
         if (checked) {
-            Text("✓", color = Color.White, fontSize = 11.sp, lineHeight = 12.sp)
+            Icon(
+                imageVector = AppIcons.Check, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(12.dp),
+            )
         }
     }
 }
 
 private val TaskBoxShape = RoundedCornerShape(4.dp)
 
+private val messageCodeBlock: MarkdownComponent = { model ->
+    MarkMessageBlock()
+    highlightedCodeBlock(model)
+}
+
 @Composable
 private fun CollapsibleCodeFence(model: MarkdownComponentModel, streamingTail: Boolean) {
+    MarkMessageBlock()
     val fence = remember(model.content, model.node) { FenceSource(model.content, model.node) }
     if (fence.language.equals("mermaid", ignoreCase = true) && (fence.closed || !streamingTail)) {
         val diagram = remember(fence) { fence.fullSource().trim() }
         MermaidBlock(code = diagram, modifier = Modifier.fillMaxWidth())
     } else {
-        CodeFenceCard(model, fence, streaming = streamingTail)
+        CodeFenceCard(model, fence, streaming = streamingTail && !fence.closed)
     }
 }
 
@@ -1199,8 +1194,27 @@ private fun CodeFenceCard(model: MarkdownComponentModel, fence: FenceSource, str
     val collapsible = lineCount > CollapseLineThreshold
     var expanded by remember(model.node.startOffset) { mutableStateOf(false) }
     var previewOpen by remember(model.node.startOffset) { mutableStateOf(false) }
+    var wrapLines by remember(model.node.startOffset) { mutableStateOf(false) }
+    var reading by remember(model.node.startOffset) { mutableStateOf(false) }
     val previewable = ArtifactSandbox.isPreviewableLanguage(fence.language) && (fence.closed || !streaming)
 
+    if (reading) {
+        Dialog(onDismissRequest = { reading = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(Modifier.fillMaxSize().background(LocalChatColors.current.fieldBackground)) {
+                CodeHeader(fence.language.orEmpty(), fence::fullSource, lineCount)
+                FlowRow {
+                    TextButton(onClick = { wrapLines = !wrapLines }) {
+                        Text(stringResource(if (wrapLines) R.string.code_disable_wrap else R.string.code_enable_wrap))
+                    }
+                    TextButton(onClick = { reading = false }) { Text(stringResource(R.string.action_close)) }
+                }
+                val source = remember(fence) { fence.fullSource() }
+                SelectionContainer(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    CodeFenceText(source, fence.language, LocalMarkdownTypography.current.code, wrapLines = wrapLines, showNumbers = false)
+                }
+            }
+        }
+    }
     if (previewOpen) {
         ArtifactSandboxDialog(
             source = remember(fence) { fence.fullSource() },
@@ -1222,6 +1236,15 @@ private fun CodeFenceCard(model: MarkdownComponentModel, fence: FenceSource, str
             onPreview = if (previewable) ({ previewOpen = true }) else null,
         )
 
+        if (collapsible && expanded) {
+            FlowRow {
+                TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.md_collapse)) }
+                TextButton(onClick = { wrapLines = !wrapLines }) {
+                    Text(stringResource(if (wrapLines) R.string.code_disable_wrap else R.string.code_enable_wrap))
+                }
+                TextButton(onClick = { reading = true }) { Text(stringResource(R.string.code_fullscreen)) }
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1237,7 +1260,13 @@ private fun CodeFenceCard(model: MarkdownComponentModel, fence: FenceSource, str
                 language = fence.language,
                 style = LocalMarkdownTypography.current.code,
                 streaming = streaming,
+                wrapLines = expanded && wrapLines,
             )
+            if (collapsible && !expanded) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(32.dp).background(
+                    Brush.verticalGradient(listOf(Color.Transparent, LocalChatColors.current.fieldBackground)),
+                ))
+            }
         }
 
         if (collapsible) {
@@ -1299,7 +1328,7 @@ private fun CodeHeader(
         Text(
             text = stringResource(R.string.md_line_count, lineCount),
             style = MaterialTheme.typography.labelSmall,
-            color = colors.placeholder,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             modifier = Modifier
                 .weight(1f)

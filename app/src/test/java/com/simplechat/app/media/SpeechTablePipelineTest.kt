@@ -253,7 +253,7 @@ class SpeechTablePipelineTest {
     @Test
     fun `playSpeechBlocks defers distant table summary and falls back when summarizer throws`() = runBlocking {
         // 超过 3 段长正文后的表格：若用户在首段停止播放，绝不应浪费 LLM 摘要请求
-        val longProse = "这是一段比较长的铺垫说明文字，用来把前文拉长到多段朗读。".repeat(25)
+        val longProse = "这是一段比较长的铺垫说明文字，用来把前文拉长到多段朗读。".repeat(40)
         val markdown = """
             $longProse
 

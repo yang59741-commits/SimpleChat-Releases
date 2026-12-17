@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.chat
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,8 +16,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -29,6 +36,8 @@ import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.crayonPressable
+import com.simplechat.app.ui.common.dashedBorder
+import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.markdown.GfmProtectionData
 import com.simplechat.app.ui.markdown.LocalConversationCitationUrlPrefix
 import com.simplechat.app.ui.markdown.LocalMemoryCitationUrlPrefix
@@ -520,20 +529,52 @@ private val LocalRefShape = SketchShape(12.dp to 12.dp, 14.dp to 14.dp, 11.dp to
 @Composable
 private fun memoryAccentColor(): Color = if (LocalIsDarkTheme.current) CrayonGrapeDark else CrayonGrapeLight
 
+/** 单条回复末尾记忆/本地引用卡片超过此阈值时自动折叠多余项，避免长尾卡片霸屏。 */
+internal const val LocalTailFoldThreshold = 3
+
+/** 触发折叠时默认直接展示的前置条数（保留 2 条核心项 + 折叠开关）。 */
+internal const val LocalTailCollapsedVisible = 2
+
+internal fun <T> foldedTailItems(
+    items: List<T>,
+    expanded: Boolean,
+    threshold: Int = LocalTailFoldThreshold,
+    collapsedVisible: Int = LocalTailCollapsedVisible,
+): Pair<List<T>, Int> {
+    if (expanded || items.size <= threshold) return items to 0
+    val shown = collapsedVisible.coerceAtMost(items.size)
+    return items.take(shown) to (items.size - shown)
+}
+
 /**
  * 回答下方的本地引用卡片（demo `.lref`）：卡片底 + 一圈淡蜡笔边，左边 30dp 的彩色圆标
  * （记忆紫 / 会话橙），中间标题 + 两行摘要，右边一个「›」。
+ * 数量超过 [LocalTailFoldThreshold] 时默认折叠多余项，点击底部虚线开关即可原地展开/收起。
  */
 @Composable
 internal fun LocalReferenceCards(
     sources: List<LocalReference>,
     onOpen: (LocalReference) -> Unit,
+    showAll: Boolean = false,
+    onFoldToggle: () -> Unit = {},
 ) {
+    if (sources.isEmpty()) return
     val colors = LocalChatColors.current
     val memoryPurple = memoryAccentColor()
+    val motion = rememberMotionEnabled()
     val badgeLabels = localSourceBadgeLabels(sources)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        sources.forEachIndexed { i, source ->
+    val foldKey = sources.joinToString("|") { "${it.kind}:${it.id}" }
+    var expanded by rememberSaveable(foldKey) { mutableStateOf(false) }
+    val (visibleSources, hiddenCount) = foldedTailItems(sources, showAll || expanded)
+    val needsFoldToggle = !showAll && sources.size > LocalTailFoldThreshold
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (motion) Modifier.animateContentSize() else Modifier),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        visibleSources.forEachIndexed { i, source ->
             val memory = source.kind == "memory"
             val accent = if (memory) memoryPurple else colors.sayText
             val badge = badgeLabels[source.kind to source.id].orEmpty()
@@ -599,6 +640,64 @@ internal fun LocalReferenceCards(
                 )
             }
         }
+        if (needsFoldToggle) {
+            TailFoldToggleChip(
+                expanded = expanded,
+                label = if (expanded) {
+                    stringResource(R.string.reference_fold_collapse)
+                } else {
+                    stringResource(R.string.reference_fold_expand_more, hiddenCount, sources.size)
+                },
+                accent = memoryPurple,
+                onClick = {
+                    onFoldToggle()
+                    expanded = !expanded
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TailFoldToggleChip(
+    expanded: Boolean,
+    label: String,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    val motion = rememberMotionEnabled()
+    val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "tailFoldChevron")
+    val angle = if (motion) chevron else if (expanded) 180f else 0f
+
+    Row(
+        modifier = Modifier
+            .dashedBorder(MutationPillShape, colors.outline, width = 1.3.dp)
+            .crayonPressable(
+                shape = MutationPillShape,
+                background = colors.fieldBackground.copy(alpha = 0.65f),
+                onClick = onClick,
+                shadow = false,
+                borderWidth = 0.dp,
+            )
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            color = if (expanded) colors.processText else accent,
+            maxLines = 1,
+        )
+        Icon(
+            imageVector = AppIcons.ChevronDown,
+            contentDescription = null,
+            tint = if (expanded) colors.processText else accent,
+            modifier = Modifier
+                .size(13.dp)
+                .rotate(angle),
+        )
     }
 }
 
@@ -620,7 +719,7 @@ internal fun resolveMemoryMutationLiveState(
         return if (mutation.canUndo && latest == mutation.operationId) MemoryMutationLiveState.ACTIVE
         else MemoryMutationLiveState.SUPERSEDED
     }
-    if (mutation.canUndo && mutation.action == "saved" && mutation.memoryId !in liveMemoryIds) {
+    if (mutation.canUndo && (mutation.action == "saved" || mutation.action == "restored") && mutation.memoryId !in liveMemoryIds) {
         return MemoryMutationLiveState.UNDONE
     }
     if (mutation.canUndo && mutation.action == "deleted" && mutation.memoryId in liveMemoryIds) {
@@ -629,7 +728,7 @@ internal fun resolveMemoryMutationLiveState(
     return MemoryMutationLiveState.SUPERSEDED
 }
 
-/** 对话内轻量记忆变动提示胶囊（已记住 / 已更新 / 已遗忘），点开可查看详情或撤销。 */
+/** 对话内轻量记忆变动提示胶囊（已记住 / 已更新 / 已遗忘 / 已恢复），超阈值时自动折叠多余项。 */
 @Composable
 internal fun MemoryMutationPills(
     mutations: List<MemoryMutation>,
@@ -637,17 +736,29 @@ internal fun MemoryMutationPills(
     liveMemoryUndoOperations: Map<String, String> = emptyMap(),
     liveMemoryIds: Set<String> = emptySet(),
     undoneOperationIds: Set<String> = emptySet(),
+    showAll: Boolean = false,
+    onFoldToggle: () -> Unit = {},
 ) {
     if (mutations.isEmpty()) return
     val colors = LocalChatColors.current
     val memoryPurple = memoryAccentColor()
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        mutations.forEachIndexed { idx, mutation ->
+    val motion = rememberMotionEnabled()
+    val foldKey = mutations.joinToString("|") { "${it.action}:${it.memoryId}:${it.operationId}" }
+    var expanded by rememberSaveable(foldKey) { mutableStateOf(false) }
+    val (visibleMutations, hiddenCount) = foldedTailItems(mutations, showAll || expanded)
+    val needsFoldToggle = !showAll && mutations.size > LocalTailFoldThreshold
+
+    Column(
+        modifier = Modifier.then(if (motion) Modifier.animateContentSize() else Modifier),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        visibleMutations.forEachIndexed { idx, mutation ->
             val fallbackTopic = stringResource(R.string.memory_mutation_fallback_topic)
             val topicLabel = mutation.topic.ifBlank { mutation.content.take(14).ifBlank { fallbackTopic } }
             val text = when (mutation.action) {
                 "updated" -> stringResource(R.string.memory_mutation_updated, topicLabel)
                 "deleted" -> stringResource(R.string.memory_mutation_deleted, topicLabel)
+                "restored" -> stringResource(R.string.memory_mutation_restored, topicLabel)
                 else -> stringResource(R.string.memory_mutation_saved, topicLabel)
             }
             val liveState = resolveMemoryMutationLiveState(
@@ -723,6 +834,21 @@ internal fun MemoryMutationPills(
                     modifier = Modifier.size(13.dp),
                 )
             }
+        }
+        if (needsFoldToggle) {
+            TailFoldToggleChip(
+                expanded = expanded,
+                label = if (expanded) {
+                    stringResource(R.string.memory_mutation_fold_collapse)
+                } else {
+                    stringResource(R.string.memory_mutation_fold_expand_more, hiddenCount, mutations.size)
+                },
+                accent = memoryPurple,
+                onClick = {
+                    onFoldToggle()
+                    expanded = !expanded
+                },
+            )
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.runtime.Immutable
+import com.simplechat.app.data.MessageDigests
 import com.simplechat.app.db.BranchTreeRow
 import com.simplechat.app.db.MessageEntity
 
@@ -46,6 +47,7 @@ internal object BranchTreeModel {
     fun build(
         rows: List<BranchTreeRow>,
         labels: Map<String, String> = emptyMap(),
+        digests: Map<String, String> = emptyMap(),
     ): BranchTreeSnapshot {
         if (rows.isEmpty()) return BranchTreeSnapshot(emptyList(), 0, 0)
 
@@ -79,10 +81,16 @@ internal object BranchTreeModel {
             if (!visited.add(row.id)) continue
             val role = if (row.role == "user") MessageRole.USER else MessageRole.ASSISTANT
             val nextTurn = if (role == MessageRole.USER) frame.turnCount + 1 else frame.turnCount
-            val cleanPreview = row.content
+            val rawPreview = AlieStickers.previewText(row.content, singleTrailing = role == MessageRole.ASSISTANT)
                 .replace(WHITESPACE_REGEX, " ")
                 .trim()
                 .take(56)
+            val cleanPreview = MessageDigests.branchPreview(
+                roleIsAssistant = role == MessageRole.ASSISTANT,
+                rawPreview = rawPreview,
+                spokenSummary = digests[row.id],
+                maxChars = 56,
+            )
             out += BranchTreeNode(
                 id = row.id,
                 parentId = row.parentId,

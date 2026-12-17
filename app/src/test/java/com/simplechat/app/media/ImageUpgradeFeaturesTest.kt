@@ -26,7 +26,11 @@ import java.nio.file.Files
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Base64
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -77,7 +81,7 @@ class ImageUpgradeFeaturesTest {
 
     @Test
     fun `visual vault prompt composes character style palette and weather cleanly`() {
-        val charCard = VaultCard(id = "c1", kind = VaultCardKind.CHARACTER, name = "Fu", note = "暖色手账风")
+        val charCard = VaultCard(id = "c1", kind = VaultCardKind.CHARACTER, name = "阿烈", note = "黑发暖棕瞳")
         val styleCard = VaultCard(
             id = "s1",
             kind = VaultCardKind.STYLE,
@@ -92,7 +96,7 @@ class ImageUpgradeFeaturesTest {
             weatherNote = "小雨 15°C",
         )
         assertTrue(prompt.contains("图1-图2"))
-        assertTrue(prompt.contains("Fu"))
+        assertTrue(prompt.contains("阿烈"))
         assertTrue(prompt.contains("图3"))
         assertTrue(prompt.contains("暖色手账"))
         assertTrue(prompt.contains("#D94A38、#F4E7C5"))
@@ -117,13 +121,13 @@ class ImageUpgradeFeaturesTest {
                 filesDir = root,
                 rewardDir = rewardDir,
                 readRewardSettings = { rewardSettings },
-                defaultCharacterName = { "Fu" },
+                defaultCharacterName = { "阿烈" },
             )
 
             val initial = store.read()
             assertEquals(1, initial.characters.size)
             assertTrue(initial.characters.single().fromReward)
-            assertEquals("Fu", initial.characters.single().name)
+            assertEquals("阿烈", initial.characters.single().name)
             assertEquals(1, initial.styles.size)
             assertTrue(initial.styles.single().fromReward)
 
@@ -161,6 +165,85 @@ class ImageUpgradeFeaturesTest {
             assertEquals(1, store.restore(backup))
             assertEquals(0, store.restore(backup)) // idempotent
             assertEquals(2, store.read().styles.size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `visual vault store reacts to characterNameFlow updates prompt and preserves custom character cards`() = runBlocking {
+        val root = Files.createTempDirectory("vault-name-flow-test").toFile()
+        try {
+            val rewardDir = File(root, "reward").apply { mkdirs() }
+            File(rewardDir, "char-front.jpg").writeBytes(tinyPngBytes)
+
+            val rewardSettings = RewardSettings(
+                characterRefs = listOf("char-front.jpg"),
+                characterNote = "穿米色毛衣",
+            )
+            val rewardFlow = MutableStateFlow(RewardState(settings = rewardSettings))
+            val nameFlow = MutableStateFlow("阿烈")
+            var currentDefaultName = "阿烈"
+
+            val store = VisualVaultStore(
+                filesDir = root,
+                rewardDir = rewardDir,
+                readRewardSettings = { rewardFlow.value.settings },
+                rewardFlow = rewardFlow,
+                defaultCharacterName = { currentDefaultName },
+                characterNameFlow = nameFlow,
+            )
+
+            val customChar = store.saveCard(
+                kind = VaultCardKind.CHARACTER,
+                name = "我家猫",
+                note = "橘白长毛",
+                images = listOf(Attachment(Attachment.Kind.IMAGE, "cat.png", "image/png", tinyPngB64)),
+            )
+            assertFalse(customChar.fromReward)
+
+            val emissions = Channel<VisualVaultState>(Channel.UNLIMITED)
+            val collector = launch {
+                store.flow().collect { emissions.send(it) }
+            }
+            try {
+                val initial = withTimeout(5_000) { emissions.receive() }
+                assertEquals("阿烈", initial.characters.first { it.id == VisualVaultStore.REWARD_CHARACTER_ID }.name)
+                assertEquals("我家猫", initial.characters.first { it.id == customChar.id }.name)
+
+                // Emitting a new name via characterNameFlow updates REWARD_CHARACTER_ID without touching custom cards.
+                nameFlow.value = "小蓝"
+                val updated = withTimeout(5_000) {
+                    var state = emissions.receive()
+                    while (state.characters.first { it.id == VisualVaultStore.REWARD_CHARACTER_ID }.name != "小蓝") {
+                        state = emissions.receive()
+                    }
+                    state
+                }
+                val updatedRewardChar = updated.characters.first { it.id == VisualVaultStore.REWARD_CHARACTER_ID }
+                val updatedCustomChar = updated.characters.first { it.id == customChar.id }
+                assertTrue(updatedRewardChar.fromReward)
+                assertEquals("小蓝", updatedRewardChar.name)
+                assertFalse(updatedCustomChar.fromReward)
+                assertEquals("我家猫", updatedCustomChar.name)
+
+                val prompt = VisualVaultPrompt.compose(
+                    basePrompt = "在窗边喝热可可",
+                    cards = listOf(updatedRewardChar),
+                    refRanges = mapOf(updatedRewardChar.id to 1..1),
+                )
+                assertTrue(prompt.contains("角色「小蓝」"))
+                assertFalse(prompt.contains("阿烈"))
+
+                // Synchronous read() reflects updated defaultCharacterName without mutating custom cards.
+                currentDefaultName = "云朵"
+                val readState = store.read()
+                assertEquals("云朵", readState.characters.first { it.id == VisualVaultStore.REWARD_CHARACTER_ID }.name)
+                assertEquals("我家猫", readState.characters.first { it.id == customChar.id }.name)
+            } finally {
+                collector.cancel()
+                emissions.close()
+            }
         } finally {
             root.deleteRecursively()
         }
@@ -254,7 +337,7 @@ class ImageUpgradeFeaturesTest {
                     resultMessageId = "msg-a1",
                     options = ImageOptions.fromPreset(ImageAspectPreset.SQUARE_1_1, watermark = false, transparent = true),
                     sketchNote = "窗台晒太阳的小猫",
-                    vaultLabels = listOf("Fu"),
+                    vaultLabels = listOf("阿烈"),
                 ),
             )
             assertNotNull(begun.anchorImage?.path)

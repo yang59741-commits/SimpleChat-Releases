@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_request_running">Drawing version %1$d · %2$d s</string>
+    <string name="studio_request_failed">Version %1$d failed</string>
+    <string name="studio_request_interrupted">Version %1$d was interrupted</string>
+    <string name="studio_request_stopped">Stopped drawing version %1$d</string>
+    <string name="studio_request_locate">Go to this artwork</string>
+    <string name="studio_request_delete_title">Delete studio version %1$d/%2$d?</string>
+    <string name="studio_request_delete_hint">Only this version will be removed from the studio. Other versions and copies in chats will stay.</string>
+</resources>

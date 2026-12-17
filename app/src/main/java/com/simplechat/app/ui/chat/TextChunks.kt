@@ -26,6 +26,7 @@ package com.simplechat.app.ui.chat
  * 多出一堆空行。
  */
 internal fun textChunks(text: String, maxChars: Int = TEXT_CHUNK_MAX_CHARS): List<String> {
+    require(maxChars > 0)
     if (text.isEmpty()) return emptyList()
     if (text.length <= maxChars) return listOf(text)
 
@@ -37,6 +38,9 @@ internal fun textChunks(text: String, maxChars: Int = TEXT_CHUNK_MAX_CHARS): Lis
             // 尽量在换行处断开：往回找最近的一个 '\n'（找不到就硬切）
             val newline = text.lastIndexOf('\n', end - 1)
             if (newline > start) end = newline + 1
+            if (text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) {
+                end += if (end - start == 1) 1 else -1
+            }
         }
         out += text.substring(start, end)
         start = end

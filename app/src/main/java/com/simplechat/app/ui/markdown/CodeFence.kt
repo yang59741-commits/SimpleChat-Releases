@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -25,10 +25,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.mikepenz.markdown.compose.LocalMarkdownColors
-import com.mikepenz.markdown.compose.LocalMarkdownDimens
 import com.mikepenz.markdown.compose.LocalMarkdownPadding
-import com.mikepenz.markdown.compose.elements.MarkdownCodeBackground
 import com.mikepenz.markdown.compose.elements.material.MarkdownBasicText
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
@@ -39,6 +36,18 @@ import dev.snipme.highlights.model.ColorHighlight
 import dev.snipme.highlights.model.SyntaxLanguage
 import dev.snipme.highlights.model.SyntaxThemes
 
+internal fun codeSyntaxLanguage(language: String): SyntaxLanguage = when (language.lowercase()) {
+    "py" -> SyntaxLanguage.PYTHON
+    "js", "jsx" -> SyntaxLanguage.JAVASCRIPT
+    "ts", "tsx" -> SyntaxLanguage.TYPESCRIPT
+    "kt", "kts" -> SyntaxLanguage.KOTLIN
+    "sh", "bash", "zsh" -> SyntaxLanguage.SHELL
+    "rs" -> SyntaxLanguage.RUST
+    "c++" -> SyntaxLanguage.CPP
+    "cs", "c#" -> SyntaxLanguage.CSHARP
+    else -> SyntaxLanguage.getByName(language) ?: SyntaxLanguage.DEFAULT
+}
+
 /** The caller supplies the visible, dedented source. The gutter stays outside the scroll container. */
 @Composable
 internal fun CodeFenceText(
@@ -47,9 +56,9 @@ internal fun CodeFenceText(
     style: TextStyle,
     modifier: Modifier = Modifier,
     streaming: Boolean = false,
+    wrapLines: Boolean = false,
+    showNumbers: Boolean = true,
 ) {
-    val colors = LocalMarkdownColors.current
-    val cornerSize = LocalMarkdownDimens.current.codeBackgroundCornerSize
     val blockPadding = LocalMarkdownPadding.current.codeBlock
 
     val dark = LocalIsDarkTheme.current
@@ -58,87 +67,77 @@ internal fun CodeFenceText(
         if (streaming) {
             highlighter.of(shown, language, dark)
         } else {
-            CodeHighlightCache.get(shown, language, dark)
-                ?: highlighter.of(shown, language, dark).also {
-                    CodeHighlightCache.put(shown, language, dark, it)
-                }
+            // Streaming can begin inside an open multiline token. Cache only a full parse.
+            CodeHighlightCache.warm(shown, language, dark)
         }
     }
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
-    val codeBg = colors.codeBackground
+    val codeBg = LocalChatColors.current.fieldBackground
 
     // 行号栏：只编一次号，行数变了才重算
     val lines = remember(shown) { shown.count { it == '\n' } + 1 }
     val gutter = remember(lines) { (1..lines).joinToString("\n") }
 
-    MarkdownCodeBackground(
-        color = codeBg,
-        shape = RoundedCornerShape(cornerSize),
-        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
-        showHeader = false,
-        language = language,
-        code = shown,
-    ) {
-        Row(modifier = Modifier.padding(blockPadding)) {
-            /*
-             * 行号栏。三件事是刻意的：
-             *
-             * 1. **一个 Text 装下所有行号**（`"1\n2\n3…"`），而不是每行一个 composable ——
-             *    既省组合，行高又天然等于"一行"；几百行也只是两个 Text 节点。
-             * 2. 放在横向滚动**外面** —— 代码左右滚动时行号不动，始终看得见。
-             * 3. 和代码用**同一个** `MarkdownBasicText` —— 连 font padding 都一致，
-             *    否则第一行基线就会差一点，越往下越明显。
-             */
-            if (lines > 1) {
-                MarkdownBasicText(
-                    text = AnnotatedString(gutter),
-                    style = style,
-                    color = LocalChatColors.current.placeholder,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.padding(end = GutterGap),
-                )
-            }
+    Row(modifier = modifier.fillMaxWidth().padding(blockPadding)) {
+        /*
+         * 行号栏。三件事是刻意的：
+         *
+         * 1. **一个 Text 装下所有行号**（`"1\n2\n3…"`），而不是每行一个 composable ——
+         *    既省组合，行高又天然等于"一行"；几百行也只是两个 Text 节点。
+         * 2. 放在横向滚动**外面** —— 代码左右滚动时行号不动，始终看得见。
+         * 3. 和代码用**同一个** `MarkdownBasicText` —— 连 font padding 都一致，
+         *    否则第一行基线就会差一点，越往下越明显。
+         */
+        if (showNumbers && lines > 1 && !wrapLines) {
+            MarkdownBasicText(
+                text = AnnotatedString(gutter),
+                style = style,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                modifier = Modifier.padding(end = GutterGap),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .drawWithCache {
+                    val fadeWidth = 20.dp.toPx().coerceAtMost(size.width * 0.25f)
+                    val fadeStart = size.width - fadeWidth
+                    val fadeBrush = if (fadeWidth > 0f) {
+                        Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, codeBg),
+                            startX = fadeStart,
+                            endX = size.width,
+                        )
+                    } else null
+                    val topLeft = Offset(fadeStart, 0f)
+                    val fadeSize = Size(fadeWidth, size.height)
+                    onDrawWithContent {
+                        drawContent()
+                        if (!wrapLines && fadeBrush != null && scrollState.canScrollForward) {
+                            drawRect(
+                                brush = fadeBrush,
+                                topLeft = topLeft,
+                                size = fadeSize,
+                            )
+                        }
+                    }
+                },
+        ) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .drawWithCache {
-                        val fadeWidth = 20.dp.toPx().coerceAtMost(size.width * 0.25f)
-                        val fadeStart = size.width - fadeWidth
-                        val fadeBrush = if (fadeWidth > 0f) {
-                            Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, codeBg),
-                                startX = fadeStart,
-                                endX = size.width,
-                            )
-                        } else null
-                        val topLeft = Offset(fadeStart, 0f)
-                        val fadeSize = Size(fadeWidth, size.height)
-                        onDrawWithContent {
-                            drawContent()
-                            if (fadeBrush != null && scrollState.canScrollForward) {
-                                drawRect(
-                                    brush = fadeBrush,
-                                    topLeft = topLeft,
-                                    size = fadeSize,
-                                )
-                            }
-                        }
-                    },
+                    // 横滚优先于消息索引的左滑（§34.4）
+                    .then(if (wrapLines) Modifier else Modifier
+                        .preferHorizontalScroll { scrollState.canScrollBackward || scrollState.canScrollForward }
+                        .horizontalScroll(scrollState)),
             ) {
-                Box(
-                    modifier = Modifier
-                        // 横滚优先于消息索引的左滑（§34.4）
-                        .preferHorizontalScroll()
-                        .horizontalScroll(scrollState),
-                ) {
-                    MarkdownBasicText(
-                        text = highlighted,
-                        style = style,
-                        softWrap = false,
-                        modifier = Modifier.widthIn(max = with(density) { 16384.toDp() }),
-                    )
-                }
+                MarkdownBasicText(
+                    text = highlighted,
+                    style = style,
+                    softWrap = wrapLines,
+                    modifier = if (wrapLines) Modifier.fillMaxWidth() else Modifier.widthIn(max = with(density) { 16384.toDp() }),
+                )
             }
         }
     }
@@ -282,7 +281,7 @@ internal class IncrementalHighlight {
     /** 高亮 [code] 从 [from] 起的后半段，并把偏移补回去。 */
     private fun compute(code: String, language: String?, dark: Boolean, from: Int): List<HighlightSpan> {
         if (from >= code.length) return emptyList()
-        val syntaxLanguage = language?.let { SyntaxLanguage.getByName(it) }
+        val syntaxLanguage = language?.let(::codeSyntaxLanguage)
         val raw = builderFor(language, dark)
             .code(code.substring(from))
             .let { if (syntaxLanguage != null) it.language(syntaxLanguage) else it }

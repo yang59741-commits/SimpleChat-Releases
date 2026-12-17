@@ -54,7 +54,7 @@ class CompactionAttachmentTest {
         val repo = ChatRepository(db, context)
         val imageData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4H2oMAAPeAYg+TNG3AAAAAElFTkSuQmCC"
         val image = Attachment(Attachment.Kind.IMAGE, "probe.png", "image/png", imageData, 1, 1)
-        val textFile = Attachment(Attachment.Kind.TEXT, "notes.txt", data = "synthetic document contents")
+        val textFile = Attachment(Attachment.Kind.TEXT, "notes.txt", data = "synthetic document contents. ".repeat(20))
         val messages = (0..11).map { index ->
             BackupMessage(
                 id = "m$index", parentId = if (index == 0) "" else "m${index - 1}",

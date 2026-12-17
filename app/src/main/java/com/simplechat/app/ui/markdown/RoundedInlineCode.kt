@@ -64,7 +64,9 @@ internal fun computeInlineCodePillRect(
 }
 
 /** Paint each wrapped line independently; the renderer's inserted edge spaces stay transparent. */
-internal class RoundedInlineCodePainter : ExtendedSpanPainter() {
+internal class RoundedInlineCodePainter(
+    private val onLineCount: ((Int) -> Unit)? = null,
+) : ExtendedSpanPainter() {
     override fun decorate(
         span: SpanStyle,
         start: Int,
@@ -86,6 +88,7 @@ internal class RoundedInlineCodePainter : ExtendedSpanPainter() {
     ): LinkAnnotation = linkAnnotation
 
     override fun drawInstructionsFor(layoutResult: TextLayoutResult, color: Color?): SpanDrawInstructions {
+        onLineCount?.invoke(layoutResult.lineCount)
         val layoutInput = layoutResult.layoutInput
         val text = layoutInput.text
         val spans = text.getStringAnnotations(InlineCodeBackgroundTag, 0, text.length)
@@ -94,9 +97,12 @@ internal class RoundedInlineCodePainter : ExtendedSpanPainter() {
         val lineCount = layoutResult.lineCount
         val backgrounds = spans.mapNotNull { span ->
             val lines = LinkedHashMap<Int, Rect>()
-            for (offset in span.start until span.end) {
-                // Whitespace at either edge must not fill the gap between adjacent code pills.
-                if (text[offset].isWhitespace()) continue
+            // The renderer adds one decorative space on either side of the code span.
+            val padded = span.end - span.start > 2 &&
+                text[span.start].isWhitespace() && text[span.end - 1].isWhitespace()
+            val first = if (padded) span.start + 1 else span.start
+            val endExclusive = if (padded) span.end - 1 else span.end
+            for (offset in first until endExclusive) {
                 val line = layoutResult.getLineForOffset(offset)
                 val box = layoutResult.getBoundingBox(offset)
                 val previous = lines[line]

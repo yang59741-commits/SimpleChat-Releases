@@ -8,6 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SenseVoiceCodecTest {
+    @Test fun consecutiveCjkSpacesAreRemovedWithoutJoiningEnglishWords() {
+        val result = SenseVoiceDecoder.parseTaggedTranscript("今 天 心 情 很 好 Hello world")
+        assertEquals("今天心情很好 Hello world", result.text)
+    }
+
 
     @Test
     fun `computes kaldi 80-dim fbank and lfr(7,6) with expected dimensions and finite values`() {

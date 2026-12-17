@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_restored_zine"> · %1$d issues and %2$d polaroids</string>
+    <string name="backup_restored_assets"> · %1$d profile and usage items</string>
+    <string name="storage_database">Chat database</string>
+    <string name="storage_chat_images">Chat attachments</string>
+    <string name="storage_medication">Check-in photos and rewards</string>
+    <string name="storage_studio">Studio and visual library</string>
+    <string name="storage_zine">Journal</string>
+    <string name="storage_offline">Offline speech models</string>
+    <string name="storage_tts">Speech audio and table summary caches</string>
+    <string name="storage_vectors">Semantic index</string>
+    <string name="storage_breakdown">Local storage</string>
+    <string name="storage_clear">Clear generated caches</string>
+    <string name="storage_clear_detail">Speech audio and spoken table summaries will regenerate on demand.</string>
+</resources>

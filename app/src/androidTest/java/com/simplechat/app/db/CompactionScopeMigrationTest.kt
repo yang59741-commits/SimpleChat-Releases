@@ -2,6 +2,8 @@ package com.simplechat.app.db
 
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
+import com.simplechat.app.data.ChatDraftStore
+import com.simplechat.app.data.Attachment
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -28,11 +30,22 @@ class CompactionScopeMigrationTest {
                            ('branch','chat','anchor',0,1,'assistant','Original answer','DONE',0,3)""")
                 old.execSQL("""INSERT INTO compactions(id,conversationId,throughMessageId,summary,createdAt,updatedAt)
                     VALUES ('old','chat','anchor','Prior recap',3,4)""")
+                old.execSQL("""INSERT INTO drafts(conversationId,text,updatedAt,title)
+                    VALUES ('','Old draft',4,'Working title')""")
                 old.version = 12
             }
 
             val migrated = AppDatabase.build(context, name)
             try {
+                val drafts = ChatDraftStore(migrated, context)
+                val original = drafts.load(DraftEntity.NewConversation)
+                assertEquals("Old draft", original.text)
+                assertEquals(emptyList<Attachment>(), original.attachments)
+                val file = Attachment(Attachment.Kind.TEXT, "draft.txt", data = "note")
+                drafts.save(DraftEntity.NewConversation, original.text, listOf(file))
+                assertEquals("Working title", migrated.draftDao().findTitle(DraftEntity.NewConversation))
+                assertEquals(listOf(file), drafts.load(DraftEntity.NewConversation).attachments)
+
                 val old = migrated.compactionDao().getFor("chat").single()
                 assertEquals("old", old.id)
                 assertEquals("anchor", old.throughMessageId)

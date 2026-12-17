@@ -66,12 +66,16 @@ class CloudPlaybackTest {
         })
         val controller = CloudSpeechOutputController(context, store, api, CloudSpeechCache(File(directory, "clips")))
         val aside = "（低头，认真补一句）"
+        val longAside = "（被摸到头的一瞬间，耳朵「唰」地立起来，又慢慢软下去，尾巴在身后不争气地摇来摇去）"
         val dialogue = listOf(
+            longAside,
             "主、主人，在下正在认真练剑的。", "不过，被摸头，也不是不可以。",
             "在下会继续努力，不会辜负主人的期望的。", "尾巴又摇了一下。",
         ).joinToString("\n\n")
         val raw = """
-            （被摸到头的一瞬间，耳朵「唰」地立起来，又慢慢软下去，尾巴在身后不争气地摇来摇去）
+            $longAside
+
+            （耳朵「唰」地立起来）
 
             主、主人……在下正在认真练剑的。
 

@@ -19,8 +19,7 @@ internal val markdownImageAlt: () -> String = { Res.get(R.string.md_image) }
  *
  * 在进解析器**之前**把这些标签折算成 markdown 已支持的写法：
  * 标题、加粗、斜体、删除线、行内码、引用、列表、分隔线、链接、图片。
- * 认不出的标签一律**只去掉标签、保留里面的内容** —— 宁可少一点格式，
- * 也不能把用户要读的字吞掉。
+ * 已知的装饰标签可省去，未知标签按字面显示，以保留泛型和命令行参数。
  *
  * ### 三类地方不能动
  *
@@ -30,8 +29,7 @@ internal val markdownImageAlt: () -> String = { Res.get(R.string.md_image) }
  *
  * 抽成纯函数是为了能单测：标签种类多、边界情况杂，肉眼看长文对不出来。
  *
- * HTML 实体（`&amp;` `&nbsp;` 等）**刻意不动** —— 渲染器自带 `EntityConverter`
- * 会做还原，这里再还原一遍会重复。
+ * 在标签转换后解码实体，转义尖括号以保持普通文本语义。
  *
  * @param imageAlt 图片没 alt 也没 src 时的占位文字。默认随界面语言取（`md_image`），
  *   单测把中文字面量塞进来 —— 纯函数不碰 Android Resources。
@@ -98,8 +96,8 @@ internal fun resolveReferenceLinks(markdown: String): String {
 /** `[id]: url "标题"`（标题可有可无，引号 / 单引号 / 圆括号三种写法）。 */
 private val REF_DEF = Regex("""^\s*\[([^\]]+)\]:\s*(\S+?)\s*(?:"([^"]*)"|'([^']*)'|\(([^)]*)\))?\s*$""")
 
-/** `![alt][id]` / `[text][id]` / `[text][]`（折叠式）—— 空 id 取文字当 id。 */
-private val REF_USE = Regex("""(!?)\[([^\]]*)\]\[([^\]]*)\]""")
+/** 完整、折叠与简写引用共用定义；显式行内链接交给 Markdown 解析器。 */
+private val REF_USE = Regex("""(?<!\\)(!?)\[([^\]]*)\](?:\[([^\]]*)\]|(?![\[(]))""")
 
 private fun refUseToInline(m: MatchResult, defs: Map<String, String>, titles: Map<String, String>): String {
     val bang = m.groupValues[1]
@@ -107,7 +105,7 @@ private fun refUseToInline(m: MatchResult, defs: Map<String, String>, titles: Ma
     val rawId = m.groupValues[3].ifEmpty { text }
     val url = defs[rawId.lowercase()] ?: return m.value            // 认不出就原样留着
     val label = text.ifEmpty { titles[rawId.lowercase()] ?: url }
-    return if (bang.isEmpty()) "[$label]($url)" else label         // 图片一律只留文字
+    return "$bang[$label]($url)"
 }
 
 // ── 围栏与行内代码：跳过 ─────────────────────────────────────
@@ -119,7 +117,8 @@ private fun transformOutsideFences(markdown: String, imageAlt: () -> String): St
     val out = ArrayList<String>(lines.size)
     var fenceMarker: String? = null
     var changed = '\r' in markdown
-    for (line in lines) {
+    val tableRows = if (markdown.contains("<br", ignoreCase = true)) tableRowFlags(lines) else null
+    for ((index, line) in lines.withIndex()) {
         val marker = fenceMarkerOf(line.trimStart())
         if (marker != null) {
             fenceMarker = nextFence(fenceMarker, line)
@@ -127,7 +126,7 @@ private fun transformOutsideFences(markdown: String, imageAlt: () -> String): St
             continue
         }
         if (fenceMarker == null && ('<' in line || "![" in line || '&' in line)) {
-            val transformed = transformOutsideCode(line) { s -> transformTags(s, imageAlt) }
+            val transformed = transformOutsideCode(line) { s -> transformTags(s, imageAlt, tableRows?.get(index) == true) }
             if (transformed !== line) changed = true
             out += transformed
         } else {
@@ -170,9 +169,12 @@ private val INLINE_CODE = Regex("""(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)""")
 
 // ── 标签折算 ────────────────────────────────────────────────
 
-private fun transformTags(text: String, imageAlt: () -> String): String {
+internal const val TableCellBreak = '\u2028'
+
+private fun transformTags(text: String, imageAlt: () -> String, tableRow: Boolean): String {
     var s = text
     if (s.contains("![")) {
+        s = REMOTE_IMAGE_LABEL.replace(s) { m -> "[🖼 " + m.groupValues[1].ifEmpty { imageAlt() } + "]" }
         s = MD_IMAGE.replace(s) { m -> m.groupValues[1].ifEmpty { imageAlt() } }
     }
     if (s.contains('<')) {
@@ -181,7 +183,8 @@ private fun transformTags(text: String, imageAlt: () -> String): String {
         s = TAG.replace(s) { m ->
             // 自动链接 / 邮箱：长得像标签，留着
             if (AUTOLINK.matches(m.value)) m.value
-            else tagToMarkdown(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+            else if (tableRow && m.groupValues[2].equals("br", ignoreCase = true)) TableCellBreak.toString()
+            else tagToMarkdown(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.value)
         }
     }
     return if (s.contains('&')) decodeEntities(s) else s
@@ -190,8 +193,9 @@ private fun transformTags(text: String, imageAlt: () -> String): String {
 /**
  * 折算 markdown 图片 —— 与 HTML `<img>` 同一个理由：**本应用不加载远程图**
  * （`ImageTransformer` 是 NoOp），造出图片节点只会在正文里留一大块空白。
- * 保留 alt 文字，内容不丢、也不多占位。
+ * 远程图片的 alt 是可点击的来源链接；其他图片仅保留 alt。
  */
+private val REMOTE_IMAGE_LABEL = Regex("""(?<!\\)!\[([^\]]*)\](?=\(\s*<?https?://)""", RegexOption.IGNORE_CASE)
 private val MD_IMAGE = Regex("""!\[([^\]]*)\]\([^)]*\)""")
 
 /** 命名实体 + 数字实体。`&amp;` 的还原放最后一步，避免 `&amp;lt;` 被二次还原。 */
@@ -202,18 +206,23 @@ private fun decodeEntities(text: String): String =
 
 private fun entityToChar(entity: String): String {
     val body = entity.substring(1, entity.length - 1)
-    val ch: Char? = when {
-        body.startsWith("#x", ignoreCase = true) -> body.drop(2).toIntOrNull(16)?.toChar()
-        body.startsWith("#") -> body.drop(1).toIntOrNull()?.toChar()
-        else -> when (body.lowercase()) {
-            "amp" -> '&'
-            "lt" -> '<'
-            "gt" -> '>'
-            "quot" -> '"'
-            "apos" -> '\''
-            "nbsp" -> ' '
-            else -> null
+    if (body.startsWith("#")) {
+        val cp = if (body.startsWith("#x", ignoreCase = true)) body.drop(2).toIntOrNull(16) else body.drop(1).toIntOrNull()
+        if (cp == null || !Character.isValidCodePoint(cp) || cp in 0xD800..0xDFFF) return entity
+        return when (cp) {
+            '<'.code -> "\\<"
+            '>'.code -> "\\>"
+            else -> String(Character.toChars(cp))
         }
+    }
+    val ch = when (body.lowercase()) {
+        "amp" -> '&'
+        "lt" -> '<'
+        "gt" -> '>'
+        "quot" -> '"'
+        "apos" -> '\''
+        "nbsp" -> ' '
+        else -> null
     }
     return when (ch) {
         null -> entity
@@ -226,13 +235,13 @@ private fun entityToChar(entity: String): String {
 }
 
 /** `<a href="…">文字</a>`（属性里可含引号，`href` 位置不固定）。 */
-private val ANCHOR = Regex("""<\s*a\b((?:[^<>"']|"[^"]*"|'[^']*')*)>(.*?)<\s*/\s*a\s*>""", RegexOption.IGNORE_CASE)
+private val ANCHOR = Regex("""<a\b((?:[^<>"']|"[^"]*"|'[^']*')*)>(.*?)</a\s*>""", RegexOption.IGNORE_CASE)
 
 /** `<img …>`，单标签。 */
-private val IMAGE = Regex("""<\s*img\b((?:[^<>"']|"[^"]*"|'[^']*')*)/?>""", RegexOption.IGNORE_CASE)
+private val IMAGE = Regex("""<img\b((?:[^<>"']|"[^"]*"|'[^']*')*)/?>""", RegexOption.IGNORE_CASE)
 
 /** 通用标签。第 1 组 = 斜杠，第 2 组 = 名字，第 3 组 = 属性（含末尾 `/`）。 */
-private val TAG = Regex("""<\s*(/?)([a-zA-Z][a-zA-Z0-9-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>""")
+private val TAG = Regex("""(?<!\\)<(/?)([a-zA-Z][a-zA-Z0-9-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>""")
 
 /** `<https://a.b>` 与 `<a@b.com>`：像标签，实际是链接，不动。 */
 private val AUTOLINK = Regex("""^<(?:[a-zA-Z][a-zA-Z0-9+.\-]*:[^<>\s]*|[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)>$""")
@@ -261,7 +270,7 @@ private fun attr(attrs: String, pattern: Regex): String? {
     return m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] }
 }
 
-private fun tagToMarkdown(slash: String, name: String, attrs: String): String {
+private fun tagToMarkdown(slash: String, name: String, attrs: String, raw: String): String {
     val closing = slash.isNotEmpty()
     val tag = name.lowercase()
     return when (tag) {
@@ -284,8 +293,13 @@ private fun tagToMarkdown(slash: String, name: String, attrs: String): String {
         "em", "i", "cite", "var" -> "*"
         "del", "s", "strike" -> "~~"
         "code", "kbd", "samp", "tt" -> "`"
-        // 只去标签、保留内容
-        else -> ""
+        "sup" -> if (closing) "" else "^"
+        "sub" -> if (closing) "" else "\\_"
+        "td", "th" -> if (closing) " | " else ""
+        "a", "span", "font", "small", "big", "mark", "u", "ins", "label", "button",
+        "abbr", "address", "time", "q", "dfn", "bdi", "bdo", "wbr", "center",
+        "html", "body", "head", "title", "caption", "dl", "dt", "dd", "style", "script" -> ""
+        else -> "\\<" + raw.substring(1, raw.lastIndex) + "\\>"
     }.let { result ->
         // 自闭合（`<div/>`）不该留下"关闭"那一半的语义；上面都是简单成对，
         // 自闭合时按"开 + 关"补偿，避免半个段落边界。

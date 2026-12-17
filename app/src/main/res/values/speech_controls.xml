@@ -1,0 +1,16 @@
+<resources>
+    <string name="speech_code_notice">这里有一段代码，请看屏幕。</string>
+    <string name="speech_power">的指数是</string>
+    <string name="speech_subscript">下标</string>
+    <string name="speech_squared">的平方</string>
+    <string name="speech_cubed">的立方</string>
+    <string name="speech_formula">公式请看屏幕</string>
+    <string name="speech_greek">阿尔法|贝塔|伽马|德尔塔|艾普西隆|泽塔|伊塔|西塔|约塔|卡帕|拉姆达|缪|纽|克西|奥密克戎|派|柔|西格玛|陶|宇普西隆|斐|凯|普西|欧米伽</string>
+    <string name="speech_loading">正在合成</string>
+    <string name="speech_playing">正在朗读</string>
+    <string name="speech_paused">朗读已暂停</string>
+    <string name="speech_pause">暂停</string>
+    <string name="speech_resume">继续</string>
+    <string name="speech_configure">配置朗读服务</string>
+    <string name="speech_position">%1$s · 第 %2$d 段，第 %3$d 节</string>
+</resources>

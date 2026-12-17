@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_caption_cat">伞下的橘猫 · 雨夜霓虹</string>
+    <string name="studio_caption_lighthouse">海边灯塔 · 柔和水彩</string>
+    <string name="studio_caption_forest">雾中森林 · 清晨光束</string>
+    <string name="studio_caption_bookshop">亮着灯的雨夜旧书店</string>
+    <string name="studio_caption_cocoa">「%1$s」的窗边热可可</string>
+    <string name="studio_caption_photo">「%1$s」手账拍立得</string>
+    <string name="studio_caption_cover">《%1$s》周刊封面</string>
+</resources>

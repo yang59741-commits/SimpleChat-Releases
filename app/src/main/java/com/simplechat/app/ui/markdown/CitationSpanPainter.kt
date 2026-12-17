@@ -2,6 +2,12 @@ package com.simplechat.app.ui.markdown
 
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Typeface
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -20,6 +26,8 @@ import androidx.compose.ui.unit.isUnspecified
 import com.mikepenz.markdown.compose.extendedspans.ExtendedSpanPainter
 import com.mikepenz.markdown.compose.extendedspans.SpanDrawInstructions
 
+internal val LocalWebCitationPreview = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /** The padded subscript label is reserved for verified web and local citations. */
 internal class CitationSpanPainter(
     private val foreground: Color,
@@ -28,6 +36,7 @@ internal class CitationSpanPainter(
     private val memoryBackground: Color = Color(0xFF7D62A6).copy(alpha = 0.16f),
     private val conversationForeground: Color = foreground,
     private val conversationBackground: Color = background,
+    private val onWebCitation: ((String) -> Unit)? = null,
 ) : ExtendedSpanPainter() {
     override fun decorate(
         span: SpanStyle,
@@ -56,13 +65,17 @@ internal class CitationSpanPainter(
         val style = SpanStyle(
             color = textColor,
             fontSize = CitationFontScale.em,
+            letterSpacing = 0.05.em,
             baselineShift = BaselineShift(-CitationBaselineOffset),
             textDecoration = TextDecoration.None,
         )
         return LinkAnnotation.Url(
             linkAnnotation.url,
-            TextLinkStyles(style = style, focusedStyle = style, hoveredStyle = style, pressedStyle = style),
-            linkAnnotation.linkInteractionListener,
+            TextLinkStyles(style = style, focusedStyle = style, hoveredStyle = style,
+                pressedStyle = style.copy(textDecoration = TextDecoration.Underline)),
+            if (kind == BadgeKindWeb && onWebCitation != null) LinkInteractionListener {
+                onWebCitation.invoke(linkAnnotation.url)
+            } else linkAnnotation.linkInteractionListener,
         )
     }
 
@@ -80,6 +93,11 @@ internal class CitationSpanPainter(
         val density = layoutResult.layoutInput.density
         val baseFontSize = layoutResult.layoutInput.style.fontSize
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val input = layoutResult.layoutInput
+        paint.typeface = input.fontFamilyResolver.resolve(
+            input.style.fontFamily, input.style.fontWeight ?: FontWeight.Normal,
+            input.style.fontStyle ?: FontStyle.Normal, input.style.fontSynthesis ?: FontSynthesis.All,
+        ).value as? Typeface
         val ink = Rect()
         val pills = ArrayList<PillGeometry>(spans.size)
         for (span in spans) {
@@ -175,5 +193,5 @@ internal const val BadgeKindWeb = "web"
 internal const val BadgeKindMemory = "memory"
 internal const val BadgeKindConversation = "conversation"
 internal const val CitationBackgroundTag = "simplechat_web_citation"
-private const val CitationFontScale = 0.74f
+private const val CitationFontScale = 0.79f
 private const val CitationBaselineOffset = 0.20f

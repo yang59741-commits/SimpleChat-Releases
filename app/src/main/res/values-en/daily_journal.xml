@@ -1,0 +1,25 @@
+<resources>
+    <string name="daily_title">Daily journal</string>
+    <string name="daily_today">Today</string>
+    <string name="daily_week">This week</string>
+    <string name="daily_month">MMM yyyy</string>
+    <string name="daily_dawn">A fresh page.</string>
+    <string name="daily_noon">A day on paper.</string>
+    <string name="daily_dusk">A little sunset.</string>
+    <string name="daily_night">One last line.</string>
+    <string name="daily_earlier">On this day.</string>
+    <string name="daily_blank">Keep a line you love</string>
+    <string name="daily_hint">Press and hold a message, then choose “Clip to journal”. Pick a color and jot down a thought.</string>
+    <string name="daily_return">Back to chat</string>
+    <string name="daily_past_empty">A little space.</string>
+    <string name="daily_past_tip">Pick another date above to turn the page.</string>
+    <string name="daily_stamp">Daily stamp</string>
+    <string name="daily_stamped">You checked in and earned a paw print.</string>
+    <string name="daily_art_missing">Picture unavailable</string>
+    <string name="daily_clips">Clips %1$d</string>
+    <string name="daily_pictures">Pictures %1$d</string>
+    <string name="daily_memories">Memories %1$d</string>
+    <string name="daily_turns">Turns %1$d</string>
+    <string name="daily_open_page">Go to %1$s</string>
+    <string name="daily_tap">Pick a date</string>
+</resources>

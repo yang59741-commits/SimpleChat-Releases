@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="call_vision_synced">Image synced. You can talk about it now.</string>
+    <string name="call_gallery_unavailable">Could not open the gallery. Try again.</string>
+    <string name="call_camera_unavailable">Could not open the camera. Try again.</string>
+    <string name="call_permission_settings">Open microphone permission settings</string>
+    <string name="call_earpiece">Earpiece</string>
+    <string name="call_speakerphone">Speakerphone</string>
+    <string name="call_transcript">Call transcript</string>
+    <string name="call_transcript_empty">Both sides of the conversation will appear here as you speak.</string>
+</resources>

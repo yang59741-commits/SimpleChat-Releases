@@ -12,19 +12,22 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-internal data class TurnContext(val userMessageId: String, val text: String)
+internal data class TurnContext(val userMessageId: String, val text: String) {
+    val note: String get() = "【本轮应用背景】\n" + text
+}
 
 internal fun JsonElement.withTurnContext(message: UiMessage, context: TurnContext?): JsonElement {
     if (context == null || message.role != MessageRole.USER ||
         message.id != context.userMessageId || context.text.isBlank()
     ) return this
 
-    val note = "【本轮应用背景】\n" + context.text
+    val note = context.note
     return if (this is JsonArray) {
         JsonArray(this + buildJsonObject {
             put("type", "text")
@@ -44,7 +47,7 @@ internal fun JsonElement.withTurnContext(message: UiMessage, context: TurnContex
  * |---|---|
  * | 无 | 纯字符串 |
  * | 只有文本文件 | 纯字符串（附件内容按定界块拼进去） |
- * | 有图片 | content block 数组 |
+ * | 有图片或音视频、PDF 原件 | content block 数组 |
  *
  * ### 为什么图片必须走数组
  *
@@ -63,7 +66,7 @@ fun userContent(text: String, attachments: List<Attachment>): JsonElement {
     val textFiles = attachments.filter { it.kind == Attachment.Kind.TEXT }
     // 只发有内容的图片：落盘附件的 data 要靠 `prepareRequestAttachments` 读回，
     // 万一漏了那一步，空 base64 发上去只会 400（见 AnthropicRequestBuilder 的同一条注释）
-    val images = attachments.filter { it.isImage && it.data.isNotBlank() }
+    val media = attachments.filter { it.isOriginal || (it.isImage && it.data.isNotBlank()) }
 
     val body = buildString {
         append(text)
@@ -74,12 +77,17 @@ fun userContent(text: String, attachments: List<Attachment>): JsonElement {
         }
     }.trim()
 
-    if (images.isEmpty()) return MessageContent.text(body)
-
-    return MessageContent.withImages(
-        text = body,
-        images = images.map { ImageInput(it.toDataUrl(), detail = ImageDetail) },
-    )
+    if (media.isEmpty()) return MessageContent.text(body)
+    if (media.none(Attachment::isOriginal)) {
+        return MessageContent.withImages(body, media.map { ImageInput(it.toDataUrl(), detail = ImageDetail) })
+    }
+    return buildJsonArray {
+        if (body.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", body) })
+        for (attachment in media) {
+            add(if (attachment.isImage) MessageContent.imagePart(ImageInput(attachment.toDataUrl(), ImageDetail))
+                else attachment.openAiFilePart())
+        }
+    }
 }
 
 /**
@@ -107,8 +115,11 @@ fun attachmentTokenEstimate(
 ): Int {
     if (attachments.isEmpty()) return 0
     return attachments.sumOf { attachment ->
-        if (attachment.isImage) ImageTokenUpperBound
-        else com.simplechat.app.data.TokenEstimate.of(attachment.data, family)
+        when (attachment.kind) {
+            Attachment.Kind.IMAGE -> ImageTokenUpperBound
+            Attachment.Kind.TEXT -> TokenEstimate.of(attachment.data, family)
+            Attachment.Kind.ORIGINAL -> 0 // 原件由服务端解析，Base64 字符数并非模型使用量。
+        }
     }
 }
 
@@ -121,6 +132,7 @@ private fun JsonElement.inputTokens(family: TokenizerFamily): Int = when (this) 
     is JsonArray -> sumOf { it.inputTokens(family) }
     is JsonObject -> when ((this["type"] as? JsonPrimitive)?.contentOrNull) {
         "image", "image_url" -> ImageTokenUpperBound
+        "file", "document", "video_url", "input_audio" -> 0
         "text" -> this["text"]?.inputTokens(family) ?: 0
         "thinking" -> this["thinking"]?.inputTokens(family) ?: 0
         "web_fetch_tool_result" -> (this["content"]?.inputTokens(family) ?: 0) + TokenEstimate.MESSAGE_FRAMING_TOKENS

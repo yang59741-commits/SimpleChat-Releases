@@ -1,0 +1,9 @@
+<resources>
+    <string name="zine_locks">Lock parts of this issue</string>
+    <string name="zine_locks_hint">Locked parts stay the same when you rebind or polish with AI. You can still edit text directly. Automatic binding also keeps your edits.</string>
+    <string name="zine_lock_cover">Cover</string>
+    <string name="zine_lock_cover_hint">A locked cover cannot be redrawn or replaced. The cover becomes final 48 hours after first publication.</string>
+    <string name="zine_cover_manual">Cover locked</string>
+    <string name="zine_cover_manual_hint">Cover locked. To unlock it, open “Lock parts of this issue” in the issue menu.</string>
+    <string name="zine_text_locked">All text is locked</string>
+</resources>

@@ -316,14 +316,15 @@ object MemoryReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val safeName = assistantName.trim().ifBlank { text.getString(R.string.assistant_default_name) }
         val title = if (entry.topic.isNotBlank()) {
-            text.getString(R.string.memory_checkin_notify_title_topic, assistantName, entry.topic)
+            text.getString(R.string.memory_checkin_notify_title_topic, safeName, entry.topic)
         } else {
-            text.getString(R.string.memory_checkin_notify_title, assistantName)
+            text.getString(R.string.memory_checkin_notify_title, safeName)
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_pill)
+            .setSmallIcon(R.drawable.ic_stat_memory)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -481,7 +482,7 @@ class MemoryReminderJob : JobService() {
     ): Pair<String, String> {
         val textCtx = LocaleHelper.localizedContext(app)
         val stored = runCatching { app.container.settingsStore.flow.first() }.getOrNull()
-        val assistantName = stored?.assistantName?.trim()?.takeIf { it.isNotBlank() }
+        val assistantName = stored?.resolvedAssistantName(app)
             ?: textCtx.getString(R.string.assistant_default_name)
 
         val fallback = textCtx.getString(

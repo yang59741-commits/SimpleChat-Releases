@@ -89,8 +89,9 @@ class ZineDraftShelfTest {
 
             val manual = english.getString(R.string.zine_empty_desc_manual)
             awaitVisible(manual) { it.text?.toString() == manual }
-            val automatic = english.getString(R.string.zine_empty_desc, settings.value.deliveryTime)
-            val scheduleTag = english.getString(R.string.zine_empty_tag_sunday, settings.value.deliveryTime)
+            val schedule = english.getString(R.string.zine_delivery_sun_time_short, settings.value.deliveryTime)
+            val automatic = english.getString(R.string.zine_empty_desc_schedule, schedule)
+            val scheduleTag = english.getString(R.string.zine_empty_tag_schedule, schedule)
             assertNull(findVisible { it.text?.toString() == automatic })
             assertNull(findVisible { it.text?.toString() == scheduleTag })
             val detail = "Chatted · Checked in"
@@ -114,7 +115,7 @@ class ZineDraftShelfTest {
     fun manualGenerationConfirmsFromBothShelvesAndBindsOneLocalIssue() {
         val target = instrument.targetContext
         assumeTrue("Requires the isolated debug emulator", BuildConfig.DEBUG &&
-            target.packageName == "com.simplechat.app.publicedition.debug" && Build.HARDWARE in setOf("goldfish", "ranchu"))
+            target.packageName == "com.simplechat.app.debug" && Build.HARDWARE in setOf("goldfish", "ranchu"))
         val container = (target.applicationContext as App).container
         val store = container.zineStore
         val generator = container.zineGenerator
@@ -137,16 +138,29 @@ class ZineDraftShelfTest {
         ) as MainActivity
         val localized = LocaleHelper.localizedContext(activity)
         fun text(id: Int, vararg args: Any) = localized.getString(id, *args)
-        fun label(value: String) = awaitVisible(value) {
-            it.text?.toString() == value || it.contentDescription?.toString() == value
+        fun AccessibilityNodeInfo.hasLabel(value: String) =
+            text?.toString() == value || contentDescription?.toString() == value
+        fun label(value: String) = awaitVisible(value) { it.hasLabel(value) }
+        fun scrollToShelfLabel(value: String): AccessibilityNodeInfo {
+            if (findVisible { it.hasLabel(value) } == null) {
+                val scrollDown = AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
+                findVisible { node -> node.actionList.any { it.id == scrollDown } }?.performAction(scrollDown)
+            }
+            return label(value)
         }
-        fun dismissWithBack() = instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        fun dismissWithBack() {
+            // The underlying screen can appear in the accessibility tree before the dialog releases focus.
+            instrument.uiAutomation.waitForIdle(100, 5_000)
+            instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        }
         fun awaitConfirm() {
             label(text(R.string.zine_generate_confirm_title))
             label(text(R.string.zine_generate_confirm_message))
         }
         val generate = text(R.string.zine_generate_now)
         val settingsTitle = text(R.string.zine_settings_title)
+        val sample = text(R.string.journal_sample)
+        val preview = text(R.string.journal_preview)
         val weekId = ZineCompiler.weekWindow(LocalDate.now()).id
         val started = System.currentTimeMillis()
         try {
@@ -155,27 +169,41 @@ class ZineDraftShelfTest {
             label(text(R.string.zine_empty_title))
             tap(awaitVisible(settingsTitle) { it.contentDescription?.toString() == settingsTitle })
             awaitVisible(settingsTitle) { it.text?.toString() == settingsTitle }
+            tap(label(sample))
+            label(text(R.string.sample_zine_label))
             dismissWithBack()
-            label(text(R.string.zine_empty_title))
-            if (findVisible { it.text?.toString() == generate } == null) {
-                val scrollDown = AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
-                findVisible { node -> node.actionList.any { it.id == scrollDown } }?.performAction(scrollDown)
-            }
+            awaitVisible(settingsTitle) { it.text?.toString() == settingsTitle }
+            dismissWithBack()
+            val titleBounds = Rect().also(label(text(R.string.zine_empty_title))::getBoundsInScreen)
+            // Center the whole button, including the book icon to the left of its label.
+            val sampleButton = generateSequence(scrollToShelfLabel(sample)) { it.parent }.first { it.isClickable }
+            val sampleBounds = Rect().also(sampleButton::getBoundsInScreen)
+            val generateBounds = Rect().also(label(generate)::getBoundsInScreen)
+            assertEquals(titleBounds.exactCenterX(), sampleBounds.exactCenterX(), 1f)
+            assertTrue(sampleBounds.top >= generateBounds.bottom)
+            tap(sampleButton)
+            label(text(R.string.sample_zine_label))
+            dismissWithBack()
+            label(preview)
             label(generate)
             assertNull(findVisible { it.text?.toString() in setOf("周刊设置", "Zine settings") })
 
             for (useBack in listOf(false, true)) {
                 tap(label(generate))
+                tap(label(text(R.string.zine_gen_start_btn)))
                 awaitConfirm()
                 assertEquals(ZineGenStage.IDLE, generator.progress.value.stage)
                 assertTrue(store.read().issues.isEmpty())
                 if (useBack) dismissWithBack() else tap(label(text(R.string.action_cancel)))
+                label(text(R.string.zine_gen_start_btn))
+                dismissWithBack()
                 label(generate)
                 assertEquals(ZineGenStage.IDLE, generator.progress.value.stage)
                 assertTrue(store.read().issues.isEmpty())
             }
 
             tap(label(generate))
+            tap(label(text(R.string.zine_gen_start_btn)))
             awaitConfirm()
             tap(label(text(R.string.zine_generate_confirm_start)))
             label(text(R.string.zine_gen_title))
@@ -192,10 +220,15 @@ class ZineDraftShelfTest {
             dismissWithBack()
             val bind = text(R.string.zine_bind_this_week)
             tap(label(bind))
+            tap(label(text(R.string.zine_gen_start_btn)))
             awaitConfirm()
             tap(label(text(R.string.action_cancel)))
+            label(text(R.string.zine_gen_start_btn))
+            dismissWithBack()
             label(bind)
             assertEquals(generated, store.read().issues.single())
+            scrollToShelfLabel(preview)
+            assertNull(findVisible { it.hasLabel(sample) })
         } finally {
             instrument.runOnMainSync { activity.finish() }
             // Also remove our result if a UI assertion failed while local binding was finishing.
@@ -203,7 +236,7 @@ class ZineDraftShelfTest {
                 withTimeout(15_000L) { generator.progress.first { !it.isRunning } }
             }
             val owned = store.read().issues.singleOrNull { it.id == weekId && !it.autoBound && it.createdAt >= started }
-            if (owned != null && generator.progress.value.resultIssueId == owned.id) {
+            if (owned != null) {
                 store.deleteIssue(owned.id)
                 generator.resetProgress()
             }

@@ -195,7 +195,7 @@ object AttachmentImport {
                     throw AppTextException(R.string.err_file_too_big, TEXT_MAX_CHARS * 4 / 1024)
                 }
 
-                val text = runCatching { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(raw)).toString() }
+                val text = runCatching { decodePlainText(raw) }
                     .getOrElse { throw AppTextException(R.string.err_not_plain_text) }
 
                 if (text.length > TEXT_MAX_CHARS) {
@@ -215,7 +215,7 @@ object AttachmentImport {
     // ── 文档：docx/epub/pptx/xlsx 出文本，pdf 优先抽文本（API 35+）否则转图片 ──
 
     /** 扫描件 / API 34 及以下回落为图片时，最多渲染几页。每页 ≈ 1024 token，再多会一口吃掉上下文。 */
-    private const val PDF_MAX_PAGES = 12
+    internal const val PDF_MAX_PAGES = 12
 
     /** Android 15+ 原生文本抽取最多扫描的页数。 */
     private const val PDF_TEXT_MAX_PAGES = 200
@@ -242,14 +242,23 @@ object AttachmentImport {
      *
      * 识别格式看**文件头**，不看扩展名：用户手里的文件叫什么名字都有可能。
      */
-    suspend fun document(context: Context, uri: Uri): Result<DocumentImport> =
+    internal class PdfRangeRequired(val total: Int) : Exception()
+    internal fun parsePdfRange(text: String, total: Int): IntRange? {
+        val parts = text.trim().split(Regex("""\s*[-–—]\s*"""))
+        if (parts.size !in 1..2) return null
+        val first = parts.first().toIntOrNull() ?: return null
+        val last = parts.last().toIntOrNull() ?: return null
+        return (first..last).takeIf { first in 1..total && last in first..total && last - first < PDF_MAX_PAGES }
+    }
+
+    suspend fun document(context: Context, uri: Uri, pdfRange: IntRange? = null): Result<DocumentImport> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val head = readHead(context, uri, 8)
                 if (head.isEmpty()) throw AppTextException(R.string.err_file_read)
 
                 when {
-                    head.startsWithAscii("%PDF") -> importPdf(context, uri)
+                    head.startsWithAscii("%PDF") -> importPdf(context, uri, pdfRange)
                     head.startsWithBytes(0x50, 0x4B) -> importZipDocument(context, uri)
                     // OLE 复合文档 = 上古 .doc / .xls / .ppt
                     head.startsWithBytes(0xD0, 0xCF, 0x11, 0xE0) ->
@@ -269,7 +278,7 @@ object AttachmentImport {
             }
         }
 
-    private fun importPdf(context: Context, uri: Uri): DocumentImport {
+    private fun importPdf(context: Context, uri: Uri, pdfRange: IntRange?): DocumentImport {
         val declared = declaredSize(context, uri)
         if (declared > PDF_MAX_BYTES) throw AppTextException(R.string.err_pdf_too_big)
 
@@ -288,15 +297,11 @@ object AttachmentImport {
                 }
 
                 // 扫描件或 API < 35：自动回落为逐页渲染图片（最多 12 页）
-                val pages = minOf(total, PDF_MAX_PAGES)
-                val out = ArrayList<Attachment>(pages)
-                for (index in 0 until pages) out += renderPdfPage(renderer, name, index)
-
-                val note = if (total > pages) {
-                    Res.get(R.string.warn_pdf_truncated, total, pages)
-                } else {
-                    null
-                }
+                if (pdfRange == null && total > PDF_MAX_PAGES) throw PdfRangeRequired(total)
+                val pages = pdfRange ?: 1..total
+                require(pages.first in 1..total && pages.last in pages.first..total && pages.last - pages.first < PDF_MAX_PAGES)
+                val out = pages.map { number -> renderPdfPage(renderer, name, number - 1) }
+                val note = if (pages.count() < total) Res.get(R.string.di_pdf_selected, pages.first, pages.last, total) else null
                 return DocumentImport(out, note)
             }
         }
@@ -388,13 +393,14 @@ object AttachmentImport {
         val extracted = out.toString().trim()
         if (extracted.isEmpty()) return null
 
+        val truncated = truncatedByChars || totalPages > scanPages
         val attachments = mutableListOf(
-            Attachment(kind = Attachment.Kind.TEXT, name = name, mime = "text/plain", data = extracted),
+            Attachment(kind = Attachment.Kind.TEXT, name = name, mime = "text/plain", data = extracted, sourceTruncated = truncated),
         )
         val renderedPages = imagePages.take(PDF_MAX_PAGES)
         for (index in renderedPages) attachments += renderPdfPage(renderer, name, index)
         val notes = mutableListOf<String>()
-        if (truncatedByChars || totalPages > scanPages) {
+        if (truncated) {
             notes += Res.get(R.string.warn_pdf_text_truncated, totalPages, pagesExtracted, extracted.length)
         }
         if (imagePages.isNotEmpty()) {
@@ -444,6 +450,7 @@ object AttachmentImport {
                     name = name,
                     mime = "text/plain",
                     data = extracted.text,
+                    sourceTruncated = extracted.truncated,
                 ),
             ),
             note = note,
@@ -469,7 +476,7 @@ object AttachmentImport {
 
     // ── 公共 ─────────────────────────────────────────────
 
-    private fun displayName(context: Context, uri: Uri): String? =
+    internal fun displayName(context: Context, uri: Uri): String? =
         runCatching {
             context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -477,7 +484,7 @@ object AttachmentImport {
             }
         }.getOrNull() ?: uri.lastPathSegment
 
-    private fun declaredSize(context: Context, uri: Uri): Long =
+    internal fun declaredSize(context: Context, uri: Uri): Long =
         runCatching {
             context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 val index = cursor.getColumnIndex(OpenableColumns.SIZE)

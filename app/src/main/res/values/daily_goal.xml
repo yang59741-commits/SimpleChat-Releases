@@ -1,0 +1,17 @@
+<resources>
+    <string name="daily_goal_title">每日目标</string>
+    <string name="daily_goal_intro_title">每天想坚持做什么？</string>
+    <string name="daily_goal_intro">选一个目标或写下自己的计划，再选每天的打卡时间。到点后拍照，日历会记录你的进度。</string>
+    <string name="daily_goal_pick_time">请选择时间</string>
+    <string name="daily_goal_reminder">每天提醒我</string>
+    <string name="daily_goal_edit_hint">改名会保留已有打卡和连续天数。留空可恢复默认名称。</string>
+    <string name="daily_goal_name">目标名称（最多 32 字）</string>
+    <string name="daily_goal_window">打卡时间到了才可拍照，之后 %1$d 小时内有效。关闭提醒也能打卡。</string>
+    <string name="daily_goal_chat">开启聊天联动后，模型可能收到目标名称和打卡状态。</string>
+    <string name="daily_goal_later">稍后设置</string>
+    <string name="daily_goal_private">隐藏目标和照片</string>
+    <string name="daily_goal_private_hint">在打卡页隐藏名称和原照，提醒和聊天联动不显示目标名称。关闭后可编辑目标。记录与备份不变。</string>
+    <string name="daily_goal_current">每日目标 · %1$s</string>
+    <string name="daily_goal_empty">设置每日目标</string>
+    <string name="daily_goal_edit">设置</string>
+</resources>

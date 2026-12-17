@@ -1,0 +1,16 @@
+<resources>
+    <string name="import_preview_title">导入预览</string>
+    <string name="import_preview_reading">正在检查备份，尚未写入数据…</string>
+    <string name="import_preview_new">新增对话</string>
+    <string name="import_preview_replace">预计覆盖的对话</string>
+    <string name="import_preview_skip">跳过的重复对话</string>
+    <string name="import_preview_conflicts">与其他对话同名</string>
+    <string name="import_preview_unavailable">无法导入的对话</string>
+    <string name="import_preview_missing">发现缺失的图片或附件</string>
+    <string name="import_preview_unknown">无法确定</string>
+    <string name="import_preview_presets">另含 %1$d 个预设，ID 相同的本机预设将被更新。</string>
+    <string name="import_preview_personal">备份中的个人资料也会一并恢复。</string>
+    <string name="import_preview_note">同名项已计入上面的对话数。预览只检查附件清单，不验证文件内容。实际结果以导入报告为准。</string>
+    <string name="import_preview_confirm">确认导入</string>
+    <string name="import_preview_change">换一种方式</string>
+</resources>

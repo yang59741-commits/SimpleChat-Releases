@@ -360,7 +360,6 @@ private fun SliderTickLabels(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(18.dp)
             .onSizeChanged { totalWidth = it.width },
     ) {
         labels.forEachIndexed { index, text ->
@@ -375,7 +374,7 @@ private fun SliderTickLabels(
                 maxLines = 1,
                 modifier = Modifier
                     // 让文案的中心落在刻度上
-                    .offset { IntOffset((tickX - labelWidth / 2f).roundToInt(), 0) }
+                    .offset { IntOffset((tickX - labelWidth / 2f).roundToInt().coerceIn(0, (totalWidth - labelWidth).coerceAtLeast(0)), 0) }
                     .onSizeChanged { labelWidths[index] = it.width },
             )
         }
@@ -605,7 +604,7 @@ fun IconCircleButton(
 /**
  * 顶栏蜡笔圆钮（demo `.circ.sk`）：44dp 微微不圆的纸片，带蜡笔描边与右下硬投影，按下往右下压。
  *
- * 主界面顶栏、长期记忆与每日事宜打卡右上角统一共用，切页时位置、尺寸与按压手感保持一致。
+ * 主界面顶栏、长期记忆与每日打卡右上角统一共用，切页时位置、尺寸与按压手感保持一致。
  */
 @Composable
 fun TopBarCircleButton(
@@ -655,11 +654,12 @@ fun CapsuleButton(
     enabled: Boolean = true,
     /** true = 描边（默认）；false = 无边框的裸胶囊。 */
     outlined: Boolean = true,
+    tintedPaper: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     val contentColor = when {
-        !enabled -> colors.placeholder
-        selected -> MaterialTheme.colorScheme.primary
+        !enabled -> colors.processText
+        selected -> colors.sayText
         else -> MaterialTheme.colorScheme.onSurface
     }
 
@@ -674,7 +674,7 @@ fun CapsuleButton(
         modifier = modifier
             .crayonPressable(
                 shape = SketchShapes.Chip,
-                background = if (selected) colors.capsuleSelected else colors.card,
+                background = if (selected || (enabled && tintedPaper)) colors.capsuleSelected else colors.card,
                 onClick = onClick,
                 shadow = false,
                 borderWidth = if (outlined) 1.6.dp else 0.dp,
@@ -853,7 +853,7 @@ private class AppMenuPositionProvider(
             touchPoint != null -> anchorBounds.top + touchPoint.y + gapPx
             else -> anchorBounds.bottom + gapPx
         }
-        val cardY = if (belowY + cardHeight <= maxY + bleedPx) {
+        val cardY = if (belowY <= maxY) {
             belowY
         } else {
             // 翻到上方：长按模式下以落点为准，否则以锚点顶部为准
@@ -864,7 +864,7 @@ private class AppMenuPositionProvider(
             aboveY
         }
         // 告诉上层"最后落在落点的哪一侧"（长按跟手时缩放支点要靠它）
-        if (touchPoint != null) onSide(cardY != belowY)
+        onSide(cardY != belowY)
         val clampedY = cardY.coerceIn(minY, maxY)
 
         return IntOffset(cardX - bleedPx, clampedY - bleedPx)
@@ -1039,16 +1039,16 @@ fun AppMenu(
                      * （消息气泡右对齐），`desiredX` 会被 `coerceIn` 钳回窗口内 ——
                      * 左边缘离手指可能差几百像素，拿它当支点必然"左右不对"。
                      * 菜单宽度固定、位置被钳过，横向支点本来就没有可靠信息，
-                     * 索性从中间缩放。（点击触发的菜单贴着锚点右缘，仍取右上。）
+                     * 索性从中间缩放。（点击触发的菜单则按实际对齐边缘缩放。）
                      */
                     transformOrigin = TransformOrigin(
-                        if (touchPoint != null) 0.5f else 1f,
-                        if (touchPoint != null && aboveAnchor[0]) 1f else 0f,
+                        if (touchPoint != null) 0.5f else if (alignEnd) 1f else 0f,
+                        if (aboveAnchor[0]) 1f else 0f,
                     )
                 }
                 // 手账卡片（demo 的 `.pop.sk`）：硬投影 + 纸色底 + 蜡笔描边
                 .hardShadow(SketchShapes.Card)
-                .background(colors.card, SketchShapes.Card)
+                .background(colors.menuBackground, SketchShapes.Card)
                 .crayonBorder(SketchShapes.Card, seed = 13)
                 .padding(vertical = 4.dp, horizontal = 2.dp),
             content = content,
@@ -1067,7 +1067,11 @@ fun AppMenuItem(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val contentColor = if (destructive) colors.danger else MaterialTheme.colorScheme.onSurface
+    val contentColor = when {
+        destructive -> colors.danger
+        selected -> colors.sayText
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
     // 左右各留 4dp，水波纹才是圆角块而不是顶到卡片圆角上
     Box(modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)) {

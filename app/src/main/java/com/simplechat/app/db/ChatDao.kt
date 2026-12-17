@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -23,6 +24,9 @@ interface ConversationDao {
 
     @Query("SELECT id, title, updatedAt FROM conversations ORDER BY updatedAt DESC")
     suspend fun allLinkedHeaders(): List<LinkedConversationRow>
+
+    @Query("SELECT id, title, updatedAt FROM conversations ORDER BY createdAt ASC, id")
+    suspend fun importCandidates(): List<LinkedConversationRow>
 
     /**
      * 无关键词时的近期会话概览：只取至少有一条可用消息的其他会话，按最近更新排序。
@@ -99,6 +103,9 @@ interface ConversationDao {
 
     @Query("SELECT id FROM conversations")
     fun observeAllIds(): Flow<List<String>>
+
+    @Query("SELECT id FROM conversations")
+    suspend fun allIds(): List<String>
 
     @Query("SELECT id FROM conversations WHERE unseenReply = 1")
     fun observeUnseenReplyIds(): Flow<List<String>>
@@ -197,6 +204,8 @@ data class LinkedConversationRow(val id: String, val title: String, val updatedA
 
 data class MessagePathRow(val id: String, val parentId: String, val active: Boolean)
 
+data class StudioPromptTime(val id: String, val createdAt: Long)
+
 /** No attachments, reasoning, draft, model configuration or timeline data enter retrieval. */
 data class LinkedMessageRow(
     val id: String,
@@ -207,6 +216,8 @@ data class LinkedMessageRow(
     val role: String,
     val content: String,
     val createdAt: Long,
+    /** 只在摘要视图裁剪了正文时携带同一查询快照的摘要版本。 */
+    val windowDigestHash: String? = null,
 )
 
 /** 每周手账周刊采集用的轻量消息行：截断正文、跳过大附件与思考过程，避免 CursorWindow 溢出。 */
@@ -305,10 +316,17 @@ interface MessageDao {
     @Query("""
         SELECT id, parentId, active, excluded, status, role,
             substr(content, max(1, instr(lower(content), lower(:focus)) - 1200), 16000) AS content,
-            createdAt FROM messages WHERE conversationId = :conversationId
+            createdAt,
+            CASE WHEN :digestView AND role = 'assistant' THEN
+                CASE WHEN length(content) > 16000 OR instr(lower(content), lower(:focus)) > 1201 THEN
+                    (SELECT d.contentHash FROM message_digests d
+                     WHERE d.messageId = messages.id AND d.conversationId = messages.conversationId)
+                END
+            END AS windowDigestHash
+        FROM messages WHERE conversationId = :conversationId
         ORDER BY createdAt ASC
     """)
-    suspend fun linkedMessageRows(conversationId: String, focus: String): List<LinkedMessageRow>
+    suspend fun linkedMessageRows(conversationId: String, focus: String, digestView: Boolean = false): List<LinkedMessageRow>
 
     /**
      * 一个会话的**全部**消息（含所有分支、所有版本）。
@@ -345,6 +363,9 @@ interface MessageDao {
         ORDER BY parentId, rowid
     """)
     suspend fun pathRows(conversationId: String): List<MessagePathRow>
+
+    @Query("SELECT id, createdAt FROM messages WHERE conversationId = :conversationId AND role = 'user'")
+    suspend fun studioPromptTimes(conversationId: String): List<StudioPromptTime>
 
     /** 迷你分支树查询：加载本会话全部消息节点（含所有分支）的轻量预览。 */
     @Query("""
@@ -593,6 +614,8 @@ interface MessageDao {
 
 @Dao
 interface PresetDao {
+    @Query("UPDATE presets SET sortOrder = :position WHERE id = :id")
+    suspend fun setPosition(id: String, position: Int)
 
     @Query("SELECT * FROM presets ORDER BY sortOrder ASC, createdAt ASC")
     fun observeAll(): Flow<List<PresetEntity>>
@@ -658,7 +681,10 @@ interface CompactionDao {
 @Dao
 interface DraftDao {
 
-    @Query("SELECT conversationId FROM drafts WHERE conversationId != '' AND text != ''")
+    @Query("""
+        SELECT conversationId FROM drafts WHERE conversationId != '' AND
+        (text != '' OR EXISTS (SELECT 1 FROM draft_attachments WHERE conversationId = drafts.conversationId))
+    """)
     fun observeConversationIds(): Flow<List<String>>
 
     @Query("SELECT coalesce(substr(CAST(text AS BLOB), :offset, :size), X'') FROM drafts WHERE conversationId = :key")
@@ -670,11 +696,27 @@ interface DraftDao {
     @Query("UPDATE drafts SET title = :title, updatedAt = :now WHERE conversationId = :key")
     suspend fun updateTitle(key: String, title: String?, now: Long): Int
 
-    @Query("DELETE FROM drafts WHERE conversationId = :key AND text = '' AND title IS NULL")
+    @Query("""
+        DELETE FROM drafts WHERE conversationId = :key AND text = '' AND title IS NULL
+        AND NOT EXISTS (SELECT 1 FROM draft_attachments WHERE conversationId = :key)
+    """)
     suspend fun clearIfEmpty(key: String)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // REPLACE 会先删除旧行，连带清空不需要改写的附件。
+    @Upsert
     suspend fun upsert(draft: DraftEntity)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM draft_attachments WHERE instr(payload, CAST(:path AS BLOB)) > 0)")
+    suspend fun hasAttachmentPath(path: String): Boolean
+
+    @Query("SELECT substr(payload, :offset, :size) FROM draft_attachments WHERE conversationId = :key")
+    suspend fun readAttachmentChunk(key: String, offset: Int, size: Int): ByteArray?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putAttachments(attachments: DraftAttachmentEntity)
+
+    @Query("DELETE FROM draft_attachments WHERE conversationId = :key")
+    suspend fun clearAttachments(key: String)
 
     /** 空草稿不占行 —— 删掉，别留一堆空壳（§4.2）。 */
     @Query("DELETE FROM drafts WHERE conversationId = :key")

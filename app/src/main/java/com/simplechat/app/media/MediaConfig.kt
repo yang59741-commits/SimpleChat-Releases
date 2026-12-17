@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 
 @Serializable
 enum class SpeechToneMode(val contextText: String?) {
@@ -35,6 +35,7 @@ const val TtsModelStandard = "seed-tts-2.0-standard"
 const val TtsModelExpressive = "seed-tts-2.0-expressive"
 const val DefaultEmbeddingModel = "qwen3.7-text-embedding"
 const val DefaultEmbeddingDimensions = 512
+private const val MaxSearchKeys = 5
 
 @Serializable
 data class MediaConfig(
@@ -61,6 +62,7 @@ data class MediaConfig(
     val ttsLoudnessRate: Int = 0,
     val ttsToneMode: SpeechToneMode = SpeechToneMode.STEADY,
     val ttsFilterStageDirections: Boolean = true,
+    val ttsSilentCondense: Boolean = true,
     val chatBaseUrl: String = "",
     val chatApiKey: String = "",
     val chatModel: String = "",
@@ -68,20 +70,25 @@ data class MediaConfig(
     val searchProvider: WebSearchProvider = WebSearchProvider.TAVILY,
     /** Additional slots 2–5; the original field remains slot 1 for old imports. */
     val searchApiKeys: List<String> = emptyList(),
+    /** Optional secondary chat API keys from JSON import; primary key remains in [chatApiKey]. */
+    val chatApiKeys: List<String> = emptyList(),
+    /** Slots 1–5 for the unselected provider, including empty positions. */
+    val otherSearchApiKeys: List<String> = emptyList(),
+    val monetwlCover: MonetwlCoverConfig? = null,
 ) {
     /** 复刻音色仅在表现力增强版支持语气指令，切换模型时保留用户选择。 */
     internal val effectiveTtsTone: SpeechToneMode?
-        get() = ttsToneMode.takeIf { ttsModel == TtsModelExpressive }
+        get() = ttsToneMode.takeIf { it != SpeechToneMode.OFF && ttsModel == TtsModelExpressive }
 
     val hasEmbedding: Boolean
         get() = embeddingEnabled &&
             embeddingBaseUrl.isNotBlank() &&
             embeddingApiKey.isNotBlank() &&
             embeddingModel.isNotBlank() &&
-            embeddingDimensions in 64..2048
+            (embeddingDimensions == 0 || embeddingDimensions in 64..2048)
 
     val embeddingSignature: String
-        get() = "${embeddingBaseUrl.trim().trimEnd('/')}|${embeddingModel.trim()}|${embeddingDimensions.coerceIn(64, 2048)}"
+        get() = "${embeddingBaseUrl.trim().trimEnd('/')}|${embeddingModel.trim()}|$embeddingDimensions"
 
     /** 按当前选择的账号优先排序的生图 API Key 列表（去空、去重），用于主用与自动回退。 */
     fun imageApiKeys(): List<String> {
@@ -104,19 +111,49 @@ data class MediaConfig(
     val hasImageApiKey: Boolean
         get() = effectiveImageApiKey.isNotBlank()
 
-    fun webSearchKeys(): List<String> {
-        if (searchApiKeys.size > 4) throw AppTextException(R.string.web_err_too_many_keys)
-        return (listOf(searchApiKey) + searchApiKeys).map(String::trim).filter(String::isNotEmpty).distinct()
+    private fun selectedSearchSlots(): List<String> =
+        if (searchApiKey.isEmpty() && searchApiKeys.isEmpty()) emptyList() else listOf(searchApiKey) + searchApiKeys
+
+    internal fun withSearchProvider(provider: WebSearchProvider): MediaConfig {
+        if (provider == searchProvider) return this
+        return copy(
+            searchProvider = provider,
+            searchApiKey = otherSearchApiKeys.firstOrNull().orEmpty(),
+            searchApiKeys = otherSearchApiKeys.drop(1),
+            otherSearchApiKeys = selectedSearchSlots(),
+        )
+    }
+
+    fun webSearchKeys(): List<String> = webSearchKeys(searchProvider)
+
+    internal fun webSearchKeys(provider: WebSearchProvider): List<String> {
+        val slots = if (provider == searchProvider) selectedSearchSlots() else otherSearchApiKeys
+        if (slots.size > MaxSearchKeys) throw AppTextException(R.string.web_err_too_many_keys)
+        return slots.map(String::trim).filter(String::isNotEmpty).distinct()
             .also { keys -> keys.forEach { com.simplechat.app.net.WebSearchApi.validateKey(it) } }
     }
 
+    internal fun validateSearchKeys() {
+        WebSearchProvider.entries.forEach { webSearchKeys(it) }
+    }
+
     internal fun withSearchKey(slot: Int, value: String): MediaConfig {
-        require(slot in 0..4)
+        require(slot in 0 until MaxSearchKeys)
         if (slot == 0) return copy(searchApiKey = value)
         val additional = searchApiKeys.toMutableList()
         while (additional.size < slot) additional += ""
         additional[slot - 1] = value
         return copy(searchApiKeys = additional)
+    }
+
+    /** Primary + secondary chat API keys (trimmed, non-blank, deduplicated). */
+    fun allChatApiKeys(): List<String> =
+        (listOf(chatApiKey) + chatApiKeys).map(String::trim).filter(String::isNotEmpty).distinct()
+
+    internal fun validateChatKeys() {
+        allChatApiKeys().forEach { key ->
+            mediaRequire(key.all { it.code in 32..126 }, R.string.media_err_chat_key_format)
+        }
     }
 }
 
@@ -128,7 +165,6 @@ class MediaConfigStore(
     private val preferences by lazy { appContext.getSharedPreferences("simplechat_media", Context.MODE_PRIVATE) }
     private val settingsStoreLazy: Lazy<SettingsStore> =
         if (settingsStore != null) lazyOf(settingsStore) else lazy { SettingsStore(appContext) }
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val cacheLock = Any()
 
     // 仿照 MemoryStore 按密文键控内存缓存，避免每次 .first() 重复读 prefs + Keystore 解密 + JSON 解析。
@@ -164,49 +200,130 @@ class MediaConfigStore(
         preferences.registerOnSharedPreferenceChangeListener(listener)
         trySend(Unit)
         awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
-    }.map {
-        try {
-            readConfig()
-        } catch (_: Exception) {
-            throw AppTextException(R.string.media_err_config_unreadable)
-        }
-    }.flowOn(Dispatchers.IO)
+    }.map { readOrRecover() }.flowOn(Dispatchers.IO)
 
-    suspend fun save(config: MediaConfig, chatProfileId: String? = null) = withContext(Dispatchers.IO) {
-        val normalized = config.normalizedImageConfig()
-        normalized.webSearchKeys()
-        normalized.validateImageKeys()
-        if (normalized.embeddingApiKey.isNotBlank()) {
-            mediaRequire(normalized.embeddingModel.isNotBlank(), R.string.media_err_chat_model)
-            mediaRequire(normalized.embeddingApiKey.trim().all { it.code in 32..126 }, R.string.media_err_key_format)
-            MediaApi.secureUrl(normalized.embeddingBaseUrl)
-        }
-        val chatUrl = if (normalized.chatApiKey.isNotBlank()) {
-            mediaRequire(normalized.chatModel.isNotBlank(), R.string.media_err_chat_model)
-            mediaRequire(normalized.chatApiKey.trim().all { it.code in 32..126 }, R.string.media_err_chat_key_format)
-            MediaApi.secureUrl(normalized.chatBaseUrl).trimEnd('/')
-        } else null
-        val encrypted = SecretBox.encrypt(json.encodeToString(normalized))
-            ?: mediaError(R.string.media_err_encrypt)
-        if (chatProfileId != null) {
-            settingsStoreLazy.value.saveProfileConnection(chatProfileId, chatUrl ?: normalized.chatBaseUrl,
-                normalized.chatApiKey, normalized.chatModel)
-        }
+    private fun readOrRecover(recoverUnreadable: Boolean = false): MediaConfig = try {
+        readConfig()
+    } catch (_: Exception) {
+        if (!recoverUnreadable) throw AppTextException(R.string.media_err_config_unreadable)
+        // 仅在服务页加载失败、提示用户重新填写或导入后，允许主动覆盖不可读的旧配置。
+        MediaConfig()
+    }
+
+    private fun encryptConfig(config: MediaConfig): String =
+        SecretBox.encrypt(json.encodeToString(config)) ?: mediaError(R.string.media_err_encrypt)
+
+    private fun commitLocked(config: MediaConfig, encrypted: String = encryptConfig(config)) {
+        mediaRequire(preferences.edit().putString("config", encrypted).commit(), R.string.media_err_config_save)
+        cachedConfig = encrypted to config
+    }
+
+    private fun validateMonetwlCover(cover: MonetwlCoverConfig) {
+        mediaRequire(MonetwlCoverConfig.isValidKey(cover.apiKey), R.string.media_err_key_format)
+        mediaRequire(cover.isSupportedModel(), R.string.zine_cover_model_unsupported)
+        MediaApi.secureUrl(cover.baseUrl)
+    }
+
+    suspend fun saveMonetwlCover(cover: MonetwlCoverConfig?) = withContext(Dispatchers.IO) {
+        if (cover != null) validateMonetwlCover(cover)
         synchronized(cacheLock) {
-            mediaRequire(preferences.edit().putString("config", encrypted).commit(), R.string.media_err_config_save)
-            cachedConfig = encrypted to normalized
+            commitLocked(readOrRecover().copy(monetwlCover = cover))
         }
     }
 
-    suspend fun importJson(text: String): MediaConfig {
+    suspend fun save(
+        config: MediaConfig,
+        chatProfileId: String? = null,
+        recoverUnreadable: Boolean = false,
+    ) = withContext(Dispatchers.IO) {
+        val normalized = config.normalizedImageConfig()
+        normalized.validateSearchKeys()
+        normalized.validateImageKeys()
+        listOf(normalized.imageBaseUrl, normalized.asrBaseUrl, normalized.visionBaseUrl, normalized.embeddingBaseUrl, normalized.chatBaseUrl)
+            .filter(String::isNotBlank).forEach { MediaApi.secureUrl(it) }
+        listOf(normalized.asrApiKey, normalized.visionApiKey, normalized.speechApiKey)
+            .filter(String::isNotBlank).forEach { mediaRequire(it.trim().all { c -> c.code in 33..126 }, R.string.media_err_key_format) }
+        if (normalized.asrApiKey.isNotBlank()) MediaApi.secureUrl(normalized.asrBaseUrl)
+        if (normalized.visionApiKey.isNotBlank()) MediaApi.secureUrl(normalized.visionBaseUrl)
+        if (normalized.embeddingApiKey.isNotBlank()) {
+            mediaRequire(normalized.embeddingModel.isNotBlank(), R.string.sw_embedding_model)
+            mediaRequire(normalized.embeddingApiKey.trim().all { it.code in 32..126 }, R.string.media_err_key_format)
+            MediaApi.secureUrl(normalized.embeddingBaseUrl)
+        }
+        val cleanExtraChatKeys = normalized.chatApiKeys.map(String::trim).filter(String::isNotEmpty).distinct()
+        val hasAnyChatKey = normalized.chatApiKey.isNotBlank() || cleanExtraChatKeys.isNotEmpty()
+        val chatUrl = if (hasAnyChatKey) {
+            mediaRequire(normalized.chatModel.isNotBlank(), R.string.media_err_chat_model)
+            normalized.validateChatKeys()
+            MediaApi.secureUrl(normalized.chatBaseUrl).trimEnd('/')
+        } else null
+        val persisted = if (chatProfileId != null && cleanExtraChatKeys.isNotEmpty()) {
+            normalized.copy(chatApiKeys = emptyList())
+        } else {
+            normalized
+        }
+        fun withCurrentCover(): MediaConfig {
+            val cover = readOrRecover(recoverUnreadable).monetwlCover
+            // 旧模型仍可保留，只有专用设置页能更换模型或密钥。
+            if (cover != null) MediaApi.secureUrl(cover.baseUrl)
+            return persisted.copy(monetwlCover = cover)
+        }
+        // 先确认媒体配置可加密，再修改聊天连接。挂起期间专用设置可能已被更新或移除。
+        val prepared = withCurrentCover()
+        val encrypted = encryptConfig(prepared)
+        if (chatProfileId != null) {
+            settingsStoreLazy.value.saveProfileConnection(
+                profileId = chatProfileId,
+                baseUrl = chatUrl ?: normalized.chatBaseUrl,
+                apiKey = normalized.chatApiKey,
+                modelId = normalized.chatModel,
+                extraApiKeys = cleanExtraChatKeys.takeIf { it.isNotEmpty() },
+            )
+        }
+        synchronized(cacheLock) {
+            val latest = withCurrentCover()
+            if (latest.monetwlCover == prepared.monetwlCover) commitLocked(prepared, encrypted)
+            else commitLocked(latest)
+        }
+    }
+
+    fun redactedTemplate(): String = json.encodeToString(MediaConfig())
+
+    suspend fun importJson(text: String, current: MediaConfig? = null): MediaConfig {
         mediaRequire(text.length <= 256 * 1024, R.string.media_err_config_too_large)
-        val config = try {
-            json.decodeFromString<MediaConfig>(text)
-        } catch (_: Exception) {
-            mediaError(R.string.media_err_config_json)
-        }.normalizedImageConfig()
-        config.webSearchKeys()
-        config.validateImageKeys()
-        return config
+        return mergeImport(text, current ?: flow.first())
+    }
+
+    internal companion object {
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        fun mergeImport(text: String, current: MediaConfig): MediaConfig {
+            val config = try {
+                val incoming = json.parseToJsonElement(text).jsonObject.filter { (name, value) ->
+                    // Only the journal dialog can opt in to automatic, paid edits of personal covers.
+                    if (name == "monetwlCover") return@filter false
+                    when (value) {
+                        is JsonNull -> false
+                        is JsonPrimitive -> !value.isString || value.content.isNotBlank()
+                        // Keep overlong arrays for validation even when every slot is blank.
+                        is JsonArray -> value.any { it !is JsonPrimitive || it.content.isNotBlank() } ||
+                            (name == "searchApiKeys" && value.size >= MaxSearchKeys) ||
+                            (name == "otherSearchApiKeys" && value.size > MaxSearchKeys)
+                        else -> true
+                    }
+                }
+                // A partial import must inherit missing slots from the target provider only.
+                val provider = incoming["searchProvider"]?.let { json.decodeFromJsonElement<WebSearchProvider>(it) }
+                    ?: current.searchProvider
+                val base = json.encodeToJsonElement(current.withSearchProvider(provider)).jsonObject
+                json.decodeFromJsonElement<MediaConfig>(JsonObject(base + incoming))
+            } catch (_: Exception) {
+                mediaError(R.string.media_err_config_json)
+            }.normalizedImageConfig()
+            config.validateSearchKeys()
+            config.validateImageKeys()
+            config.validateChatKeys()
+            return config
+        }
     }
 }

@@ -75,6 +75,7 @@ sealed interface TimelineStep {
         val sourcesByCall: Map<String, List<SourceRef>> = emptyMap(),
         /** Cumulative search row at the end of each earlier round, in tool-event order. */
         val previousRounds: List<Search> = emptyList(),
+        val failureDetail: String? = null,
     ) : TimelineStep {
         val callIds: List<String> get() = sourcesByCall.keys.filter { it.isNotBlank() }
     }
@@ -461,6 +462,7 @@ internal fun buildTimelinePrefix(prefixBlocks: List<ReplyBlock>, streaming: Bool
                             }
                             steps[at] = current.copy(
                                 queries = current.queries + block.queries,
+                                failureDetail = (result as? ReplyBlock.SearchResult)?.failureDetail ?: current.failureDetail,
                                 sources = (current.sources + sources).distinctBy { it.url }.sortedBy { it.index },
                                 status = mergeStatus(current.status, status),
                                 sourcesByCall = current.sourcesByCall + callSources,
@@ -473,6 +475,7 @@ internal fun buildTimelinePrefix(prefixBlocks: List<ReplyBlock>, streaming: Bool
                                 uniqueKey("search-${block.kind.ifBlank { (searchSeq++).toString() }}")
                             }
                             steps += TimelineStep.Search(
+                                failureDetail = (result as? ReplyBlock.SearchResult)?.failureDetail,
                                 key = key,
                                 kind = block.kind,
                                 queries = block.queries,

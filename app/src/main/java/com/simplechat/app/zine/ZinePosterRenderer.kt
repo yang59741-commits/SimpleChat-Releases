@@ -18,8 +18,6 @@ import androidx.core.content.res.ResourcesCompat
 import com.simplechat.app.R
 import com.simplechat.app.medication.MedicationStore
 import com.simplechat.app.medication.RewardStore
-import com.simplechat.app.ui.chat.AlieStickers
-import com.simplechat.app.ui.chat.CustomStickerStore
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
@@ -148,6 +146,10 @@ object ZinePosterRenderer {
         )
     }
 
+    internal fun stampSectionHeight(hasPhotos: Boolean): Float = if (hasPhotos) 534f else 334f
+
+    internal fun outputScale(height: Float, requested: Float): Float = min(requested, 12_000f / height)
+
     suspend fun renderBitmap(
         context: Context,
         sourceIssue: ZineIssue,
@@ -160,14 +162,23 @@ object ZinePosterRenderer {
         rewardStore: RewardStore,
         medicationStore: MedicationStore,
         scale: Float = 2f,
+        privateCheckIns: Boolean = false,
     ): Bitmap = withContext(Dispatchers.Default) {
+        val hideProofs = privateCheckIns || medicationStore.read().privacyEnabled
         val issue = if (options.privacyMode) {
             redactedIssue(
                 sourceIssue, context.getString(R.string.zine_tab_title),
                 context.getString(R.string.zine_public_poster_note), context.resources.configuration.locales[0],
             )
-        } else sourceIssue
-        val signature = if (options.privacyMode) context.getString(R.string.app_name) else assistantName
+        } else {
+            val visible = if (hideProofs) sourceIssue.checkInCopy(zineStore.read().clippedPolaroids) else sourceIssue
+            ZineCompiler.sanitizeIssueStickers(visible)
+        }
+        val signature = if (options.privacyMode) {
+            context.getString(R.string.app_name)
+        } else {
+            assistantName.trim().ifBlank { context.getString(R.string.assistant_default_name) }
+        }
         val dark = when (options.paper) {
             ZinePosterPaper.DAY -> false
             ZinePosterPaper.NIGHT -> true
@@ -184,37 +195,16 @@ object ZinePosterRenderer {
         val pad = 34f
         val cw = logicalW - pad * 2f
 
-        // Preload assets safely (custom badges when configured; otherwise crisp crayon vector placeholders)
+        // Resolve file handles lazily without decoding pixels before allocating the output bitmap
         val bright = ZineStamps.isBrightTone(settings.stampTone, dark)
-        val customSeasonBitmaps = if (options.privacyMode) {
-            emptyMap()
-        } else {
-            ZineSeasonAnimal.entries.associateWith { animal ->
-                ZineStamps.decodeFileBitmap(zineStore.seasonStampFile(settings, animal))
+        val coverFile = if (options.showCover && !options.privacyMode) {
+            issue.coverFile?.let { resolveImageFile(it, zineStore, rewardStore, medicationStore, !hideProofs) }
+        } else null
+        val polaroidFiles = if (options.showStamps) {
+            issue.polaroids.take(2).map { p ->
+                p.imageFile?.let { resolveImageFile(it, zineStore, rewardStore, medicationStore, !hideProofs) }
             }
-        }
-        val customPawBitmap = if (options.privacyMode) {
-            null
-        } else {
-            ZineStamps.decodeFileBitmap(zineStore.pawFile(settings.customPawFile))
-        }
-        val coverBitmap = issue.coverFile?.let { resolveImageFile(it, zineStore, rewardStore, medicationStore) }
-            ?.let { decodeSampled(it, 1280) }
-        val polaroidBitmaps = issue.polaroids.take(2).map { p ->
-            p.imageFile?.let { resolveImageFile(it, zineStore, rewardStore, medicationStore) }
-                ?.let { decodeSampled(it, 720) }
-        }
-        val stickerBitmap = if (options.privacyMode) {
-            null
-        } else {
-            val customSticker = issue.letter.stickerId.takeIf { it.isNotBlank() }
-                ?.let { AlieStickers.byId[it]?.takeIf { s -> s.isCustom } }
-                ?: AlieStickers.all.firstOrNull { it.isCustom }
-            customSticker?.customFile?.let { fileName ->
-                val stickerDir = File(context.applicationContext.filesDir, CustomStickerStore.DIR_NAME)
-                ZineStore.imageFile(stickerDir, fileName)?.takeIf { it.isFile }?.let { decodeSampled(it, 256) }
-            }
-        }
+        } else emptyList()
 
         // Measure dynamic heights
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = kaiBold; textSize = 31f }
@@ -222,15 +212,15 @@ object ZinePosterRenderer {
         val epPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = kai; textSize = 20f }
         val epLines = wrapText(epPaint, issue.epigraph, cw - 68f)
 
-        val coverH = if (options.showCover) {
+        val coverH = if (options.showCover && !options.privacyMode) {
             138f + 372f + titleLines.size * 42f + epLines.size * 29f + 132f
         } else {
             132f + titleLines.size * 42f + epLines.size * 29f + 116f
         }
 
-        val hasPolaroids = polaroidBitmaps.any { it != null }
+        val hasPolaroids = polaroidFiles.any { it != null && hasDecodableBounds(it) }
         val stampsH = if (options.showStamps) {
-            if (hasPolaroids) 504f else 306f
+            stampSectionHeight(hasPolaroids)
         } else 0f
 
         val memPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = kai; textSize = 18.5f }
@@ -263,11 +253,13 @@ object ZinePosterRenderer {
             (if (voiceH > 0f) voiceH + 24f else 0f) +
             letterH + 104f
 
-        val bmpW = (logicalW * scale).toInt()
-        val bmpH = ceil(totalLogicalH * scale).toInt().coerceAtMost(12_000)
+        val renderScale = outputScale(totalLogicalH, scale)
+        val bmpW = ceil(logicalW * renderScale).toInt().coerceAtLeast(1)
+        val bmpH = ceil(totalLogicalH * renderScale).toInt().coerceAtMost(12_000)
         val bitmap = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        try {
         val canvas = Canvas(bitmap)
-        canvas.scale(scale, scale)
+        canvas.scale(renderScale, renderScale)
 
         // Background + warm paper grain
         canvas.drawColor(pal.bg)
@@ -289,7 +281,7 @@ object ZinePosterRenderer {
         var y = 34f
 
         // ===== 1. COVER / MASTHEAD CARD =====
-        drawCrayonCard(canvas, pad, y, cw, coverH, 20f, pal.card, pal.crayon, pal.hard, 11)
+        drawPaperCard(canvas, pad, y, cw, coverH, 20f, pal.card, pal.line, pal.hard)
         val pText = Paint(Paint.ANTI_ALIAS_FLAG)
         pText.color = pal.brand
         pText.typeface = monoBold
@@ -312,22 +304,36 @@ object ZinePosterRenderer {
         drawDashedLine(canvas, pad + 22f, cy, pad + cw - 22f, cy, pal.line)
         cy += 22f
 
-        if (options.showCover) {
+        if (options.showCover && !options.privacyMode) {
             val imgX = pad + 22f
             val imgW = cw - 44f
             val imgH = 344f
-            if (coverBitmap != null) {
-                drawImageCover(canvas, coverBitmap, imgX, cy, imgW, imgH, 14f)
-            } else {
-                // Warm postcard fallback
-                val bgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.field }
-                canvas.drawRoundRect(RectF(imgX, cy, imgX + imgW, cy + imgH), 14f, 14f, bgP)
-                pText.color = pal.sub
-                pText.typeface = kaiBold
-                pText.textSize = 24f
-                pText.textAlign = Paint.Align.CENTER
-                canvas.drawText(issue.coverCaption.ifBlank { issue.dateRange }, imgX + imgW / 2f, cy + imgH / 2f + 8f, pText)
-                pText.textAlign = Paint.Align.LEFT
+            val coverBitmap = coverFile?.let { decodeSampledFile(it, 1280) }
+            try {
+                if (coverBitmap != null) {
+                    drawImageCover(canvas, coverBitmap, imgX, cy, imgW, imgH, 14f)
+                } else {
+                    // Warm postcard fallback
+                    val bgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.field }
+                    canvas.drawRoundRect(RectF(imgX, cy, imgX + imgW, cy + imgH), 14f, 14f, bgP)
+                    pText.color = pal.sub
+                    pText.typeface = kaiBold
+                    pText.textSize = 24f
+                    pText.textAlign = Paint.Align.CENTER
+                    val caption = ZineCompiler.sanitizeDisplayText(issue.coverCaption).ifBlank { issue.dateRange }
+                    val captionLines = fitEllipsizedLines(pText, caption, imgW - 48f, maxLines = 2)
+                    val fm = pText.fontMetrics
+                    val lineH = (fm.descent - fm.ascent).coerceAtLeast(1f)
+                    val gap = if (captionLines.size > 1) lineH * 0.25f else 0f
+                    val blockH = lineH * captionLines.size + gap * (captionLines.size - 1).coerceAtLeast(0)
+                    val startTop = cy + (imgH - blockH) * 0.5f
+                    captionLines.forEachIndexed { idx, line ->
+                        canvas.drawText(line, imgX + imgW / 2f, startTop + idx * (lineH + gap) - fm.ascent, pText)
+                    }
+                    pText.textAlign = Paint.Align.LEFT
+                }
+            } finally {
+                coverBitmap?.recycle()
             }
             // Decorative washi tapes
             drawWashiTape(canvas, imgX + 18f, cy - 8f, 82f, 20f, -8f, pal.tape1, pal.line)
@@ -357,10 +363,10 @@ object ZinePosterRenderer {
 
         // 4 Stat boxes
         val statItems = listOf(
-            "${issue.stats.turns}" to "对话轮数",
-            "+${issue.stats.newMemories}" to "新增记忆",
-            "${issue.stats.medDone}/${issue.stats.medTotal}" to (if (options.privacyMode) "习惯星章" else "每日打卡"),
-            "${issue.stats.voiceMinutes}m" to "语音拾光",
+            "${issue.stats.turns}" to context.getString(R.string.zine_stat_turns),
+            "+${issue.stats.newMemories}" to context.getString(R.string.zine_stat_new_mem),
+            "${issue.stats.medDone}/${issue.stats.medTotal}" to context.getString(if (options.privacyMode || hideProofs) R.string.zp_habit else R.string.zp_med),
+            "${issue.stats.voiceMinutes}m" to context.getString(R.string.zine_stat_voice),
         )
         val statGap = 10f
         val statW = (cw - 48f - statGap * 3f) / 4f
@@ -391,9 +397,9 @@ object ZinePosterRenderer {
 
         // ===== 2. 7-DAY STAMPS & POLAROIDS =====
         if (options.showStamps) {
-            drawCrayonCard(canvas, pad, y, cw, stampsH, 20f, pal.card, pal.crayon, pal.hard, 23)
+            drawPaperCard(canvas, pad, y, cw, stampsH, 20f, pal.card, pal.line, pal.hard)
             var sy = y + 24f
-            drawSectionHeader(canvas, pad + 22f, sy, if (options.privacyMode) "七日习惯星章" else "七日每日打卡印章", pal, kaiBold)
+            drawSectionHeader(canvas, pad + 22f, sy, context.getString(if (options.privacyMode || hideProofs) R.string.zp_week_habit else R.string.zp_week_med), pal, kaiBold)
             sy += 38f
 
             val stripX = pad + 22f
@@ -409,49 +415,62 @@ object ZinePosterRenderer {
             )
 
             val issueSeason = ZineSeasonAnimal.fromId(issue.seasonAnimal)
-            val cellW = stripW / 7f
-            issue.days.take(7).forEachIndexed { idx, d ->
-                val cx = stripX + cellW * idx + cellW / 2f
-                pText.textAlign = Paint.Align.CENTER
-                pText.color = pal.sub
-                pText.typeface = kai
-                pText.textSize = 14f
-                canvas.drawText(d.wd, cx, sy + 24f, pText)
-                if (d.done) {
-                    val animal = ZineStamps.pickAnimal(settings.stampMode, issueSeason, idx, settings.seasonOverride)
-                    ZineStamps.drawCutoutStampOnCanvas(
-                        canvas = canvas,
-                        bitmap = customSeasonBitmaps[animal],
-                        cx = cx,
-                        cy = sy + 64f,
-                        radius = 24f,
-                        rotDeg = ZineStamps.dayTilt(idx),
-                        milestone = d.milestone,
-                        goldColor = pal.gold,
-                        fallbackAnimal = animal,
-                        bright = bright,
-                    )
-                    pText.color = pal.sub
-                    pText.typeface = mono
-                    pText.textSize = 11.5f
-                    val subTxt = if (options.privacyMode) "完成" else d.time.ifBlank { "✓" }
-                    canvas.drawText(subTxt, cx, sy + 106f, pText)
-                    if (d.weather.isNotBlank()) {
-                        pText.typeface = kai
-                        pText.textSize = 11f
-                        canvas.drawText("${d.weather} ${d.temp}".trim(), cx, sy + 123f, pText)
-                    }
-                } else {
-                    val missP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.STROKE; color = pal.line; strokeWidth = 1.6f
-                        pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
-                    }
-                    canvas.drawCircle(cx, sy + 64f, 19f, missP)
-                    pText.color = pal.sub
-                    pText.typeface = mono
-                    pText.textSize = 12f
-                    canvas.drawText("—", cx, sy + 106f, pText)
+            val neededAnimals = buildSet {
+                issue.days.take(7).forEachIndexed { idx, d ->
+                    if (d.done) add(ZineStamps.pickAnimal(settings.stampMode, issueSeason, idx, settings.seasonOverride))
                 }
+            }
+            val stampBitmaps = mutableMapOf<ZineSeasonAnimal, Bitmap?>()
+            val cellW = stripW / 7f
+            try {
+                neededAnimals.forEach { animal ->
+                    stampBitmaps[animal] = if (options.privacyMode) null else ZineStamps.decodeFileBitmap(zineStore.seasonStampFile(settings, animal))
+                }
+                issue.days.take(7).forEachIndexed { idx, d ->
+                    val cx = stripX + cellW * idx + cellW / 2f
+                    pText.textAlign = Paint.Align.CENTER
+                    pText.color = pal.sub
+                    pText.typeface = kai
+                    pText.textSize = 14f
+                    canvas.drawText(d.wd, cx, sy + 24f, pText)
+                    if (d.done) {
+                        val animal = ZineStamps.pickAnimal(settings.stampMode, issueSeason, idx, settings.seasonOverride)
+                        ZineStamps.drawCutoutStampOnCanvas(
+                            canvas = canvas,
+                            bitmap = stampBitmaps[animal],
+                            cx = cx,
+                            cy = sy + 64f,
+                            radius = 24f,
+                            rotDeg = ZineStamps.dayTilt(idx),
+                            milestone = d.milestone,
+                            goldColor = pal.gold,
+                            fallbackAnimal = animal,
+                            bright = bright,
+                        )
+                        pText.color = pal.sub
+                        pText.typeface = mono
+                        pText.textSize = 11.5f
+                        val subTxt = if (options.privacyMode) context.getString(R.string.zp_done) else d.time.ifBlank { "✓" }
+                        canvas.drawText(subTxt, cx, sy + 106f, pText)
+                        if (d.weather.isNotBlank()) {
+                            pText.typeface = kai
+                            pText.textSize = 11f
+                            canvas.drawText("${d.weather} ${d.temp}".trim(), cx, sy + 123f, pText)
+                        }
+                    } else {
+                        val missP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            style = Paint.Style.STROKE; color = pal.line; strokeWidth = 1.6f
+                            pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
+                        }
+                        canvas.drawCircle(cx, sy + 64f, 19f, missP)
+                        pText.color = pal.sub
+                        pText.typeface = mono
+                        pText.textSize = 12f
+                        canvas.drawText("—", cx, sy + 106f, pText)
+                    }
+                }
+            } finally {
+                stampBitmaps.values.forEach { it?.recycle() }
             }
             pText.textAlign = Paint.Align.LEFT
 
@@ -466,26 +485,34 @@ object ZinePosterRenderer {
                     pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
                 },
             )
-            ZineStamps.drawAttendanceStampOnCanvas(
-                canvas = canvas,
-                centerBitmap = customPawBitmap,
-                isCustomImage = customPawBitmap != null,
-                cx = stripX + 62f,
-                cy = pawY + 52f,
-                radius = 44f,
-                ringColor = if (issue.medSummary.full) pal.gold else pal.brand,
-                topText = if (options.privacyMode) "${issue.stats.medDone}/${issue.stats.medTotal} 完成"
-                else if (issue.medSummary.full) "★ 7/7 满勤 ★" else "${issue.stats.medDone}/7 打卡",
-                bottomText = if (customPawBitmap != null) "专属满勤章" else "手账星印",
-                rotDeg = -6f,
-                typeface = kaiBold,
-                fallbackSlot = ZineBadgeSlot.ATTENDANCE,
-            )
+            val customPawBitmap = if (options.privacyMode) null else ZineStamps.decodeFileBitmap(zineStore.pawFile(settings.customPawFile))
+            val hasCustomPaw = customPawBitmap != null
+            try {
+                ZineStamps.drawAttendanceStampOnCanvas(
+                    canvas = canvas,
+                    centerBitmap = customPawBitmap,
+                    isCustomImage = hasCustomPaw,
+                    cx = stripX + 62f,
+                    cy = pawY + 52f,
+                    radius = 44f,
+                    ringColor = if (issue.medSummary.full) pal.gold else pal.brand,
+                    topText = if (options.privacyMode) context.getString(R.string.zp_attend, issue.stats.medDone, issue.stats.medTotal)
+                    else if (issue.medSummary.full) context.getString(R.string.zp_stamp_full) else context.getString(R.string.zp_stamp_some, issue.stats.medDone),
+                    bottomText = when {
+                        hasCustomPaw || options.privacyMode -> context.getString(R.string.zine_stamp_custom_label)
+                        else -> context.getString(R.string.zine_stamp_assistant_label, signature.take(4))
+                    },
+                    rotDeg = -6f,
+                    typeface = kaiBold,
+                )
+            } finally {
+                customPawBitmap?.recycle()
+            }
             pText.color = pal.ink
             pText.typeface = kaiBold
             pText.textSize = 19f
             val pawHead = if (options.privacyMode) {
-                "本周 ${issue.stats.medDone}/${issue.stats.medTotal} 每日打卡 · 徽章已盖"
+                context.getString(R.string.zp_habit_summary, issue.stats.medDone, issue.stats.medTotal)
             } else {
                 issue.medSummary.headline
             }
@@ -494,10 +521,10 @@ object ZinePosterRenderer {
             pText.typeface = kai
             pText.textSize = 15f
             val pawSub = if (options.privacyMode) {
-                "已按分享脱敏模式隐藏具体时间"
+                context.getString(R.string.zp_private)
             } else {
                 val avg = issue.medSummary.avgTime.ifBlank { "--:--" }
-                "平均打卡 $avg · ${if (customPawBitmap != null) "自定义满勤徽章已盖印" else "手账满勤星印已盖印"}"
+                context.getString(R.string.zp_average, avg, if (hasCustomPaw) context.getString(R.string.zine_stamp_custom_label) else context.getString(R.string.zine_stamp_assistant_label, signature.take(4)))
             }
             canvas.drawText(pawSub.take(30), stripX + 122f, pawY + 74f, pText)
 
@@ -513,8 +540,11 @@ object ZinePosterRenderer {
                         pRect, 12f, 12f,
                         Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = pal.line; strokeWidth = 1.5f },
                     )
-                    polaroidBitmaps.getOrNull(idx)?.let { bmp ->
-                        drawImageCover(canvas, bmp, px + 8f, py + 8f, pw - 16f, 122f, 8f)
+                    val bmp = polaroidFiles.getOrNull(idx)?.let { decodeSampledFile(it, 720) }
+                    try {
+                        if (bmp != null) drawImageCover(canvas, bmp, px + 8f, py + 8f, pw - 16f, 122f, 8f)
+                    } finally {
+                        bmp?.recycle()
                     }
                     pText.color = pal.ink
                     pText.typeface = kaiBold
@@ -531,10 +561,10 @@ object ZinePosterRenderer {
 
         // ===== 3. TOPICS & NEW MEMORIES =====
         if (topicsMemH > 0f) {
-            drawCrayonCard(canvas, pad, y, cw, topicsMemH, 20f, pal.card, pal.crayon, pal.hard, 37)
+            drawPaperCard(canvas, pad, y, cw, topicsMemH, 20f, pal.card, pal.line, pal.hard)
             var my = y + 24f
             if (issue.topics.isNotEmpty()) {
-                drawSectionHeader(canvas, pad + 22f, my, "本周高频话题", pal, kaiBold)
+                drawSectionHeader(canvas, pad + 22f, my, context.getString(R.string.zine_page3_topics_title), pal, kaiBold)
                 my += 42f
                 issue.topics.forEachIndexed { idx, t ->
                     pText.color = pal.ink
@@ -545,7 +575,7 @@ object ZinePosterRenderer {
                     pText.typeface = monoBold
                     pText.textSize = 14f
                     pText.textAlign = Paint.Align.RIGHT
-                    canvas.drawText("${t.turns} 轮", pad + cw - 24f, my + 16f, pText)
+                    canvas.drawText(context.getString(R.string.zp_turns, t.turns), pad + cw - 24f, my + 16f, pText)
                     pText.textAlign = Paint.Align.LEFT
                     canvas.drawRoundRect(
                         RectF(pad + 24f, my + 26f, pad + cw - 24f, my + 36f),
@@ -569,10 +599,10 @@ object ZinePosterRenderer {
                 pText.color = pal.ink
                 pText.typeface = kaiBold
                 pText.textSize = 21.5f
-                val memoryTitle = if (issue.memories.size > displayedMemories.size) {
-                    "本周新增长期记忆 (${displayedMemories.size}/${issue.memories.size})"
+                val memoryTitle = if (maxOf(issue.stats.newMemories, issue.memories.size) > displayedMemories.size) {
+                    context.getString(R.string.zr_selected_mem, displayedMemories.size, maxOf(issue.stats.newMemories, issue.memories.size))
                 } else {
-                    "本周新增长期记忆 (${displayedMemories.size})"
+                    context.getString(R.string.zine_page3_memories_title, displayedMemories.size)
                 }
                 canvas.drawText(memoryTitle, pad + 34f, my + 19f, pText)
                 my += 34f
@@ -591,7 +621,7 @@ object ZinePosterRenderer {
                     pText.color = pal.memInk
                     pText.typeface = kaiBold
                     pText.textSize = 14.5f
-                    canvas.drawText("[${categoryLabel(m.category)}] ${m.topic.take(24)}", pad + 36f, my + 24f, pText)
+                    canvas.drawText("[${if (context.resources.configuration.locales[0].language == "zh") categoryLabel(m.category) else m.category}] ${m.topic.take(24)}", pad + 36f, my + 24f, pText)
                     memPaint.color = pal.ink
                     ls.forEachIndexed { li, line ->
                         canvas.drawText(line, pad + 36f, my + 50f + li * 26f, memPaint)
@@ -604,9 +634,9 @@ object ZinePosterRenderer {
 
         // ===== 4. VOICE CALL FRAGMENTS =====
         if (voiceH > 0f) {
-            drawCrayonCard(canvas, pad, y, cw, voiceH, 20f, pal.card, pal.crayon, pal.hard, 51)
+            drawPaperCard(canvas, pad, y, cw, voiceH, 20f, pal.card, pal.line, pal.hard)
             var vy = y + 24f
-            drawSectionHeader(canvas, pad + 22f, vy, "语音通话拾光碎片", pal, kaiBold)
+            drawSectionHeader(canvas, pad + 22f, vy, context.getString(R.string.zine_page4_voice_title), pal, kaiBold)
             vy += 42f
             issue.voiceClips.take(3).forEachIndexed { idx, v ->
                 val ls = voiceWrapped[idx]
@@ -646,29 +676,26 @@ object ZinePosterRenderer {
         }
 
         // ===== 5. HANDWRITTEN LETTER & CAPSULE SEAL =====
-        drawCrayonCard(canvas, pad, y, cw, letterH, 20f, pal.card, pal.crayon, pal.hard, 67)
+        drawPaperCard(canvas, pad, y, cw, letterH, 20f, pal.card, pal.line, pal.hard)
         var ly = y + 22f
-        if (stickerBitmap != null) {
-            canvas.drawBitmap(stickerBitmap, null, RectF(pad + 22f, ly, pad + 84f, ly + 62f), Paint(Paint.FILTER_BITMAP_FLAG))
-        } else {
-            ZineStamps.drawJournalEmblemOnCanvas(
-                canvas = canvas,
-                kind = ZineEmblemKind.LETTER,
-                cx = pad + 53f,
-                cy = ly + 31f,
-                radius = 29f,
-                accentColor = pal.brand,
-                surfaceTint = pal.field,
-            )
+        val stickerBitmap = runCatching {
+            context.assets.open("stickers/alie/${issue.letter.stickerId}.webp").use { BitmapFactory.decodeStream(it) }
+        }.getOrNull()
+        try {
+            if (stickerBitmap != null) {
+                canvas.drawBitmap(stickerBitmap, null, RectF(pad + 22f, ly, pad + 84f, ly + 62f), Paint(Paint.FILTER_BITMAP_FLAG))
+            }
+        } finally {
+            stickerBitmap?.recycle()
         }
         pText.color = pal.ink
         pText.typeface = kaiBold
         pText.textSize = 22f
-        canvas.drawText("${signature}的周尾手写寄语", pad + 96f, ly + 30f, pText)
+        canvas.drawText(context.getString(R.string.zp_letter, signature), pad + 96f, ly + 30f, pText)
         pText.color = pal.sub
         pText.typeface = kai
         pText.textSize = 15f
-        canvas.drawText("写于周日晚", pad + 96f, ly + 54f, pText)
+        canvas.drawText(context.getString(R.string.zp_written), pad + 96f, ly + 54f, pText)
         ly += 82f
 
         letterPaint.color = pal.ink
@@ -692,16 +719,21 @@ object ZinePosterRenderer {
         if (issue.capsuleSealed) {
             val issueSeason = ZineSeasonAnimal.fromId(issue.seasonAnimal)
             val sealAnimal = ZineStamps.pickAnimal(settings.stampMode, issueSeason, 6, settings.seasonOverride)
-            ZineStamps.drawCutoutStampOnCanvas(
-                canvas = canvas,
-                bitmap = customSeasonBitmaps[sealAnimal],
-                cx = pad + cw - 60f,
-                cy = y + letterH - 42f,
-                radius = 32f,
-                rotDeg = -9f,
-                fallbackAnimal = sealAnimal,
-                bright = bright,
-            )
+            val sealBitmap = if (options.privacyMode) null else ZineStamps.decodeFileBitmap(zineStore.seasonStampFile(settings, sealAnimal))
+            try {
+                ZineStamps.drawCutoutStampOnCanvas(
+                    canvas = canvas,
+                    bitmap = sealBitmap,
+                    fallbackAnimal = sealAnimal,
+                    bright = bright,
+                    cx = pad + cw - 60f,
+                    cy = y + letterH - 42f,
+                    radius = 32f,
+                    rotDeg = -9f,
+                )
+            } finally {
+                sealBitmap?.recycle()
+            }
         }
 
         // Colophon footer
@@ -712,23 +744,20 @@ object ZinePosterRenderer {
         pText.typeface = mono
         pText.textSize = 14f
         canvas.drawText(
-            "FU CHAT · 蜡笔手账周刊 VOL.${String.format(Locale.US, "%02d", issue.vol)} · ${issue.dateRange}",
+            context.getString(R.string.zp_foot, issue.vol, issue.dateRange),
             logicalW / 2f,
             y + 14f,
             pText,
         )
         pText.typeface = kai
         pText.textSize = 14.5f
-        canvas.drawText("聊得越久，越像一本活的个人编年史", logicalW / 2f, y + 40f, pText)
-
-        // Recycle temporary bitmaps
-        customSeasonBitmaps.values.forEach { it?.recycle() }
-        customPawBitmap?.recycle()
-        coverBitmap?.recycle()
-        polaroidBitmaps.forEach { it?.recycle() }
-        stickerBitmap?.recycle()
+        canvas.drawText(context.getString(R.string.zine_colophon_quote), logicalW / 2f, y + 40f, pText)
 
         bitmap
+        } catch (t: Throwable) {
+            bitmap.recycle()
+            throw t
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -736,7 +765,7 @@ object ZinePosterRenderer {
         withContext(Dispatchers.IO) {
             runCatching {
                 val week = issue.id.takeIf(ZineStore::isWeekId)?.let { "-$it" }.orEmpty()
-                val stem = "SimpleChat-Zine-VOL${String.format(Locale.US, "%02d", issue.vol)}$week"
+                val stem = "Furry chat-Zine-VOL${String.format(Locale.US, "%02d", issue.vol)}$week"
                 val legacy = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) reserveLegacyPng(stem) else null
                 val name = legacy?.name ?: "$stem.png"
                 val resolver = context.contentResolver
@@ -797,26 +826,26 @@ object ZinePosterRenderer {
         zineStore: ZineStore,
         rewardStore: RewardStore,
         medicationStore: MedicationStore,
+        allowProof: Boolean = true,
     ): File? {
         if (ZineStore.isCoverName(name)) return zineStore.coverFile(name)?.takeIf { it.isFile }
         if (ZineStore.isClipName(name)) return zineStore.clipFile(name)?.takeIf { it.isFile }
         return listOfNotNull(
             ZineStore.imageFile(rewardStore.dir, name),
-            ZineStore.imageFile(medicationStore.photoDir, name),
+            if (allowProof) ZineStore.imageFile(medicationStore.photoDir, name) else null,
         ).firstOrNull { it.isFile }
     }
 
-    private fun decodeSampled(file: File, maxEdge: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        val longest = max(bounds.outWidth, bounds.outHeight)
-        if (longest <= 0) return null
-        var sample = 1
-        while (longest / (sample * 2) >= maxEdge) sample *= 2
-        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    private fun hasDecodableBounds(file: File): Boolean {
+        if (!file.isFile) return false
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, bounds)
+            bounds.outWidth > 0 && bounds.outHeight > 0
+        }.getOrDefault(false)
     }
 
-    private fun drawCrayonCard(
+    private fun drawPaperCard(
         canvas: Canvas,
         x: Float,
         y: Float,
@@ -826,40 +855,18 @@ object ZinePosterRenderer {
         fill: Int,
         stroke: Int,
         shadow: Int,
-        seed: Int,
     ) {
         val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = shadow }
-        canvas.drawRoundRect(RectF(x + 4f, y + 5f, x + w + 4f, y + h + 5f), r, r, shadowPaint)
+        canvas.drawRoundRect(RectF(x + 3f, y + 4f, x + w + 3f, y + h + 4f), r, r, shadowPaint)
+        val rect = RectF(x, y, x + w, y + h)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
-        canvas.drawRoundRect(RectF(x, y, x + w, y + h), r, r, fillPaint)
+        canvas.drawRoundRect(rect, r, r, fillPaint)
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = stroke
-            strokeWidth = 2.2f
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 1.5f
         }
-        val path = jitteredRoundRect(x, y, w, h, r, seed)
-        canvas.drawPath(path, borderPaint)
-    }
-
-    private fun jitteredRoundRect(x: Float, y: Float, w: Float, h: Float, r: Float, seed: Int): Path {
-        val path = Path()
-        val steps = 36
-        fun jitter(i: Int): Float = sin(i * 1.9 + seed * 3.1).toFloat() * 1.15f + cos(i * 0.7 - seed).toFloat() * 0.65f
-        val rect = RectF(x, y, x + w, y + h)
-        val base = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
-        val pm = android.graphics.PathMeasure(base, true)
-        val len = pm.length
-        val pos = FloatArray(2)
-        for (i in 0..steps) {
-            pm.getPosTan(len * i / steps, pos, null)
-            val px = pos[0] + jitter(i)
-            val py = pos[1] + jitter(i + 19)
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        path.close()
-        return path
+        canvas.drawRoundRect(rect, r, r, borderPaint)
     }
 
     private fun drawDashedLine(canvas: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, color: Int) {
@@ -909,7 +916,7 @@ object ZinePosterRenderer {
         }
         canvas.drawText(place.take(5), 0f, -3f, p)
         p.typeface = mono; p.textSize = 9.5f
-        canvas.drawText(date, 0f, 12f, p)
+        canvas.drawText(date, 0f, if (place.isBlank()) -(p.ascent() + p.descent()) / 2f else 12f, p)
         canvas.restore()
     }
 
@@ -950,22 +957,37 @@ object ZinePosterRenderer {
         canvas.restore()
     }
 
+    private fun fitEllipsizedLines(paint: Paint, text: String, maxWidth: Float, maxLines: Int): List<String> {
+        val wrapped = wrapText(paint, text, maxWidth)
+        if (wrapped.size <= maxLines) return wrapped
+        val kept = wrapped.take(maxLines - 1).toMutableList()
+        val tail = splitGraphemes(wrapped.drop(maxLines - 1).joinToString(""))
+        val last = StringBuilder()
+        for (cluster in tail) {
+            val next = last.toString() + cluster
+            if (paint.measureText("$next…") > maxWidth && last.isNotEmpty()) break
+            last.append(cluster)
+        }
+        kept += "${last.toString().trimEnd()}…"
+        return kept
+    }
+
     private fun wrapText(paint: Paint, text: String, maxWidth: Float): List<String> {
         if (text.isBlank()) return emptyList()
         val out = mutableListOf<String>()
         var line = StringBuilder()
-        for (ch in text) {
-            if (ch == '\n') {
+        for (cluster in splitGraphemes(text)) {
+            if (cluster == "\n" || cluster == "\r\n" || cluster == "\r") {
                 out += line.toString()
                 line = StringBuilder()
                 continue
             }
-            val candidate = line.toString() + ch
+            val candidate = line.toString() + cluster
             if (paint.measureText(candidate) > maxWidth && line.isNotEmpty()) {
                 out += line.toString()
-                line = StringBuilder().append(ch)
+                line = StringBuilder().append(cluster)
             } else {
-                line.append(ch)
+                line.append(cluster)
             }
         }
         if (line.isNotEmpty()) out += line.toString()

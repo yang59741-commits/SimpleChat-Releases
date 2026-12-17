@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="call_vision_synced">画面已同步，开口聊聊它吧。</string>
+    <string name="call_gallery_unavailable">无法打开相册，请重试。</string>
+    <string name="call_camera_unavailable">无法打开相机，请重试。</string>
+    <string name="call_permission_settings">去系统设置开启麦克风权限</string>
+    <string name="call_earpiece">听筒</string>
+    <string name="call_speakerphone">扬声器</string>
+    <string name="call_transcript">本次通话记录</string>
+    <string name="call_transcript_empty">开始说话后，这里会显示双方的文字记录。</string>
+</resources>

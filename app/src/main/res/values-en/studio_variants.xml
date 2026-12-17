@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_variant_position">Version %1$d of %2$d</string>
+    <string name="studio_variant_open">Show version thumbnails</string>
+    <string name="studio_variant_close">Hide version thumbnails</string>
+    <string name="studio_variant_description">Version %1$d, %2$s</string>
+    <string name="studio_variant_running">Drawing</string>
+    <string name="studio_variant_failed">Failed</string>
+    <string name="studio_variant_stopped">Stopped</string>
+    <string name="studio_variant_interrupted">Interrupted</string>
+    <string name="studio_variant_loading">Loading</string>
+    <string name="studio_variant_missing">Missing</string>
+    <string name="studio_variant_ready">Ready</string>
+    <string name="studio_variant_hold">Hold to compare v%1$d</string>
+    <string name="studio_variant_peeking">Comparing · v%1$d</string>
+    <string name="studio_variant_swipe">Swipe to switch</string>
+    <string name="studio_continue_version">Continue from this version</string>
+    <string name="studio_continue_done">Switched to this image’s chat branch</string>
+</resources>

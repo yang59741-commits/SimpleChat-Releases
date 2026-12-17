@@ -31,6 +31,7 @@ sealed interface StreamEvent {
 
     /** 正常结束（收到 `data: [DONE]` 或 finish_reason）。 */
     data object Done : StreamEvent
+    data object KeyRotated : StreamEvent
 
     /** 失败。`code` 为 HTTP 状态码，网络异常时为 null。 */
     data class Error(

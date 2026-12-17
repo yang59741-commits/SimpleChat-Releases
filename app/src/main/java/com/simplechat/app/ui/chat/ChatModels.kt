@@ -6,6 +6,7 @@ import com.simplechat.app.R
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.media.directVisionAttachments
+import com.simplechat.app.media.originalImageAttachments
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.StreamEvent
@@ -47,6 +48,9 @@ enum class MessageRole { USER, ASSISTANT }
 /** 消息状态。真实流式需要区分「正常结束 / 用户中断 / 出错」三种终态。 */
 enum class MessageStatus { DONE, STREAMING, STOPPED, ERROR }
 
+internal enum class ReplyRecovery { KEYS, RESET, COMPACT, SYSTEM_ROUTE, RETRY }
+internal data class FailedReply(val conversationId: String, val replyId: String, val profileId: String, val error: String, val action: ReplyRecovery)
+
 /**
  * 思考档位。**开关与强度合并为一个滑块**，3 档：
  *
@@ -60,6 +64,8 @@ enum class MessageStatus { DONE, STREAMING, STOPPED, ERROR }
  */
 enum class ReasoningLevel(val apiValue: String?, @StringRes private val labelRes: Int) {
     OFF(null, R.string.reasoning_off),
+    LOW("low", R.string.reasoning_level_low),
+    MEDIUM("medium", R.string.reasoning_level_medium),
     HIGH("high", R.string.reasoning_high),
     MAX("max", R.string.reasoning_max),
     ;
@@ -71,7 +77,7 @@ enum class ReasoningLevel(val apiValue: String?, @StringRes private val labelRes
 
     companion object {
         /** 滑块档位顺序，索引即滑块位置。 */
-        val sliderOrder: List<ReasoningLevel> = listOf(OFF, HIGH, MAX)
+        val sliderOrder: List<ReasoningLevel> = entries.toList()
 
         fun fromSliderPosition(position: Int): ReasoningLevel =
             sliderOrder[position.coerceIn(0, sliderOrder.lastIndex)]
@@ -196,6 +202,10 @@ data class ContextStats(
     val isCalibrated: Boolean = false,
     /** 已被压缩摘要覆盖的历史消息条数（用于内联分割线文案）。 */
     val compactedMessageCount: Int = 0,
+    /** 已计入对话历史的摘要与引导语 token 估算，已校准。 */
+    val summaryTokens: Int = 0,
+    /** 摘要覆盖的原始消息与附件 token 估算，已校准。 */
+    val compactedOriginalTokens: Int = 0,
 ) {
     /** 占用比例，0f..1f。 */
     val ratio: Float
@@ -287,35 +297,39 @@ data class UiMessage(
     val reasoningTimerStartedAt: Long? = null,
     /** Live memory tool progress only; cleared when the tool finishes or stream settles. */
     val memoryToolStatus: String? = null,
+    val mcpToolStatus: String? = null,
+    /** 消息创建时间戳（毫秒），用于判断 24 小时朗读有效期；测试构造默认 0L。 */
+    val createdAt: Long = 0L,
 ) {
     val streaming: Boolean get() = status == MessageStatus.STREAMING
 
     internal val contentTokenCounts by lazy { TokenEstimate.countCharacters(content) }
     private val allImageCount by lazy { attachments.count { it.isImage } }
     private val allTextAttachmentCounts by lazy {
-        TokenEstimate.sumCounts(attachments.filterNot { it.isImage }) {
+        TokenEstimate.sumCounts(attachments.filterNot { it.isBinary }) {
             TokenEstimate.countCharacters(it.data)
         }
     }
     private val directImageCount by lazy { directVisionAttachments(attachments).count { it.isImage } }
-    private val directTextAttachmentCounts by lazy {
-        TokenEstimate.sumCounts(directVisionAttachments(attachments).filterNot { it.isImage }) {
-            TokenEstimate.countCharacters(it.data)
-        }
+    private val originalTextAttachmentCounts by lazy {
+        val original = originalImageAttachments(attachments)
+        if (original === attachments) allTextAttachmentCounts
+        else TokenEstimate.sumCounts(original.filterNot { it.isBinary }) { TokenEstimate.countCharacters(it.data) }
     }
     internal val attachmentTokens by lazy { attachmentTokensFor(com.simplechat.app.net.TokenizerFamily.DEEPSEEK) }
     internal val historyAttachmentTokens by lazy { historyAttachmentTokensFor(com.simplechat.app.net.TokenizerFamily.DEEPSEEK) }
 
     internal fun attachmentTokensFor(family: com.simplechat.app.net.TokenizerFamily): Int =
-        directImageCount * ImageTokenUpperBound + directTextAttachmentCounts.estimate(family)
+        directImageCount * ImageTokenUpperBound + allTextAttachmentCounts.estimate(family)
+
+    internal fun originalInputTokensFor(family: com.simplechat.app.net.TokenizerFamily): Int =
+        allImageCount * ImageTokenUpperBound + originalTextAttachmentCounts.estimate(family)
 
     internal fun historyAttachmentTokensFor(family: com.simplechat.app.net.TokenizerFamily): Int =
         allTextAttachmentCounts.estimate(family)
 
     internal fun allAttachmentTokensFor(family: com.simplechat.app.net.TokenizerFamily): Int =
         allImageCount * ImageTokenUpperBound + allTextAttachmentCounts.estimate(family)
-
-    internal fun directImageAttachmentTokens(): Int = directImageCount * ImageTokenUpperBound
 
     /**
      * 思维链是否**还在**生成。

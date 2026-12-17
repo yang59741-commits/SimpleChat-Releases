@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_new_image_chat">新建生图对话</string>
+    <string name="history_search_all">全部</string>
+    <string name="history_search_hint">搜索所有对话…</string>
+    <string name="history_searching">正在搜索…</string>
+    <string name="history_semantic_searching">找到 %1$d 个对话 · 正在查找语义相关结果…</string>
+    <string name="history_match_count">找到 %1$d 个对话</string>
+    <string name="history_semantic_match">语义相关</string>
+    <string name="history_select_all">全选</string>
+    <string name="history_deselect_all">取消全选</string>
+    <string name="history_pending_delete">已移除 %1$d 个对话</string>
+    <string name="history_delete_failed">删除未完成。请查看会话列表后重试。</string>
+</resources>

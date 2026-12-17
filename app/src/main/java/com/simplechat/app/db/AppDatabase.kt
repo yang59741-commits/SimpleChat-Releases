@@ -16,11 +16,13 @@ import com.simplechat.app.data.Attachments
         ConversationPresetEntity::class,
         CompactionEntity::class,
         DraftEntity::class,
+        DraftAttachmentEntity::class,
         AttachmentRefEntity::class,
         SearchFtsEntity::class,
         SearchRefEntity::class,
         SearchDirtyEntity::class,
         ConversationSummaryEntity::class,
+        MessageDigestEntity::class,
     ],
     // v2：messages 从「槽位」改成「树」（slotIndex → parentId）
     // v3：messages 增加 attachments（图片 / 纯文本附件）
@@ -33,7 +35,10 @@ import com.simplechat.app.data.Attachments
     // v10：侧边栏按首条消息的来源分类
     // v11：落盘图片按文件和会话共同登记，补回旧分叉的引用。
     // v12：后台完成的回复保持未读，直到重新打开该会话。
-    version = 13,
+    // v13：压缩摘要按分支生效。
+    // v14：未发送的附件与草稿一起恢复。
+    // v15：持久化消息级口语/语义压缩摘要（message_digests）。
+    version = 15,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -55,6 +60,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun searchDao(): SearchDao
 
     abstract fun summaryDao(): SummaryDao
+
+    abstract fun messageDigestDao(): MessageDigestDao
 
     companion object {
 
@@ -184,7 +191,7 @@ abstract class AppDatabase : RoomDatabase() {
                 "INSERT OR IGNORE INTO search_dirty(dirtyKey) VALUES ('s:' || old.conversationId); END",
         )
 
-        private val SEARCH_TRIGGER_NAMES_SQL = listOf(
+        private val SEARCH_TRIGGER_NAMES = listOf(
             "search_messages_ai",
             "search_messages_au",
             "search_messages_ad",
@@ -194,16 +201,44 @@ abstract class AppDatabase : RoomDatabase() {
             "search_summaries_ai",
             "search_summaries_au",
             "search_summaries_ad",
-        ).joinToString(",") { "'$it'" }
+        )
+
+        /**
+         * 维护 `message_digests` 一致性的三条幂等触发器（v15）：
+         * 消息删除、正文修改或会话删除时自动清理对应的陈旧摘要。
+         */
+        private val DIGEST_TRIGGERS = listOf(
+            "CREATE TRIGGER IF NOT EXISTS digest_messages_ad AFTER DELETE ON messages BEGIN " +
+                "DELETE FROM message_digests WHERE messageId = old.id; END",
+            "CREATE TRIGGER IF NOT EXISTS digest_messages_au AFTER UPDATE OF content ON messages WHEN old.content != new.content BEGIN " +
+                "DELETE FROM message_digests WHERE messageId = new.id; END",
+            "CREATE TRIGGER IF NOT EXISTS digest_conversations_ad AFTER DELETE ON conversations BEGIN " +
+                "DELETE FROM message_digests WHERE conversationId = old.id; END",
+        )
+
+        private val DIGEST_TRIGGER_NAMES = listOf(
+            "digest_messages_ad",
+            "digest_messages_au",
+            "digest_conversations_ad",
+        )
+
+        private val ALL_TRIGGERS = SEARCH_TRIGGERS + DIGEST_TRIGGERS
+
+        private val ALL_TRIGGER_NAMES_SQL = (SEARCH_TRIGGER_NAMES + DIGEST_TRIGGER_NAMES)
+            .joinToString(",") { "'$it'" }
 
         private fun createSearchTriggers(db: SupportSQLiteDatabase) = SEARCH_TRIGGERS.forEach(db::execSQL)
 
-        private fun hasAllSearchTriggers(db: SupportSQLiteDatabase): Boolean =
+        private fun createDigestTriggers(db: SupportSQLiteDatabase) = DIGEST_TRIGGERS.forEach(db::execSQL)
+
+        private fun createAllTriggers(db: SupportSQLiteDatabase) = ALL_TRIGGERS.forEach(db::execSQL)
+
+        private fun hasAllTriggers(db: SupportSQLiteDatabase): Boolean =
             runCatching {
                 db.query(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ($SEARCH_TRIGGER_NAMES_SQL)",
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ($ALL_TRIGGER_NAMES_SQL)",
                 ).use { cursor ->
-                    cursor.moveToFirst() && cursor.getInt(0) == SEARCH_TRIGGERS.size
+                    cursor.moveToFirst() && cursor.getInt(0) == ALL_TRIGGERS.size
                 }
             }.getOrDefault(false)
 
@@ -309,11 +344,31 @@ abstract class AppDatabase : RoomDatabase() {
                 "PRIMARY KEY(`conversationId`))",
         )
 
-        /** 新装（onCreate）建全部触发器；打开（onOpen）先只读检查 sqlite_master，全齐时跳过 9 条 DDL。 */
+        /** v14 → v15：新增消息级口语/语义压缩摘要表 `message_digests` 及三条清理触发器。 */
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `message_digests` (" +
+                        "`messageId` TEXT NOT NULL, " +
+                        "`conversationId` TEXT NOT NULL, " +
+                        "`contentHash` TEXT NOT NULL, " +
+                        "`spokenSummary` TEXT NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`messageId`))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_message_digests_conversationId` " +
+                        "ON `message_digests` (`conversationId`)",
+                )
+                createDigestTriggers(db)
+            }
+        }
+
+        /** 新装（onCreate）建全部触发器；打开（onOpen）先只读检查 sqlite_master，全齐时跳过 12 条 DDL。 */
         private val SEARCH_CALLBACK = object : Callback() {
-            override fun onCreate(db: SupportSQLiteDatabase) = createSearchTriggers(db)
+            override fun onCreate(db: SupportSQLiteDatabase) = createAllTriggers(db)
             override fun onOpen(db: SupportSQLiteDatabase) {
-                if (!hasAllSearchTriggers(db)) createSearchTriggers(db)
+                if (!hasAllTriggers(db)) createAllTriggers(db)
             }
         }
 
@@ -343,6 +398,18 @@ abstract class AppDatabase : RoomDatabase() {
                             db.execSQL("ALTER TABLE compactions ADD COLUMN scopeMessageId TEXT")
                         }
                     },
+                    object : Migration(13, 14) {
+                        override fun migrate(db: SupportSQLiteDatabase) {
+                            db.execSQL(
+                                """CREATE TABLE IF NOT EXISTS draft_attachments (
+                                    conversationId TEXT NOT NULL PRIMARY KEY,
+                                    payload BLOB NOT NULL,
+                                    FOREIGN KEY(conversationId) REFERENCES drafts(conversationId) ON DELETE CASCADE
+                                )""",
+                            )
+                        }
+                    },
+                    MIGRATION_14_15,
                 )
                 .addCallback(SEARCH_CALLBACK)
                 .build()

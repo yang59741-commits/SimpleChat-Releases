@@ -62,6 +62,24 @@ class AnthropicApiEofAndHeadersTest {
     }
 
     @Test
+    fun `clean eof after a closed text block completes without another request`() = runBlocking {
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            sseResponse(chain.request(), listOf(
+                """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""",
+                """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"complete"}}""",
+                """{"type":"content_block_stop","index":0}""",
+            ))
+        }.build()
+        val events = testApi(client).streamMessage("https://relay.test/v1/messages", "fixture", sampleRequest).toList()
+        assertEquals(1, requests)
+        assertEquals(listOf("complete"), events.filterIsInstance<StreamEvent.TextDelta>().map { it.text })
+        assertEquals(1, events.count { it == StreamEvent.Done })
+        assertTrue(events.none { it is StreamEvent.Error })
+    }
+
+    @Test
     fun `premature eof after partial text emits error without done and does not retry`() = runBlocking {
         var attempts = 0
         val client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -167,7 +185,8 @@ class AnthropicApiEofAndHeadersTest {
         val errors = events.filterIsInstance<StreamEvent.Error>()
         assertEquals(1, errors.size)
         assertEquals("Overloaded", errors.single().message)
-        assertFalse(errors.single().retryable)
+        assertEquals(529, errors.single().code)
+        assertTrue(errors.single().retryable)
     }
 
     @Test
@@ -249,10 +268,10 @@ class AnthropicApiEofAndHeadersTest {
     }
 
     @Test
-    fun `third party anthropic gateway receives bearer x api key and anthropic version headers`() {
+    fun `third party messages gateway uses only x api key and version`() {
         val sent = captureRequest("https://relay.example.test/anthropic/v1/messages", "relay-key")
 
-        assertEquals("Bearer relay-key", sent.header("Authorization"))
+        assertNull(sent.header("Authorization"))
         assertEquals("relay-key", sent.header("x-api-key"))
         assertEquals("2023-06-01", sent.header("anthropic-version"))
     }

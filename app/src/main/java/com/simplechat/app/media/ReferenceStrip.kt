@@ -27,6 +27,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.ui.chat.rememberAttachmentImageState
 import com.simplechat.app.ui.chat.rememberAttachmentImage
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.DashedDivider
@@ -81,9 +85,11 @@ private val ThumbSize = 56.dp
 private val ThumbCell = 63.dp
 
 /**
- * 参考图条：标题（张数 / 上限）、「发送后保留」开关、一排带序号的缩略图和末尾的「＋」。
+ * 参考图与素材卡统一挂件条：收在输入胶囊顶部，避免外层再摞多层小签条。
  *
- * 点缩略图预览，点 ✕ 直接移除；超过 [ReferenceImages.SOFT] 张给一行温和的提醒，满了就不再显示「＋」。
+ * - 点缩略图预览/调顺序，点右上 ✕ 直接移除；
+ * - 缩略图下方提供显性可点的「＋图N」小签，秒插到提示词光标处，不再依赖难点的角落小黑点；
+ * - 续改锚点锁与已挂载素材卡收进同一区域，一眼看清本轮参与生图的全部视觉依据。
  */
 @Composable
 internal fun ReferenceStrip(
@@ -95,6 +101,12 @@ internal fun ReferenceStrip(
     onRemove: (Int) -> Unit,
     onAdd: () -> Unit,
     onCite: ((Int) -> Unit)? = null,
+    onClearAll: (() -> Unit)? = null,
+    onReorder: ((Int, Int) -> Unit)? = null,
+    anchorLocked: Boolean = false,
+    onUnlockAnchor: (() -> Unit)? = null,
+    vaultCards: List<VaultCard> = emptyList(),
+    onRemoveVaultCard: ((VaultCard) -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
     val count = images.size
@@ -110,62 +122,179 @@ internal fun ReferenceStrip(
         }
         shown = count
     }
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(
-                    if (full) R.string.imagegen_reference_count_full else R.string.imagegen_reference_count,
-                    count, ReferenceImages.MAX,
-                ),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = when {
-                    full -> colors.dangerText
-                    soft -> colors.warningText
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.weight(1f),
-            )
-            KeepChip(keep = keep, enabled = enabled, onChange = onKeepChange)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(scroll)
-                .padding(top = 4.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            images.forEachIndexed { index, image ->
-                StripThumb(
-                    image = image,
-                    number = index + 1,
-                    enabled = enabled,
-                    onOpen = { onOpen(index) },
-                    onCite = onCite?.let { cite -> { cite(index) } },
-                    onRemove = { onRemove(index) },
-                )
-            }
-            if (!full) AddTile(enabled = enabled, onClick = onAdd)
-        }
-        if (soft) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+    ) {
+        if (vaultCards.isNotEmpty()) {
             Row(
-                modifier = Modifier.padding(bottom = 6.dp),
-                verticalAlignment = Alignment.Top,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = if (images.isNotEmpty()) 6.dp else 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                vaultCards.forEach { card ->
+                    AttachedVaultPill(
+                        card = card,
+                        enabled = enabled,
+                        onRemove = { onRemoveVaultCard?.invoke(card) },
+                    )
+                }
+            }
+        }
+        if (images.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(AppIcons.Info, contentDescription = null, tint = colors.warning,
-                    modifier = Modifier.padding(top = 2.dp).size(14.dp))
                 Text(
                     text = stringResource(
-                        if (full) R.string.imagegen_reference_soft_full else R.string.imagegen_reference_soft,
-                        ReferenceImages.SOFT, ReferenceImages.MAX,
+                        if (full) R.string.imagegen_reference_count_full else R.string.imagegen_reference_count,
+                        count, ReferenceImages.MAX,
                     ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.warningText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = when {
+                        full -> colors.dangerText
+                        soft -> colors.warningText
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.weight(1f),
                 )
+                if (count > 3 && onClearAll != null) com.simplechat.app.ui.common.CapsuleButton(text = stringResource(R.string.studio_clear_refs), enabled = enabled, onClick = onClearAll)
+                if (anchorLocked && onUnlockAnchor != null) {
+                    AnchorLockChip(enabled = enabled, onClick = onUnlockAnchor)
+                }
+                KeepChip(keep = keep, enabled = enabled, onChange = onKeepChange)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scroll)
+                    .padding(top = 4.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                images.forEachIndexed { index, image ->
+                    Box(Modifier.pointerInput(images, enabled) {
+                        if (enabled && onReorder != null) {
+                            var drag = 0f
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { drag = 0f },
+                                onDrag = { change, amount -> change.consume(); drag += amount.x },
+                                onDragEnd = {
+                                    val to = (index + (drag / (ThumbCell + 7.dp).toPx()).roundToInt()).coerceIn(images.indices)
+                                    if (to != index) onReorder(index, to)
+                                },
+                            )
+                        }
+                    }) {
+                    StripThumb(
+                        image = image,
+                        number = index + 1,
+                        enabled = enabled,
+                        onOpen = { onOpen(index) },
+                        onCite = onCite?.let { cite -> { cite(index) } },
+                        onRemove = { onRemove(index) },
+                    )
+                    }
+                }
+                if (!full) AddTile(enabled = enabled, onClick = onAdd)
+            }
+            if (soft) {
+                Row(
+                    modifier = Modifier.padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(AppIcons.Info, contentDescription = null, tint = colors.warning,
+                        modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                    Text(
+                        text = stringResource(
+                            if (full) R.string.imagegen_reference_soft_full else R.string.imagegen_reference_soft,
+                            ReferenceImages.SOFT, ReferenceImages.MAX,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.warningText,
+                    )
+                }
             }
         }
         DashedDivider(width = 1.dp)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun AttachedVaultPill(card: VaultCard, enabled: Boolean, onRemove: () -> Unit) {
+    val colors = LocalChatColors.current
+    val shape = SketchShapes.Chip
+    Row(
+        modifier = Modifier
+            .heightIn(min = 26.dp)
+            .clip(shape)
+            .background(colors.capsuleSelected)
+            .crayonBorder(shape, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f), width = 1.dp, wobble = 0.45f)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onRemove)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = if (card.kind == VaultCardKind.CHARACTER) AppIcons.Users else AppIcons.Palette,
+            contentDescription = null,
+            tint = colors.sayText,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text = "#${card.name}",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.sayText,
+            maxLines = 1,
+        )
+        Icon(
+            imageVector = AppIcons.Close,
+            contentDescription = stringResource(R.string.imagegen_reference_drop),
+            tint = colors.sayText.copy(alpha = 0.8f),
+            modifier = Modifier.size(11.dp),
+        )
+    }
+}
+
+@Composable
+private fun AnchorLockChip(enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalChatColors.current
+    val shape = SketchShapes.Chip
+    Row(
+        modifier = Modifier
+            .heightIn(min = 26.dp)
+            .clip(shape)
+            .background(colors.capsuleSelected)
+            .crayonBorder(shape, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), width = 1.dp, wobble = 0.45f)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.imagegen_anchor_clear),
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.imagegen_anchor_short),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.sayText,
+        )
+        Icon(
+            imageVector = AppIcons.Close,
+            contentDescription = stringResource(R.string.imagegen_anchor_clear),
+            tint = colors.sayText.copy(alpha = 0.8f),
+            modifier = Modifier.size(11.dp),
+        )
     }
 }
 
@@ -204,9 +333,8 @@ private fun KeepChip(keep: Boolean, enabled: Boolean, onChange: (Boolean) -> Uni
 }
 
 /**
- * 条里的一张缩略图：左下角序号（= 描述里的「图N」），右上角 ✕。
- *
- * ✕ 画在格子内部而不是用负偏移探出去 —— 超出父级范围的部分收不到点击。
+ * 条里的一张缩略图：点图看预览与调序，右上角 ✕ 直接移除；
+ * 当传入 [onCite] 时，缩略图下方给一枚显性可点的「＋图N」小签，轻松把引用插到提示词光标处。
  */
 @Composable
 private fun StripThumb(
@@ -220,60 +348,83 @@ private fun StripThumb(
     val colors = LocalChatColors.current
     val shape = SketchShapes.Small
     val bitmap = rememberAttachmentImage(image, 192)
-    Box(Modifier.size(ThumbCell)) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .size(ThumbSize)
-                .hardShadow(shape, offsetX = 2.dp, offsetY = 2.dp)
-                .clip(shape)
-                .background(colors.fieldBackground)
-                .crayonBorder(shape, colors.crayonLine, width = 1.dp, wobble = 0.5f)
-                .clickable(onClickLabel = stringResource(R.string.imagegen_reference_preview), onClick = onOpen),
-        ) {
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = stringResource(R.string.imagegen_reference_label, number),
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            }
-            NumberBadge(
-                number = number,
+    Column(
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.size(ThumbCell)) {
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(3.dp)
-                    .then(
-                        if (onCite != null) {
-                            Modifier.clickable(
-                                enabled = enabled,
-                                onClickLabel = stringResource(R.string.imagegen_cite_tap_hint, number),
-                                onClick = onCite,
-                            )
-                        } else Modifier,
-                    ),
-                size = 20.dp,
-                textSize = 11,
-            )
+                    .size(ThumbSize)
+                    .hardShadow(shape, offsetX = 2.dp, offsetY = 2.dp)
+                    .clip(shape)
+                    .background(colors.fieldBackground)
+                    .crayonBorder(shape, colors.crayonLine, width = 1.dp, wobble = 0.5f)
+                    .clickable(onClickLabel = stringResource(R.string.imagegen_reference_preview), onClick = onOpen),
+            ) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = stringResource(R.string.imagegen_reference_label, number),
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+                NumberBadge(
+                    number = number,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(3.dp),
+                    size = 18.dp,
+                    textSize = 10,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(22.dp)
+                    .hardShadow(CircleShape, offsetX = 1.dp, offsetY = 1.5.dp)
+                    .clip(CircleShape)
+                    .background(colors.card)
+                    .crayonBorder(CircleShape, colors.crayonLine, width = 1.dp, wobble = 0.4f)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = AppIcons.Close,
+                    contentDescription = stringResource(R.string.imagegen_reference_remove),
+                    tint = if (enabled) colors.processText else colors.placeholder,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
         }
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(24.dp)
-                .hardShadow(CircleShape, offsetX = 1.dp, offsetY = 2.dp)
-                .clip(CircleShape)
-                .background(colors.card)
-                .crayonBorder(CircleShape, colors.crayonLine, width = 1.dp, wobble = 0.4f)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onRemove),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = AppIcons.Close,
-                contentDescription = stringResource(R.string.imagegen_reference_remove),
-                tint = if (enabled) colors.processText else colors.placeholder,
-                modifier = Modifier.size(12.dp),
-            )
+        if (onCite != null) {
+            Box(
+                modifier = Modifier
+                    .widthIn(min = ThumbSize)
+                    .heightIn(min = 24.dp)
+                    .crayonPressable(
+                        shape = SketchShapes.Chip,
+                        background = colors.fieldBackground,
+                        onClick = onCite,
+                        shadow = false,
+                        borderWidth = 1.dp,
+                        borderColor = colors.outline,
+                        wobble = 0.4f,
+                        seed = 30 + number,
+                        enabled = enabled,
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.imagegen_cite_pill, number),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else colors.placeholder,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -352,7 +503,7 @@ internal fun ReferencePreviewDialog(
         LaunchedEffect(Unit) { onDismiss() }
         return
     }
-    val bitmap = rememberAttachmentImage(image, 1080)
+    val bitmap = rememberAttachmentImageState(image, 1080)
     val number = index + 1
     JournalImageViewer(
         title = stringResource(R.string.imagegen_reference_preview),
@@ -392,24 +543,8 @@ internal fun ReferencePreviewDialog(
                 )
             }
         },
-    ) { scale ->
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = stringResource(R.string.imagegen_reference_label, number),
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
-                contentScale = ContentScale.Fit,
-            )
-        } else {
-            Icon(
-                imageVector = AppIcons.Image,
-                contentDescription = stringResource(R.string.imagegen_reference_label, number),
-                modifier = Modifier.align(Alignment.Center).size(28.dp),
-            )
-        }
+    ) {
+        Picture(bitmap, stringResource(R.string.imagegen_reference_label, number))
     }
 }
 
@@ -527,21 +662,16 @@ private fun BubbleThumb(image: Attachment, number: Int?, size: Dp, onClick: (() 
 @Preview(name = "Reference strip · night", locale = "zh", widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun ReferenceStripPreview() {
-    val samples = remember {
-        listOf(0xFFE7D6C4.toInt(), 0xFFD9E3D8.toInt(), 0xFFD7DEE8.toInt())
-            .mapIndexed { index, color ->
-                val bmp = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888).apply {
-                    eraseColor(color)
-                }
-                val bytes = java.io.ByteArrayOutputStream().use { out ->
-                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
-                    out.toByteArray()
-                }
+    val resources = LocalContext.current.resources
+    val samples = remember(resources) {
+        listOf(R.drawable.assistant_avatar_1, R.drawable.assistant_avatar_2, R.drawable.assistant_avatar_3)
+            .mapIndexed { index, id ->
+                val image = resources.openRawResource(id).use { it.readBytes() }
                 Attachment(
                     kind = Attachment.Kind.IMAGE,
-                    name = "sample-${index + 1}.png",
-                    mime = "image/png",
-                    data = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                    name = "sample-${index + 1}.webp",
+                    mime = "image/webp",
+                    data = Base64.encodeToString(image, Base64.NO_WRAP),
                 )
             }
     }

@@ -72,6 +72,7 @@ class MemoryReminderScheduleTest {
                 res
             },
             reportError = {},
+            nowMs = { LocalDate.of(2026, 12, 9).atStartOfDay(zone).toInstant().toEpochMilli() },
         )
         session.execute("read_memories", "{}")
         val res = session.execute(
@@ -142,5 +143,24 @@ class MemoryReminderScheduleTest {
         assertEquals("updated", result.status)
         assertEquals(200L, updated.entries.single().remindAt)
         assertNull(updated.entries.single().remindedAt)
+    }
+
+    @Test
+    fun buildCheckInPrompt_usesCustomAssistantName() {
+        val entry = MemoryEntry(
+            id = "m-checkin",
+            topic = "复诊",
+            content = "明天上午十点复查眼睛",
+        )
+        val prompt = MemoryReminderTime.buildCheckInPrompt(
+            entry = entry,
+            assistantName = "小狼",
+            personaHint = "语气温柔简短",
+        )
+        assertTrue(prompt.contains("你是小狼"))
+        assertTrue(prompt.contains("复诊"))
+        assertTrue(prompt.contains("明天上午十点复查眼睛"))
+        assertTrue(prompt.contains("语气温柔简短"))
+        assertFalse(prompt.contains("阿烈"))
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -165,7 +166,7 @@ fun TimelinePanel(
             ThinkingHeader(
                 label = header.orEmpty(),
                 expanded = expanded,
-                enabled = !running || collapseThinkingOnly,
+                enabled = !running || collapseThinkingOnly || state.steps.all { it is TimelineStep.Thinking },
                 onToggle = onToggleExpand,
                 running = thinkingRunning,
                 settled = settled,
@@ -215,11 +216,15 @@ fun TimelinePanel(
                                     }
                                 },
                             )
-                            is TimelineStep.Open -> OpenStepRow(step)
+                            is TimelineStep.Open -> OpenStepRow(step, onOpenSources)
                             is TimelineStep.Find -> FindStepRow(step)
                             is TimelineStep.ReadLink -> ReadLinkStepRow(step)
                         }
                     }
+                }
+                if (showHeader && expanded && steps.any { it is TimelineStep.Thinking } &&
+                    (!running || collapseThinkingOnly || steps.all { it is TimelineStep.Thinking })) {
+                    CollapseReasoningAction(onToggleExpand)
                 }
             }
         }
@@ -345,10 +350,7 @@ private fun ThinkingStep(step: TimelineStep.Thinking, peek: Boolean = false) {
         PeekLine(step.text)
         return
     }
-    Text(
-        text = step.text,
-        style = ProcessTextStyle,
-        color = colors.processText,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .drawBehind {
@@ -368,7 +370,11 @@ private fun ThinkingStep(step: TimelineStep.Thinking, peek: Boolean = false) {
                 )
             }
             .padding(start = 26.dp),
-    )
+    ) {
+        remember(step.text) { textChunks(step.text) }.forEach { chunk ->
+            Text(chunk, style = ProcessTextStyle, color = colors.processText)
+        }
+    }
 }
 
 // ───────────────────────── 搜索动画状态机与纯函数助手 ─────────────────────────
@@ -1344,7 +1350,7 @@ private fun SearchSummaryRow(step: TimelineStep.Search, onOpenSources: (List<Sou
                 }
             }
             step.status == ToolStatus.FAILED -> Text(
-                text = stringResource(R.string.search_failed),
+                text = step.failureDetail ?: stringResource(R.string.search_failed),
                 style = ProcessTextStyle,
                 color = colors.processText,
             )
@@ -1394,13 +1400,14 @@ private fun SiteDots(sources: List<SourceRef>) {
                     modifier = Modifier
                         .size(16.dp)
                         .clip(CircleShape)
-                        .background(colors.card),
+                        .background(SiteColors[Math.floorMod(site.hashCode(), SiteColors.size)])
+                        .border(1.dp, colors.card, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = site.firstOrNull()?.uppercase() ?: "·",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.processText,
+                        color = PaperInk,
                     )
                 }
             }
@@ -1409,7 +1416,7 @@ private fun SiteDots(sources: List<SourceRef>) {
 }
 
 @Composable
-private fun OpenStepRow(step: TimelineStep.Open) {
+private fun OpenStepRow(step: TimelineStep.Open, onOpenSources: (List<SourceRef>) -> Unit) {
     val colors = LocalChatColors.current
     val allFailed = step.pages.isNotEmpty() && step.pages.all { it.failed }
     ToolRow(icon = AppIcons.Globe, active = step.active, failed = allFailed) {
@@ -1421,10 +1428,12 @@ private fun OpenStepRow(step: TimelineStep.Open) {
             )
             return@ToolRow
         }
+        val scroll = rememberScrollState()
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier.preferHorizontalScroll { scroll.canScrollBackward || scroll.canScrollForward }
+                .horizontalScroll(scroll),
         ) {
             Text(
                 text = stringResource(
@@ -1436,6 +1445,18 @@ private fun OpenStepRow(step: TimelineStep.Open) {
             )
             step.pages.take(MaxToolChips).forEachIndexed { index, page ->
                 key(index, page.url) { PageChip(page) }
+            }
+            if (step.pages.size > MaxToolChips) {
+                Text(
+                    text = stringResource(R.string.chat_more_pages, step.pages.size - MaxToolChips),
+                    modifier = Modifier.clickable {
+                        onOpenSources(step.pages.mapIndexed { index, page ->
+                            SourceRef(index + 1, page.url, page.title, "", null, null, null)
+                        })
+                    }.padding(6.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }

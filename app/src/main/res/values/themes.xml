@@ -9,10 +9,4 @@
     </style>
 
     <style name="Theme.SimpleChat" parent="Theme.SimpleChat.Base" />
-
-    <style name="Theme.SimpleChat.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
-        <item name="postSplashScreenTheme">@style/Theme.SimpleChat</item>
-    </style>
 </resources>

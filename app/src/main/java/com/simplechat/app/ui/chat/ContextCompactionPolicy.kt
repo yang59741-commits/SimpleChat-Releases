@@ -282,10 +282,11 @@ object ContextCompactionPolicy {
                 append("\n").append(bounded.toPromptBlock())
             }
         if (message.attachments.any { it.isImage }) append(hasImageMarker)
+        message.attachments.filter { it.isOriginal }.forEach { append("\n[附件：").append(it.name).append(']') }
         append("\n\n")
     }
 
-    /** Returns a chronological prefix of whole messages that fits alongside the actual previous summary. */
+    /** An empty message list is used only for explicitly shortening an existing summary. */
     fun nextCompactionBatch(
         previousSummary: String?,
         remaining: List<UiMessage>,
@@ -301,7 +302,11 @@ object ContextCompactionPolicy {
         val limit = if (maxTotalChars > 0) maxTotalChars else Int.MAX_VALUE
         val transcript = StringBuilder()
         if (!previousSummary.isNullOrBlank()) {
-            transcript.append(existingHeader).append(previousSummary).append(newHeader)
+            transcript.append(existingHeader).append(previousSummary)
+            if (remaining.isEmpty()) {
+                return if (transcript.length <= limit) CompactionBatch(transcript.toString(), 0) else null
+            }
+            transcript.append(newHeader)
         }
         if (transcript.length >= limit) return null
         val attachmentCap = if (maxAttachmentCharsPerFile > 0) {
@@ -312,7 +317,17 @@ object ContextCompactionPolicy {
             val entry = formatCompactionEntry(
                 message, userPrefix, aiPrefix, hasImageMarker, attachmentCap, normalizeContent,
             )
-            if (entry.length > limit - transcript.length) break
+            if (entry.length > limit - transcript.length) {
+                val marker = "\n[… ]\n"
+                val available = limit - transcript.length - marker.length
+                // Never discard a message's middle just because the previous recap consumed the space.
+                if (consumed == 0 && entry.length > limit && available >= 32 && message.content.length > available) {
+                    val head = available / 2
+                    transcript.append(entry.take(head)).append(marker).append(entry.takeLast(available - head))
+                    consumed++
+                }
+                break
+            }
             transcript.append(entry)
             consumed++
         }

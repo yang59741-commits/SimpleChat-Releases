@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="daily_privacy_title">Check-in display</string>
+    <string name="daily_privacy_enable">Protect</string>
+    <string name="daily_privacy_body">Show daily check-ins and hide original photos and specific wording. Reminders and records stay the same. Triple-tap the flame again to restore.</string>
+    <string name="daily_privacy_restore">Restore</string>
+    <string name="daily_privacy_restore_body">Restore the original labels, reminder text and check-in photos?</string>
+    <string name="daily_checkin_title">Daily check-in</string>
+    <string name="daily_checkin_camera">Tap the circle and take a photo to check in</string>
+    <string name="daily_checkin_photo_hint">Take a photo to check in</string>
+    <string name="daily_checkin_waiting">Not time to check in yet</string>
+    <string name="daily_checkin_time">Check-in time</string>
+    <string name="daily_checkin_details">View check-in</string>
+    <string name="daily_checkin_recorded">Added later</string>
+    <string name="daily_checkin_gate_off">Check-ins do not interrupt chats.</string>
+    <string name="daily_checkin_window">Check-in opens at the set time. Once the window closes, the day counts as missed. Photos stay on this device.</string>
+    <string name="daily_checkin_supplement_hint">Only add an entry if you completed the activity but forgot the photo. Up to two per month.</string>
+    <string name="daily_checkin_supplement_action">Add entry</string>
+    <string name="daily_checkin_undo">This removes the check-in for %1$s and deletes its photo. After the check-in window closes, the day cannot be restored to your streak.</string>
+    <string name="daily_checkin_vault">Synced from daily check-in settings</string>
+    <string name="daily_checkin_storage">Check-in photos are removed after 30 days. Records stay. Each January, regular rewards from January to September of earlier years are removed, with a warning for unsaved images. Milestone and weekly journal images are kept.</string>
+</resources>

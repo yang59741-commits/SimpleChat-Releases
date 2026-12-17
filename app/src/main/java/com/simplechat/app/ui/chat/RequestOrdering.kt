@@ -1,6 +1,20 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.db.CompactionEntity
+import com.simplechat.app.db.MessageTree
+
+/** An in-place retry keeps later turns on screen, but they cannot contribute to this request's recap. */
+internal class ReplyHistory(private val conversationId: String, path: List<UiMessage>, replyId: String) {
+    val ancestors = path.takeWhile { it.id != replyId }
+    private val ancestorIds = ancestors.map { it.id }
+
+    // 编辑助手消息后继续生成时，前一轮用户的附件仍属于历史。
+    fun currentAttachmentTurn(continuing: Boolean): UiMessage? =
+        ancestors.lastOrNull()?.takeIf { !continuing && it.role == MessageRole.USER }
+
+    fun activeCompaction(compactions: List<CompactionEntity>): CompactionEntity? =
+        MessageTree.selectActiveCompaction(compactions, conversationId, ancestorIds)
+}
 
 internal fun CompactionEntity.appliesTo(conversation: String?, path: List<UiMessage>): Boolean =
     conversationId == conversation && summary.isNotBlank() && path.any { it.id == throughMessageId }

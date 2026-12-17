@@ -49,7 +49,8 @@ class VoiceCallService : Service() {
         if (snapshot == null) {
             if (intent?.action == ACTION_START_OR_UPDATE) {
                 val fallback = VoiceCallLiveSnapshot(
-                    assistantName = LocaleHelper.localizedContext(this).getString(R.string.assistant_default_name),
+                    assistantName = (application as? App)?.container?.settingsStore?.resolvedAssistantName(this)
+                        ?: LocaleHelper.localizedContext(this).getString(R.string.assistant_default_name),
                     phase = CallLivePhase.CONNECTING,
                     connectedAtEpochMs = 0L,
                 )

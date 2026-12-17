@@ -41,6 +41,11 @@ class MessageIndexModelTest {
     }
 
     @Test
+    fun `sticker tokens have readable previews`() {
+        assertEquals("[表情：抱抱]", preview(user(content = "[[sticker:alie_hug]]")))
+    }
+
+    @Test
     fun `a single image shows the image placeholder`() {
         assertEquals("（图片）", preview(user(attachments = listOf(image()))))
     }

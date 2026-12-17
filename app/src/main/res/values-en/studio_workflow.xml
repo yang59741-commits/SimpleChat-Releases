@@ -1,0 +1,27 @@
+<resources>
+    <string name="studio_history_damaged">%1$d unreadable gallery entries were set aside. Other artwork is available.</string>
+    <string name="studio_markup_failed">Could not export the annotation. Check the original image and retry.</string>
+    <string name="studio_markup_redo">Redo</string>
+    <string name="studio_markup_reset">Reset zoom</string>
+    <string name="studio_markup_discard">Discard these marks and editing instructions?</string>
+    <string name="studio_pen_thin">Fine</string>
+    <string name="studio_pen_normal">Medium</string>
+    <string name="studio_pen_thick">Bold</string>
+    <string name="studio_ref_limit">Up to %1$d references are allowed, including card images and the original anchor.</string>
+    <string name="studio_failed_bar">Image generation failed · Tap to view</string>
+    <string name="studio_inspire_char">Draw %1$s drinking cocoa by a lamplit window in crayon and watercolor.</string>
+    <string name="studio_inspire_topic">Illustrate %1$s as a journal Polaroid with a soft paper texture.</string>
+    <string name="studio_inspire_zine">Draw a warm cover illustration for the journal %1$s.</string>
+    <string name="studio_inspire_extra">Draw a lamplit bookshop on a rainy night.</string>
+    <string name="studio_shuffle">More ideas</string>
+    <string name="studio_save_as">Save as…</string>
+    <string name="studio_spend">Today ≈ ¥%1$.2f · Month ≈ ¥%2$.2f</string>
+    <string name="studio_peek_hint">Open, then hold to compare the original</string>
+    <string name="studio_clear_refs">Clear references</string>
+    <string name="studio_search">Search prompts or card names</string>
+    <string name="studio_any_ratio">All ratios</string>
+    <string name="studio_multi">Select</string>
+    <string name="studio_batch_delete">Delete %1$d selected artworks?</string>
+    <string name="studio_batch_saved">Saved %1$d artworks. Failed %2$d.</string>
+    <string name="studio_marked">Selected</string>
+</resources>

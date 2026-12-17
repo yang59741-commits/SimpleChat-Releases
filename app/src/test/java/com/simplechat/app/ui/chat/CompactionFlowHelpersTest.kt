@@ -168,7 +168,7 @@ class CompactionFlowHelpersTest {
         fun request(native: Boolean) = buildAnthropicRequest(
             "claude-test", "", listOf(UiMessage("turn", MessageRole.USER, "question")),
             searchEnabled = false, thinkingEnabled = true, requestTitle = false, latestReminder = null,
-            prefix = prefix, nativeClaude = native,
+            prefix = prefix, nativeClaude = native, continuationInstruction = { "Continue the interrupted reply." },
         )
         val native = request(true)
         assertTrue(native.messages.last().content.toString().contains("Continue"))

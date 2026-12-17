@@ -52,7 +52,11 @@ class NativeClaudeRequestTest {
             assertEquals(ApiStyle.OPENAI, ApiStyle.resolve(ProviderKind.CUSTOM, "OPENAI", url))
         }
         assertFalse(isNativeClaudeEndpoint("https://api.anthropic.com.example.test/v1"))
-        assertEquals("https://gateway.test/anthropic/v1/messages", anthropicMessagesUrl("https://gateway.test"))
+        for (base in listOf("https://gateway.test", "https://gateway.test/v1", "https://gateway.test/v1/messages")) {
+            assertEquals("https://gateway.test/v1/messages", anthropicMessagesUrl(base))
+            assertEquals("https://gateway.test/v1/models", modelsUrl(base, ApiStyle.ANTHROPIC))
+        }
+        assertEquals("https://api.deepseek.com/models", modelsUrl("https://api.deepseek.com/anthropic/v1/messages"))
     }
 
     @Test
@@ -74,7 +78,12 @@ class NativeClaudeRequestTest {
             tools = listOf(AnthropicTool.ReadUrl, AnthropicTool.WebSearch,
                 AnthropicTool(name = "notes", inputSchema = json.parseToJsonElement("""{"type":"object"}"""))),
         )
-        AnthropicApi(client, json).streamMessage(anthropicMessagesUrl("https://api.anthropic.com"), "fixture", req).toList()
+        val api = AnthropicApi(client, json)
+        api.streamMessage(anthropicMessagesUrl("https://api.anthropic.com"), "fixture", req).toList()
+        val officialPayload = payload!!
+        api.streamMessage(anthropicMessagesUrl("https://gateway.test/v1"), "fixture", req).toList()
+        assertEquals("/v1/messages", sent!!.url.encodedPath)
+        assertEquals(officialPayload, payload)
         assertEquals("fixture", sent!!.header("x-api-key"))
         assertEquals("2023-06-01", sent!!.header("anthropic-version"))
         assertNull(sent!!.header("Authorization"))
@@ -91,6 +100,25 @@ class NativeClaudeRequestTest {
         assertTrue("input_schema" in tools.last())
         assertFalse("cache_control" in tools.first())
         assertEquals("ephemeral", tools.last().getValue("cache_control").jsonObject.getValue("type").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `model discovery uses standard gateway headers and the DeepSeek models endpoint`() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            requests += req
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"data":[{"id":"example-model"}]}""".toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val api = ChatApi(client, SseClient(client, json), AnthropicApi(client, json), json)
+        for (url in listOf("https://gateway.test", "https://api.deepseek.com/anthropic/v1/messages")) {
+            val result = api.fetchModelMetadata(url, "fixture", ApiStyle.ANTHROPIC).getOrThrow()
+            assertEquals(listOf("example-model"), result.map { it.id })
+        }
+        assertEquals(listOf("/v1/models", "/models"), requests.map { it.url.encodedPath })
+        assertEquals(listOf("fixture", null), requests.map { it.header("x-api-key") })
+        assertEquals(listOf(null, "Bearer fixture"), requests.map { it.header("Authorization") })
     }
 
     @Test
@@ -161,13 +189,13 @@ class NativeClaudeRequestTest {
         val user = UiMessage("u", MessageRole.USER, "question", model = null)
         val prefix = UiMessage("a", MessageRole.ASSISTANT, "partial answer", model = native.model)
         val req = buildAnthropicRequest(native.model, "", listOf(user), false, false, true, "time",
-            prefix = prefix, nativeClaude = true)
+            prefix = prefix, nativeClaude = true, continuationInstruction = { "continue from here" })
         val body = json.parseToJsonElement(req.toWireJson(json)).jsonObject
         assertFalse("system" in body || "thinking" in body || "tools" in body)
         assertEquals(listOf("user", "assistant", "user"), req.messages.map { it.role })
         val firstBlocks = req.messages.first().content.jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content }
         assertEquals(listOf("time", "question"), firstBlocks)
-        assertEquals("user", req.messages.last().role)
+        assertEquals("continue from here", req.messages.last().content.jsonPrimitive.content)
     }
 
     @Test

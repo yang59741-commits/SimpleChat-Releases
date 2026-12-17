@@ -20,8 +20,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -65,6 +67,8 @@ data class StoredSettings(
     val maxTokens: Int = 0,
     /** 外观：SYSTEM / LIGHT / DARK。 */
     val themeModeId: String = "SYSTEM",
+    val coldStartAnimation: Boolean = true,
+    val splashBirthday: SplashBirthday? = null,
     /** 主题色：AccentColor.name，见 ui/theme/Theme.kt。 */
     val accentColorId: String = "PERSIMMON",
     /** 字号倍率。 */
@@ -128,9 +132,10 @@ data class StoredSettings(
     val ttsVoiceLabel: String = "",
     val defaultPreferences: String = "",
     /**
-     * 助手形象：聊天顶栏中间显示的名字。空串 = 用内置默认名（字符串资源 `assistant_default_name`）。
+     * 助手形象名：统一控制聊天、表情包、手账、视觉设定库、通知与语音通话身份中展示的角色名字。
+     * 空串 = 使用内置默认名（字符串资源 `assistant_default_name`）。
      *
-     * 这个名字只用于界面显示；发给模型的人设由 globalSystemPrompt 指定。
+     * 详细角色人设与语气由 [globalSystemPrompt] 指定。
      */
     val assistantName: String = "",
     /**
@@ -147,9 +152,18 @@ data class StoredSettings(
     val backgroundVoiceCallEnabled: Boolean = true,
 ) {
     val activeProfile: ProviderProfile? get() = providerProfiles.firstOrNull { it.id == activeProfileId }
-    val hasKey: Boolean get() = apiKey.isNotBlank()
+    val hasKey: Boolean get() = activeProfile?.hasActiveKey ?: apiKey.isNotBlank()
     val offThinkingAsLow: Boolean get() = resolvedApiStyle == ApiStyle.OPENAI && activeProfile?.effectiveOffThinkingAsLow == true
     val offReasoningEffort: String? get() = if (offThinkingAsLow) ProviderProfile.OFF_THINKING_LOW_EFFORT else null
+
+    fun activeCredentials(): GatewayCredentials =
+        activeProfile?.credentials() ?: GatewayCredentials.single(apiKey, activeProfileId)
+
+    fun credentialsFor(profileId: String): GatewayCredentials {
+        providerProfiles.firstOrNull { it.id == profileId }?.let { return it.credentials() }
+        return if (profileId == activeProfileId) GatewayCredentials.single(apiKey, profileId)
+        else GatewayCredentials(profileId = profileId, keys = emptyList())
+    }
 
     /** 请求实际使用的协议：扩展通道的服务端工具与 OpenAI 客户端工具分别调度。 */
     val resolvedApiStyle: ApiStyle
@@ -161,6 +175,14 @@ data class StoredSettings(
 
     /** 扩展通道使用服务端工具，OpenAI 通道使用本机配置的搜索服务。 */
     val supportsWebSearch: Boolean get() = true
+
+    fun resolvedAssistantName(defaultName: String): String =
+        assistantName.trim().ifBlank { defaultName }
+
+    fun resolvedAssistantName(context: Context): String =
+        resolvedAssistantName(
+            LocaleHelper.localizedContext(context).getString(com.simplechat.app.R.string.assistant_default_name),
+        )
 }
 
 /**
@@ -170,11 +192,13 @@ data class StoredSettings(
  * 不可导出 AES-256 密钥 + AES-GCM），DataStore 里只存密文。
  * 密钥失效时显示未设置；未编辑的密文保留，重新填写密钥可恢复该连接。
  */
-class SettingsStore(context: Context) {
+class SettingsStore(context: Context, private val preferences: DataStore<Preferences> = context.applicationContext.settingsDataStore) {
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val publishMutex = Mutex()
+    private val launchAppearance = appContext.getSharedPreferences("launch_appearance", Context.MODE_PRIVATE)
+    fun launchThemeModeId(): String = launchAppearance.getString("theme", null) ?: Defaults.themeModeId
 
     @Volatile
     private var lastDecodedPrefs: Preferences? = null
@@ -186,9 +210,9 @@ class SettingsStore(context: Context) {
 
     init {
         scope.launch {
-            appContext.settingsDataStore.data.conflate().collect {
+            preferences.data.conflate().collect {
                 publishMutex.withLock {
-                    publishLocked(appContext.settingsDataStore.data.first())
+                    publishLocked(preferences.data.first())
                 }
             }
         }
@@ -200,6 +224,12 @@ class SettingsStore(context: Context) {
 
     fun currentOrDefault(): StoredSettings = latest ?: Defaults
 
+    fun resolvedAssistantName(context: Context): String =
+        currentOrDefault().resolvedAssistantName(context)
+
+    fun resolvedAssistantNameFlow(context: Context): Flow<String> =
+        flow.map { it.resolvedAssistantName(context) }.distinctUntilChanged()
+
     private fun publishLocked(prefs: Preferences): StoredSettings {
         val cachedPrefs = lastDecodedPrefs
         val cachedSettings = latest
@@ -208,6 +238,9 @@ class SettingsStore(context: Context) {
         }
         val decoded = mapPrefs(prefs)
         lastDecodedPrefs = prefs
+        if (cachedSettings?.themeModeId != decoded.themeModeId && launchThemeModeId() != decoded.themeModeId) {
+            launchAppearance.edit().putString("theme", decoded.themeModeId).apply()
+        }
         latest = decoded
         state.value = decoded
         return decoded
@@ -216,7 +249,7 @@ class SettingsStore(context: Context) {
     private suspend fun editPrefs(transform: (MutablePreferences) -> Unit): Preferences =
         withContext(Dispatchers.IO) {
             publishMutex.withLock {
-                val updated = appContext.settingsDataStore.edit(transform)
+                val updated = preferences.edit(transform)
                 publishLocked(updated)
                 updated
             }
@@ -231,12 +264,14 @@ class SettingsStore(context: Context) {
             providerId = active.providerId,
             baseUrl = active.baseUrl,
             modelId = active.modelId,
-            apiKey = active.apiKey,
+            apiKey = active.activeKeys.firstOrNull()?.key.orEmpty(),
             reasoningLevelId = prefs[Keys.REASONING] ?: Defaults.reasoningLevelId,
             temperature = prefs[Keys.TEMPERATURE] ?: Defaults.temperature,
             topP = prefs[Keys.TOP_P] ?: Defaults.topP,
             maxTokens = prefs[Keys.MAX_TOKENS] ?: Defaults.maxTokens,
             themeModeId = prefs[Keys.THEME_MODE] ?: Defaults.themeModeId,
+            coldStartAnimation = prefs[Keys.COLD_START_ANIMATION] ?: Defaults.coldStartAnimation,
+            splashBirthday = prefs.splashBirthday,
             accentColorId = prefs[Keys.ACCENT_COLOR] ?: Defaults.accentColorId,
             fontScale = prefs[Keys.FONT_SCALE] ?: Defaults.fontScale,
             followSystemFont = prefs[Keys.FOLLOW_SYSTEM_FONT] ?: Defaults.followSystemFont,
@@ -283,6 +318,37 @@ class SettingsStore(context: Context) {
         return id
     }
 
+    /** Commit once so a failed key encryption never activates a half-configured connection. */
+    internal suspend fun createQuickProfile(
+        kind: ProviderKind,
+        baseUrl: String,
+        apiKey: String,
+        modelId: String,
+        models: List<com.simplechat.app.net.RemoteModelInfo> = emptyList(),
+    ) {
+        val url = com.simplechat.app.media.MediaApi.secureUrl(baseUrl).trimEnd('/')
+        val key = apiKey.trim()
+        val model = modelId.trim()
+        require(key.isNotEmpty() && key.all { it.code in 33..126 })
+        require(model.isNotEmpty() && model.none { it.isISOControl() })
+        val name = kind.displayName
+        editPrefs { prefs ->
+            val state = readProfiles(prefs, requireKeys = true)
+            val pristine = state == ProviderProfiles.legacy(Defaults)
+            val existing = if (pristine) emptyList() else state.profiles
+            val id = if (pristine) state.activeId else UUID.randomUUID().toString()
+            val title = generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name $it" }
+                .first { candidate -> existing.none { it.name == candidate } }
+            val profile = ProviderProfile(
+                id, title, kind.name, url, model, key,
+                modelIds = models.map { it.id }.distinct(),
+                fetchedContextWindows = models.mapNotNull { m -> m.contextWindow?.takeIf { it > 0 }?.let { m.id to it } }.toMap(),
+                fetchedMaxOutputs = models.mapNotNull { m -> m.maxOutputTokens?.takeIf { it > 0 }?.let { m.id to it } }.toMap(),
+            )
+            writeProfiles(prefs, ProviderProfiles(existing + profile, id))
+        }
+    }
+
     suspend fun selectProfile(id: String, modelId: String? = null) {
         editProfiles { it.select(id, modelId) }
     }
@@ -305,7 +371,8 @@ class SettingsStore(context: Context) {
         fetchedWindows: Map<String, Int> = emptyMap(),
         fetchedMaxOutputs: Map<String, Int> = emptyMap(),
     ) {
-        val cleanIds = modelIds.filter(String::isNotBlank).distinct()
+        val cleanIds = modelIds.asSequence().map(String::trim).filter(String::isNotEmpty).distinct().toList()
+        val cleanIdSet = cleanIds.toHashSet()
         val cleanWindows = fetchedWindows.filter { (k, v) -> k.isNotBlank() && v > 0 }
         val cleanMaxOutputs = fetchedMaxOutputs.filter { (k, v) -> k.isNotBlank() && v > 0 }
         editProfiles { state -> state.copy(profiles = state.profiles.map {
@@ -313,17 +380,103 @@ class SettingsStore(context: Context) {
             else it.copy(
                 modelIds = cleanIds,
                 fetchedContextWindows = if (cleanWindows.isNotEmpty()) {
-                    it.fetchedContextWindows.filterKeys { k -> k in cleanIds } + cleanWindows
+                    it.fetchedContextWindows.filterKeys { k -> k in cleanIdSet || k in it.customModelIds } + cleanWindows
                 } else {
                     it.fetchedContextWindows
                 },
                 fetchedMaxOutputs = if (cleanMaxOutputs.isNotEmpty()) {
-                    it.fetchedMaxOutputs.filterKeys { k -> k in cleanIds } + cleanMaxOutputs
+                    it.fetchedMaxOutputs.filterKeys { k -> k in cleanIdSet || k in it.customModelIds } + cleanMaxOutputs
                 } else {
                     it.fetchedMaxOutputs
                 },
             )
         }) }
+    }
+
+    suspend fun updateProfileKeys(
+        profileId: String,
+        keys: List<GatewayKeyEntry>,
+        strategy: GatewayKeyStrategy? = null,
+    ) {
+        editProfiles(replacedKeyIds = setOf(profileId)) { state ->
+            state.copy(profiles = state.profiles.map {
+                if (it.id == profileId) it.withKeys(keys, strategy) else it
+            })
+        }
+    }
+
+    suspend fun setProfileKeyStrategy(profileId: String, strategy: GatewayKeyStrategy) {
+        editProfiles { state ->
+            state.copy(profiles = state.profiles.map {
+                if (it.id == profileId) it.copy(keyStrategy = strategy) else it
+            })
+        }
+    }
+
+    suspend fun setProfileShowInPicker(profileId: String, show: Boolean) {
+        editProfiles { state ->
+            state.copy(profiles = state.profiles.map {
+                if (it.id == profileId) it.copy(showInModelPicker = show) else it
+            })
+        }
+    }
+
+    suspend fun setProfileModelVisibility(
+        profileId: String,
+        mode: ModelVisibilityMode,
+        hiddenModelIds: Set<String>,
+        visibleModelIds: List<String>,
+    ) {
+        editProfiles { state ->
+            state.copy(profiles = state.profiles.map {
+                if (it.id == profileId) it.withModelVisibility(mode, hiddenModelIds, visibleModelIds) else it
+            })
+        }
+    }
+
+    suspend fun toggleModelVisibility(profileId: String, modelId: String, visible: Boolean) {
+        if (modelId.isBlank()) return
+        editProfiles { state ->
+            state.copy(profiles = state.profiles.map {
+                if (it.id == profileId) it.withToggledModelVisibility(modelId, visible) else it
+            })
+        }
+    }
+
+    suspend fun toggleModelPinned(profileId: String, modelId: String) {
+        if (modelId.isBlank()) return
+        editProfiles { state ->
+            state.copy(profiles = state.profiles.map {
+                if (it.id == profileId) it.withToggledModelPinned(modelId) else it
+            })
+        }
+    }
+
+    suspend fun addCustomModel(profileId: String, modelId: String) {
+        if (modelId.isBlank()) return
+        editProfiles { state ->
+            state.copy(profiles = state.profiles.map {
+                if (it.id == profileId) it.withAddedCustomModel(modelId) else it
+            })
+        }
+    }
+
+    suspend fun removeCustomModel(profileId: String, modelId: String) {
+        if (modelId.isBlank()) return
+        editProfiles { state ->
+            state.copy(profiles = state.profiles.map {
+                if (it.id == profileId) it.withRemovedCustomModel(modelId) else it
+            })
+        }
+    }
+
+    suspend fun batchSetModelsVisible(profileId: String, modelIds: Collection<String>, visible: Boolean) {
+        if (modelIds.none { it.isNotBlank() }) return
+        editProfiles { state ->
+            state.copy(profiles = state.profiles.map {
+                if (it.id == profileId) it.withBatchModelsVisible(modelIds, visible) else it
+            })
+        }
     }
 
     /** 手动覆盖某个模型是否支持思考；[enabled] 为 null 即清除覆盖、回到能力表。 */
@@ -356,10 +509,25 @@ class SettingsStore(context: Context) {
     }
 
     /** 设置某个服务商在关闭思考时是否统一改发 `reasoning_effort = "low"`。 */
-    suspend fun setProfileOffThinkingAsLow(profileId: String, enabled: Boolean) {
+    suspend fun setProfileOffThinkingAsLow(profileId: String, enabled: Boolean?) {
         editProfiles { state -> state.copy(profiles = state.profiles.map {
             if (it.id != profileId) it else it.copy(offThinkingAsLow = enabled)
         }) }
+    }
+
+    suspend fun setProvider(kind: ProviderKind) {
+        editPrefs { prefs ->
+            val state = readProfiles(prefs)
+            val changed = state.active.providerId != kind.name
+            val next = state.updateActive {
+                it.withProviderChange(
+                    providerId = kind.name,
+                    baseUrl = kind.defaultBaseUrl,
+                    modelId = kind.defaultModel.ifBlank { it.modelId },
+                )
+            }
+            writeProfiles(prefs, next, if (changed) setOf(state.activeId) else emptySet())
+        }
     }
 
     suspend fun setProvider(providerId: String, baseUrl: String, modelId: String) {
@@ -367,30 +535,26 @@ class SettingsStore(context: Context) {
             val state = readProfiles(prefs)
             val changed = state.active.providerId != providerId
             val next = state.updateActive {
-                it.copy(providerId = providerId, baseUrl = baseUrl, modelId = modelId,
-                    apiKey = if (changed) "" else it.apiKey,
-                    apiStyleId = if (changed) "AUTO" else it.apiStyleId,
-                    modelIds = if (changed) emptyList() else it.modelIds,
-                    thinkingOverrides = if (changed) emptyMap() else it.thinkingOverrides,
-                    offThinkingAsLow = if (changed) null else it.offThinkingAsLow,
-                    fetchedContextWindows = if (changed) emptyMap() else it.fetchedContextWindows,
-                    fetchedMaxOutputs = if (changed) emptyMap() else it.fetchedMaxOutputs,
-                    contextWindowOverrides = if (changed) emptyMap() else it.contextWindowOverrides,
-                    maxOutputOverrides = if (changed) emptyMap() else it.maxOutputOverrides)
+                it.withProviderChange(providerId = providerId, baseUrl = baseUrl, modelId = modelId)
             }
             writeProfiles(prefs, next, if (changed) setOf(state.activeId) else emptySet())
         }
     }
 
     suspend fun setBaseUrl(baseUrl: String) {
+        val trimmed = baseUrl.trim()
         editProfiles { state ->
             state.updateActive {
-                it.copy(
-                    baseUrl = baseUrl.trim(),
-                    modelIds = emptyList(),
-                    fetchedContextWindows = emptyMap(),
-                    fetchedMaxOutputs = emptyMap(),
-                )
+                if (it.baseUrl.trim() == trimmed) {
+                    it.copy(baseUrl = trimmed)
+                } else {
+                    it.copy(
+                        baseUrl = trimmed,
+                        modelIds = emptyList(),
+                        fetchedContextWindows = emptyMap(),
+                        fetchedMaxOutputs = emptyMap(),
+                    )
+                }
             }
         }
     }
@@ -399,29 +563,36 @@ class SettingsStore(context: Context) {
         editProfiles { state -> state.updateActive { it.copy(modelId = modelId) } }
     }
 
-    suspend fun setApiKey(apiKey: String) {
-        editProfiles(replaceActiveKey = true) { state -> state.updateActive {
-            if (it.apiKey == apiKey.trim()) it
-            else it.copy(
-                apiKey = apiKey.trim(),
-                modelIds = emptyList(),
-                fetchedContextWindows = emptyMap(),
-                fetchedMaxOutputs = emptyMap(),
-            )
-        } }
+    internal suspend fun restoreProfileModel(profileId: String, modelId: String, previousActiveProfileId: String?) {
+        editProfiles { state ->
+            val restored = state.updateProfile(profileId) { it.copy(modelId = modelId) }
+            if (previousActiveProfileId == null) restored else restored.select(previousActiveProfileId)
+        }
     }
 
-    suspend fun saveProfileConnection(profileId: String, baseUrl: String, apiKey: String, modelId: String) {
+    suspend fun setApiKey(apiKey: String) {
+        editProfiles(replaceActiveKey = true) { state ->
+            state.updateActive { it.withPrimaryApiKey(apiKey) }
+        }
+    }
+
+    suspend fun saveProfileConnection(
+        profileId: String,
+        baseUrl: String,
+        apiKey: String,
+        modelId: String,
+        extraApiKeys: List<String>? = null,
+    ) {
         editProfiles(replacedKeyIds = setOf(profileId)) { state ->
             state.copy(profiles = state.profiles.map {
-                if (it.id == profileId) it.copy(
-                    baseUrl = baseUrl.trim(),
-                    apiKey = apiKey.trim(),
-                    modelId = modelId.trim(),
-                    modelIds = emptyList(),
-                    fetchedContextWindows = emptyMap(),
-                    fetchedMaxOutputs = emptyMap(),
-                ) else it
+                if (it.id == profileId) {
+                    it.withConnectionUpdate(
+                        baseUrl = baseUrl,
+                        apiKey = apiKey,
+                        modelId = modelId,
+                        extraApiKeys = extraApiKeys,
+                    )
+                } else it
             })
         }
     }
@@ -429,7 +600,7 @@ class SettingsStore(context: Context) {
     /** Converts legacy connection settings atomically; encryption failure leaves old values intact. */
     suspend fun migrateLegacyApiKey() {
         val alreadyMigrated = withContext(Dispatchers.IO) {
-            appContext.settingsDataStore.data.first()[Keys.PROFILES] != null
+            preferences.data.first()[Keys.PROFILES] != null
         }
         if (alreadyMigrated) return
         editPrefs { prefs ->
@@ -502,6 +673,51 @@ class SettingsStore(context: Context) {
 
     suspend fun setMaxTokens(value: Int) {
         editPrefs { it[Keys.MAX_TOKENS] = value }
+    }
+
+    suspend fun setColdStartAnimation(enabled: Boolean) {
+        editPrefs { it[Keys.COLD_START_ANIMATION] = enabled }
+    }
+
+    suspend fun setSplashBirthday(value: SplashBirthday?) {
+        editPrefs { it.setSplashBirthday(value) }
+    }
+
+    internal suspend fun restorePersonalPreferences(input: BackupPersonalAssets): Int {
+        var restored = 0
+        var restoredLanguage: String? = null
+        editPrefs { prefs ->
+            fun <T : Any> fill(key: Preferences.Key<T>, value: T, default: T) {
+                if (key !in prefs && value != default) {
+                    prefs[key] = value
+                    restored++
+                }
+            }
+            fill(Keys.ASSISTANT_NAME, input.assistantName.trim().take(24), "")
+            fill(Keys.GLOBAL_SYSTEM_PROMPT, input.globalSystemPrompt.trim(), "")
+            fill(Keys.DEFAULT_PREFERENCES, input.defaultPreferences.trim(), "")
+            if (input.themeMode in com.simplechat.app.ui.theme.ThemeMode.entries.map { it.name }) fill(Keys.THEME_MODE, input.themeMode, Defaults.themeModeId)
+            if (input.accentColor in com.simplechat.app.ui.theme.AccentColor.entries.map { it.name }) fill(Keys.ACCENT_COLOR, input.accentColor, Defaults.accentColorId)
+            if (input.fontScale.isFinite() && input.fontScale in 0.5f..2f) fill(Keys.FONT_SCALE, input.fontScale, Defaults.fontScale)
+            fill(Keys.FOLLOW_SYSTEM_FONT, input.followSystemFont, Defaults.followSystemFont)
+            fill(Keys.COLD_START_ANIMATION, input.coldStartAnimation, Defaults.coldStartAnimation)
+            fill(Keys.LOCATION, normalizeRegion(input.region), "")
+            if (Keys.TTS_VOICE !in prefs && input.voice.isNotBlank()) {
+                prefs[Keys.TTS_VOICE] = input.voice
+                prefs[Keys.TTS_VOICE_LABEL] = input.voiceLabel
+                restored++
+            }
+            if (LANGUAGE_KEY !in prefs && input.language != Defaults.languageId && AppLanguage.entries.any { it.name == input.language }) {
+                prefs[LANGUAGE_KEY] = input.language
+                restoredLanguage = input.language
+                restored++
+            }
+        }
+        restoredLanguage?.let {
+            LocaleHelper.onLanguageChanged(AppLanguage.fromId(it))
+            LocaleHelper.mirrorLanguage(appContext, it)
+        }
+        return restored
     }
 
     suspend fun setThemeMode(modeId: String) {
@@ -590,6 +806,7 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun setLanguage(languageId: String) {
+        LocaleHelper.onLanguageChanged(AppLanguage.fromId(languageId))
         editPrefs { it[LANGUAGE_KEY] = languageId }
         LocaleHelper.mirrorLanguage(appContext, languageId)
     }
@@ -598,8 +815,8 @@ class SettingsStore(context: Context) {
         editPrefs { it[Keys.DEEPSEEK_CURRENCY] = modeId }
     }
 
-    suspend fun setApiStyle(styleId: String) {
-        editProfiles { state -> state.updateActive { it.copy(apiStyleId = styleId) } }
+    suspend fun setApiStyle(styleId: String, profileId: String? = null) {
+        editProfiles { state -> state.updateProfile(profileId ?: state.activeId) { it.copy(apiStyleId = styleId) } }
     }
 
     suspend fun setWebSearch(enabled: Boolean) {
@@ -698,6 +915,7 @@ class SettingsStore(context: Context) {
         val TOP_P = floatPreferencesKey("top_p")
         val MAX_TOKENS = intPreferencesKey("max_tokens")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val COLD_START_ANIMATION = booleanPreferencesKey("cold_start_animation")
         val ACCENT_COLOR = stringPreferencesKey("accent_color")
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val FOLLOW_SYSTEM_FONT = booleanPreferencesKey("follow_system_font")

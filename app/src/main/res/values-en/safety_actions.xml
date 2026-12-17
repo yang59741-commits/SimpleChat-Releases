@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="asr_confirm_delete_title">Delete the offline speech model?</string>
+    <string name="asr_confirm_delete_body">This removes about 228 MB of local model files. Download the model again to use offline voice input.</string>
+    <string name="voice_call_confirm_new_body">Starting a new conversation will end this call and start another call in the new conversation.</string>
+    <string name="sticker_confirm_delete_body">Permanently delete the custom sticker “%1$s”?</string>
+    <string name="vault_confirm_delete_title">Delete this reference card?</string>
+    <string name="vault_confirm_delete_body">“%1$s” will be removed from your vault and the current studio draft. This cannot be undone.</string>
+    <string name="med_confirm_undo_body">This removes the check-in for %1$s and deletes its proof photo. After the make-up window closes, this day cannot be restored to your streak.</string>
+    <string name="med_confirm_cleanup_body">%1$d old reward wallpapers have not been saved to your gallery. Cleaning up now permanently deletes their local copies.</string>
+</resources>

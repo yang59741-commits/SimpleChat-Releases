@@ -1,0 +1,8 @@
+<resources>
+    <string name="artboard_export_html">Export HTML</string>
+    <string name="artboard_exported">Artboard exported</string>
+    <string name="artboard_share_image">Share image</string>
+    <string name="artboard_external_blocked">External resource blocked: %1$s</string>
+    <string name="artboard_script_error">Artboard script: %1$s</string>
+    <string name="artboard_page_message">Artboard message</string>
+</resources>

@@ -25,6 +25,7 @@ object VoiceMemoryExtractor {
 
     data class Turn(val role: String, val text: String, val messageId: String = "")
 
+    @kotlinx.serialization.Serializable
     data class Candidate(
         val topic: String,
         val category: String,
@@ -50,8 +51,20 @@ object VoiceMemoryExtractor {
         "{\"candidates\":[{\"topic\":\"具体话题(1-80字)\",\"category\":\"preference|profile|goal|agreement\",\"content\":\"整理后的完整记忆(1-500字)\",\"evidence\":\"逐字引用一条用户发言中的直接依据\",\"existing_id\":\"若是更新已有条目则填原id，否则省略\"}]}"
 
     fun extractionTurns(turns: List<Turn>): List<Turn> {
-        if (turns.any { it.role == "user" && MemoryRules.deniesMemorySave(it.text) }) return emptyList()
-        return turns.filter { it.role == "user" && it.text.isNotBlank() && !MemoryRules.containsCredential(it.text) }
+        val excluded = mutableSetOf<Int>()
+        turns.forEachIndexed { i, turn ->
+            if (turn.role == "user" && (MemoryRules.deniesMemorySave(turn.text) || MemoryRules.containsCredential(turn.text))) {
+                excluded += i
+                if (MemoryRules.deniesMemorySave(turn.text) && listOf("刚才", "上一句", "前面", "刚刚").any(turn.text::contains)) {
+                    (i - 1 downTo 0).firstOrNull { turns[it].role == "user" }?.let(excluded::add)
+                }
+            }
+        }
+        var contextAllowed = false
+        return turns.filterIndexed { i, turn ->
+            if (turn.role == "user") contextAllowed = i !in excluded
+            contextAllowed && turn.role in setOf("user", "assistant") && turn.text.isNotBlank() && !MemoryRules.containsCredential(turn.text)
+        }
     }
 
     fun hasEnoughSignal(turns: List<Turn>): Boolean {
@@ -93,7 +106,8 @@ object VoiceMemoryExtractor {
         conversationId: String,
         turns: List<Turn>,
     ): List<Candidate> {
-        val userTurns = extractionTurns(turns)
+        val safeTurns = extractionTurns(turns)
+        val userTurns = safeTurns.filter { it.role == "user" }
         if (userTurns.isEmpty()) return emptyList()
         val obj = MemoryConsolidation.extractJsonObject(raw) ?: return emptyList()
         val arr = obj["candidates"] as? JsonArray ?: return emptyList()
@@ -109,7 +123,11 @@ object VoiceMemoryExtractor {
             val category = candidate.str("category").orEmpty()
             val evidence = candidate.str("evidence")?.replace(whitespace, " ").orEmpty()
             if (evidence.length > 300) return@mapNotNull null
-            val source = userTurns.lastOrNull { MemoryRules.isEvidenceGrounded(evidence, it.text) } ?: return@mapNotNull null
+            val source = userTurns.lastOrNull { MemoryRules.isEvidenceGrounded(evidence, it.text) }
+                ?: turns.zipWithNext().lastOrNull { (a, b) ->
+                    a.role == "user" && b.role == "user" && a in userTurns && b in userTurns &&
+                        a.text.length <= 60 && b.text.length <= 60 && MemoryRules.isEvidenceGrounded(evidence, a.text + b.text)
+                }?.second ?: return@mapNotNull null
             if (content.isBlank() || content.length > MemoryRules.MAX_LENGTH) return@mapNotNull null
             if (topic.isBlank() || topic.length > MemoryRules.MAX_TOPIC_LENGTH) return@mapNotNull null
             if (category !in MemoryRules.CATEGORIES) return@mapNotNull null

@@ -1,0 +1,9 @@
+<resources>
+    <string name="inspiration_personal">个人灵感</string>
+    <string name="inspiration_draft_hint">轻点卡片追加到草稿，编辑后再发送。</string>
+    <string name="inspiration_source_character">来自角色库</string>
+    <string name="inspiration_source_memory">来自记忆主题</string>
+    <string name="inspiration_source_weekly">来自最近一期周刊</string>
+    <string name="inspiration_clip_done">已夹入 %1$s 周刊</string>
+    <string name="inspiration_cover_done">已夹入 %1$s 周刊并设为封面</string>
+</resources>

@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.simplechat.app.ui.common.MarkMessageBlock
 import com.simplechat.app.ui.theme.SimpleChatTypography
 
 /** Display equations retain their own row. Inline equations are measured by the same
@@ -28,15 +30,9 @@ fun MarkdownWithMath(
                 ?: MarkdownMathCache.get(content)
         }
     }
-    val single = parts.singleOrNull()
-    if (single is MathPart.Prose) {
-        MarkdownBody(
-            single.text, modifier, streaming, streaming, single.formulas,
-            completedProse = if (streaming) null else single,
-        )
-    } else {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            parts.forEachIndexed { index, part ->
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        parts.forEachIndexed { index, part ->
+            key(index, part is MathPart.Display) {
                 when (part) {
                     is MathPart.Prose -> {
                         val tail = streaming && index == parts.lastIndex
@@ -45,10 +41,14 @@ fun MarkdownWithMath(
                             completedProse = if (streaming) null else part,
                         )
                     }
-                    is MathPart.Display -> DisplayFormula(
-                        tex = part.tex,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    )
+                    is MathPart.Display -> {
+                        MarkMessageBlock()
+                        DisplayFormula(
+                            tex = part.tex,
+                            streaming = streaming,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        )
+                    }
                 }
             }
         }

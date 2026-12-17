@@ -48,8 +48,8 @@ class SpeechTablePlanTest {
         assertTrue(table.table.rows[1][0].contains("（5min TTL）"))
         assertTrue(table.contextBefore.contains("先设总用量"))
         assertTrue(table.contextAfter.contains("换算成人民币"))
-        // 正文里的圆括号仍遵循 filterStageDirections=true
-        assertFalse(after.text.contains("7.2"))
+        // 汇率是限定信息，开启动作过滤仍读出。
+        assertTrue(after.text.contains("7.2"))
         // 复杂多列+算式表应走 Flash 口语化摘要而非简单直读
         assertFalse(isSimpleSpokenTable(table.table))
     }

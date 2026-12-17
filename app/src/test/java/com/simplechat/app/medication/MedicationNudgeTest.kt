@@ -25,7 +25,8 @@ class MedicationNudgeTest {
         gate: MedicationGate = MedicationGate.STRICT,
         records: Map<LocalDate, MedicationRecord> = history,
         projectName: String = "",
-    ) = MedicationState(enabled = enabled, records = records, gate = gate, projectName = projectName)
+    ) = MedicationState(enabled = enabled, records = records, gate = gate, projectName = projectName,
+        reminderTime = java.time.LocalTime.of(22, 0))
 
     @Test
     fun `status before the reminder time is not overdue`() {
@@ -50,7 +51,7 @@ class MedicationNudgeTest {
         assertTrue(prompt.contains("daily check-in"))
         assertFalse(prompt.contains("medication", ignoreCase = true))
         assertFalse(prompt.contains("medicine", ignoreCase = true))
-        assertTrue(prompt.contains("22:12"))
+        assertTrue(prompt.contains("22:00"))
         assertTrue(prompt.contains("3-day check-in streak"))
         assertTrue(prompt.contains("same language the user is using"))
     }
@@ -125,8 +126,8 @@ class MedicationNudgeTest {
 
     @Test
     fun `an unchecked task stops nagging once the makeup window closes`() {
-        // 17 号 22:12 的每日事宜，12 小时补打卡：18 号 10:12 之前都还能补
-        val last = ZonedDateTime.of(LocalDate.of(2026, 11, 18), java.time.LocalTime.of(10, 12), zone)
+        // 17 号 22:00 的每日事宜，12 小时补打卡：18 号 10:00 之前都还能补
+        val last = ZonedDateTime.of(LocalDate.of(2026, 11, 18), java.time.LocalTime.of(10, 0), zone)
         val within = MedicationNudge.status(state(), last)
         assertTrue(within.overdue)
         assertEquals(today, within.day)
@@ -161,7 +162,7 @@ class MedicationNudgeTest {
     @Test
     fun `makeup window length comes from the settings`() {
         val s = state().copy(graceHours = 6)
-        val edge = ZonedDateTime.of(LocalDate.of(2026, 11, 18), java.time.LocalTime.of(4, 12), zone)
+        val edge = ZonedDateTime.of(LocalDate.of(2026, 11, 18), java.time.LocalTime.of(4, 0), zone)
         assertTrue(MedicationNudge.status(s, edge).overdue)
         assertFalse(MedicationNudge.status(s, edge.plusMinutes(1)).overdue)
     }

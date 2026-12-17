@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.chat
 
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -27,7 +29,20 @@ import com.simplechat.app.memory.MEMORY_EXTRACTION_MAX_TOKENS
 import com.simplechat.app.memory.fitMemoryExtractionPrompt
 import com.simplechat.app.memory.PostTurnMemoryExtractor
 import com.simplechat.app.memory.VoiceMemoryExtractor
-import com.simplechat.app.system.ExternalShareParser
+import com.simplechat.app.notes.NoteBoardRevealEvent
+import com.simplechat.app.notes.NoteConfirmResult
+import com.simplechat.app.notes.NoteDeleteUndoBatch
+import com.simplechat.app.notes.PendingNoteProposal
+import com.simplechat.app.notes.StickyNote
+import com.simplechat.app.notes.StickyNoteContext
+import com.simplechat.app.notes.StickyNoteContextPayload
+import com.simplechat.app.notes.StickyNoteDiscussion
+import com.simplechat.app.notes.StickyNoteRules
+import com.simplechat.app.notes.StickyNoteState
+import com.simplechat.app.notes.StickyNoteStatus
+import com.simplechat.app.notes.StickyNoteStore
+import com.simplechat.app.notes.StickyNoteToolSession
+import com.simplechat.app.notes.stickyNoteDiscussion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import com.simplechat.app.data.Attachment
@@ -56,13 +71,13 @@ import com.simplechat.app.data.userMessage
 import com.simplechat.app.media.MediaApi
 import com.simplechat.app.media.MediaConfigStore
 import com.simplechat.app.media.VisionDescriptions
-import com.simplechat.app.media.isDeepSeekModel
+import com.simplechat.app.media.chatImageRoute
 import com.simplechat.app.media.directVisionAttachments
+import com.simplechat.app.media.originalImageAttachments
 import com.simplechat.app.media.ImageGeneration
 import com.simplechat.app.media.ImageGenerationController
 import com.simplechat.app.media.ImageGenerationStatus
 import com.simplechat.app.media.ChatImageTools
-import com.simplechat.app.media.permitsImageGeneration
 import com.simplechat.app.media.requestsImageEdit
 import com.simplechat.app.net.combineClientTools
 import com.simplechat.app.db.CompactionEntity
@@ -73,17 +88,14 @@ import com.simplechat.app.net.requestPlainText
 import com.simplechat.app.net.streamPlainText
 import com.simplechat.app.net.anthropic.isNativeClaudeEndpoint
 import com.simplechat.app.net.ApiStyle
-import com.simplechat.app.net.MessageContent
 import com.simplechat.app.net.HistoryToolRunner
 import com.simplechat.app.net.MemoryTools
 import com.simplechat.app.net.anthropic.AnthropicRequest
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.isClosedSourceThinkingModel
-import com.simplechat.app.net.OutMessageDto
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.ReplyBlock
-import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.MemoryMutation
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.TokenizerFamily
@@ -120,10 +132,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonElement
 
 /**
  * 对话状态与流式调度。
@@ -157,10 +166,20 @@ class ChatViewModel(
     private val visualVaultStore: com.simplechat.app.media.VisualVaultStore? = null,
     private val weatherNoteProvider: (suspend () -> String?)? = null,
     private val memoryStore: MemoryStore = memoryEngine.memoryStore,
+    private val speechCondenser: com.simplechat.app.media.SilentSpeechCondenser? = null,
+    private val stickyNoteStore: StickyNoteStore? = null,
+    private val stickerLoader: (suspend (String, Boolean) -> Attachment)? = null,
+    private val characterLoader: (suspend () -> Attachment?)? = null,
 ) : ViewModel() {
 
     val messages = mutableStateListOf<UiMessage>()
+    private val drafts = ChatDraftController(viewModelScope, repository.draftStore) { banner = it.userMessage() }
     private val cacheUsageByReply = mutableStateMapOf<String, TurnCacheUsage>()
+    private val sentContexts = mutableStateListOf<Pair<String, SentContext>>()
+    internal val lastSentContext: SentContext? by derivedStateOf {
+        val last = sentContexts.firstOrNull { it.first == currentConversationId }?.second
+        last?.takeIf { context -> messages.indexOfLast { it.id == context.replyId } >= 0 }
+    }
     private val pendingImageProposals = mutableStateMapOf<String, com.simplechat.app.media.PendingImageProposal>()
     private val imageDirectionProposals = mutableStateMapOf<String, com.simplechat.app.media.ImageDirectionProposal>()
 
@@ -215,10 +234,37 @@ class ChatViewModel(
     internal val voiceMemorySuggestions: List<VoiceMemoryExtractor.Candidate>
         get() = voiceSuggestions[currentConversationId].orEmpty()
 
+    // ── 便签板（Item D）───────────────────────────────────
+
+    private var stickyNoteState by mutableStateOf(stickyNoteStore?.flow?.value ?: StickyNoteState())
+
+    val stickyNotes: List<StickyNote>
+        get() = stickyNoteState.notes
+
+    val pendingNoteProposals: List<PendingNoteProposal>
+        get() = currentConversationId?.let { stickyNoteState.pendingProposals[it] }.orEmpty()
+
+    private val deleteUndoBatches = mutableMapOf<String, NoteDeleteUndoBatch>()
+    private val deleteUndoExpiryJobs = mutableMapOf<String, Job>()
+
+    var noteDeleteUndoBatch by mutableStateOf<NoteDeleteUndoBatch?>(null)
+        private set
+
+    internal val noteBoardQuietPeriod = NoteBoardQuietPeriod()
+    private var nextNoteBoardRevealId = 0L
+
+    var noteBoardRevealEvent by mutableStateOf<NoteBoardRevealEvent?>(null)
+        private set
+
     private var cachedMemoryEnabled by mutableStateOf(false)
     private var cachedMemoryOverflowed by mutableStateOf(false)
     private var cachedMemoryCharCounts by mutableStateOf(TokenEstimate.CharacterCounts(0, 0, 0))
     private var lastMemoryEntriesFingerprint: Any? = null
+    // 瞬时反馈，不回放旧事件，也不在事件中携带任何记忆内容。
+    private val memoryInserted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal val memoryInsertions = memoryInserted.asSharedFlow()
+    private val newPage = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal val newPages = newPage.asSharedFlow()
     private val initialMemoryReady = CompletableDeferred<Unit>()
     private var recentDirectoryEnabled by mutableStateOf(true)
     /** 按会话记录最近一轮真实注入的 TurnContext 字符统计，便于按当前模型分词家族估算。 */
@@ -228,11 +274,19 @@ class ChatViewModel(
 
     /** 输入框尚未发送的草稿与待发附件统计（按文本与附件分别缓存，避免击键重扫大附件）。 */
     private var lastPendingText: String = ""
-    private var lastPendingAttachments: List<Attachment> = emptyList()
+    private var lastPendingAttachments by mutableStateOf<List<Attachment>>(emptyList())
     private var pendingDraftTextCounts by mutableStateOf(TokenEstimate.CharacterCounts(0, 0, 0))
-    private var pendingDraftAttachmentTextCounts by mutableStateOf(TokenEstimate.CharacterCounts(0, 0, 0))
-    private var pendingDraftAttachmentImageCount by mutableIntStateOf(0)
     private var pendingEditingMessage by mutableStateOf<UiMessage?>(null)
+    private val pendingDraftAttachments by derivedStateOf {
+        val files = pendingEditingMessage?.let { VisionDescriptions.afterEdit(it.attachments, lastPendingAttachments) }
+            ?: lastPendingAttachments
+        if (chatImageRoute(providerKind, settings.model).acceptsImages) originalImageAttachments(files)
+        else directVisionAttachments(files)
+    }
+    private val pendingDraftAttachmentTextCounts by derivedStateOf {
+        TokenEstimate.sumCounts(pendingDraftAttachments.filterNot { it.isBinary }) { TokenEstimate.countCharacters(it.data) }
+    }
+    private val pendingDraftAttachmentImageCount by derivedStateOf { pendingDraftAttachments.count { it.isImage } }
 
     /** 单会话覆写镜像（来自 BranchLabelStore）及新对话尚未落库时的草稿覆写。 */
     private var conversationContextCaps by mutableStateOf(branchLabelStore?.conversationContextCaps?.value.orEmpty())
@@ -273,10 +327,10 @@ class ChatViewModel(
         val model: ModelInfo,
     )
 
-    // ── 每日事宜打卡联动 ──────────────────────────────────────
+    // ── 每日打卡联动 ──────────────────────────────────────
 
     /**
-     * 当前的每日事宜打卡状态。每 30 秒按当前时刻重算一次 —— 「过了提醒时间」是时间推着走的，
+     * 当前的打卡状态。每 30 秒按当前时刻重算一次 —— 「过了提醒时间」是时间推着走的，
      * 不会有任何存储变化来通知。
      */
     var medication by mutableStateOf<MedicationStatus?>(null)
@@ -287,16 +341,28 @@ class ChatViewModel(
 
     /** 已经让模型夸过的那次打卡（时间戳），同一次打卡只夸一次。 */
     private var medicationPraisedAt: Long? = null
+    private val medicationRemindedUntil = mutableMapOf<String?, Long>()
 
     private var bannerState by mutableStateOf<String?>(null)
+    var bannerIsTransient by mutableStateOf(false)
+        private set
     private val bannerController = ChatBannerController(
         scope = viewModelScope,
         onChanged = { bannerState = it },
+        onModeChanged = { mode -> bannerIsTransient = mode == ChatBannerDismissMode.TRANSIENT },
     )
 
     var banner: String?
         get() = bannerState
         private set(value) = bannerController.setPersistent(value)
+    internal var failedReply by mutableStateOf<FailedReply?>(null)
+        private set
+
+    internal fun retryFailure(failure: FailedReply) {
+        if (failure.conversationId != currentConversationId) return
+        val message = messages.find { it.id == failure.replyId && it.status == MessageStatus.ERROR } ?: return
+        retryMessage(message)
+    }
 
     internal var transientBannerDurationMs: Long
         get() = bannerController.autoDismissMs
@@ -306,6 +372,33 @@ class ChatViewModel(
 
     private fun showTransientBanner(message: String) {
         bannerController.showTransient(message)
+    }
+
+    /** 供外部设置回滚等轻量操作弹出自动消失提示。 */
+    fun showTransientNotice(message: String) {
+        showTransientBanner(message)
+    }
+
+    /** 设置助手在外部变更了单会话锁模型、标题、补充提示词或预设后，即时同步当前会话态。 */
+    fun refreshAfterExternalSettingsMutation() {
+        applyStored(settingsStore.currentOrNull() ?: globalSettings)
+        val convId = currentConversationId ?: return
+        viewModelScope.launch {
+            val refreshed = withContext(Dispatchers.IO) {
+                val conv = repository.findConversation(convId)
+                val presets = repository.getEnabledPresetIds(convId)
+                conv to presets
+            }
+            if (currentConversationId != convId) return@launch
+            val (conv, presets) = refreshed
+            if (conv != null) {
+                currentConversationTitle = conv.title
+                settings = settings.copy(
+                    systemPrompt = conv.systemPrompt.orEmpty(),
+                    enabledPresetIds = presets,
+                )
+            }
+        }
     }
 
     init {
@@ -346,6 +439,14 @@ class ChatViewModel(
                 true
             }.collect(::applyMemoryState)
         }
+        stickyNoteStore?.let { store ->
+            viewModelScope.launch {
+                runCatching { store.read() }
+            }
+            viewModelScope.launch {
+                store.flow.collect { stickyNoteState = it }
+            }
+        }
         viewModelScope.launch {
             var knownConversationIds: Set<String>? = null
             repository.observeConversationIds()
@@ -361,8 +462,12 @@ class ChatViewModel(
                                 voiceSuggestions.remove(id)
                                 extractionJobs.filterValues { it.first == id }.keys.toList().forEach { it.cancel() }
                                 lastTurnContextCounts.remove(id)
+                                sentContexts.removeAll { it.first == id }
                                 attachmentMaskSticky.remove(id)
+                                deleteUndoBatches.remove(id)
+                                deleteUndoExpiryJobs.remove(id)?.cancel()
                             }
+                            syncNoteDeleteUndoBatch()
                         }
                     }
                     knownConversationIds = liveIds
@@ -382,6 +487,7 @@ class ChatViewModel(
             }
             val nextOverflowed = state.enabled && MemorySelection.wouldOverflow(state.entries)
             val nextLiveIds = state.entries.mapTo(HashSet()) { it.id }
+            val inserted = lastMemoryEntriesFingerprint != null && nextLiveIds.any { it !in liveMemoryIds }
             val nextWriteMode = state.writeMode
                 .takeIf { it in MemoryWriteMode.ALL }
                 ?: MemoryWriteMode.HYBRID
@@ -399,6 +505,10 @@ class ChatViewModel(
                 currentMemoryEnabled = state.enabled
                 currentMemoryWriteMode = nextWriteMode
                 pausedConversationIds = state.pausedConversationIds
+                chatSuggestions.clear()
+                chatSuggestions.putAll(state.chatSuggestionQueue)
+                voiceSuggestions.clear()
+                voiceSuggestions.putAll(state.voiceSuggestionQueue)
                 chatSuggestions.keys.toList().filterNot { suggestionsAllowed(it, voice = false) }.forEach(chatSuggestions::remove)
                 voiceSuggestions.keys.toList().filterNot { suggestionsAllowed(it, voice = true) }.forEach(voiceSuggestions::remove)
                 for ((job, queue) in extractionJobs.toMap()) {
@@ -414,6 +524,7 @@ class ChatViewModel(
                 cachedMemoryOverflowed = nextOverflowed
                 cachedMemoryCharCounts = nextCharCounts
             }
+            if (inserted) memoryInserted.tryEmit(Unit)
         } finally {
             initialMemoryReady.complete(Unit)
         }
@@ -471,10 +582,14 @@ class ChatViewModel(
         medicationBypassUntil = System.currentTimeMillis() + MedicationNudge.BYPASS_MS
     }
 
-    /** 附加给模型的每日事宜打卡提示；夸奖只给一次。 */
+    /** 附加给模型的打卡提示；夸奖只给一次。 */
     private fun medicationPrompt(): String? {
         val status = medicationNow()
-        val prompt = MedicationNudge.prompt(status, System.currentTimeMillis(), medicationPraisedAt)
+        val now = System.currentTimeMillis()
+        medicationRemindedUntil.entries.removeAll { it.value <= now }
+        if (status.overdue && (now < medicationBypassUntil || currentConversationId in medicationRemindedUntil)) return null
+        val prompt = MedicationNudge.prompt(status, now, medicationPraisedAt)
+        if (prompt != null && status.overdue) medicationRemindedUntil[currentConversationId] = now + MedicationNudge.BYPASS_MS
         if (prompt != null && !status.overdue) medicationPraisedAt = status.record?.at
         return prompt
     }
@@ -509,6 +624,14 @@ class ChatViewModel(
         }
     }
 
+    internal val pendingSticker: com.simplechat.app.media.PendingImageProposal?
+        get() {
+            if (switching || pendingImageProposals.isEmpty()) return null
+            return messages.asReversed().firstNotNullOfOrNull { message ->
+                pendingImageProposals[message.id]?.takeIf { it.isChatSticker && it.sourceConversationId == currentConversationId }
+            }
+        }
+
     fun confirmPendingImageProposal(replyId: String) {
         val proposal = pendingImageProposals[replyId] ?: return
         if (submittingImage || proposal.sourceConversationId != currentConversationId) return
@@ -516,10 +639,16 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 imageGenerationController.awaitReady()
-                if (!repository.hasImageReply(proposal.sourceConversationId, proposal.sourceMessageId, replyId)) return@launch
+                val exists = repository.hasImageReply(proposal.sourceConversationId, proposal.sourceMessageId, replyId)
                 if (pendingImageProposals[replyId] !== proposal) return@launch
+                if (!exists || proposal.sourceConversationId != currentConversationId || messages.none { it.id == replyId }) {
+                    dismissPendingImageProposal(replyId)
+                    return@launch
+                }
                 imageGenerationController.submit(
-                    prompt = proposal.prompt,
+                    prompt = proposal.userPrompt,
+                    effectivePrompt = proposal.prompt,
+                    stickerLabel = proposal.stickerLabel,
                     references = proposal.references,
                     sourceConversationId = proposal.sourceConversationId,
                     sourceMessageId = proposal.sourceMessageId,
@@ -568,6 +697,7 @@ class ChatViewModel(
         sourceRecord: ImageGeneration?,
         baseImage: Attachment,
         editPrompt: String,
+        userPrompt: String = editPrompt,
         extraReferences: List<Attachment> = emptyList(),
         options: com.simplechat.app.media.ImageOptions? = null,
     ): Boolean {
@@ -582,10 +712,10 @@ class ChatViewModel(
         val effectiveOptions = options ?: sourceRecord?.options ?: com.simplechat.app.media.ImageOptions()
         val anchorToKeep = anchor ?: baseImage
         if (sourceRecord == null || sourceRecord.sourceMessageId.isBlank()) {
-            return generateImage(prompt, references, effectiveOptions, anchorToKeep, sketchNote = prompt.take(36))
+            return generateImage(userPrompt, references, effectiveOptions, anchorToKeep, sketchNote = userPrompt.take(36), effectivePrompt = prompt)
         }
         return submitImageVariant(sourceRecord.normalized().copy(
-            prompt = prompt, referenceImages = references, options = effectiveOptions, anchorImage = anchorToKeep,
+            prompt = userPrompt, effectivePrompt = prompt, referenceImages = references, options = effectiveOptions, anchorImage = anchorToKeep,
             referenceSource = com.simplechat.app.media.ImageReferenceSource.PREVIOUS, sketchNote = prompt.take(36),
         ))
     }
@@ -600,6 +730,7 @@ class ChatViewModel(
         onConversationCreated: (String) -> Unit = {},
         onSubmitted: () -> Unit = {},
         onSubmissionError: (String) -> Unit = {},
+        effectivePrompt: String = prompt,
     ): Boolean {
         if (prompt.isBlank() || !canGenerateImage) return false
         val sourceConversationId = currentConversationId
@@ -631,11 +762,18 @@ class ChatViewModel(
                 if (sourceGeneration == switchGeneration) messages += user
                 val replyId = repository.beginAssistantMessage(conversationId, user.id)
                 if (sourceGeneration == switchGeneration) {
-                    messages += UiMessage(replyId, MessageRole.ASSISTANT, "", parentId = user.id,
-                        status = MessageStatus.STREAMING)
+                    messages += UiMessage(
+                        replyId,
+                        MessageRole.ASSISTANT,
+                        "",
+                        parentId = user.id,
+                        status = MessageStatus.STREAMING,
+                        createdAt = System.currentTimeMillis(),
+                    )
                 }
                 imageGenerationController.submit(
                     prompt = prompt.trim(),
+                    effectivePrompt = effectivePrompt.trim(),
                     references = user.attachments.filter { it.isImage },
                     sourceConversationId = conversationId,
                     sourceMessageId = user.id,
@@ -671,15 +809,67 @@ class ChatViewModel(
         submitImageVariant(record.normalized())
     }
 
-    private fun submitImageVariant(record: ImageGeneration): Boolean {
-        if (!canGenerateImage || record.sourceConversationId != currentConversationId) return false
+    internal fun retryImageGenerationInPlace(
+        record: ImageGeneration,
+        onSubmitted: () -> Unit = {},
+        onSubmissionError: (String) -> Unit = {},
+    ): Boolean = submitImageVariant(
+        record.normalized(), studioPreview = true, onSubmitted = onSubmitted, onSubmissionError = onSubmissionError,
+    )
+
+    internal fun continueFromStudioImage(record: ImageGeneration, onResult: (String?) -> Unit) {
+        val id = currentConversationId
+        if (id == null || switching || !canGenerateImage || record.sourceConversationId != id ||
+            record.status != ImageGenerationStatus.SUCCEEDED || record.image == null ||
+            record.sourceMessageId.isBlank() || record.resultMessageId.isBlank()
+        ) {
+            onResult(Res.get(R.string.image_chat_source_changed))
+            return
+        }
+        val generation = switchGeneration
         submittingImage = true
         viewModelScope.launch {
             try {
+                if (!repository.activateStudioImage(record)) throw AppTextException(R.string.image_chat_source_changed)
+                if (generation == switchGeneration && currentConversationId == id) {
+                    reloadPath(id)
+                    onResult(null)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                onResult(error.userMessage())
+            } finally {
+                submittingImage = false
+            }
+        }
+    }
+
+    private fun submitImageVariant(
+        record: ImageGeneration,
+        studioPreview: Boolean = false,
+        onSubmitted: () -> Unit = {},
+        onSubmissionError: (String) -> Unit = {},
+    ): Boolean {
+        if (!canGenerateImage || record.sourceConversationId != currentConversationId) return false
+        val state = imageGenerations.value
+        if ((state.records + state.pendingRequests).any {
+                it.sourceConversationId == record.sourceConversationId && it.status == ImageGenerationStatus.RUNNING
+            }) return false
+        val sourceGeneration = switchGeneration
+        submittingImage = true
+        viewModelScope.launch {
+            try {
+                switchJob?.join()
                 imageGenerationController.awaitReady()
-                val replyId = repository.beginImageVariant(record) ?: return@launch
+                if (sourceGeneration != switchGeneration || currentConversationId != record.sourceConversationId) {
+                    throw AppTextException(R.string.image_chat_source_changed)
+                }
+                val replyId = repository.beginImageVariant(record, activate = !studioPreview)
+                    ?: throw AppTextException(R.string.image_chat_source_changed)
                 imageGenerationController.submit(
                     prompt = record.prompt,
+                    effectivePrompt = record.effectivePrompt,
                     references = record.referenceImages,
                     sourceConversationId = record.sourceConversationId,
                     sourceMessageId = record.sourceMessageId,
@@ -692,9 +882,16 @@ class ChatViewModel(
                     sketchNote = record.sketchNote,
                     vaultLabels = record.vaultLabels,
                 )
-                if (currentConversationId == record.sourceConversationId) reloadPath(record.sourceConversationId)
+                onSubmitted()
+                if (sourceGeneration == switchGeneration && currentConversationId == record.sourceConversationId) {
+                    reloadPath(record.sourceConversationId)
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (error: Exception) { banner = error.userMessage() }
+            catch (error: Exception) {
+                val message = error.userMessage()
+                onSubmissionError(message)
+                if (sourceGeneration == switchGeneration) banner = message
+            }
             finally { submittingImage = false }
         }
         return true
@@ -754,6 +951,16 @@ class ChatViewModel(
     internal class MessageJump(val conversationId: String, val messageId: String)
     internal var messageJump by mutableStateOf<MessageJump?>(null)
         private set
+    internal var studioJump by mutableStateOf<MessageJump?>(null)
+        private set
+
+    internal fun requestStudioJump(conversationId: String, messageId: String) {
+        studioJump = MessageJump(conversationId, messageId)
+    }
+
+    internal fun finishStudioJump(target: MessageJump) {
+        if (studioJump === target) studioJump = null
+    }
 
     /** 供后台预热代码块语法高亮参考当前界面主题，由 ChatScreen 同步。 */
     @Volatile
@@ -834,10 +1041,7 @@ class ChatViewModel(
     }
 
     fun conversationActivity(id: String): ConversationActivity {
-        val composer = composers[id]
-        val hasDraft = if (composer?.loaded == true) {
-            composer.draftText.isNotEmpty() || composer.pending.value.isNotEmpty()
-        } else id in storedDraftIds
+        val hasDraft = drafts.hasDraft(id) ?: (id in storedDraftIds)
         return when {
             replies.isStreaming(id) -> ConversationActivity.STREAMING
             id in unseenIds -> ConversationActivity.FINISHED_UNSEEN
@@ -908,7 +1112,7 @@ class ChatViewModel(
         }
     }
 
-    /** 刷新当前会话的迷你分支树（含未激活历史分支与自定义分支名）。 */
+    /** 刷新当前会话的迷你分支树（含未激活历史分支、自定义分支名与持久化口语摘要）。 */
     fun refreshBranchTree() {
         val convId = currentConversationId
         if (convId == null) {
@@ -916,10 +1120,14 @@ class ChatViewModel(
             return
         }
         viewModelScope.launch {
-            val rows = runCatching { repository.loadBranchTreeRows(convId) }.getOrDefault(emptyList())
+            val (rows, digests) = coroutineScope {
+                val rowsDeferred = async { runCatching { repository.loadBranchTreeRows(convId) }.getOrDefault(emptyList()) }
+                val digestsDeferred = async { runCatching { repository.loadBranchTreeDigests(convId) }.getOrDefault(emptyMap()) }
+                rowsDeferred.await() to digestsDeferred.await()
+            }
             if (currentConversationId != convId) return@launch
             val labels = branchLabelStore?.labels?.value.orEmpty()
-            branchTree = BranchTreeModel.build(rows, labels)
+            branchTree = BranchTreeModel.build(rows, labels, digests)
         }
     }
 
@@ -1041,17 +1249,7 @@ class ChatViewModel(
                 TokenEstimate.countCharacters(text)
             }
         }
-        if (attachments !== lastPendingAttachments && attachments != lastPendingAttachments) {
-            lastPendingAttachments = attachments
-            pendingDraftAttachmentImageCount = attachments.count { it.isImage }
-            pendingDraftAttachmentTextCounts = if (attachments.none { !it.isImage }) {
-                TokenEstimate.CharacterCounts(0, 0, 0)
-            } else {
-                TokenEstimate.sumCounts(attachments.filterNot { it.isImage }) {
-                    TokenEstimate.countCharacters(it.data)
-                }
-            }
-        }
+        lastPendingAttachments = attachments
     }
 
     /**
@@ -1073,10 +1271,16 @@ class ChatViewModel(
     var apiStyle by mutableStateOf(ApiStyle.ANTHROPIC)
         private set
 
+    internal fun originalFilePolicy() = OriginalFilePolicy(apiStyle, stored.baseUrl.ifBlank { providerKind.defaultBaseUrl })
+
+    internal fun originalFileError(attachments: List<Attachment>): String? =
+        originalFileProblem(attachments, apiStyle, stored.baseUrl.ifBlank { providerKind.defaultBaseUrl })
+            ?.let { Res.get(it) }
+
     /**
      * 当前通道能不能联网搜索 —— 它决定**要不要显示**那个开关。
      *
-     * 扩展通道走服务端工具，OpenAI 兼容通道由 Tavily 提供检索资料。
+     * 扩展通道走服务端工具，兼容通道在第三方搜索密钥不可用时回退到 DeepSeek 官方搜索。
      */
     val supportsWebSearch: Boolean get() = true
 
@@ -1144,6 +1348,16 @@ class ChatViewModel(
 
     private var globalSettings = StoredSettings()
     private var stored by mutableStateOf(globalSettings)
+    internal fun speechSettingsFor(message: UiMessage): StoredSettings? {
+        // 无效的会话锁不能退回全局服务商。没有锁时，换模型重写的回复沿用原连接。
+        val connection = settingsForConversation(currentConversationId) ?: return null
+        if (conversationModelLocked) return connection
+        val profileId = branchLabelStore?.replyProfile(message.id) ?: return connection
+        if (profileId == connection.activeProfileId) return connection
+        val profile = connection.providerProfiles.firstOrNull { it.id == profileId } ?: return null
+        return connection.withConnection(profile, message.model ?: profile.modelId)
+    }
+
     private val initialSettingsReady = CompletableDeferred<Unit>()
     private var coldStartAwaited = false
     /** 会话切换期间冻结上一会话的上下文统计快照，消除旧消息+新设置混合中间态闪跳。 */
@@ -1165,7 +1379,14 @@ class ChatViewModel(
     private var lastStoredTokenCalibrations: Map<String, Float>? = null
 
     /** 自动压缩失败过的会话：不再每轮回复都重试一次（每次都是一整段输入的费用）。 */
-    private val autoCompactBlocked = mutableSetOf<String>()
+    private val autoCompactBlocked = mutableMapOf<String, Long>()
+
+    private fun autoCompactCoolingDown(id: String) =
+        (autoCompactBlocked[id] ?: 0L) > android.os.SystemClock.elapsedRealtime()
+
+    private fun deferAutoCompact(id: String, retryable: Boolean = true) {
+        autoCompactBlocked[id] = if (retryable) android.os.SystemClock.elapsedRealtime() + 60_000L else Long.MAX_VALUE
+    }
 
     private val providerKind: ProviderKind
         get() = runCatching { ProviderKind.valueOf(stored.providerId) }
@@ -1312,7 +1533,12 @@ class ChatViewModel(
         }
         activeProfileId = value.activeProfileId
         offThinkingAsLow = value.offThinkingAsLow
-        modelGroups = value.providerProfiles.map(::providerModelGroup)
+        modelGroups = pickerModelGroups(
+            profiles = value.providerProfiles,
+            activeProfileId = activeProfileId,
+            lockedProfileId = lock?.profileId,
+            lockedModelId = lock?.modelId,
+        )
         models = modelGroups.firstOrNull { it.profileId == activeProfileId }?.models
             ?: ModelCatalog.knownModels(kind)
         apiStyle = ApiStyle.resolve(kind, value.apiStyleId, value.baseUrl)
@@ -1382,9 +1608,7 @@ class ChatViewModel(
             val clean = title.trim().takeIf { it.isNotBlank() }
             pendingTitle = clean
             currentConversationTitle = clean
-            viewModelScope.launch {
-                draftLock.withLock { repository.saveDraftTitle(DraftEntity.NewConversation, clean) }
-            }
+            drafts.saveNewTitle(clean)
             return
         }
         viewModelScope.launch { repository.renameConversation(conversationId, title) }
@@ -1402,13 +1626,22 @@ class ChatViewModel(
      * 另外用 [switchGeneration] 丢弃过期结果：快速连点两个会话时，
      * 先发的那次加载不能覆盖后发的。
      */
-    fun openConversation(id: String, messageId: String? = null) = afterSubmission {
+    fun openConversation(id: String, messageId: String? = null, onOpened: (() -> Unit)? = null) = afterSubmission {
+        studioJump = null
         val alreadyHere = id == currentConversationId
         if (alreadyHere && ((switching && messageId == null && switchJob?.isActive == true) ||
                 (!switching && (messageId == null || messages.any { it.id == messageId })))
         ) {
             messageJump = messageId?.let { MessageJump(id, it) }
             markSeen(id)
+            if (onOpened != null) {
+                val opening = switchJob
+                if (!switching || opening == null) onOpened()
+                else viewModelScope.launch {
+                    opening.join()
+                    if (!opening.isCancelled && switchJob === opening && currentConversationId == id) onOpened()
+                }
+            }
             return@afterSubmission
         }
         val priorSwitch = switchJob
@@ -1426,6 +1659,7 @@ class ChatViewModel(
             markSeen(id)
             val sameConversation = id == currentConversationId
             if (!switching && sameConversation && (messageId == null || messages.any { it.id == messageId })) {
+                onOpened?.invoke()
                 return@launch
             }
             cancelManualCompaction()
@@ -1439,7 +1673,9 @@ class ChatViewModel(
                 if (freezeSnapshot != null) frozenContextStatsDuringSwitch = freezeSnapshot
                 switching = true
                 currentConversationId = id
+                noteDeleteUndoBatch = activeUndoBatchFor(id)
                 if (!sameConversation) {
+                    noteBoardRevealEvent = null
                     mcpToolsEnabled = false
                     branchLabelStore?.let { store ->
                         conversationContextCaps = store.conversationContextCaps.value
@@ -1550,6 +1786,7 @@ class ChatViewModel(
                     switching = false
                     frozenContextStatsDuringSwitch = null
                 }
+                onOpened?.invoke()
             } finally {
                 if (generation == switchGeneration) {
                     switching = false
@@ -1579,12 +1816,15 @@ class ChatViewModel(
         draftCompactionModeOverride = null
         draftConversationMemoryPaused = false
         messageJump = null
+        studioJump = null
         switchGeneration++
         cancelManualCompaction()
         switchJob?.cancel()
         titleObserverJob?.cancel()
         currentConversationId?.let { maybeSummarize(it, minNew = SUMMARY_NEW_ON_LEAVE, backfill = false) }
         currentConversationId = null
+        noteBoardRevealEvent = null
+        noteDeleteUndoBatch = null
         // 「新对话」的待用标题还在（与草稿一样，不因为点了新建就被吞掉）
         currentConversationTitle = pendingTitle
         storedCompactions = emptyList()
@@ -1597,6 +1837,7 @@ class ChatViewModel(
         frozenContextStatsDuringSwitch = null
         pendingEditingMessage = null
         settings = settings.copy(systemPrompt = "")
+        newPage.tryEmit(Unit)
     }
 
     // ── 设置 ──────────────────────────────────────────────
@@ -1664,15 +1905,20 @@ class ChatViewModel(
             try {
                 var count = 0
                 val failures = mutableListOf<String>()
-                for (profile in profiles) {
-                    if (profile.effectiveBaseUrl.isBlank()) continue
-                    chatApi.fetchModelMetadata(profile.effectiveBaseUrl, profile.apiKey)
+                val requests = profiles.filter { it.effectiveBaseUrl.isNotBlank() }.map { profile ->
+                    profile to async {
+                        chatApi.fetchModelMetadata(profile.effectiveBaseUrl, profile.credentials(),
+                            ApiStyle.resolve(profile.kind, profile.apiStyleId, profile.effectiveBaseUrl))
+                    }
+                }
+                for ((profile, request) in requests) {
+                    request.await()
                         .onSuccess { list ->
                             val ids = list.map { it.id }
                             val windows = list.mapNotNull { m -> m.contextWindow?.takeIf { it > 0 }?.let { m.id to it } }.toMap()
                             val maxOutputs = list.mapNotNull { m -> m.maxOutputTokens?.takeIf { it > 0 }?.let { m.id to it } }.toMap()
                             val current = settingsStore.flow.first().providerProfiles.firstOrNull { it.id == profile.id }
-                            if (current?.baseUrl == profile.baseUrl && current.apiKey == profile.apiKey) {
+                            if (current?.baseUrl == profile.baseUrl && current.effectiveKeys == profile.effectiveKeys) {
                                 settingsStore.setProfileModels(profile.id, ids, windows, maxOutputs)
                                 count += ids.size
                             }
@@ -1680,7 +1926,7 @@ class ChatViewModel(
                         .onFailure { error -> failures += "${profile.name}: ${error.userMessage()}" }
                 }
                 modelHint = if (failures.isEmpty()) Res.get(R.string.models_fetched, count)
-                else Res.get(R.string.models_fetch_failed, failures.joinToString("\n"))
+                else Res.get(R.string.models_fetch_partial, requests.size - failures.size, failures.size, failures.joinToString("\n"))
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1727,8 +1973,10 @@ class ChatViewModel(
             previousImageAnswer: UiMessage? = null,
             connectionOverride: ConnectionOverride? = null,
             initialMutations: List<MemoryMutation> = emptyList(),
+            newChatInput: Boolean = false,
         ) {
-            startStream(claim, prefix, previousImageAnswer, connectionOverride, allowMcp, initialMutations)
+            startStream(claim, prefix, previousImageAnswer, connectionOverride, allowMcp, initialMutations, newChatInput)
+            if (allowMcp) mcpToolsEnabled = false
             pending = null
         }
     }
@@ -1739,14 +1987,13 @@ class ChatViewModel(
         onFailure: ((String) -> Unit)? = null,
         block: suspend SubmissionScope.() -> Unit,
     ) {
-        if ((!startNewChat && isStreaming) || submitting || sendJob?.isActive == true) {
+        if ((!startNewChat && (isStreaming || compacting)) || submitting || sendJob?.isActive == true) {
             onFailure?.invoke(Res.get(R.string.share_send_busy))
             return
         }
         val token = ++submitGeneration
         submitting = true
         val scope = SubmissionScope(allowMcp = !startNewChat && mcpToolsEnabled)
-        mcpToolsEnabled = false
         val launched = viewModelScope.launch {
             try {
                 modelSelectionJob?.join()
@@ -1824,6 +2071,7 @@ class ChatViewModel(
         onStored: () -> Unit,
         startNewChat: Boolean = false,
         onFailure: ((String) -> Unit)? = null,
+        fromExternalShare: Boolean = false,
     ) {
         val text = prompt.trim()
         // 允许「只有附件、没有文字」—— 丢一张图进来说"看看这个"是最自然的用法
@@ -1859,9 +2107,10 @@ class ChatViewModel(
                  * 重新生成那条路径没这个问题：它走 `reloadPath` 从库读回来。
                  */
                 model = settings.model.id,
+                createdAt = System.currentTimeMillis(),
             )
 
-            stream(claim)
+            stream(claim, newChatInput = !fromExternalShare)
         }
     }
 
@@ -1928,17 +2177,16 @@ class ChatViewModel(
         if (draft === draftConversation && currentConversationId == previousId) {
             messages.clear()
             storedCompactions = emptyList()
-            moveComposer(previousId.orEmpty(), id)
+            drafts.move(previousId.orEmpty(), id)
             if (draftContextCapOverride == contextCapOverride) draftContextCapOverride = null
             if (draftCompactionModeOverride == compactionModeOverride) draftCompactionModeOverride = null
             if (draftConversationMemoryPaused == memoryPaused) draftConversationMemoryPaused = false
             if (title != null && pendingTitle == title) {
                 pendingTitle = null
-                viewModelScope.launch {
-                    draftLock.withLock { repository.saveDraftTitle(DraftEntity.NewConversation, null) }
-                }
+                drafts.saveNewTitle(null)
             }
             currentConversationId = id
+            syncNoteDeleteUndoBatch()
             observeTitle(id)
             currentConversationTitle = title ?: Res.get(R.string.conversation_default_title)
         }
@@ -2015,10 +2263,12 @@ class ChatViewModel(
         else R.string.prompt_recap_intro,
     )
 
-    private fun compactSystemPromptFor(mode: CompactionPromptMode): String = Res.get(
-        if (mode == CompactionPromptMode.GENERAL) R.string.prompt_compact_system_general
-        else R.string.prompt_compact_system,
-    )
+    private fun compactSystemPromptFor(mode: CompactionPromptMode, budget: CompactionSummaryBudget): String {
+        val style = if (mode == CompactionPromptMode.GENERAL) R.string.prompt_compact_system_general
+            else R.string.prompt_compact_system
+        return Res.get(style) + "\n\n" +
+            Res.get(R.string.prompt_compact_rules, budget.targetTokens, budget.targetCjkChars)
+    }
 
     private fun resolveCompactionTarget(
         fallbackConnection: StoredSettings,
@@ -2030,7 +2280,7 @@ class ChatViewModel(
             val profile = globalSettings.providerProfiles.firstOrNull { it.id == profileId }
             if (profile != null &&
                 profile.effectiveBaseUrl.isNotBlank() &&
-                (profile.apiKey.isNotBlank() || profile.kind == ProviderKind.OPENCODE_GO)
+                (profile.hasActiveKey || profile.kind == ProviderKind.OPENCODE_GO)
             ) {
                 val connection = globalSettings.withConnection(profile, modelId)
                 val model = profile.applyOverrides(ModelCatalog.find(profile.kind, modelId))
@@ -2131,10 +2381,11 @@ class ChatViewModel(
         val conversationId: String,
         val existingOnBranch: CompactionEntity?,
         val activePathIds: List<String>,
-        val cutPlan: CompactionCutPlan,
+        val toSummarize: List<UiMessage>,
         val compactConnection: StoredSettings,
         val compactModel: ModelInfo,
-        val systemPrompt: String,
+        val mode: CompactionPromptMode,
+        val chatFamily: TokenizerFamily,
     )
 
     private fun prepareCompactionPlan(
@@ -2173,7 +2424,8 @@ class ChatViewModel(
                 msg.historyAttachmentTokensFor(family)
             TokenCalibration.apply(raw, calFactor)
         }
-        if (cutPlan.skipReason != null || cutPlan.toSummarize.isEmpty()) {
+        val refineOnly = !auto && alreadyCovered >= 0 && cutPlan.skipReason == CompactionSkipReason.TOO_FEW_MESSAGES
+        if (!refineOnly && (cutPlan.skipReason != null || cutPlan.toSummarize.isEmpty())) {
             return null to (cutPlan.skipReason ?: CompactionSkipReason.TOO_FEW_MESSAGES)
         }
 
@@ -2187,10 +2439,11 @@ class ChatViewModel(
             conversationId = conversationId,
             existingOnBranch = existing,
             activePathIds = pathIds,
-            cutPlan = cutPlan,
+            toSummarize = cutPlan.toSummarize,
             compactConnection = compactConnection,
             compactModel = compactModel,
-            systemPrompt = compactSystemPromptFor(resolvedMode),
+            mode = resolvedMode,
+            chatFamily = family,
         ) to null
     }
 
@@ -2210,9 +2463,9 @@ class ChatViewModel(
         val maxTotalChars = ContextBudget.maxCompactionTranscriptChars(
             compactModel = prepared.compactModel,
             cjkTokensPerChar = compactFamily.cjkTokensPerChar,
-            compactMaxTokens = COMPACT_MAX_TOKENS,
         )
-        val compactMaxOutput = requireNotNull(ContextBudget.compactionPlan(prepared.compactModel, COMPACT_MAX_TOKENS).requestMaxTokens)
+        val compactMaxOutput = requireNotNull(ContextBudget.compactionPlan(prepared.compactModel).requestMaxTokens)
+        val recapIntro = recapIntroFor(prepared.mode)
 
         val previousSummary = prepared.existingOnBranch?.summary?.takeIf { it.isNotBlank() }
         val existingHeader = Res.get(R.string.prompt_compact_existing)
@@ -2228,20 +2481,21 @@ class ChatViewModel(
         val targetId = localRecord?.id ?: UUID.randomUUID().toString()
         val createdAt = localRecord?.createdAt ?: System.currentTimeMillis()
         val protocol = resolveCompactionProtocol(prepared.compactConnection, compactKind)
-        val candidates = prepared.cutPlan.toSummarize
+        val candidates = prepared.toSummarize
         var cursor = 0
         var runningSummary = previousSummary
         var lastCommitted: CompactionEntity? = null
 
-        fun stopWithError(reason: String): CompactionEntity? {
+        fun stopWithError(reason: String, retryable: Boolean = true): CompactionEntity? {
             if (currentConversationId == prepared.conversationId) {
                 banner = Res.get(R.string.compact_failed_detail, reason)
             }
-            if (auto) autoCompactBlocked.add(prepared.conversationId)
+            if (auto) deferAutoCompact(prepared.conversationId, retryable)
             return lastCommitted
         }
 
-        while (cursor < candidates.size) {
+        // 手动重新压缩即使没有可合并的新消息，也可单独精简旧摘要一次。
+        do {
             val batch = ContextCompactionPolicy.nextCompactionBatch(
                 previousSummary = runningSummary,
                 remaining = candidates.subList(cursor, candidates.size),
@@ -2253,20 +2507,22 @@ class ChatViewModel(
                 maxAttachmentCharsPerFile = 8_000,
                 maxTotalChars = maxTotalChars,
                 normalizeContent = AlieStickers::compactionText,
-            ) ?: return stopWithError(Res.get(R.string.compact_input_too_large))
+            ) ?: return stopWithError(Res.get(R.string.compact_input_too_large), retryable = false)
+            val budget = compactionSummaryBudget(prepared.mode, batch, runningSummary, compactFamily, compactMaxOutput)
 
             val collected = StringBuilder()
             var failure: String? = null
             var stoppedNormally = false
             var streamCompleted = false
+            var retryable = true
             try {
                 chatApi.streamPlainText(
                     stored = prepared.compactConnection,
                     model = prepared.compactModel,
                     openCodeSessionId = openCodeSessionId,
-                    systemPrompt = prepared.systemPrompt,
+                    systemPrompt = compactSystemPromptFor(prepared.mode, budget),
                     userPrompt = batch.transcript,
-                    maxTokens = compactMaxOutput,
+                    maxTokens = budget.maxTokens,
                     temperature = 0.3,
                     protocol = protocol,
                 ).collect { event ->
@@ -2283,7 +2539,7 @@ class ChatViewModel(
                         }
                     }
                     when (event) {
-                        is StreamEvent.Error -> failure = event.message
+                        is StreamEvent.Error -> { failure = event.message; retryable = event.retryable }
                         is StreamEvent.Stopped -> {
                             if (ContextCompactionPolicy.isCompactionStopIncomplete(event.reason)) {
                                 failure = Res.get(R.string.compact_incomplete_error, event.reason.orEmpty())
@@ -2307,13 +2563,20 @@ class ChatViewModel(
 
             val batchSummary = collected.toString().trim()
             if (failure != null || batchSummary.isEmpty()) {
-                return stopWithError(failure ?: Res.get(R.string.error_no_content))
+                return stopWithError(failure ?: Res.get(R.string.error_no_content), retryable)
+            }
+
+            val covered = candidates.subList(cursor, cursor + batch.messageCount)
+            if (!compactionSavesTokens(runningSummary, covered, batchSummary, recapIntro, prepared.chatFamily)) {
+                if (currentConversationId == prepared.conversationId) banner = Res.get(R.string.compact_no_saving)
+                if (auto) deferAutoCompact(prepared.conversationId)
+                return lastCommitted
             }
 
             val entity = CompactionEntity(
                 id = targetId,
                 conversationId = prepared.conversationId,
-                throughMessageId = candidates[cursor + batch.messageCount - 1].id,
+                throughMessageId = covered.lastOrNull()?.id ?: requireNotNull(existing).throughMessageId,
                 scopeMessageId = scope,
                 summary = batchSummary,
                 createdAt = createdAt,
@@ -2326,7 +2589,7 @@ class ChatViewModel(
             cursor += batch.messageCount
             runningSummary = batchSummary
             lastCommitted = entity
-        }
+        } while (cursor < candidates.size)
 
         autoCompactBlocked.remove(prepared.conversationId)
         return lastCommitted
@@ -2452,7 +2715,7 @@ class ChatViewModel(
                 if (currentConversationId == conversationId) {
                     banner = Res.get(R.string.compact_failed_detail, error.userMessage())
                 }
-                if (auto) autoCompactBlocked.add(conversationId)
+                if (auto) deferAutoCompact(conversationId)
             } finally {
                 if (compactGeneration == token) {
                     compactJob = null
@@ -2540,6 +2803,7 @@ class ChatViewModel(
 
     private data class BaseContextMetrics(
         val family: TokenizerFamily,
+        val originalUserImages: Boolean,
         val plan: ContextBudgetPlan,
         val activeCalibrationFactor: Float?,
         val systemAndToolsRaw: Int,
@@ -2552,6 +2816,8 @@ class ChatViewModel(
         val messageCount: Int,
         val totalTokens: Int,
         val compactedTokenSaving: Int,
+        val compactedOriginalTokens: Int,
+        val summaryTokens: Int,
         val avgTtftMs: Long?,
         val avgTps: Float?,
         val totalThinkingSeconds: Long?,
@@ -2562,7 +2828,7 @@ class ChatViewModel(
         val maskedOutgoingAttachmentResult: MaskedAttachmentSnapshot by lazy {
             val maskResult = ContextCompactionPolicy.maskStaleBulkAttachments(outgoing)
             val effectiveRaw = if (maskResult.maskedCount > 0) {
-                estimateOutgoingAttachmentsRaw(maskResult.messages, family)
+                estimateOutgoingAttachmentsRaw(maskResult.messages, family, originalUserImages)
             } else {
                 unmaskedOutgoingAttachmentRaw
             }
@@ -2631,7 +2897,8 @@ class ChatViewModel(
         val outgoingTextRaw = TokenEstimate.sumCounts(outgoing) { it.contentTokenCounts }.estimate(family)
         val framingRaw = outgoing.size * TokenEstimate.MESSAGE_FRAMING_TOKENS
         val baseHistoryRaw = summaryRaw + outgoingTextRaw + framingRaw
-        val unmaskedOutgoingAttachmentRaw = estimateOutgoingAttachmentsRaw(outgoing, family)
+        val originalUserImages = chatImageRoute(providerKind, settings.model).acceptsImages
+        val unmaskedOutgoingAttachmentRaw = estimateOutgoingAttachmentsRaw(outgoing, family, originalUserImages)
         // Tier-1 70%/62% 遮罩滞回仅由已落定基线决定，绝不因草稿打字或编辑反复翻越阈值
         val unmaskedBaselineCalibrated = TokenCalibration.apply(
             systemAndToolsRaw + memoryAndContextRaw + unmaskedOutgoingAttachmentRaw + baseHistoryRaw,
@@ -2652,18 +2919,7 @@ class ChatViewModel(
 
         val compactedCut = if (active == null) -1 else messages.indexOfFirst { it.id == active.throughMessageId }
         val compactedMessageCount = if (compactedCut >= 0) compactedCut + 1 else 0
-        val compactedTokenSaving = if (compactedCut < 0) {
-            0
-        } else {
-            val compactedSlice = messages.take(compactedCut + 1)
-            val originalTokens = TokenEstimate.sumCounts(compactedSlice) { it.contentTokenCounts }.estimate(family) +
-                compactedSlice.sumOf { it.historyAttachmentTokensFor(family) }
-            calibratedCompactedTokenSaving(
-                originalTokens = originalTokens,
-                summaryRawTokens = summaryRaw,
-                calibrationFactor = activeCalibrationFactor,
-            )
-        }
+        val originalTokens = messages.subList(0, compactedMessageCount).compactedSourceTokens(family)
 
         val ttfts = messages.mapNotNull { it.ttftMs }
         val tpsList = messages.mapNotNull { it.tps }
@@ -2671,6 +2927,7 @@ class ChatViewModel(
 
         BaseContextMetrics(
             family = family,
+            originalUserImages = originalUserImages,
             plan = plan,
             activeCalibrationFactor = activeCalibrationFactor,
             systemAndToolsRaw = systemAndToolsRaw,
@@ -2683,7 +2940,9 @@ class ChatViewModel(
             compactThresholdTokens = if (autoCompactEnabled) plan.softCompactThreshold else 0,
             messageCount = messages.size,
             totalTokens = totalTokens,
-            compactedTokenSaving = compactedTokenSaving,
+            compactedTokenSaving = calibratedCompactedTokenSaving(originalTokens, summaryRaw, activeCalibrationFactor),
+            compactedOriginalTokens = TokenCalibration.apply(originalTokens, activeCalibrationFactor),
+            summaryTokens = TokenCalibration.apply(summaryRaw, activeCalibrationFactor),
             avgTtftMs = ttfts.takeIf { it.isNotEmpty() }?.average()?.toLong(),
             avgTps = tpsList.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
             totalThinkingSeconds = thinking.takeIf { it.isNotEmpty() }?.sum(),
@@ -2715,6 +2974,7 @@ class ChatViewModel(
             editingMessage = pendingEditingMessage,
             outgoingMessages = effectiveOutgoingMessages,
             family = base.family,
+            originalUserImages = base.originalUserImages,
         )
         val historyRaw = (base.baseHistoryRaw + overlay.textDeltaRaw).coerceAtLeast(0)
         val attachmentRaw = (effectiveOutgoingAttachmentRaw + overlay.attachmentDeltaRaw).coerceAtLeast(0)
@@ -2734,6 +2994,8 @@ class ChatViewModel(
             messageCount = base.messageCount,
             totalTokens = base.totalTokens,
             compactedTokenSaving = base.compactedTokenSaving,
+            compactedOriginalTokens = base.compactedOriginalTokens,
+            summaryTokens = base.summaryTokens,
             avgTtftMs = base.avgTtftMs,
             avgTps = base.avgTps,
             totalThinkingSeconds = base.totalThinkingSeconds,
@@ -2769,7 +3031,7 @@ class ChatViewModel(
         if (profileId == null) return null
         val profile = globalSettings.providerProfiles.firstOrNull { it.id == profileId }
             ?: throw AppTextException(R.string.chat_reply_connection_missing)
-        if (profile.apiKey.isBlank() && profile.kind != ProviderKind.OPENCODE_GO) {
+        if (!profile.hasActiveKey && profile.kind != ProviderKind.OPENCODE_GO) {
             throw AppTextException(R.string.error_no_api_key)
         }
         return ConnectionOverride(profile, profile.applyOverrides(ModelCatalog.find(profile.kind, target.model ?: profile.modelId)))
@@ -2796,6 +3058,7 @@ class ChatViewModel(
                     )
                 }
             }
+            speechCondenser?.invalidate(latestTarget.id)
             reloadPath(conversationId)
             stream(claim, connectionOverride = connection, initialMutations = carriedMutations)
         }
@@ -2838,7 +3101,7 @@ class ChatViewModel(
         val conversationId = currentConversationId ?: return
         if (messages.none { it.id == target.id }) return
         val profile = stored.providerProfiles.firstOrNull { it.id == profileId } ?: return
-        if (profile.apiKey.isBlank() && profile.kind != ProviderKind.OPENCODE_GO) {
+        if (!profile.hasActiveKey && profile.kind != ProviderKind.OPENCODE_GO) {
             banner = Res.get(R.string.error_no_api_key)
             return
         }
@@ -2883,12 +3146,12 @@ class ChatViewModel(
         }
         val openAi = connection.resolvedApiStyle == ApiStyle.OPENAI
         val baseUrl = connection.baseUrl.ifBlank { connection.activeProfile?.effectiveBaseUrl ?: providerKind.defaultBaseUrl }
-        if (openAi && prefixCompletionBaseUrl(baseUrl) == null) return false
+        if (openAi && prefixCompletionBaseUrl(baseUrl) == null && message.content.isBlank()) return false
         return canContinueReply(message, message.id == messages.lastOrNull()?.id, openAi)
     }
 
     fun continueMessage(target: UiMessage) {
-        if (isStreaming || selectingModel) return
+        if (isStreaming || selectingModel || submitting || compacting) return
         val conversationId = currentConversationId ?: return
         if (!canContinue(target)) return
 
@@ -2900,6 +3163,7 @@ class ChatViewModel(
             val prefix = messages.lastOrNull()?.takeIf { it.id == target.id && canContinue(it) }
                 ?: return@submitMessage
             val claim = reopenReply(conversationId, target.id)
+            speechCondenser?.invalidate(target.id)
             stream(claim, prefix = prefix, connectionOverride = connection)
         }
     }
@@ -2956,7 +3220,12 @@ class ChatViewModel(
             }
 
             reloadPath(conversationId)
-            if (claim != null) stream(claim) else repository.touchConversation(conversationId)
+            if (target.role == MessageRole.ASSISTANT) {
+                speechCondenser?.invalidate(target.id)
+                if (resend) enqueueBackgroundSpeechCondense(fresh, stored, settings.model)
+            }
+            if (claim != null) stream(claim, newChatInput = target.role == MessageRole.USER)
+            else repository.touchConversation(conversationId)
         }
     }
 
@@ -2973,90 +3242,27 @@ class ChatViewModel(
 
     // ── 未发送的输入草稿 ──────────────────────────────────
 
-    internal class Composer(var key: String) {
-        val input = mutableStateOf("")
-        val pending = mutableStateOf<List<Attachment>>(emptyList())
-        val editing = mutableStateOf<UiMessage?>(null)
-        val beforeEdit = mutableStateOf("")
-        val beforeEditAttachments = mutableStateOf<List<Attachment>>(emptyList())
-        val aiEditing = mutableStateOf<UiMessage?>(null)
-        val aiEditText = mutableStateOf("")
-        var loaded by mutableStateOf(false)
-        var savedText: String? = null
-
-        val draftText: String get() = if (editing.value == null) input.value else beforeEdit.value
-    }
-
-    private val composers = mutableStateMapOf<String, Composer>()
-    private val draftLock = kotlinx.coroutines.sync.Mutex()
-
-    internal fun composerFor(key: String): Composer = composers.getOrPut(key) {
-        Composer(key).also { composer ->
-            viewModelScope.launch {
-                draftLock.withLock {
-                    val saved = repository.findDraft(key).orEmpty()
-                    if (composer.input.value.isEmpty() && composer.editing.value == null) composer.input.value = saved
-                    composer.savedText = saved
-                    composer.loaded = true
-                }
-            }
-        }
-    }
+    internal fun composerFor(key: String): ChatComposer = drafts.composerFor(key)
 
     internal fun insertSharedContentIntoNewChat(text: String, attachments: List<Attachment>) = afterSubmission {
         startNewConversation()
-        insertSharedContent(composerFor(""), text, attachments)
+        insertSharedContent(composerFor(DraftEntity.NewConversation), text, attachments)
     }
 
-    internal fun insertSharedContent(target: Composer, text: String, attachments: List<Attachment>) {
-        viewModelScope.launch {
-            snapshotFlow { target.loaded }.first { it }
-            val editing = target.editing.value != null
-            val draft = if (editing) target.beforeEdit else target.input
-            if (text.isNotBlank()) {
-                val sticker = attachedDraftSticker(draft.value)
-                val body = if (sticker == null) draft.value else draft.value.removeSuffix(sticker.token).removeSuffix("\n")
-                draft.value = withDraftSticker(ExternalShareParser.mergeIntoDraft(body, text), sticker)
-            }
-            val pending = if (editing) target.beforeEditAttachments else target.pending
-            pending.value = pending.value + attachments
-            flushComposer(target)
-        }
-    }
+    internal fun insertSharedContent(target: ChatComposer, text: String, attachments: List<Attachment>) =
+        drafts.insertSharedContent(target, text, attachments)
 
-    /** 离页写入与发送成功后的清理串行，并在真正写入时读取此会话最新的输入。 */
-    internal fun flushComposer(composer: Composer) {
-        viewModelScope.launch {
-            draftLock.withLock {
-                val text = composer.draftText
-                if (composer.loaded && text != composer.savedText) {
-                    repository.saveDraft(composer.key, text)
-                    composer.savedText = text
-                }
-            }
-        }
-    }
-
-    private fun moveComposer(previous: String, id: String) {
-        val composer = composers.remove(previous) ?: return
-        composer.key = id
-        composers[id] = composer
-        viewModelScope.launch {
-            draftLock.withLock {
-                val text = composer.draftText
-                repository.saveDraft(id, text)
-                repository.saveDraft(previous, "")
-                composer.savedText = text
-            }
-        }
-    }
+    internal fun flushComposer(composer: ChatComposer, removed: List<Attachment> = emptyList()) =
+        drafts.flush(composer, removed)
 
     /** 删除一条消息 —— 连同它的整棵子树。 */
     fun deleteMessage(target: UiMessage) {
         if (isStreaming) return
         val conversationId = currentConversationId ?: return
         viewModelScope.launch {
+            speechCondenser?.invalidate(target.id)
             repository.deleteMessage(target.id)
+            sentContexts.removeAll { it.first == conversationId }
             reloadPath(conversationId)
         }
     }
@@ -3117,7 +3323,7 @@ class ChatViewModel(
         sendMessage(prompt, attachments, onStored = {
             stored = true
             onStored()
-        }, startNewChat = startNewChat, onFailure = { error ->
+        }, startNewChat = startNewChat, fromExternalShare = true, onFailure = { error ->
             if (!stored) onFailure(error)
         })
     }
@@ -3154,9 +3360,10 @@ class ChatViewModel(
         stickersEnabled: Boolean = connection.assistantStickersEnabled,
     ): String {
         val persona = conversationSettings.composedSystemPrompt(presets).ifBlank {
-            if (connection.resolvedApiStyle == ApiStyle.ANTHROPIC && !isNativeClaudeEndpoint(connection.baseUrl)) DefaultSystemPrompt else ""
+            if (connection.resolvedApiStyle == ApiStyle.ANTHROPIC && com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(connection.baseUrl)) DefaultSystemPrompt else ""
         }
-        return listOfNotNull(persona, AlieStickers.promptBlock(stickersEnabled))
+        val stickerPrompt = AlieStickers.systemInstruction(stickersEnabled, medicationStore.read().privacyEnabled)
+        return listOf(persona, stickerPrompt)
             .filter(String::isNotBlank).joinToString("\n\n")
     }
 
@@ -3203,11 +3410,16 @@ class ChatViewModel(
         connectionOverride: ConnectionOverride?,
         allowMcp: Boolean,
         initialMutations: List<MemoryMutation> = emptyList(),
+        newChatInput: Boolean,
     ) {
         val conversationId = claim.conversationId
         val replyId = claim.messageId
         // Keep a turn on one connection even if settings change while images are prepared.
         val stored = connectionOverride?.let { this.stored.withConnection(it.profile, it.model.id) } ?: this.stored
+        if (stored.activeProfileId.isNotBlank() && branchLabelStore?.replyProfile(replyId) != stored.activeProfileId) {
+            branchLabelStore?.setReplyProfile(replyId, stored.activeProfileId)
+        }
+        val credentials = connectionOverride?.profile?.credentials() ?: stored.activeCredentials()
         val settings = if (connectionOverride == null) {
             this.settings.copy(
                 maxTokens = ContextBudget.effectiveMaxOutputTokens(this.settings.model, this.settings.maxTokens),
@@ -3224,16 +3436,10 @@ class ChatViewModel(
         val effectiveApiStyle = if (connectionOverride == null) this.apiStyle else stored.resolvedApiStyle
         val path = messages.toList()
         val reply = ConversationReply(path.last { it.id == replyId }, path)
+        val requestHistory = ReplyHistory(conversationId, path, replyId)
+        val ancestors = requestHistory.ancestors
         val initialCompactions = if (currentConversationId == conversationId) storedCompactions else null
-        val initialCompaction = if (initialCompactions != null) {
-            MessageTree.selectActiveCompaction(
-                compactions = initialCompactions,
-                conversationId = conversationId,
-                pathMessageIds = path.map { it.id },
-            )
-        } else {
-            compaction?.takeIf { it.conversationId == conversationId }
-        }
+        val initialCompaction = initialCompactions?.let(requestHistory::activeCompaction)
         val resolvedCompactionMode = resolveCompactionPromptMode(
             conversationId = conversationId,
             conversationMode = settings.mode,
@@ -3242,11 +3448,10 @@ class ChatViewModel(
         val recapIntro = recapIntroFor(resolvedCompactionMode)
         val system = chatSystemPrompt(stored)
         val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
-        val nativeClaude = isNativeClaudeEndpoint(baseUrl)
+        val nativeClaude = effectiveApiStyle == ApiStyle.ANTHROPIC && !com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(baseUrl)
         val webSearch = this.webSearch
         val titleModel = titleModel(stored)
         val titleAtSend = currentConversationTitle
-        val ancestors = path.takeWhile { it.id != replyId }
         val userTurn = ancestors.lastOrNull { it.role == MessageRole.USER }
         val referenceMessages = orderedOutgoingMessages(ancestors, initialCompaction)
         var estimatedAtSend = 0
@@ -3261,58 +3466,9 @@ class ChatViewModel(
         fun updateReply(transform: (UiMessage) -> UiMessage): UiMessage =
             replies.updateMessage(claim, currentConversationId, messages, transform)
 
-        val recentImageMessages = referenceMessages
-            .filter { it.attachments.any(Attachment::isImage) }
-            .takeLast(4)
-        val hasRecentImage = recentImageMessages.isNotEmpty()
-        val imageRequested = prefix == null && userTurn != null && (
-            permitsImageGeneration(userTurn.content, hasReference = hasRecentImage) ||
-                com.simplechat.app.media.hasSoftImageCue(userTurn.content, hasRecentImage = hasRecentImage)
-            )
-        val imageReferenceSlots = LinkedHashMap<String, com.simplechat.app.media.ChatImageReferenceSlot>()
-        if (imageRequested) {
-            val recordsByReplyId = imageGenerations.value.records
-                .filter { it.resultMessageId.isNotBlank() }
-                .associateBy { it.resultMessageId }
-            val latestGeneratedMsg = recentImageMessages.lastOrNull { it.role == MessageRole.ASSISTANT }
-            recentImageMessages.forEach { message ->
-                val imgs = message.attachments.filter { it.isImage }
-                val rec = recordsByReplyId[message.id]
-                imgs.forEachIndexed { index, img ->
-                    val slotId = if (message.id == latestGeneratedMsg?.id && index == 0) {
-                        "latest_generated"
-                    } else {
-                        "${message.id}:${index + 1}"
-                    }
-                    val desc = when {
-                        slotId == "latest_generated" -> "最近生成的图片"
-                        message.role == MessageRole.ASSISTANT -> "历史生成图"
-                        else -> "用户发送的图片"
-                    }
-                    imageReferenceSlots[slotId] = com.simplechat.app.media.ChatImageReferenceSlot.SingleImage(
-                        id = slotId,
-                        description = desc,
-                        attachment = img,
-                        anchor = rec?.anchorImage ?: if (message.role == MessageRole.ASSISTANT) img else null,
-                    )
-                }
-            }
-            val vault = visualVaultStore
-            if (vault != null) {
-                vault.read().all.forEach { card ->
-                    val desc = when (card.kind) {
-                        com.simplechat.app.media.VaultCardKind.CHARACTER -> "角色卡:${card.name}"
-                        com.simplechat.app.media.VaultCardKind.STYLE -> "画风卡:${card.name}"
-                    }
-                    imageReferenceSlots[card.toolId] = com.simplechat.app.media.ChatImageReferenceSlot.VaultCardSlot(
-                        id = card.toolId,
-                        description = desc,
-                        card = card,
-                        loader = { vault.loadAttachments(card) },
-                    )
-                }
-            }
-        }
+        val imageTurn = if (prefix == null && userTurn != null) {
+            prepareChatImageTurn(userTurn.content, referenceMessages, imageGenerations.value.records, visualVaultStore)
+        } else null
         // Both channels may read other conversations unless the user refuses in this turn: the
         // OpenAI channel runs the history tools in its local loop, the Anthropic channel declares
         // them as native client tools.
@@ -3378,6 +3534,8 @@ class ChatViewModel(
             var openAiStopReason: String? = null
             var firstTokenAt: Long? = null
             var contentChars = 0
+            var toolStart: Long? = null
+            var toolWaitMs = 0L
 
             val priorThinking = prefix?.let { prior ->
                 totalThinkingMillis(prior.timeline, streaming = false) ?: prior.reasoningSeconds?.times(1000)
@@ -3390,7 +3548,7 @@ class ChatViewModel(
 
             val reasonBuf = StringBuilder()
             val contentBuf = StringBuilder()
-            val allowStickers = stored.assistantStickersEnabled && AlieStickers.hasCatalog
+            val allowStickers = stored.assistantStickersEnabled
             val prefixLength = prefix?.content?.length ?: 0
             // A tag may span multiple SSE chunks. Filtering must always see the unmodified prefix.
             val unfilteredOpenAi = if (!allowStickers && !extended) StringBuilder(prefix?.content.orEmpty()) else null
@@ -3412,52 +3570,11 @@ class ChatViewModel(
                 .filterIsInstance<ReplyBlock.SearchResult>()
                 .flatMap { it.results }
                 .mapTo(mutableSetOf()) { it.url }
-            val receiptLock = Any()
-            val referenceReceipts = localReferences(prefix?.timeline.orEmpty()).toMutableList()
-            val turnMutations = (initialMutations + memoryMutations(prefix?.timeline.orEmpty())).distinct().toMutableList()
-            fun withReferences(blocks: List<ReplyBlock>, citedOnlyFromText: String? = null): List<ReplyBlock> {
-                val (rawRefs, muts) = synchronized(receiptLock) {
-                    referenceReceipts.distinctLocalReferences() to turnMutations.distinct()
-                }
-                val refs = if (citedOnlyFromText != null) {
-                    referencedLocalSources(citedOnlyFromText, rawRefs)
-                } else {
-                    rawRefs
-                }
-                val contentBlocks = withoutLocalReceipts(blocks)
-                return if (refs.isEmpty() && muts.isEmpty()) contentBlocks else contentBlocks + ReplyBlock.Text(
-                    "",
-                    localReferences = refs,
-                    memoryMutations = muts,
-                )
-            }
-            // Conversations a memory entry came from: readable without a search first.
-            val memorySources = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-            fun recordMemory(context: com.simplechat.app.memory.MemoryContext) {
-                synchronized(receiptLock) {
-                    referenceReceipts += context.entries.map {
-                        LocalReference(
-                            kind = "memory",
-                            id = it.id,
-                            title = it.topic,
-                            preview = it.content,
-                            conversationId = it.sourceConversationId,
-                            sourceMessageId = it.sourceMessageId,
-                            alias = context.aliases[it.id].orEmpty(),
-                        )
-                    }
-                }
-                context.entries.mapNotNullTo(memorySources) { entry ->
-                    entry.sourceConversationId.takeIf { it.isNotBlank() && it != conversationId }
-                }
-            }
+            val receipts = ChatTurnReceipts(conversationId, prefix?.timeline.orEmpty(), initialMutations)
             var dirty = false
 
             fun withSearchTimeline(message: UiMessage, streaming: Boolean): UiMessage {
-                val hasReceipts = synchronized(receiptLock) {
-                    referenceReceipts.isNotEmpty() || turnMutations.isNotEmpty()
-                }
-                if (!openAiSearchTimeline.hasSearchBlocks && !hasReceipts) return message
+                if (!openAiSearchTimeline.hasSearchBlocks && receipts.isEmpty) return message
                 val blocks = openAiSearchTimeline.buildBlocks(
                     reasoning = message.reasoning,
                     startedAt = reasoningClock.startedAt,
@@ -3466,7 +3583,7 @@ class ChatViewModel(
                     streaming = streaming,
                     prefixLength = prefixLength,
                 )
-                timeline = withReferences(blocks)
+                timeline = receipts.withReferences(blocks)
                 return message.copy(timeline = timeline)
             }
 
@@ -3479,10 +3596,10 @@ class ChatViewModel(
                         val texts = blocks.filterIsInstance<ReplyBlock.Text>().map { it.text }
                         val filtered = AlieStickers.withoutStickersInBlocks(texts, streaming, prefixLength)
                         var index = 0
-                        timeline = withReferences(blocks.map { if (it is ReplyBlock.Text) it.copy(text = filtered[index++]) else it })
+                        timeline = receipts.withReferences(blocks.map { if (it is ReplyBlock.Text) it.copy(text = filtered[index++]) else it })
                         answer = filtered.joinToString("")
                     } else {
-                        timeline = withReferences(blocks)
+                        timeline = receipts.withReferences(blocks)
                         answer = raw
                     }
                     val now = System.currentTimeMillis()
@@ -3554,6 +3671,13 @@ class ChatViewModel(
             }
 
             fun syncOpaqueThinkingForTool(toolActive: Boolean) {
+                val stamp = System.currentTimeMillis()
+                if (toolActive && toolStart == null) toolStart = stamp
+                if (!toolActive) {
+                    val start = toolStart
+                    if (start != null && firstTokenAt != null) toolWaitMs += (stamp - maxOf(start, firstTokenAt!!)).coerceAtLeast(0L)
+                    toolStart = null
+                }
                 if (!opaqueThinking || firstTokenAt != null || reasonBuf.isNotEmpty() ||
                     accumulator?.thinking?.isNotBlank() == true
                 ) return
@@ -3611,21 +3735,52 @@ class ChatViewModel(
 
             var failure: String? = null
             val finalReply: UiMessage
+            var failureCode: Int? = null
             var serverTitle: String? = null
             var previousUserTextForPostTurn: String? = null
             val turnStartedPaused = isMemoryPaused(conversationId)
             val turnSuggestions = mutableListOf<VoiceMemoryExtractor.Candidate>()
+            val turnNoteProposals = mutableListOf<PendingNoteProposal>()
+            val recalledOrUpdatedMemoryIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+            var turnSemanticScores: Map<String, Float> = emptyMap()
+            var followPlanDiscussion = false
 
             try {
+                // 冷启动时界面的暂停列表可能还没加载完，读取失败时不发送便签也不开放工具。
+                val pausedAtStart = if (turnStartedPaused || isMemoryPaused(conversationId) ||
+                    stickyNoteStore == null || userTurn == null
+                ) true else try {
+                    conversationId in memoryStore.read().pausedConversationIds || isMemoryPaused(conversationId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                val stickyNoteRoleplay = settings.mode == ConversationMode.ROLEPLAY
+                val stickyNoteContinuation = prefix != null
+                // 只处理刚提交的对话；在检索记忆或请求模型前即可展开，历史消息和重试不重播。
+                followPlanDiscussion = newChatInput && StickyNoteContext.isAllowedForTurn(
+                    pausedAtStart, stickyNoteRoleplay, stickyNoteContinuation,
+                )
+                if (followPlanDiscussion && userTurn != null && turnActive()) {
+                    revealForPlanDiscussion(conversationId, replyId, userTurn.content)
+                }
+
+                // 换模型重答也要校验实际连接，避免不兼容的原件先触发识图或自动压缩。
+                val currentUser = requestHistory.currentAttachmentTurn(continuing = prefix != null)
+                val currentUserId = currentUser?.id
+                if (currentUser != null) {
+                    originalFileProblem(currentUser.attachments, effectiveApiStyle, baseUrl)?.let {
+                        throw AppTextException(it)
+                    }
+                }
                 // Optional: recent chat titles so the model notices when a task depends on them.
                 val directory = if (stored.recentDirectory && historyAuthorized) {
                     try { repository.recentConversationDirectory(conversationId) }
                     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: Exception) { "" }
                 } else ""
-                val refAliases = LocalRefAliases().apply {
-                    synchronized(receiptLock) { seed(referenceReceipts) }
-                }
+                val refAliases = receipts.aliases
                 val beforeUser = ancestors.takeWhile { it.id != userTurn?.id }
                 val previousUserText = beforeUser.lastOrNull { it.role == MessageRole.USER }?.content
                 previousUserTextForPostTurn = previousUserText
@@ -3634,17 +3789,14 @@ class ChatViewModel(
                         query = turn.content,
                         aliasOf = { refAliases.memoryAlias(it.id) },
                         conversationId = conversationId,
-                    ).also(::recordMemory)
+                    ).also(receipts::recordMemory)
                 }
+                turnSemanticScores = memory?.semanticScores.orEmpty()
                 val aliasResolver: (String) -> String? = { raw ->
                     val token = raw.trim()
                     if (token.isEmpty()) null
                     else memory?.aliases?.entries?.firstOrNull { it.value.equals(token, ignoreCase = true) }?.key
-                        ?: synchronized(receiptLock) {
-                            referenceReceipts.firstOrNull {
-                                it.kind == "memory" && it.alias.isNotBlank() && it.alias.equals(token, ignoreCase = true)
-                            }?.id
-                        }
+                        ?: receipts.resolveMemoryAlias(token)
                 }
                 val preseededSnapshot: List<com.simplechat.app.memory.MemoryEntry>? = when {
                     memory == null || memory.overflowed -> null
@@ -3661,7 +3813,7 @@ class ChatViewModel(
                         previousAssistantText = beforeUser.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }?.content,
                         aliasOf = { refAliases.memoryAlias(it.id) },
                         onMutation = { mutation ->
-                            synchronized(receiptLock) { turnMutations += mutation }
+                            receipts.recordMutation(mutation)
                             dirty = true
                         },
                         roleplay = settings.mode == ConversationMode.ROLEPLAY,
@@ -3673,13 +3825,21 @@ class ChatViewModel(
                                 "正在查阅记忆…" -> Res.get(R.string.memory_tool_reading)
                                 "正在更新记忆…", "正在整理记忆建议…" -> Res.get(R.string.memory_tool_saving)
                                 "正在删除记忆…" -> Res.get(R.string.memory_tool_deleting)
+                                "正在恢复记忆…" -> if (runCatching { Res.bool(R.bool.ui_is_cjk) }.getOrDefault(true)) {
+                                    "正在恢复记忆…"
+                                } else {
+                                    "Restoring memory…"
+                                }
                                 else -> rawLabel
                             }
                             updateReply { it.copy(memoryToolStatus = localized) }
                             syncOpaqueThinkingForTool(localized != null)
                         },
                         onSuggestion = { candidate ->
-                            synchronized(receiptLock) { turnSuggestions += candidate }
+                            synchronized(turnSuggestions) { turnSuggestions += candidate }
+                        },
+                        onActiveMemoryEngaged = { ids ->
+                            recalledOrUpdatedMemoryIds.addAll(ids)
                         },
                     )
                 } else null
@@ -3688,35 +3848,82 @@ class ChatViewModel(
                         override suspend fun execute(name: String, arguments: String): String {
                             if (!turnActive() || isMemoryPaused(conversationId)) return "{\"status\":\"rejected\",\"reason\":\"本轮记忆操作已停止。\"}"
                             val result = delegate.execute(name, arguments)
-                            val root = runCatching { Json.parseToJsonElement(result) as? JsonObject }.getOrNull()
-                            fun field(obj: JsonObject?, key: String): String = (obj?.get(key) as? JsonPrimitive)?.content.orEmpty()
-                            val status = field(root, "status")
-                            val entries = if (name == "read_memories") {
-                                (root?.get("entries") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-                            } else if (status in setOf("saved", "updated", "existing")) {
-                                listOfNotNull((root?.get("entry") as? JsonObject) ?: root)
-                            } else emptyList()
-                            entries.filter { field(it, "memory_id").isNotBlank() }.forEach { entry ->
-                                val id = field(entry, "memory_id")
-                                synchronized(receiptLock) {
-                                    referenceReceipts.removeAll { it.kind == "memory" && it.id == id }
-                                    referenceReceipts += LocalReference(
-                                        kind = "memory",
-                                        id = id,
-                                        title = field(entry, "topic"),
-                                        preview = field(entry, "content"),
-                                        conversationId = field(entry, "source_conversation_id"),
-                                        sourceMessageId = field(entry, "source_message_id"),
-                                        alias = field(entry, "ref_id"),
-                                    )
-                                }
-                                field(entry, "source_conversation_id").takeIf { it.isNotBlank() && it != conversationId }?.let(memorySources::add)
-                                dirty = true
-                            }
+                            if (receipts.recordMemoryResult(name, result)) dirty = true
                             return result
                         }
                     }
                 }
+                val stickyNotePaused = if (isMemoryPaused(conversationId)) true else pausedAtStart
+                val stickyNoteContext = if (
+                    stickyNoteStore != null &&
+                    userTurn != null &&
+                    StickyNoteContext.isAllowedForTurn(
+                        memoryPaused = stickyNotePaused,
+                        roleplay = stickyNoteRoleplay,
+                        isContinuation = stickyNoteContinuation,
+                    )
+                ) {
+                    val notesSnapshot = try {
+                        stickyNoteStore.read().notes
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    StickyNoteContext.buildForTurn(
+                        notes = notesSnapshot,
+                        memoryPaused = stickyNotePaused,
+                        roleplay = stickyNoteRoleplay,
+                        isContinuation = stickyNoteContinuation,
+                    )
+                } else {
+                    StickyNoteContextPayload()
+                }
+                val stickyNoteTools = if (stickyNoteStore != null && userTurn != null) {
+                    StickyNoteToolSession.createForTurn(
+                        conversationId = conversationId,
+                        messageId = userTurn.id,
+                        store = stickyNoteStore,
+                        memoryPaused = stickyNotePaused,
+                        roleplay = stickyNoteRoleplay,
+                        isContinuation = stickyNoteContinuation,
+                        preseededContext = stickyNoteContext,
+                        onProposal = { proposal ->
+                            synchronized(turnNoteProposals) { turnNoteProposals += proposal }
+                            viewModelScope.launch {
+                                if (turnActive()) revealNoteBoard(conversationId, replyId)
+                            }
+                        },
+                        onDeleted = { deletedNote, batchId ->
+                            viewModelScope.launch {
+                                recordStickyNoteDeleteUndo(conversationId, batchId, deletedNote)
+                                revealNoteBoard(conversationId, replyId, crossed = deletedNote)
+                            }
+                        },
+                        onCrossedOff = { completed ->
+                            viewModelScope.launch { revealNoteBoard(conversationId, replyId, crossed = completed) }
+                        },
+                        onShowBoard = { filter ->
+                            viewModelScope.launch {
+                                if (turnActive()) revealNoteBoard(conversationId, replyId, filter)
+                            }
+                        },
+                        onStatus = { rawLabel ->
+                            val localized = localizeStickyNoteToolStatus(rawLabel)
+                            updateReply { it.copy(memoryToolStatus = localized) }
+                            syncOpaqueThinkingForTool(localized != null)
+                        },
+                    )?.let { delegate ->
+                        object : MemoryTools by delegate {
+                            override suspend fun execute(name: String, arguments: String): String {
+                                if (!turnActive() || isMemoryPaused(conversationId)) {
+                                    return "{\"status\":\"rejected\",\"reason\":\"本轮便签操作已停止。\"}"
+                                }
+                                return delegate.execute(name, arguments)
+                            }
+                        }
+                    }
+                } else null
                 val turnContext = userTurn?.let { turn ->
                     val rawMemoryText = memory?.text.orEmpty()
                     val memoryText = if ((prefix != null || guardedMemoryTools == null) && memory?.overflowed == true) {
@@ -3724,12 +3931,17 @@ class ChatViewModel(
                     } else {
                         rawMemoryText
                     }
-                    val clockLine = if (guardedMemoryTools != null || (prefix == null && currentMemoryEnabled && !turnStartedPaused && !isMemoryPaused(conversationId))) {
+                    val clockLine = if (
+                        guardedMemoryTools != null ||
+                        stickyNoteTools != null ||
+                        (prefix == null && currentMemoryEnabled && !turnStartedPaused && !isMemoryPaused(conversationId))
+                    ) {
                         localClockContext()
                     } else null
                     val text = listOfNotNull(
                         memoryText,
                         clockLine,
+                        stickyNoteContext.text.takeIf { it.isNotBlank() },
                         directory,
                         medicationPrompt(),
                         if (historyAuthorized) HistoryToolRunner.datePolicy(java.time.LocalDate.now()) else null,
@@ -3741,10 +3953,18 @@ class ChatViewModel(
                 } else {
                     lastTurnContextCounts.remove(conversationId)
                 }
-                val imageTools = if (imageRequested) com.simplechat.app.media.ChatImageTools.enhanced(
+                val offerImage: (com.simplechat.app.media.PendingImageProposal) -> Unit = { proposal ->
+                    if (turnActive()) {
+                        pendingImageProposals[replyId] = proposal
+                        updateReply { it.copy(pendingImageProposal = proposal) }
+                    }
+                }
+                val imageTools = if (imageTurn != null) com.simplechat.app.media.ChatImageTools.enhanced(
                     userText = requireNotNull(userTurn).content,
-                    slots = imageReferenceSlots,
-                    hasRecentImage = hasRecentImage,
+                    slots = imageTurn.slots,
+                    stickerLoader = stickerLoader,
+                    characterLoader = characterLoader,
+                    hasRecentImage = imageTurn.hasRecentImage,
                     weatherNoteProvider = weatherNoteProvider,
                     proposalContext = Triple(conversationId, userTurn.id, replyId),
                     pricingModel = com.simplechat.app.media.ImageOptions.pricingModel(mediaConfigStore.flow.first()),
@@ -3753,7 +3973,8 @@ class ChatViewModel(
                         imageGenerationController.awaitReady()
                         if (!turnActive()) throw kotlinx.coroutines.CancellationException("Image request stopped")
                         val id = imageGenerationController.submit(
-                            prompt = request.prompt,
+                            prompt = request.userPrompt,
+                            effectivePrompt = request.prompt,
                             references = request.references,
                             sourceConversationId = conversationId,
                             sourceMessageId = userTurn.id,
@@ -3768,15 +3989,24 @@ class ChatViewModel(
                         try { imageGenerationController.await(id) }
                         finally { reply.imageToolId = null }
                     },
-                    onPendingProposal = { proposal ->
-                        pendingImageProposals[replyId] = proposal
-                        updateReply { it.copy(pendingImageProposal = proposal) }
-                    },
+                    onPendingProposal = offerImage,
                     onDirectionProposal = { proposal ->
                         imageDirectionProposals[replyId] = proposal
                         updateReply { it.copy(imageDirectionProposal = proposal) }
                     },
-                ) else null
+                ) else if (prefix == null && allowStickers && userTurn != null && stickerLoader != null &&
+                    com.simplechat.app.media.maySuggestChatSticker(userTurn.content)
+                ) {
+                    com.simplechat.app.media.ChatStickerSuggestion { label, action ->
+                        if (turnActive()) {
+                            offerImage(com.simplechat.app.media.prepareSuggestedSticker(
+                                label, action, Triple(conversationId, userTurn.id, replyId),
+                                com.simplechat.app.media.ImageOptions.pricingModel(mediaConfigStore.flow.first()),
+                                stickerLoader, characterLoader, visualVaultStore,
+                            ))
+                        }
+                    }
+                } else null
                 val historySearch: (suspend (com.simplechat.app.net.HistoryQuery) -> String)? = if (historyAuthorized) { query ->
                     check(mayReadHistory())
                     repository.searchLinkedConversations(conversationId, query.query, query.since, query.until)
@@ -3790,14 +4020,15 @@ class ChatViewModel(
                         aroundMessageId = req.aroundMessageId,
                         beforeMessageId = req.beforeMessageId,
                         aliasOf = { refAliases.messageAlias(it.id) },
+                        view = req.view,
                     ).also { raw ->
-                        synchronized(receiptLock) { referenceReceipts += referencesFromEvidence(raw) }
+                        receipts.recordHistory(raw)
                         dirty = true
                     }
                 } else null
                 // The Anthropic channel has no outer loop of ours: history runs as native client tools.
                 val historyTools = if (accumulator != null) {
-                    HistoryToolRunner(historySearch, historyRead, { memorySources })
+                    HistoryToolRunner(historySearch, historyRead, { receipts.memorySources })
                         .asClientTools { stage ->
                             if (stage != "done") {
                                 backgroundTasks?.updateChatPhase(claim, com.simplechat.app.system.ChatStreamPhase.HISTORY_LOOKUP)
@@ -3817,13 +4048,14 @@ class ChatViewModel(
                         isServerActive = mcpStore::isEnabledConfiguration,
                         onToolStatus = { label ->
                             updateReply {
-                                it.copy(historyLookupStatus = label?.let { name -> "MCP · $name" })
+                                it.copy(mcpToolStatus = label)
                             }
                             syncOpaqueThinkingForTool(label != null)
+                            if (label != null) backgroundTasks?.updateChatPhase(claim, com.simplechat.app.system.ChatStreamPhase.MCP_TOOL, detail = label)
                         },
                     )
                 }
-                val memoryTools = combineClientTools(guardedMemoryTools, imageTools, historyTools, mcpTools)?.let { delegate ->
+                val memoryTools = combineClientTools(guardedMemoryTools, stickyNoteTools, imageTools, historyTools, mcpTools)?.let { delegate ->
                     object : MemoryTools by delegate {
                         override suspend fun execute(name: String, arguments: String): String {
                             calibrationSampler.onToolActivity()
@@ -3841,11 +4073,7 @@ class ChatViewModel(
                 val family = TokenizerFamily.forModel(settings.model.id)
                 val activeCalibrationFactor = calibrationFactorFor(stored.activeProfileId, settings.model.id)
                 val compactionsSnapshot = initialCompactions ?: repository.getCompactions(conversationId)
-                var activeCompaction = MessageTree.selectActiveCompaction(
-                    compactions = compactionsSnapshot,
-                    conversationId = conversationId,
-                    pathMessageIds = path.map { it.id },
-                )
+                var activeCompaction = requestHistory.activeCompaction(compactionsSnapshot)
                 var summary = activeCompaction?.summary
                 var outgoing = orderedOutgoingMessages(ancestors, activeCompaction)
 
@@ -3869,6 +4097,8 @@ class ChatViewModel(
                 fun summaryRawTokens(sum: String?): Int =
                     if (sum.isNullOrBlank()) 0 else TokenEstimate.of(recapIntro + sum, family)
 
+                val imageRoute = chatImageRoute(providerKind, settings.model)
+
                 fun estimateTurnRaw(sum: String?, list: List<UiMessage>): Int {
                     val sumTok = summaryRawTokens(sum)
                     val textTok = TokenEstimate.sumCounts(list) { it.contentTokenCounts }.estimate(family)
@@ -3876,7 +4106,8 @@ class ChatViewModel(
                     val attTok = estimateOutgoingAttachmentsRaw(
                         outgoing = list,
                         family = family,
-                        currentUserId = if (prefix == null) userTurn?.id else null,
+                        currentUserId = currentUserId,
+                        originalUserImages = imageRoute.acceptsImages,
                         includeGeneratedAssistantImages = prefix == null,
                     )
                     return fixedWithoutSummaryRaw + sumTok + textTok + framingTok + attTok
@@ -3901,7 +4132,7 @@ class ChatViewModel(
                 }
 
                 if (earlyEstimate >= budgetPlan.hardGuardThreshold && stored.autoCompact &&
-                    conversationId !in autoCompactBlocked && prefix == null
+                    !autoCompactCoolingDown(conversationId) && prefix == null
                 ) {
                     val preSendStatus = Res.get(R.string.compact_pre_send_running)
                     preSendCompactingConversationId = conversationId
@@ -3911,7 +4142,7 @@ class ChatViewModel(
                         performCompaction(
                             conversationId = conversationId,
                             auto = true,
-                            explicitPath = path,
+                            explicitPath = ancestors,
                             explicitCompactions = compactionsSnapshot,
                             connection = stored,
                             conversationSettings = settings,
@@ -3943,23 +4174,22 @@ class ChatViewModel(
                     }
                 }
 
-                val recentGeneratedAssistantIds = if (prefix == null) {
-                    outgoing
-                        .filter { it.role == MessageRole.ASSISTANT && it.attachments.any(Attachment::isImage) }
-                        .takeLast(2)
-                        .mapTo(HashSet()) { it.id }
-                } else emptySet()
-                val prepared = outgoing.map { message ->
-                    val previousAnswer = previousImageAnswer?.takeIf { it.parentId == message.id }
-                    val isCurrentUser = message.id == userTurn?.id && prefix == null && previousAnswer == null
-                    val isRecentGenerated = message.id in recentGeneratedAssistantIds
-                    prepareVisionMessage(
-                        message, settings.model.id, conversationId,
-                        readOriginal = isCurrentUser || isRecentGenerated,
-                        previousAnswer = previousAnswer?.content,
-                    )
-                }
-                suspend fun <T : Any> budgetedRequest(build: (List<UiMessage>) -> T, estimate: (T) -> Int): T? {
+                val vision = ChatVisionPreparer(
+                    repository, mediaConfigStore, mediaApi,
+                    onBanner = { if (currentConversationId == conversationId) banner = it },
+                    onAttachmentsSaved = { id, saved -> patch(id) { it.copy(attachments = saved) } },
+                )
+                val prepared = vision.prepareMessages(
+                    outgoing, imageRoute, currentUserId, previousImageAnswer,
+                    includeGeneratedAssistantImages = prefix == null,
+                )
+                // 原件解析用量只能由服务端报告，不能用它校准后续纯文本请求。
+                if (prepared.any { it.attachments.any(Attachment::isOriginal) }) calibrationAllowed = false
+                suspend fun <T : Any> budgetedRequest(
+                    build: (List<UiMessage>) -> T,
+                    messages: (T) -> List<Pair<String, JsonElement>>,
+                    estimate: (T) -> Int,
+                ): T? {
                     val sized = withContext(Dispatchers.Default) {
                         fitPreparedHistory(prepared, budgetPlan.inputCeiling, activeCalibrationFactor, build) {
                             estimate(it) + toolSchemasRaw
@@ -3978,6 +4208,16 @@ class ChatViewModel(
                     if (sized.droppedMessages > 0 && currentConversationId == conversationId) {
                         banner = Res.get(R.string.context_hard_trimmed_banner, sized.droppedMessages)
                     }
+                    val context = withContext(Dispatchers.Default) {
+                        sentContext(
+                            replyId, settings.model.displayName, summary, prepared, sized.droppedMessages,
+                            messages(sized.request), turnContext, reminder,
+                        )
+                    }
+                    beginRequest()
+                    sentContexts.removeAll { it.first == conversationId }
+                    sentContexts.add(0, conversationId to context)
+                    if (sentContexts.size > 8) sentContexts.removeAt(sentContexts.lastIndex)
                     return sized.request
                 }
 
@@ -3998,18 +4238,21 @@ class ChatViewModel(
                                     model = settings.model.id,
                                 ),
                             )
-                        }) { it.estimatedInputTokens(family) } ?: return
+                        }, { request -> request.messages.map { it.role to it.content } }) {
+                            it.estimatedInputTokens(family)
+                        } ?: return
                         // 服务端解密回注的加密网页抓取结果本地不可见，跳过本轮校准采样避免系数扭曲
                         if (request.hasOpaqueSignedFetch()) {
                             calibrationAllowed = false
                         }
-                        beginRequest()
                         chatApi.streamMessage(
                             baseUrl = baseUrl,
                             apiKey = stored.apiKey,
                             request = request,
                             extraHeaders = providerKind.headersFor(openCodeSessionId),
                             memoryTools = memoryTools,
+                            credentials = credentials,
+                            uploads = vision.uploads,
                         ).collect { event ->
                             when (event) {
                                 is StreamEvent.BlockStart -> {
@@ -4076,7 +4319,8 @@ class ChatViewModel(
                                 }
                                 StreamEvent.Done -> Unit
 
-                                is StreamEvent.Error -> failure = event.message
+                                StreamEvent.KeyRotated -> if (currentConversationId == conversationId) showTransientBanner(Res.get(R.string.chat_key_rotated))
+                                is StreamEvent.Error -> { failure = event.message; failureCode = event.code }
 
                                 // 块通道不该出现这两类增量；出现了说明通道配错，忽略
                                 is StreamEvent.Content, is StreamEvent.Reasoning,
@@ -4084,12 +4328,18 @@ class ChatViewModel(
                             }
                         }
                     } else {
+                        val prefixUrl = prefix?.let { prefixCompletionBaseUrl(baseUrl) }
+                        val instruction = if (prefix != null && prefixUrl == null) Res.get(R.string.chat_resume_instruction) else null
                         val request = budgetedRequest({ history ->
-                            buildRequestMessages(settings, turnContext, system, summary, recapIntro, history, prefix, allowStickers)
-                        }) { it.estimatedInputTokens(family) } ?: return
-                        beginRequest()
+                            buildOpenAiRequestMessages(
+                                settings.thinkingEnabled, turnContext, system, summary, recapIntro, history,
+                                prefix, allowStickers, continuationInstruction = instruction,
+                            )
+                        }, { request -> request.map { it.role to it.content } }) {
+                            it.estimatedInputTokens(family)
+                        } ?: return
                         chatApi.streamChat(
-                            baseUrl = if (prefix == null) baseUrl else requireNotNull(prefixCompletionBaseUrl(baseUrl)),
+                            baseUrl = prefixUrl ?: baseUrl,
                             apiKey = stored.apiKey,
                             model = settings.model,
                             messages = request,
@@ -4103,12 +4353,14 @@ class ChatViewModel(
                             search = if (clientSearch) { query ->
                                 val config = mediaConfigStore.flow.first()
                                 // Each HTTP attempt has its own deadline. Waiting for a pool slot or a backup key is separate.
-                                com.simplechat.app.net.WebSearchApi().search(config.webSearchKeys(), query, config.searchProvider)
+                                com.simplechat.app.net.WebSearchApi().searchWithFallback(config, stored, query)
                             } else null,
                             historySearch = historySearch,
                             historyRead = historyRead,
-                            historyReadable = { memorySources },
+                            historyReadable = { receipts.memorySources },
                             memoryTools = memoryTools,
+                            credentials = credentials,
+                            uploads = vision.uploads,
                         ).collect { event ->
                             when (event) {
                                 is StreamEvent.Reasoning -> {
@@ -4148,7 +4400,8 @@ class ChatViewModel(
 
                                 StreamEvent.Done -> Unit
 
-                                is StreamEvent.Error -> failure = event.message
+                                StreamEvent.KeyRotated -> if (currentConversationId == conversationId) showTransientBanner(Res.get(R.string.chat_key_rotated))
+                                is StreamEvent.Error -> { failure = event.message; failureCode = event.code }
 
                                 is StreamEvent.Stopped -> {
                                     calibrationSampler.onStreamContent()
@@ -4213,6 +4466,9 @@ class ChatViewModel(
             }
 
             val finishedAt = System.currentTimeMillis()
+            if (toolStart != null && firstTokenAt != null) {
+                toolWaitMs += (finishedAt - maxOf(toolStart!!, firstTokenAt!!)).coerceAtLeast(0L)
+            }
             /*
              * 这里**不做任何"审核/撤回"处理**。
              *
@@ -4227,12 +4483,26 @@ class ChatViewModel(
                 else -> MessageStatus.DONE
             }
             val ttft = firstTokenAt?.minus(startedAt)
+            if (status == MessageStatus.ERROR && currentConversationId == conversationId) {
+                failure?.let { reason ->
+                    val recovery = when {
+                        failureCode in listOf(401, 403) || listOf("余额", "quota", "balance", "密钥").any { reason.contains(it, true) } -> ReplyRecovery.KEYS
+                        failureCode == 429 || reason.contains("冷却") -> ReplyRecovery.RESET
+                        listOf("context", "上下文", "token limit").any { reason.contains(it, true) } -> ReplyRecovery.COMPACT
+                        listOf("network", "timeout", "网络", "连接", "超时").any { reason.contains(it, true) } -> ReplyRecovery.SYSTEM_ROUTE
+                        else -> ReplyRecovery.RETRY
+                    }
+                    failedReply = FailedReply(conversationId, replyId, stored.activeProfileId, reason, recovery)
+                    banner = reason
+                }
+            }
             if (status == MessageStatus.DONE) {
                 requestUsages.turnCacheUsage()?.let { cacheUsageByReply[replyId] = it }
             }
-            val seconds = (finishedAt - startedAt).coerceAtLeast(1) / 1000f
+            val seconds = (finishedAt - (firstTokenAt ?: startedAt) - toolWaitMs).coerceAtLeast(1) / 1000f
             // 粗估：中文约 1 token ≈ 1.6 字符，仅用于性能仪表展示
-            val tps = if (contentChars > 0) (contentChars / 1.6f) / seconds else null
+            val tps = if (contentChars > 0 && finishedAt > (firstTokenAt ?: startedAt))
+                (totalCompletionTokens.takeIf { it > 0 }?.toFloat() ?: (contentChars / 1.6f)) / seconds else null
             val hasRealReasoning = !finalReply.reasoning.isNullOrBlank() ||
                 timeline.any { it is ReplyBlock.Thinking && it.thinking.isNotBlank() }
             val keepOpaqueThinking = opaqueThinking && !hasRealReasoning &&
@@ -4241,13 +4511,14 @@ class ChatViewModel(
                 ?: if (hasRealReasoning || keepOpaqueThinking) reasoningClock.duration(finishedAt) else null
 
             val stopReason = accumulator?.stopReason ?: openAiStopReason
-            val finalTimeline = withReferences(timeline, citedOnlyFromText = finalReply.content)
+            val finalTimeline = receipts.withReferences(timeline, citedOnlyFromText = finalReply.content)
             timeline = finalTimeline
             val settled = replies.settle(claim, currentConversationId, messages) {
                 it.copy(
                     status = status,
                     historyLookupStatus = null,
                     memoryToolStatus = null,
+                    mcpToolStatus = null,
                     errorMessage = failure,
                     ttftMs = ttft,
                     tps = tps,
@@ -4298,11 +4569,20 @@ class ChatViewModel(
                     replies.release(claim)
                 }
             }
-            val hadTurnMutations = synchronized(receiptLock) { turnMutations.isNotEmpty() }
+            val hadTurnMutations = receipts.hasMutations
             if (!finalized) return
-            val suggestions = synchronized(receiptLock) { turnSuggestions.toList() }
+            if (followPlanDiscussion && replySaved && status == MessageStatus.DONE) {
+                revealForPlanDiscussion(conversationId, replyId, settled.content)
+            }
+            val suggestions = synchronized(turnSuggestions) { turnSuggestions.toList() }
             if (replySaved && status == MessageStatus.DONE && suggestions.isNotEmpty()) {
                 publishMemorySuggestions(conversationId, suggestions, voice = false)
+            }
+            val noteProposals = synchronized(turnNoteProposals) { turnNoteProposals.toList() }
+            if (replySaved && status == MessageStatus.DONE && noteProposals.isNotEmpty() && stickyNoteStore != null) {
+                if (!turnStartedPaused && !isMemoryPaused(conversationId) && settings.mode != ConversationMode.ROLEPLAY) {
+                    runCatching { stickyNoteStore.queueProposals(conversationId, noteProposals) }
+                }
             }
 
             /*
@@ -4314,6 +4594,7 @@ class ChatViewModel(
                 claim = claim,
                 title = title?.takeIf { it.isNotEmpty() } ?: titleAtSend.orEmpty(),
                 succeeded = replySaved && status == MessageStatus.DONE,
+                stopped = reply.stopped,
             )
             if (!replySaved) return
             if (!title.isNullOrEmpty()) {
@@ -4339,6 +4620,46 @@ class ChatViewModel(
             }
             // 检索摘要：每攒够几条新消息重写一次，顺带补一个旧会话
             if (status == MessageStatus.DONE) {
+                enqueueBackgroundSpeechCondense(settled, stored, settings.model)
+                if (prefix == null &&
+                    userTurn != null &&
+                    !turnStartedPaused &&
+                    !isMemoryPaused(conversationId) &&
+                    settings.mode != ConversationMode.ROLEPLAY &&
+                    currentMemoryEnabled
+                ) {
+                    val citedMemoryIds = localReferences(finalTimeline)
+                        .asSequence()
+                        .filter { it.kind == "memory" && it.id.isNotBlank() }
+                        .map { it.id }
+                        .toSet()
+                    val engagedIds = synchronized(recalledOrUpdatedMemoryIds) { recalledOrUpdatedMemoryIds.toSet() }
+                    val semanticScoresSnapshot = turnSemanticScores
+                    val turnUserText = userTurn.content
+                    val turnStored = stored
+                    val turnTitleModel = titleModel
+                    viewModelScope.launch {
+                        val usageResult = memoryEngine.recordTurnUsage(
+                            conversationId = conversationId,
+                            userText = turnUserText,
+                            citedMemoryIds = citedMemoryIds,
+                            recalledOrUpdatedIds = engagedIds,
+                            semanticScores = semanticScoresSnapshot,
+                        )
+                        if (usageResult.shouldTriggerCompression && !isMemoryPaused(conversationId) &&
+                            currentMemoryWriteMode != MemoryWriteMode.READ_ONLY
+                        ) {
+                            memoryEngine.compressWarehouseNow(
+                                conversationId = conversationId,
+                                stored = turnStored,
+                                model = turnTitleModel,
+                                manual = false,
+                                chatApi = chatApi,
+                                openCodeSessionId = openCodeSessionId,
+                            )
+                        }
+                    }
+                }
                 if (prefix == null &&
                     userTurn != null &&
                     !hadTurnMutations &&
@@ -4379,10 +4700,26 @@ class ChatViewModel(
             try {
                 collectReply()
             } finally {
-                backgroundTasks?.onChatFinished(claim, titleAtSend.orEmpty(), succeeded = false)
+                backgroundTasks?.onChatFinished(claim, titleAtSend.orEmpty(), succeeded = false, stopped = reply.stopped)
                 replies.release(claim)
             }
         }
+    }
+
+    private fun enqueueBackgroundSpeechCondense(
+        message: UiMessage,
+        connection: StoredSettings,
+        model: ModelInfo,
+    ) {
+        val condenser = speechCondenser ?: return
+        if (message.role != MessageRole.ASSISTANT || message.status != MessageStatus.DONE) return
+        condenser.enqueueBackground(
+            messageId = message.id,
+            raw = { message.withoutAssistantCitations(message.visibleStickerText()) },
+            createdAt = message.createdAt,
+            stored = connection,
+            model = model,
+        )
     }
 
     /**
@@ -4395,7 +4732,7 @@ class ChatViewModel(
      */
     private fun maybeAutoCompact(conversationId: String) {
         if (!globalSettings.autoCompact) return
-        if (conversationId in autoCompactBlocked) return
+        if (autoCompactCoolingDown(conversationId)) return
         if (replies.isStreaming(conversationId)) return
         if (compactJob?.isActive == true) return
 
@@ -4424,10 +4761,6 @@ class ChatViewModel(
         if (!compactConn.hasKey && compactKind != ProviderKind.OPENCODE_GO) return
 
         val token = ++compactGeneration
-        compactingConversationId = conversationId
-        compactJobIsAuto = true
-        rawCompactPreview = ""
-
         val launched = viewModelScope.launch {
             try {
                 val path = repository.loadActivePath(conversationId)
@@ -4497,7 +4830,8 @@ class ChatViewModel(
                 val historyRaw = summaryRaw +
                     TokenEstimate.sumCounts(outgoing) { it.contentTokenCounts }.estimate(family) +
                     outgoing.size * TokenEstimate.MESSAGE_FRAMING_TOKENS
-                val unmaskedAttRaw = estimateOutgoingAttachmentsRaw(outgoing, family)
+                val originalUserImages = chatImageRoute(kind, model).acceptsImages
+                val unmaskedAttRaw = estimateOutgoingAttachmentsRaw(outgoing, family, originalUserImages)
                 val unmaskedTotalCal = TokenCalibration.apply(
                     systemAndToolsRaw + memoryAndContextRaw + historyRaw + unmaskedAttRaw,
                     calFactor,
@@ -4512,6 +4846,7 @@ class ChatViewModel(
                     estimateOutgoingAttachmentsRaw(
                         ContextCompactionPolicy.maskStaleBulkAttachments(outgoing).messages,
                         family,
+                        originalUserImages,
                     )
                 } else unmaskedAttRaw
                 val usedCal = TokenCalibration.apply(
@@ -4519,6 +4854,9 @@ class ChatViewModel(
                     calFactor,
                 )
                 if (!ContextBudget.shouldCompact(usedCal, plan.inputCeiling)) return@launch
+                compactingConversationId = conversationId
+                compactJobIsAuto = true
+                rawCompactPreview = ""
 
                 performCompaction(
                     conversationId = conversationId,
@@ -4535,7 +4873,7 @@ class ChatViewModel(
                 if (currentConversationId == conversationId) {
                     banner = Res.get(R.string.compact_failed_detail, error.userMessage())
                 }
-                autoCompactBlocked.add(conversationId)
+                deferAutoCompact(conversationId)
             } finally {
                 if (compactGeneration == token) {
                     compactJob = null
@@ -4670,8 +5008,8 @@ class ChatViewModel(
     private fun titleModel(connection: StoredSettings = stored): ModelInfo {
         val profile = connection.activeProfile
         val kind = profile?.kind ?: ProviderKind.entries.firstOrNull { it.name == connection.providerId } ?: ProviderKind.DEEPSEEK
-        val catalog = profile?.let(::providerModelGroup)?.models ?: ModelCatalog.knownModels(kind)
-        return catalog.firstOrNull { it.id.contains("flash", ignoreCase = true) }
+        val candidates = profile?.pickerModels(alwaysIncludeId = connection.modelId) ?: ModelCatalog.knownModels(kind)
+        return candidates.firstOrNull { model -> listOf("flash", "mini", "haiku", "nano", "lite").any { model.id.contains(it, ignoreCase = true) } }
             ?: ModelCatalog.find(kind, connection.modelId).let { profile?.applyOverrides(it) ?: it }
     }
 
@@ -4756,91 +5094,347 @@ class ChatViewModel(
         return updated
     }
 
-    /** Load original image bytes; model metadata must not discard direct image inputs. */
-    private suspend fun outgoingAttachments(attachments: List<Attachment>, conversationId: String): List<Attachment> {
-        if (attachments.isEmpty()) return attachments
-        // 字节读回 + 图片按真实内容校正（格式不收的转码、坏图丢掉）。见 ApiImage
-        val (prepared, unreadable) = repository.prepareRequestAttachments(attachments)
-        if (unreadable > 0 && currentConversationId == conversationId) banner = Res.get(R.string.images_skipped_unreadable, unreadable)
-        return prepared
+    // ── 便签板操作（Item D）────────────────────────────────
+
+    private fun revealForPlanDiscussion(conversationId: String, turnId: String, text: String) {
+        val topic = stickyNoteDiscussion(text, stickyNotes) ?: return
+        revealNoteBoard(conversationId, turnId, refreshOnly = topic == StickyNoteDiscussion.FOLLOW_UP)
     }
 
-    private suspend fun prepareVisionMessage(
-        message: UiMessage, modelId: String, conversationId: String, readOriginal: Boolean, previousAnswer: String?,
-    ): UiMessage {
-        val saved = message.attachments
-        if (saved.none(Attachment::isImage)) return message
-        val outgoing = directVisionAttachments(saved)
-        val unreadImages = outgoing.filter(Attachment::isImage)
-        if (unreadImages.isEmpty()) return message.copy(attachments = outgoing)
+    private fun revealNoteBoard(
+        conversationId: String,
+        turnId: String,
+        filter: String? = null,
+        crossed: StickyNote? = null,
+        refreshOnly: Boolean = false,
+    ) {
+        if (currentConversationId != conversationId || isMemoryPaused(conversationId)) return
+        if (crossed == null && messages.lastOrNull()?.id != turnId) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val previous = noteBoardRevealEvent?.takeIf { now - it.elapsedMs < PLAN_IDLE_MS }
+        val pending = previous?.crossed.orEmpty()
+        noteBoardRevealEvent = NoteBoardRevealEvent(
+            eventId = ++nextNoteBoardRevealId,
+            turnId = turnId,
+            elapsedMs = now,
+            filter = if (crossed != null) "active" else filter ?: previous?.filter,
+            crossed = if (crossed == null) pending else listOf(crossed) + pending.filterNot { it.id == crossed.id },
+            refreshOnly = refreshOnly && previous?.refreshOnly != false,
+        )
+    }
 
-        fun asHistory(attachments: List<Attachment> = outgoing): UiMessage {
-            // Older native-vision turns have no separate caption. Their answer is already in history,
-            // except when regenerating the same turn with another model on a new branch.
-            val text = buildString {
-                if (message.content.isNotBlank()) appendLine(message.content)
-                append(Res.get(R.string.prompt_previous_images, attachments.filter(Attachment::isImage).joinToString { it.name }))
-                if (previousAnswer != null) append("\n").append(Res.get(R.string.prompt_previous_image_answer, previousAnswer))
-            }
-            return message.copy(content = text, attachments = attachments.filterNot(Attachment::isImage))
+    fun consumeNoteBoardReveal(eventId: Long) {
+        if (noteBoardRevealEvent?.eventId == eventId) {
+            noteBoardRevealEvent = null
         }
-        if (!readOriginal) return asHistory()
-        if (!isDeepSeekModel(modelId)) return message.copy(attachments = outgoingAttachments(outgoing, conversationId))
+    }
 
-        val config = mediaConfigStore.flow.first()
-        val historicalImage = message.role == MessageRole.ASSISTANT
-        if (config.visionApiKey.isBlank() || config.visionBaseUrl.isBlank()) {
-            if (historicalImage) return asHistory()
-            throw AppTextException(R.string.vision_err_not_configured)
-        }
-        if (currentConversationId == conversationId) banner = Res.get(R.string.vision_recognizing)
-        try {
-            val (prepared, unreadable) = repository.prepareRequestAttachments(unreadImages)
-            if (unreadable != 0 || prepared.size != unreadImages.size) {
-                if (historicalImage) return asHistory()
-                throw AppTextException(R.string.vision_err_unreadable)
+    suspend fun createStickyNote(content: String, colorIndex: Int, dueAt: Long?, locked: Boolean) {
+        val store = stickyNoteStore ?: throw AppTextException(R.string.err_file_read)
+        store.createManual(content = content, colorIndex = colorIndex, dueAt = dueAt, locked = locked)
+    }
+
+    suspend fun updateStickyNote(id: String, content: String, colorIndex: Int, dueAt: Long?, locked: Boolean) {
+        val store = stickyNoteStore ?: throw AppTextException(R.string.err_file_read)
+        store.updateManual(
+            id = id,
+            content = content,
+            colorIndex = colorIndex,
+            dueAt = dueAt,
+            clearDueAt = dueAt == null,
+            locked = locked,
+        ) ?: throw AppTextException(R.string.sticky_proposal_conflict_deleted)
+    }
+
+    fun toggleStickyNoteDone(id: String) {
+        val store = stickyNoteStore ?: return
+        viewModelScope.launch {
+            try {
+                store.toggleDone(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientBanner(error.userMessage())
             }
-            val indices = saved.filter(Attachment::isImage).indices.filterNot { VisionDescriptions.hasDescription(saved, it) }
-            val descriptions = saved.filter(VisionDescriptions::isDescription).toMutableList()
-            var combined = saved
-            for ((position, image) in prepared.withIndex()) {
-                val text = try {
-                    mediaApi.describeImage(config, VisionDescriptions.prompt(message.content), image)
-                } catch (error: Exception) {
-                    if (historicalImage && (error is AppTextException || error is java.io.IOException)) {
-                        return asHistory(directVisionAttachments(combined))
-                    }
-                    throw error
+        }
+    }
+
+    fun toggleStickyNoteLocked(id: String) {
+        val store = stickyNoteStore ?: return
+        viewModelScope.launch {
+            try {
+                store.toggleLocked(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientBanner(error.userMessage())
+            }
+        }
+    }
+
+    fun softDeleteStickyNote(id: String) {
+        val store = stickyNoteStore ?: return
+        viewModelScope.launch {
+            try {
+                store.softDeleteManual(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientBanner(error.userMessage())
+            }
+        }
+    }
+
+    fun restoreStickyNote(id: String) {
+        val store = stickyNoteStore ?: return
+        viewModelScope.launch {
+            try {
+                val restored = store.restoreFromRecycleBin(id)
+                if (restored == null && stickyNoteState.notes.count(StickyNoteRules::isLive) >= StickyNoteRules.MAX_LIVE_NOTES) {
+                    showTransientBanner(Res.get(R.string.sticky_manage_full_hint, StickyNoteRules.MAX_LIVE_NOTES))
                 }
-                descriptions += VisionDescriptions.attachment(indices[position], text)
-                combined = repository.saveImageDescriptions(message.id, descriptions)
-                patch(message.id) { it.copy(attachments = combined) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientBanner(error.userMessage())
             }
-            return message.copy(attachments = combined.filterNot { it.isImage })
-        } finally {
-            if (currentConversationId == conversationId) banner = null
         }
     }
 
-    private fun buildRequestMessages(
-        settings: ConversationSettings,
-        turnContext: TurnContext?,
-        system: String,
-        summary: String?,
-        recapIntro: String,
-        path: List<UiMessage>,
-        prefix: UiMessage?,
-        assistantStickersEnabled: Boolean = true,
-    ): List<OutMessageDto> = buildOpenAiRequestMessages(
-        thinkingEnabled = settings.thinkingEnabled,
-        turnContext = turnContext,
-        system = system,
-        summary = summary,
-        recapIntro = recapIntro,
-        path = path,
-        prefix = prefix,
-        assistantStickersEnabled = assistantStickersEnabled,
-    )
+    fun purgeStickyNote(id: String) {
+        val store = stickyNoteStore ?: return
+        viewModelScope.launch {
+            try {
+                store.purgeFromRecycleBin(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientBanner(error.userMessage())
+            }
+        }
+    }
+
+    fun emptyStickyNoteRecycleBin() {
+        val store = stickyNoteStore ?: return
+        viewModelScope.launch {
+            try {
+                store.emptyRecycleBin()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientBanner(error.userMessage())
+            }
+        }
+    }
+
+    fun clearDoneStickyNotes() {
+        val store = stickyNoteStore ?: return
+        viewModelScope.launch {
+            try {
+                val hasLockedDone = stickyNoteState.notes.any {
+                    it.status == StickyNoteStatus.DONE && it.locked
+                }
+                if (!hasLockedDone) {
+                    store.clearDoneNotes()
+                } else {
+                    store.restore { state ->
+                        val now = System.currentTimeMillis()
+                        var cleared = 0
+                        val nextNotes = state.notes.map { note ->
+                            if (note.status == StickyNoteStatus.DONE && !note.locked) {
+                                cleared++
+                                note.copy(
+                                    status = StickyNoteStatus.DELETED,
+                                    wasDoneBeforeDelete = true,
+                                    deletedAt = now,
+                                    deletedBatchId = null,
+                                    updatedAt = maxOf(now, note.updatedAt + 1L),
+                                )
+                            } else {
+                                note
+                            }
+                        }
+                        if (cleared == 0) state to 0 else state.copy(notes = nextNotes) to cleared
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientBanner(error.userMessage())
+            }
+        }
+    }
+
+    fun confirmStickyNoteProposals(proposals: List<PendingNoteProposal>) {
+        val store = stickyNoteStore ?: return
+        val fallbackConvId = currentConversationId
+        if (proposals.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                var hadLocked = false
+                var hadConflict = false
+                var hadFull = false
+                var hadDuplicate = false
+                var hadInvalid = false
+                for (proposal in proposals) {
+                    val convId = proposal.conversationId.ifBlank { fallbackConvId.orEmpty() }
+                    if (convId.isBlank()) continue
+                    val storedProposal = stickyNoteState.pendingProposals[convId]?.firstOrNull { it.id == proposal.id }
+                    val overrideContent = if (storedProposal == null || proposal.proposedContent != storedProposal.proposedContent) {
+                        proposal.proposedContent
+                    } else {
+                        null
+                    }
+                    when (
+                        store.confirmProposal(
+                            conversationId = convId,
+                            proposalId = proposal.id,
+                            overrideContent = overrideContent,
+                            overrideDueAt = proposal.proposedDueAt,
+                            overrideClearDueAt = proposal.clearDueAt,
+                        )
+                    ) {
+                        NoteConfirmResult.APPLIED -> Unit
+                        NoteConfirmResult.LOCKED -> hadLocked = true
+                        NoteConfirmResult.CONFLICT -> hadConflict = true
+                        NoteConfirmResult.FULL -> hadFull = true
+                        NoteConfirmResult.DUPLICATE -> hadDuplicate = true
+                        NoteConfirmResult.INVALID -> hadInvalid = true
+                    }
+                }
+                val notice = when {
+                    hadLocked -> Res.get(R.string.sticky_proposal_conflict_locked)
+                    hadConflict -> Res.get(R.string.sticky_proposal_conflict_stale)
+                    hadFull -> Res.get(R.string.sticky_manage_full_hint, StickyNoteRules.MAX_LIVE_NOTES)
+                    hadDuplicate -> if (runCatching { Res.bool(R.bool.ui_is_cjk) }.getOrDefault(true)) {
+                        "已存在相同内容的便签"
+                    } else {
+                        "A sticky note with the same content already exists"
+                    }
+                    hadInvalid -> if (runCatching { Res.bool(R.bool.ui_is_cjk) }.getOrDefault(true)) {
+                        "便签内容不符合规范，未写入"
+                    } else {
+                        "Sticky note content is invalid"
+                    }
+                    else -> null
+                }
+                if (notice != null) showTransientBanner(notice)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientBanner(error.userMessage())
+            }
+        }
+    }
+
+    fun dismissStickyNoteProposal(proposalId: String) {
+        val store = stickyNoteStore ?: return
+        val convId = currentConversationId ?: return
+        viewModelScope.launch {
+            runCatching { store.dismissProposal(convId, proposalId) }
+        }
+    }
+
+    fun dismissAllStickyNoteProposals() {
+        val store = stickyNoteStore ?: return
+        val convId = currentConversationId ?: return
+        viewModelScope.launch {
+            runCatching { store.dismissAllProposals(convId) }
+        }
+    }
+
+    fun undoStickyNoteDeleteBatch(batchId: String) {
+        val store = stickyNoteStore ?: return
+        dismissStickyNoteDeleteUndo(batchId)
+        viewModelScope.launch {
+            try {
+                val restored = store.undoDeleteBatch(batchId)
+                if (restored.isEmpty() && stickyNoteState.notes.count(StickyNoteRules::isLive) >= StickyNoteRules.MAX_LIVE_NOTES) {
+                    showTransientBanner(Res.get(R.string.sticky_manage_full_hint, StickyNoteRules.MAX_LIVE_NOTES))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showTransientBanner(error.userMessage())
+            }
+        }
+    }
+
+    fun dismissStickyNoteDeleteUndo(batchId: String) {
+        val matchingKeys = deleteUndoBatches.entries
+            .filter { it.value.batchId == batchId }
+            .map { it.key }
+        matchingKeys.forEach { convId ->
+            deleteUndoBatches.remove(convId)
+            deleteUndoExpiryJobs.remove(convId)?.cancel()
+        }
+        if (noteDeleteUndoBatch?.batchId == batchId) {
+            noteDeleteUndoBatch = activeUndoBatchFor(currentConversationId)
+        }
+    }
+
+    private fun activeUndoBatchFor(conversationId: String?): NoteDeleteUndoBatch? {
+        if (conversationId == null) return null
+        val batch = deleteUndoBatches[conversationId] ?: return null
+        return if (batch.expiresAtMillis > System.currentTimeMillis()) {
+            batch
+        } else {
+            deleteUndoBatches.remove(conversationId)
+            deleteUndoExpiryJobs.remove(conversationId)?.cancel()
+            null
+        }
+    }
+
+    private fun syncNoteDeleteUndoBatch() {
+        noteDeleteUndoBatch = activeUndoBatchFor(currentConversationId)
+    }
+
+    private fun recordStickyNoteDeleteUndo(
+        conversationId: String,
+        batchId: String,
+        deletedNote: StickyNote,
+    ) {
+        val now = System.currentTimeMillis()
+        val existing = deleteUndoBatches[conversationId]?.takeIf { it.batchId == batchId }
+        val mergedNotes = if (existing != null) {
+            existing.deletedNotes.filterNot { it.id == deletedNote.id } + deletedNote
+        } else {
+            listOf(deletedNote)
+        }
+        val nextBatch = NoteDeleteUndoBatch(
+            batchId = batchId,
+            conversationId = conversationId,
+            deletedNotes = mergedNotes,
+            createdAt = now,
+            expiresAtMillis = now + NoteDeleteUndoBatch.UNDO_WINDOW_MS,
+        )
+        deleteUndoBatches[conversationId] = nextBatch
+        deleteUndoExpiryJobs.remove(conversationId)?.cancel()
+        deleteUndoExpiryJobs[conversationId] = viewModelScope.launch {
+            delay(NoteDeleteUndoBatch.UNDO_WINDOW_MS + 150L)
+            if (deleteUndoBatches[conversationId]?.batchId == batchId &&
+                deleteUndoBatches[conversationId]?.expiresAtMillis == nextBatch.expiresAtMillis
+            ) {
+                deleteUndoBatches.remove(conversationId)
+                deleteUndoExpiryJobs.remove(conversationId)
+                syncNoteDeleteUndoBatch()
+            }
+        }
+        syncNoteDeleteUndoBatch()
+    }
+
+    private fun localizeStickyNoteToolStatus(rawLabel: String?): String? {
+        if (rawLabel == null) return null
+        val isCjk = runCatching { Res.bool(R.bool.ui_is_cjk) }.getOrDefault(true)
+        if (isCjk) return rawLabel
+        return when (rawLabel) {
+            "正在查看便签板…" -> "Checking sticky notes…"
+            "正在整理便签建议…" -> "Drafting sticky note suggestion…"
+            "正在删除便签…" -> "Deleting sticky note…"
+            "正在打开便签板…" -> "Opening sticky note board…"
+            else -> rawLabel
+        }
+    }
 
     fun undoMemoryMutation(mutation: MemoryMutation) {
         viewModelScope.launch {
@@ -4911,19 +5505,17 @@ class ChatViewModel(
         val conversation = repository.findConversation(conversationId) ?: return
         if (conversation.mode == ConversationMode.ROLEPLAY.name || suggestionState(conversationId, voice) == null) return
         if (!suggestionsAllowed(conversationId, voice)) return
-        val queue = if (voice) voiceSuggestions else chatSuggestions
-        queue[conversationId] = mergeMemorySuggestions(queue[conversationId].orEmpty(), incoming)
+        memoryStore.updateSuggestionQueue(conversationId, voice) { mergeMemorySuggestions(it, incoming) }
     }
 
     internal fun dismissPendingMemorySuggestion(candidate: VoiceMemoryExtractor.Candidate) {
         val convId = candidate.sourceConversationId.ifBlank { currentConversationId.orEmpty() }
         if (convId.isBlank()) return
-        val remaining = chatSuggestions[convId].orEmpty().filterNot { it == candidate }
-        if (remaining.isEmpty()) chatSuggestions.remove(convId) else chatSuggestions[convId] = remaining
+        viewModelScope.launch { memoryStore.updateSuggestionQueue(convId, false) { it - candidate } }
     }
 
     internal fun dismissAllPendingMemorySuggestions() {
-        currentConversationId?.let(chatSuggestions::remove)
+        currentConversationId?.let { id -> viewModelScope.launch { memoryStore.updateSuggestionQueue(id, false) { emptyList() } } }
     }
 
     internal fun savePendingMemorySuggestions(selected: List<VoiceMemoryExtractor.Candidate>) =
@@ -4937,17 +5529,20 @@ class ChatViewModel(
         val convId = currentConversationId ?: return
         val queue = if (voice) voiceSuggestions else chatSuggestions
         val current = queue[convId].orEmpty()
-        val batch = selected.filter { it.sourceConversationId == convId && it in current }
+        fun sameSuggestion(original: VoiceMemoryExtractor.Candidate, edited: VoiceMemoryExtractor.Candidate) =
+            original.copy(content = edited.content, category = edited.category) == edited
+        val batch = selected.filter { item -> item.sourceConversationId == convId && current.any { sameSuggestion(it, item) } }
         if (batch.isEmpty() || !suggestionsAllowed(convId, voice)) return
         val key = convId to voice
         if (!savingSuggestionQueues.add(key)) return
         viewModelScope.launch {
             try {
                 val result = memoryEngine.saveSuggestedEntries(batch, if (voice) MemoryOrigin.VOICE else MemoryOrigin.MODEL_SUGGEST)
-                val processed = result.processedCandidates.toMutableSet()
-                if (voice && result.firstError == null) processed.addAll(reviewed.filterNot { it in selected })
-                val remaining = queue[convId].orEmpty().filterNot { it in processed }
-                if (remaining.isEmpty()) queue.remove(convId) else queue[convId] = remaining
+                val processed = reviewed.filter { original ->
+                    result.processedCandidates.any { sameSuggestion(original, it) } ||
+                        (voice && result.firstError == null && selected.none { sameSuggestion(original, it) })
+                }.toSet()
+                memoryStore.updateSuggestionQueue(convId, voice) { it - processed }
                 if (currentConversationId == convId) {
                     val saved = if (result.savedCount > 0) {
                         Res.get(if (voice) R.string.memory_voice_suggest_saved else R.string.memory_suggest_saved, result.savedCount)
@@ -5002,6 +5597,7 @@ class ChatViewModel(
             ?: runCatching { ProviderKind.valueOf(connection.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
         if (!connection.hasKey && kind != ProviderKind.OPENCODE_GO) return
         val state = suggestionState(conversationId, voice = false) ?: return
+        if (!state.autoExtractSuggestions) return
         val prompt = fitMemoryExtractionPrompt(
             state.entries, userText, model, effectiveContextCapTokensFor(conversationId), PostTurnMemoryExtractor.SYSTEM_PROMPT,
         ) { entries -> PostTurnMemoryExtractor.buildPrompt(userText, assistantText, entries, previousUserText) } ?: return
@@ -5016,7 +5612,7 @@ class ChatViewModel(
             conversationId = conversationId,
             sourceMessageId = userMessageId,
         )
-        publishMemorySuggestions(conversationId, candidates, voice = false)
+        if (memoryStore.read().autoExtractSuggestions) publishMemorySuggestions(conversationId, candidates, voice = false)
     }
 
     /**
@@ -5034,7 +5630,7 @@ class ChatViewModel(
     // ── 豆包端到端实时语音通话桥接 ────────────────────────
 
     internal fun dismissVoiceMemorySuggestions() {
-        currentConversationId?.let(voiceSuggestions::remove)
+        currentConversationId?.let { id -> viewModelScope.launch { memoryStore.updateSuggestionQueue(id, true) { emptyList() } } }
     }
 
     internal fun saveVoiceMemorySuggestions(
@@ -5064,7 +5660,7 @@ class ChatViewModel(
             raw = result,
             existing = state.entries,
             conversationId = conversationId,
-            turns = turns,
+            turns = transcript,
         )
         publishMemorySuggestions(conversationId, candidates, voice = true)
     }
@@ -5091,9 +5687,8 @@ class ChatViewModel(
         val persona = preferences.composedSystemPrompt(presets)
         val medication = medicationPrompt()
         val summary = compaction?.summary?.trim()?.takeIf { it.isNotEmpty() }?.let { "此前对话摘要：\n$it" }
-        val resolvedAssistantName = assistantName.trim().ifBlank { "助手" }
         val voiceGuide = if (persona.isBlank()) {
-            "你是${resolvedAssistantName}，正在与用户进行实时语音通话。请用自然、亲切、简短流畅的口语交流，不要输出 Markdown 格式、列表符号、网址或贴纸标记。"
+            "你是${assistantName}，正在与用户进行实时语音通话。请用自然、亲切、简短流畅的口语交流，不要输出 Markdown 格式、列表符号、网址或贴纸标记。"
         } else {
             "当前正在与用户进行实时语音通话。请保持以上角色设定，用自然、简短流畅的口语回应，不要输出 Markdown 格式、列表符号、网址或贴纸标记。"
         }
@@ -5141,9 +5736,9 @@ class ChatViewModel(
         val currentStored = stored
         val effectiveConfig = when {
             mediaConfig.visionApiKey.isNotBlank() && mediaConfig.visionModel.isNotBlank() -> mediaConfig
-            currentStored.hasKey && currentStored.resolvedApiStyle == ApiStyle.OPENAI && currentStored.modelId.isNotBlank() -> mediaConfig.copy(
+            currentStored.hasKey && currentStored.resolvedApiStyle == ApiStyle.OPENAI && settings.model.supportsVision -> mediaConfig.copy(
                 visionBaseUrl = currentStored.baseUrl,
-                visionApiKey = currentStored.apiKey,
+                visionApiKey = chatApi.preferredKey(currentStored.activeCredentials()),
                 visionModel = currentStored.modelId,
             )
             else -> throw AppTextException(R.string.voicechat_vision_need_config)
@@ -5168,7 +5763,7 @@ class ChatViewModel(
         private const val SUMMARY_BACKFILL_SCAN = 30
         private const val SUMMARY_MAX_TOKENS = 400
 
-        /** 每日事宜打卡状态按时间重算的间隔。 */
+        /** 打卡状态按时间重算的间隔。 */
         private const val MEDICATION_TICK_MS = 30_000L
 
         /**
@@ -5178,9 +5773,6 @@ class ChatViewModel(
          * 停手 400ms 再写，既跟得上手感也不会把主线程拖住。
          */
         private const val SETTINGS_PERSIST_DEBOUNCE_MS = 400L
-
-        /** 压缩摘要输出上限（兼顾详细结构化五栏与速度/成本）。 */
-        private const val COMPACT_MAX_TOKENS = 4_096
 
         /** 单个会话内暂存待确认记忆建议的上限。 */
         private const val MAX_PENDING_SUGGESTIONS = 5
@@ -5257,6 +5849,10 @@ class ChatViewModel(
             visualVaultStore: com.simplechat.app.media.VisualVaultStore? = null,
             weatherNoteProvider: (suspend () -> String?)? = null,
             memoryStore: MemoryStore = memoryEngine.memoryStore,
+            speechCondenser: com.simplechat.app.media.SilentSpeechCondenser? = null,
+            stickyNoteStore: StickyNoteStore? = null,
+            stickerLoader: (suspend (String, Boolean) -> Attachment)? = null,
+            characterLoader: (suspend () -> Attachment?)? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ChatViewModel(
@@ -5277,6 +5873,10 @@ class ChatViewModel(
                     visualVaultStore = visualVaultStore,
                     weatherNoteProvider = weatherNoteProvider,
                     memoryStore = memoryStore,
+                    speechCondenser = speechCondenser,
+                    stickyNoteStore = stickyNoteStore,
+                    stickerLoader = stickerLoader,
+                    characterLoader = characterLoader,
                 )
             }
         }
@@ -5342,25 +5942,17 @@ private fun String.toConversationModeSafe(): ConversationMode =
 private fun estimateOutgoingAttachmentsRaw(
     outgoing: List<UiMessage>,
     family: TokenizerFamily,
+    originalUserImages: Boolean,
     currentUserId: String? = outgoing.lastOrNull()?.takeIf { it.role == MessageRole.USER }?.id,
     includeGeneratedAssistantImages: Boolean = true,
 ): Int {
-    val recentGeneratedAssistantIds = if (includeGeneratedAssistantImages) {
-        outgoing
-            .filter { it.role == MessageRole.ASSISTANT && it.attachments.any(Attachment::isImage) }
-            .takeLast(2)
-            .mapTo(HashSet()) { it.id }
-    } else {
-        emptySet()
-    }
+    val recentGeneratedAssistantIds = recentGeneratedImageIds(outgoing, includeGeneratedAssistantImages)
     return outgoing.sumOf { msg ->
-        val textAtt = msg.historyAttachmentTokensFor(family)
-        val imgAtt = if (msg.id == currentUserId || msg.id in recentGeneratedAssistantIds) {
-            msg.directImageAttachmentTokens()
-        } else {
-            0
+        when {
+            msg.id == currentUserId && originalUserImages -> msg.originalInputTokensFor(family)
+            msg.id == currentUserId || msg.id in recentGeneratedAssistantIds -> msg.attachmentTokensFor(family)
+            else -> msg.historyAttachmentTokensFor(family)
         }
-        textAtt + imgAtt
     }
 }
 
@@ -5424,53 +6016,6 @@ internal fun shouldBlockOversizedTurn(
 ): Boolean = preSendCalibrated > inputCeiling || trimResult?.exceedsBudget == true
 
 /**
- * 组装 OpenAI 兼容通道的 `messages` 数组（纯函数，可直接单测）。
- *
- * 历史 `assistant` 消息一律不回传 `reasoning_content`（`reasoningContent = null`），
- * 仅在续写场景下由末尾 `prefix.asOpenAiPrefix(thinkingEnabled)` 携带当前前缀思考。
- */
-internal fun buildOpenAiRequestMessages(
-    thinkingEnabled: Boolean,
-    turnContext: TurnContext?,
-    system: String,
-    summary: String?,
-    recapIntro: String,
-    path: List<UiMessage>,
-    prefix: UiMessage?,
-    assistantStickersEnabled: Boolean = true,
-): List<OutMessageDto> {
-    val request = mutableListOf<OutMessageDto>()
-
-    if (system.isNotBlank()) {
-        request += OutMessageDto(role = "system", content = MessageContent.text(system))
-    }
-
-    if (!summary.isNullOrBlank()) {
-        request += OutMessageDto(
-            role = "system",
-            content = MessageContent.text(recapIntro + summary),
-        )
-    }
-
-    path.forEach { message ->
-        val text = AlieStickers.outgoingText(
-            raw = message.withoutAssistantCitations(),
-            isUser = message.role == MessageRole.USER,
-            assistantStickersEnabled = assistantStickersEnabled,
-        )
-        request += OutMessageDto(
-            role = if (message.role == MessageRole.USER) "user" else "assistant",
-            content = userContent(text, message.attachments)
-                .withTurnContext(message, turnContext),
-            reasoningContent = null,
-        )
-    }
-
-    if (prefix != null) request += prefix.asOpenAiPrefix(thinkingEnabled)
-    return request
-}
-
-/**
  * 思考耗时 → 展示用秒数。
  *
  * 四舍五入，再兜底到 1：直接截断会把 0.9 秒的思考显示成「0 秒」，
@@ -5479,104 +6024,4 @@ internal fun buildOpenAiRequestMessages(
  * `internal` 是为了能单测 —— 取整边界是最容易写错、又最不容易被发现的地方。
  */
 internal fun thinkingSeconds(ms: Long): Long = ((ms + 500) / 1000).coerceAtLeast(1)
-
-/**
- * OpenAI 通道搜索时间线组装器：
- * 把工具调用前输出的说明文字记录为置于 [ReplyBlock.ToolUse] 之前的 [ReplyBlock.Text]（供
- * `splitTimelineBlocks` 归入 `TimelineStep.Preamble`），仅把工具调用之后的正文放在末尾，
- * 避免 Turn-0 开场白在搜索尚未完成时就提前触发 `timeline.hasAnswer = true`。
- */
-internal class OpenAiSearchTimeline(prefix: UiMessage? = null) {
-    private val prefixNonReceipt = prefix?.timeline.orEmpty().filterNot(::isReceiptCarrierBlock)
-    private val prefixSearchEnd = prefixNonReceipt.indexOfLast { it is ReplyBlock.ToolUse || it is ReplyBlock.SearchResult }
-    private val searchBlocks: MutableList<ReplyBlock> = if (prefixSearchEnd < 0) {
-        mutableListOf()
-    } else {
-        prefixNonReceipt.subList(0, prefixSearchEnd + 1)
-            .filter { it is ReplyBlock.ToolUse || it is ReplyBlock.SearchResult || it is ReplyBlock.Text }
-            .toMutableList()
-    }
-    private val postToolText = StringBuilder(
-        when {
-            prefix == null -> ""
-            prefixSearchEnd < 0 -> prefix.content
-            else -> prefixNonReceipt.drop(prefixSearchEnd + 1)
-                .filterIsInstance<ReplyBlock.Text>()
-                .joinToString("") { it.text }
-                .ifEmpty { if (searchBlocks.none { it is ReplyBlock.Text }) prefix.content else "" }
-        },
-    )
-
-    val hasSearchBlocks: Boolean get() = searchBlocks.isNotEmpty()
-
-    fun appendContent(delta: String) {
-        if (delta.isNotEmpty()) postToolText.append(delta)
-    }
-
-    fun recordSearchBlock(block: ReplyBlock): Int? {
-        if (block !is ReplyBlock.ToolUse && block !is ReplyBlock.SearchResult) return null
-        val at = searchBlocks.indexOfFirst { existing ->
-            when (block) {
-                is ReplyBlock.ToolUse -> existing is ReplyBlock.ToolUse && existing.id == block.id
-                is ReplyBlock.SearchResult -> existing is ReplyBlock.SearchResult && existing.toolUseId == block.toolUseId
-            }
-        }
-        if ((block is ReplyBlock.ToolUse && at < 0) || (block is ReplyBlock.SearchResult && searchBlocks.isEmpty())) {
-            val preamble = postToolText.toString()
-            if (preamble.isNotEmpty()) {
-                if (preamble.isNotBlank()) searchBlocks += ReplyBlock.Text(preamble)
-                postToolText.clear()
-            }
-        }
-        if (at < 0) {
-            searchBlocks += block
-        } else {
-            val previous = searchBlocks[at]
-            searchBlocks[at] = when (block) {
-                is ReplyBlock.ToolUse -> if (previous is ReplyBlock.ToolUse && block.queries.all { it.isBlank() }) {
-                    block.copy(queries = previous.queries)
-                } else block
-                // A completion status after sources must not erase the source list.
-                is ReplyBlock.SearchResult -> if (previous is ReplyBlock.SearchResult &&
-                    previous.results.isNotEmpty() && block.results.isEmpty() && !block.failed) previous else block
-            }
-        }
-        return if (block is ReplyBlock.SearchResult) {
-            searchBlocks.asSequence()
-                .filterIsInstance<ReplyBlock.SearchResult>()
-                .flatMap { it.results.asSequence() }
-                .map { it.url }
-                .distinct()
-                .count()
-        } else null
-    }
-
-    fun buildBlocks(
-        reasoning: String?,
-        startedAt: Long?,
-        endedAt: Long?,
-        allowStickers: Boolean = true,
-        streaming: Boolean = true,
-        prefixLength: Int = 0,
-    ): List<ReplyBlock> {
-        if (searchBlocks.isEmpty()) return emptyList()
-        val tail = postToolText.toString()
-        val raw = buildList {
-            addAll(searchBlocks)
-            if (!reasoning.isNullOrBlank()) {
-                add(ReplyBlock.Thinking(thinking = reasoning, startedAt = startedAt, endedAt = endedAt))
-            }
-            if (tail.isNotEmpty()) {
-                add(ReplyBlock.Text(tail))
-            }
-        }
-        if (!allowStickers && raw.any { it is ReplyBlock.Text && AlieStickers.mayContainSticker(it.text, streaming) }) {
-            val texts = raw.filterIsInstance<ReplyBlock.Text>().map { it.text }
-            val filtered = AlieStickers.withoutStickersInBlocks(texts, streaming, prefixLength)
-            var index = 0
-            return raw.map { if (it is ReplyBlock.Text) it.copy(text = filtered[index++]) else it }
-        }
-        return raw
-    }
-}
 

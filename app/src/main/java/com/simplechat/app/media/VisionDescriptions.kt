@@ -9,8 +9,18 @@ internal object VisionDescriptions {
     fun isDescription(attachment: Attachment): Boolean =
         attachment.kind == Attachment.Kind.TEXT && attachment.name.startsWith(Prefix)
 
+    fun isDescriptionOf(attachment: Attachment, imageIndex: Int): Boolean =
+        attachment.kind == Attachment.Kind.TEXT && attachment.name == descriptionName(imageIndex)
+
+    /** 只折叠有对应图片的识图缓存，备份里仅剩的文字描述仍可查看。 */
+    fun isPairedDescription(attachment: Attachment, imageCount: Int): Boolean {
+        if (!isDescription(attachment)) return false
+        val ordinal = attachment.name.removePrefix(Prefix).removeSuffix(".txt").toIntOrNull() ?: return false
+        return ordinal in 1..imageCount && isDescriptionOf(attachment, ordinal - 1)
+    }
+
     fun hasDescription(attachments: List<Attachment>, imageIndex: Int): Boolean =
-        attachments.any { it.kind == Attachment.Kind.TEXT && it.name == descriptionName(imageIndex) && it.data.isNotBlank() }
+        attachments.any { isDescriptionOf(it, imageIndex) && it.data.isNotBlank() }
 
     private fun descriptionName(index: Int) = "$Prefix${index + 1}.txt"
 

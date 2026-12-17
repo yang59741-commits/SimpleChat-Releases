@@ -7,7 +7,7 @@ import org.intellij.markdown.ast.ASTNode
 internal class FenceSource(private val content: String, node: ASTNode) {
     private val children = node.children
     val language = children.firstOrNull { it.type == MarkdownTokenTypes.FENCE_LANG }?.let {
-        content.substring(it.startOffset, it.endOffset).trim()
+        content.substring(it.startOffset, it.endOffset).trim().takeWhile { ch -> !ch.isWhitespace() }
     }
     private val close = children.lastOrNull { it.type == MarkdownTokenTypes.CODE_FENCE_END }
     val closed: Boolean get() = close != null

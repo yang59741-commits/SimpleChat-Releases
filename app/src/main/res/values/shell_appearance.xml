@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cold_start_animation">冷启动时播放开屏动画</string>
+
+    <string name="birthday_title">生日开屏</string>
+    <string name="birthday_unset">未设置</string>
+    <string name="birthday_date">%1$s%2$d日</string>
+    <string name="birthday_choose">我的生日</string>
+    <string name="birthday_solar">公历</string>
+    <string name="birthday_lunar">农历</string>
+    <string name="birthday_leap_month">闰月生日</string>
+    <string name="birthday_leap_month_hint">有对应闰月时在闰月过生日，其他年份按同名普通月过。</string>
+    <string name="birthday_short_month">遇到只有廿九天的小月，当年在廿九过生日。</string>
+    <string name="birthday_lunar_date">农历%1$s%2$s</string>
+    <string name="birthday_leap_lunar_date">农历闰%1$s%2$s</string>
+    <string name="birthday_next">下次生日 · %1$s</string>
+    <string name="birthday_today">今天生日 · %1$s</string>
+    <string name="birthday_range">农历日期表覆盖至 2100 年 12 月 31 日，暂无下一次对应日期。</string>
+    <string-array name="birthday_lunar_months">
+        <item>正月</item>
+        <item>二月</item>
+        <item>三月</item>
+        <item>四月</item>
+        <item>五月</item>
+        <item>六月</item>
+        <item>七月</item>
+        <item>八月</item>
+        <item>九月</item>
+        <item>十月</item>
+        <item>冬月</item>
+        <item>腊月</item>
+    </string-array>
+    <string-array name="birthday_lunar_days">
+        <item>初一</item>
+        <item>初二</item>
+        <item>初三</item>
+        <item>初四</item>
+        <item>初五</item>
+        <item>初六</item>
+        <item>初七</item>
+        <item>初八</item>
+        <item>初九</item>
+        <item>初十</item>
+        <item>十一</item>
+        <item>十二</item>
+        <item>十三</item>
+        <item>十四</item>
+        <item>十五</item>
+        <item>十六</item>
+        <item>十七</item>
+        <item>十八</item>
+        <item>十九</item>
+        <item>二十</item>
+        <item>廿一</item>
+        <item>廿二</item>
+        <item>廿三</item>
+        <item>廿四</item>
+        <item>廿五</item>
+        <item>廿六</item>
+        <item>廿七</item>
+        <item>廿八</item>
+        <item>廿九</item>
+        <item>三十</item>
+    </string-array>
+    <string name="birthday_month">月份</string>
+    <string name="birthday_day">日期</string>
+    <string name="birthday_day_value">%1$d日</string>
+    <string name="birthday_select">请选择</string>
+    <string name="birthday_saved">已保存 · %1$s</string>
+    <string name="birthday_save">保存生日</string>
+    <string name="birthday_local">历法和月日只保存在本机，无需填写出生年份。</string>
+    <string name="birthday_leap">2 月 29 日的祝福只在闰年当天出现。</string>
+    <string name="birthday_error">未能更改生日，请重试。</string>
+    <string name="birthday_seasons">四季生日预览</string>
+    <string name="birthday_preview">试播开屏</string>
+    <string name="birthday_spring">春日 · 草莓花语</string>
+    <string name="birthday_summer">夏日 · 柠檬晴空</string>
+    <string name="birthday_autumn">秋日 · 枫糖栗子</string>
+    <string name="birthday_winter">冬日 · 蓝莓初雪</string>
+    <string name="birthday_intro_off">已关闭。生日当天不会自动播放，仍可在这里预览。</string>
+    <string name="birthday_motion_off">系统已关闭动画，当前仅显示插画。</string>
+    <string name="birthday_priority">生日当天从桌面冷启动时会看到专属祝福。遇上节日，优先过生日。</string>
+    <string name="birthday_clear">清除生日</string>
+    <string name="birthday_clear_title">清除已保存的生日（%1$s）？</string>
+    <string name="birthday_clear_note">之后按季节和节日显示开屏，开关保持不变。</string>
+</resources>

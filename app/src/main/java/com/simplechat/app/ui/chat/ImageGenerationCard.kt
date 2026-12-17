@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +93,12 @@ internal fun ImageGenerationCard(
     var journalMenu by remember(record.id) { mutableStateOf(false) }
     var moreMenu by remember(record.id) { mutableStateOf(false) }
     var notice by remember(record.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            kotlinx.coroutines.delay(3_000)
+            notice = null
+        }
+    }
     val saveFailed = stringResource(R.string.image_chat_save_failed)
     val saved = stringResource(R.string.imagegen_saved)
     val copiedPrompt = stringResource(R.string.imagegen_copied_prompt)
@@ -181,9 +188,8 @@ internal fun ImageGenerationCard(
         if (record.status == ImageGenerationStatus.RUNNING) {
             CapsuleButton(text = stringResource(R.string.input_stop), onClick = onStop)
         } else {
-            // 瘦身为 1 排 3 键 + ⋯ 更多（告别旧版两排 5 按钮堆砌）
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (image != null) {
@@ -346,7 +352,7 @@ private fun PolaroidGeneratedCard(
                     bitmap = bitmap,
                     contentDescription = stringResource(R.string.imagegen_image_a11y),
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                 )
             }
             val badgeParts = buildList {

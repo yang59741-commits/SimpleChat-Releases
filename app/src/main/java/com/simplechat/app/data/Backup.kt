@@ -2,6 +2,7 @@ package com.simplechat.app.data
 
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.ConversationEntity
+import com.simplechat.app.db.MessageDigestEntity
 import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.net.ReplyBlock
@@ -42,9 +43,9 @@ data class BackupFile(
     val presets: List<BackupPreset> = emptyList(),
     /** 长期记忆（见 [PersonalBackup]）。旧备份没有这一段，新增字段不升版本号。 */
     val memory: BackupMemory? = null,
-    /** 每日事宜打卡与奖励图；只出现在 ZIP 归档里（照片作为独立条目）。 */
+    /** 每日打卡与奖励图；只出现在 ZIP 归档里（照片作为独立条目）。 */
     val medication: BackupMedication? = null,
-    /** 每周手账周刊与印章设置；封面与自定义满勤徽章放在 ZIP 的 `personal/zine/` 下。 */
+    /** 每周手账周刊与印章设置；封面与自定义爪印放在 ZIP 的 `personal/zine/` 下。 */
     val zine: BackupZine? = null,
     /** 独立生图与聊天生图历史记录；图片文件放在 ZIP 的 `personal/image-history/` 下。 */
     val imageHistory: BackupImageHistory? = null,
@@ -52,6 +53,11 @@ data class BackupFile(
     val visualVault: com.simplechat.app.media.BackupVisualVault? = null,
     /** 自制透明贴纸库；图片放在 ZIP 的 `personal/custom-stickers/` 下。 */
     val customStickers: com.simplechat.app.ui.chat.BackupCustomStickers? = null,
+    val personalAssets: BackupPersonalAssets? = null,
+    /** ZIP v2 stores each conversation separately. Plain JSON backups keep the inline list. */
+    val conversationEntries: List<String> = emptyList(),
+    /** 便签板（含活跃、已完成与未过期回收站便签；不含未确认临时提案）。旧备份无此字段，默认 null。 */
+    val stickyNotes: BackupStickyNotes? = null,
 ) {
     companion object {
         const val FORMAT = "simplechat-backup"
@@ -87,6 +93,18 @@ data class BackupConversation(
     val contextCapOverride: Int? = null,
     /** 单会话压缩风格覆写（AUTO | GENERAL | LITERARY；null 表示跟随全局设置）。 */
     val compactionModeOverride: String? = null,
+    val modelLock: ConversationModelLock? = null,
+    val branchLabels: Map<String, String> = emptyMap(),
+    /** 消息级持久化口语摘要（Room v15）。旧备份无此字段，默认空列表。 */
+    val messageDigests: List<BackupMessageDigest> = emptyList(),
+)
+
+@Serializable
+data class BackupMessageDigest(
+    val messageId: String,
+    val contentHash: String,
+    val spokenSummary: String,
+    val updatedAt: Long,
 )
 
 @Serializable
@@ -171,6 +189,7 @@ internal fun ConversationEntity.toBackup(
     compactions: List<CompactionEntity> = emptyList(),
     contextCapOverride: Int? = null,
     compactionModeOverride: String? = null,
+    messageDigests: List<MessageDigestEntity> = emptyList(),
 ): BackupConversation = BackupConversation(
     id = id,
     title = title,
@@ -188,6 +207,22 @@ internal fun ConversationEntity.toBackup(
     compactions = compactions.map { it.toBackup() },
     contextCapOverride = contextCapOverride,
     compactionModeOverride = compactionModeOverride,
+    messageDigests = messageDigests.map { it.toBackup() },
+)
+
+internal fun MessageDigestEntity.toBackup(): BackupMessageDigest = BackupMessageDigest(
+    messageId = messageId,
+    contentHash = contentHash,
+    spokenSummary = spokenSummary,
+    updatedAt = updatedAt,
+)
+
+internal fun BackupMessageDigest.toEntity(conversationId: String): MessageDigestEntity = MessageDigestEntity(
+    messageId = messageId,
+    conversationId = conversationId,
+    contentHash = contentHash,
+    spokenSummary = spokenSummary,
+    updatedAt = updatedAt,
 )
 
 internal fun CompactionEntity.toBackup(): BackupCompaction = BackupCompaction(
@@ -334,6 +369,22 @@ internal fun BackupConversation.withFreshIds(newId: String): BackupConversation 
                 scopeMessageId = it.scopeMessageId?.let(::remap),
             )
         },
+        messageDigests = messageDigests.map {
+            it.copy(messageId = remap(it.messageId))
+        },
+    )
+}
+
+/** 将原会话中落入分叉路径的消息级持久化口语摘要重映射到新会话与新消息 id。 */
+internal fun forkMessageDigests(
+    digests: List<MessageDigestEntity>,
+    newConversationId: String,
+    oldToNewMessageId: Map<String, String>,
+): List<MessageDigestEntity> = digests.mapNotNull { digest ->
+    val remappedMessageId = oldToNewMessageId[digest.messageId] ?: return@mapNotNull null
+    digest.copy(
+        messageId = remappedMessageId,
+        conversationId = newConversationId,
     )
 }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="attachment_source_truncated">The source was shortened during import. All text saved in this attachment is shown here.</string>
+    <string name="webpage_attached_preview">Page attached · Tap to preview</string>
+    <string name="thinking_unavailable_short">Thinking unavailable</string>
+    <string name="chat_error_details">Error details</string>
+</resources>

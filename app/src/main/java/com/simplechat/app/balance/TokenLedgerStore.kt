@@ -80,6 +80,26 @@ class TokenLedgerStore(context: Context) {
         }
     }
 
+    internal suspend fun restore(tokens: List<TokenLedgerEntry>, images: List<ImageUsageEntry>): Int = withContext(ioDispatcher) {
+        synchronized(lock) {
+            fun <T> merge(target: File, entries: List<T>, serializer: kotlinx.serialization.KSerializer<T>, id: (T) -> String): Int {
+                if (entries.isEmpty()) return 0
+                val seen = mutableSetOf<String>()
+                if (target.isFile) target.forEachLine { line ->
+                    runCatching { id(json.decodeFromString(serializer, line)) }.getOrNull()?.let(seen::add)
+                }
+                val missing = entries.filter { id(it).isNotBlank() && seen.add(id(it)) }
+                if (missing.isNotEmpty()) {
+                    target.appendText(missing.joinToString(separator = "\n", postfix = "\n") { json.encodeToString(serializer, it) })
+                    if (target.length() > MAX_FILE_BYTES) trimOldEntriesLocked(target)
+                }
+                return missing.size
+            }
+            merge(file, tokens, TokenLedgerEntry.serializer()) { it.messageId } +
+                merge(imageFile, images, ImageUsageEntry.serializer()) { it.id }
+        }
+    }
+
     private fun trimOldEntriesLocked(target: File) {
         val lines = runCatching { target.readLines(Charsets.UTF_8) }.getOrNull() ?: return
         if (lines.size <= MAX_KEPT_LINES) return

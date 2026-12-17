@@ -17,6 +17,29 @@ class HtmlNormalizeTest {
     // 占位文字自己塞进来:纯 JVM 单测不碰 Android Resources(界面那边随语言取)
     private fun normalize(input: String) = normalizeHtml(input, imageAlt = { "图片" })
 
+    @Test fun tableBreaksStayInsideTheirCells() {
+        val input = "| A<br>B | C |\n|---|---|\n| x<br/>y | `<br>` |"
+        val result = normalizeSoftBreaks(normalize(input))
+        assertEquals(3, result.lines().size)
+        assertEquals("| A${TableCellBreak}B | C |", result.lines().first())
+        assertEquals("| x${TableCellBreak}y | `<br>` |", result.lines().last())
+    }
+
+    @Test fun placeholdersAndHighCodePointsSurvive() {
+        assertEquals("List\\<String\\>", normalize("List<String>"))
+        assertEquals("git checkout \\<branch\\>", normalize("git checkout <branch>"))
+        assertEquals("x < y 且 y > 0", normalize("x < y 且 y > 0"))
+        assertEquals("😀😀", normalize("&#x1F600;&#128512;"))
+        assertEquals("x^2 H\\_2O", normalize("x<sup>2</sup> H<sub>2</sub>O"))
+        assertEquals("A | B | ", normalize("<td>A</td><th>B</th>"))
+    }
+
+    @Test fun shortcutReferencesLeaveExplicitLinksAlone() {
+        val md = "[home]: https://example.com\n[home] [home](https://elsewhere.example)"
+        assertEquals("[home](https://example.com) [home](https://elsewhere.example)", normalize(md))
+        assertEquals("[🖼 map](https://example.com/a(b))", normalize("![map](https://example.com/a(b))"))
+    }
+
     // ── 行内 ─────────────────────────────────────────────
 
     @Test
@@ -176,9 +199,9 @@ class HtmlNormalizeTest {
     }
 
     @Test
-    fun `markdown image keeps its alt text without making an image node`() {
+    fun remoteImageBecomesClickableWithoutEmbedding() {
         // 不加载远程图：图片节点只会在正文里留一大块空白。
-        assertEquals("Markdown 图片：MD 图片", normalize("Markdown 图片：![MD 图片](https://a.b/c.png)"))
+        assertEquals("Markdown 图片：[🖼 MD 图片](https://a.b/c.png)", normalize("Markdown 图片：![MD 图片](https://a.b/c.png)"))
     }
 
     @Test
@@ -220,10 +243,10 @@ class HtmlNormalizeTest {
     }
 
     @Test
-    fun `reference image keeps only its text`() {
+    fun referenceImageBecomesClickableWithoutEmbedding() {
         val input = "[ref]: https://example.com/a.png\n看 ![图][ref]"
 
-        assertEquals("看 图", normalize(input))
+        assertEquals("看 [🖼 图](https://example.com/a.png)", normalize(input))
     }
 
     @Test

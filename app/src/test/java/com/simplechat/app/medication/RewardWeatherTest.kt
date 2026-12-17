@@ -116,7 +116,7 @@ class RewardWeatherTest {
         val plan = RewardPrefetch.plan(at(18, 12), LocalTime.of(1, 0))
         assertEquals(at(18, 23), plan.at)
         assertEquals(at(19, 1), plan.reminder)
-        // 凌晨 1 点的药算 18 号那天的
+        // 凌晨 1 点的打卡归入 18 号
         assertEquals(at(18, 0).toLocalDate(), plan.day)
     }
 }

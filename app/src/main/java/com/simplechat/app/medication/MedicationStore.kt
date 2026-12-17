@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
  */
 data class MedicationRecord(val at: Long, val photo: String) {
     /** 超过 30 天已自动清理原图、改用默认打卡徽章占位。 */
+    val selfReported: Boolean get() = photo == MedicationRetention.TEXT_ONLY || photo == MedicationRetention.TEXT_STREAK
     val isPlaceholder: Boolean get() = MedicationRetention.isDefaultPillPlaceholder(photo)
 }
 
@@ -48,7 +49,13 @@ data class MedicationState(
     val gate: MedicationGate = MedicationGate.STRICT,
     val graceHours: Int = MedicationSchedule.DEFAULT_GRACE_HOURS,
     val projectName: String = "",
-)
+    val privacyEnabled: Boolean = false,
+) {
+    val visibleGoal: String get() = if (privacyEnabled) "" else projectName.trim()
+}
+
+val MedicationState.streakDays: Set<LocalDate>
+    get() = records.filterValues { it.photo != MedicationRetention.TEXT_ONLY }.keys
 
 /**
  * 打卡记录存在 SharedPreferences，照片存在 `filesDir/medication/`。
@@ -97,6 +104,7 @@ class MedicationStore(context: Context) {
 
     private fun readFromPrefs(): MedicationState = MedicationState(
         enabled = prefs.getBoolean(KEY_ENABLED, false),
+        privacyEnabled = prefs.getBoolean(KEY_PRIVACY, false),
         records = MedicationRecords.decode(prefs.getStringSet(KEY_DAYS, emptySet()).orEmpty()),
         reminderTime = MedicationRecords.decodeTime(prefs.getInt(KEY_TIME, -1)),
         gate = MedicationGate.entries.firstOrNull { it.name == prefs.getString(KEY_GATE, null) } ?: MedicationGate.STRICT,
@@ -105,6 +113,39 @@ class MedicationStore(context: Context) {
     )
 
     fun read(): MedicationState = ensureLoaded()
+
+    internal fun currentPrivacyOrNull(): Boolean? = cachedState?.privacyEnabled
+
+    @Synchronized
+    fun setPrivacyEnabled(enabled: Boolean) {
+        val next = read().copy(privacyEnabled = enabled)
+        prefs.edit().putBoolean(KEY_PRIVACY, enabled).apply()
+        cachedState = next
+        _state.value = next
+    }
+
+    // 老版本没有引导标识，曾经清空名称或主动关闭提醒也属于已设置。
+    internal fun needsGoalGuide(): Boolean = read().needsGoalGuide(
+        prefs.getBoolean(KEY_GOAL_SKIPPED, false) ||
+            listOf(KEY_PROJECT_NAME, KEY_ENABLED, KEY_TIME, KEY_GATE, KEY_GRACE, KEY_DAYS).any(prefs::contains),
+    )
+
+    internal fun skipGoalGuide() {
+        prefs.edit().putBoolean(KEY_GOAL_SKIPPED, true).apply()
+    }
+
+    @Synchronized
+    internal fun saveGoal(goal: DailyGoal) {
+        val next = goal.applyTo(read())
+        persistEdit {
+            putString(KEY_PROJECT_NAME, next.projectName)
+            putInt(KEY_TIME, next.reminderTime.hour * 60 + next.reminderTime.minute)
+            putBoolean(KEY_ENABLED, next.enabled)
+            putString(KEY_GATE, next.gate.name)
+        }
+        cachedState = next
+        _state.value = next
+    }
 
     /** 设置用户自定义的每日事宜名称；传空白即恢复默认「每日事宜」。 */
     fun setProjectName(name: String) {
@@ -168,7 +209,7 @@ class MedicationStore(context: Context) {
 
     /** 仅对真实实拍图返回磁盘文件；30 天归档占位记录返回 null。 */
     fun realPhotoFile(record: MedicationRecord): File? =
-        if (record.isPlaceholder) null else photoFile(record)
+        if (read().privacyEnabled || record.isPlaceholder) null else photoFile(record)
 
     /**
      * 把相机拍好的照片转存进 [photoDir]，返回文件名。
@@ -279,8 +320,8 @@ class MedicationStore(context: Context) {
         if (checkIns.isEmpty() && settings == null) return
         val current = ensureLoaded()
         val mergedRecords = if (checkIns.isNotEmpty()) checkIns + current.records else current.records
-        val restoredProjectName = settings?.projectName?.trim()?.takeIf { it.isNotEmpty() } ?: current.projectName
-        val nextState = MedicationState(
+        val restoredProjectName = current.projectName.ifBlank { settings?.projectName.orEmpty().trim() }
+        val nextState = current.copy(
             enabled = settings?.enabled ?: current.enabled,
             records = mergedRecords,
             reminderTime = settings?.reminderTime ?: current.reminderTime,
@@ -299,8 +340,8 @@ class MedicationStore(context: Context) {
                     .putInt(KEY_TIME, settings.reminderTime.hour * 60 + settings.reminderTime.minute)
                     .putString(KEY_GATE, settings.gate.name)
                     .putInt(KEY_GRACE, settings.graceHours)
-                if (settings.projectName.isNotBlank()) {
-                    putString(KEY_PROJECT_NAME, settings.projectName.trim())
+                if (restoredProjectName.isNotBlank()) {
+                    putString(KEY_PROJECT_NAME, restoredProjectName)
                 }
             }
         }
@@ -334,6 +375,8 @@ class MedicationStore(context: Context) {
     }
 
     private companion object {
+        const val KEY_PRIVACY = "privacy_enabled"
+        const val KEY_GOAL_SKIPPED = "daily_goal_skipped"
         const val KEY_PROJECT_NAME = "project_name"
         const val KEY_ENABLED = "enabled"
         const val KEY_DAYS = "days"
@@ -358,7 +401,7 @@ internal object MedicationRecords {
         day to MedicationRecord(at, parts[2])
     }.toMap()
 
-    /** 一天中的第几分钟 → 时刻；没存过或越界时用默认的 22:12。 */
+    /** 一天中的第几分钟 → 时刻；没存过或越界时用公开版的默认起点。 */
     fun decodeTime(minutes: Int): LocalTime =
         if (minutes in 0 until 24 * 60) LocalTime.of(minutes / 60, minutes % 60) else MedicationSchedule.REMINDER_TIME
 

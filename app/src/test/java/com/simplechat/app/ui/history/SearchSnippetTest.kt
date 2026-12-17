@@ -13,6 +13,11 @@ import org.junit.Test
 class SearchSnippetTest {
 
     @Test
+    fun `separate query terms centre on the earliest hit even when entered in reverse order`() {
+        assertEquals("…xxBetaYY…", snippetAround("xxxBetaYYYalpha", " alpha  beta ", radius = 2))
+    }
+
+    @Test
     fun `match in the middle is centred with ellipses on both sides`() {
         val content = "前".repeat(50) + "关键词" + "后".repeat(50)
 

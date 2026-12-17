@@ -1,0 +1,22 @@
+<resources>
+    <string name="memory_index_reuse">复用视觉服务地址与密钥</string>
+    <string name="memory_index_auto_dims">自动</string>
+    <string name="memory_index_status">已缓存 %1$d / 目标 %2$d</string>
+    <string name="memory_index_cancel">取消同步</string>
+    <string name="memory_index_clear">清除向量缓存</string>
+    <string name="memory_index_clear_hint">删除本机语义索引。下次同步会重新建立索引。</string>
+    <string name="memory_edit_suggestion">编辑</string>
+    <string name="memory_injection_off">记忆设置 · 长期记忆已关闭</string>
+    <string name="memory_injection_over">记忆设置 · 已超预算，按需召回</string>
+    <string name="memory_injection_all">记忆设置 · 全部记忆常驻上下文</string>
+    <string name="memory_filter_pending">待提醒</string>
+    <string name="memory_filter_archived">已完成归档</string>
+    <string name="memory_filter_manual">来源 · 手动</string>
+    <string name="memory_filter_chat">来源 · 聊天</string>
+    <string name="memory_filter_voice">来源 · 通话</string>
+    <string name="memory_auto_extract">闲聊后自动提炼建议</string>
+    <string name="memory_auto_extract_hint">从用户发言提炼候选记忆，由你确认保存。</string>
+    <string name="memory_semantic_match">语义相关</string>
+    <string name="memory_reminder_access">授权记忆提醒</string>
+    <string name="memory_exact_access">允许准时提醒</string>
+</resources>

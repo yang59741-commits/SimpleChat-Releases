@@ -1,13 +1,21 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.ui.common.favoritePop
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.LruCache
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import com.simplechat.app.ui.common.JournalDialog
+import com.simplechat.app.ui.common.SheetButton
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +32,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,7 +65,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import androidx.compose.ui.unit.sp
@@ -72,10 +79,13 @@ import com.simplechat.app.data.Attachments
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.common.LoadedImage
+import com.simplechat.app.ui.common.asLoadedImage
 import com.simplechat.app.ui.common.JournalImageViewer
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.theme.LocalChatColors
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,14 +122,14 @@ private object AttachmentImageCache {
         AttachmentFiles.onFileDeleted = ::evictByPath
     }
 
-    fun keyOf(attachment: Attachment, targetPx: Int): String =
+    fun keyOf(attachment: Attachment, variant: String): String =
         if (attachment.isStored) {
-            "path:${attachment.path}@$targetPx"
+            "path:${attachment.path}@$variant"
         } else {
             val data = attachment.data
             val head = if (data.length <= 24) data.hashCode() else data.substring(0, 24).hashCode()
             val tail = if (data.length <= 24) head else data.substring(data.length - 24).hashCode()
-            "inline:${data.length}:${data.hashCode()}:$head:$tail@$targetPx"
+            "inline:${data.length}:${data.hashCode()}:$head:$tail@$variant"
         }
 
     fun get(key: String): ImageBitmap? = cache.get(key)
@@ -152,34 +162,46 @@ fun clearAttachmentImageCache() {
  * 首次组合优先同步读取缓存避免滚出滚回闪烁；未命中时在 IO 线程直接流式降采样落盘文件。
  */
 @Composable
-fun rememberAttachmentImage(attachment: Attachment, targetPx: Int): ImageBitmap? {
+fun rememberAttachmentImage(attachment: Attachment, targetPx: Int): ImageBitmap? =
+    rememberAttachmentImageState(attachment, targetPx).bitmapOrNull
+
+@Composable
+internal fun rememberAttachmentImageState(attachment: Attachment, targetPx: Int): LoadedImage {
     val context = LocalContext.current
     val safeTargetPx = targetPx.coerceAtLeast(1)
-    val cacheKey = remember(attachment.path, attachment.data, safeTargetPx) {
-        AttachmentImageCache.keyOf(attachment, safeTargetPx)
+    return rememberAttachmentThumbnail(attachment, safeTargetPx.toString(), Dispatchers.IO) {
+        val stored = if (attachment.isStored) {
+            AttachmentFiles.resolveFile(context, attachment)?.let { decodeSampledFile(it.absolutePath, safeTargetPx) }
+        } else null
+        stored ?: if (attachment.data.isNotEmpty()) {
+            runCatching { Base64.decode(attachment.data, Base64.NO_WRAP) }.getOrNull()
+                ?.let { decodeSampledBytes(it, safeTargetPx) }
+        } else null
     }
-    val cached = AttachmentImageCache.get(cacheKey)
-    var bitmap by remember(cacheKey) { mutableStateOf(cached) }
-    val active = cached ?: bitmap
-    if (active == null) {
+}
+
+/** 图片和胶片条共享同一份内存预算，删除附件时一并失效。 */
+@Composable
+internal fun rememberAttachmentThumbnail(
+    attachment: Attachment,
+    variant: String,
+    dispatcher: CoroutineDispatcher,
+    load: suspend () -> ImageBitmap?,
+): LoadedImage {
+    val cacheKey = remember(attachment.path, attachment.data, variant) {
+        AttachmentImageCache.keyOf(attachment, variant)
+    }
+    var state by remember(cacheKey) {
+        mutableStateOf<LoadedImage>(AttachmentImageCache.get(cacheKey)?.let(LoadedImage::Ready) ?: LoadedImage.Loading)
+    }
+    if (state == LoadedImage.Loading) {
         LaunchedEffect(cacheKey) {
-            val decoded = withContext(Dispatchers.IO) {
-                AttachmentImageCache.get(cacheKey) ?: run {
-                    val fresh = (if (attachment.isStored) {
-                        AttachmentFiles.resolveFile(context, attachment)?.let { file ->
-                            decodeSampledFile(file.absolutePath, safeTargetPx)
-                        }
-                    } else null) ?: if (attachment.data.isNotEmpty()) {
-                        runCatching { Base64.decode(attachment.data, Base64.NO_WRAP) }.getOrNull()
-                            ?.let { decodeSampledBytes(it, safeTargetPx) }
-                    } else null
-                    fresh?.also { AttachmentImageCache.put(cacheKey, it) }
-                }
-            }
-            bitmap = decoded
+            state = withContext(dispatcher) {
+                AttachmentImageCache.get(cacheKey) ?: load()?.also { AttachmentImageCache.put(cacheKey, it) }
+            }.asLoadedImage()
         }
     }
-    return active
+    return state
 }
 
 private fun sampleSizeFor(outWidth: Int, outHeight: Int, targetPx: Int): Int {
@@ -219,15 +241,15 @@ private fun decodeSampledBytes(bytes: ByteArray, targetPx: Int): ImageBitmap? = 
 
 /** 待发送附件。图片是缩略图，文本文件是一条小卡片。 */
 @Composable
-fun PendingAttachment(spec: Attachment, onRemove: () -> Unit, onOpen: () -> Unit) {
+private fun PendingAttachment(spec: Attachment, number: Int?, onRemove: () -> Unit, onOpen: () -> Unit) {
     Box {
-        AttachmentSurface(inUserBubble = false) {
+        AttachmentSurface {
             when (spec.kind) {
-                Attachment.Kind.IMAGE -> ImageThumb(spec, ThumbSize, onClick = onOpen)
-                Attachment.Kind.TEXT -> FileChip(spec, onClick = onOpen)
+                Attachment.Kind.IMAGE -> ChatImageThumb(spec, Modifier.size(ThumbSize), number, onClick = onOpen)
+                Attachment.Kind.TEXT, Attachment.Kind.ORIGINAL -> FileChip(spec, onClick = onOpen)
             }
         }
-        RemoveBadge(onRemove, Modifier.align(Alignment.TopEnd))
+        RemoveBadge(onRemove, number, Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -235,31 +257,59 @@ fun PendingAttachment(spec: Attachment, onRemove: () -> Unit, onOpen: () -> Unit
 @Composable
 fun PendingAttachmentsRow(
     attachments: List<Attachment>,
-    onRemove: (Attachment) -> Unit,
-    onOpen: (Attachment) -> Unit,
+    onRemove: (Int) -> Unit,
+    onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (attachments.isEmpty()) return
+    val slots = remember(attachments) { ChatAttachmentSlots(attachments) }
+    val list = rememberLazyListState()
+    var expanded by remember(slots.remaining > 0) { mutableStateOf(false) }
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        attachments.forEach { spec ->
-            PendingAttachment(
-                spec = spec,
-                onRemove = { onRemove(spec) },
-                onOpen = { onOpen(spec) },
-            )
+        LazyRow(
+            state = list,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(if (expanded) slots.images.size else slots.visible) { index ->
+                val (position, image) = slots.images[index]
+                PendingAttachment(
+                    image, if (slots.images.size > 1) index + 1 else null,
+                    onRemove = { onRemove(position) }, onOpen = { onOpen(position) },
+                )
+            }
+            if (!expanded && slots.remaining > 0) item {
+                ChatImageThumb(
+                    slots.images[slots.visible].value, Modifier.size(ThumbSize),
+                    number = null, remaining = slots.remaining,
+                ) {
+                    expanded = true
+                    list.requestScrollToItem(slots.visible)
+                }
+            }
+            items(slots.files.size) { index ->
+                val (position, file) = slots.files[index]
+                PendingAttachment(file, null, onRemove = { onRemove(position) }, onOpen = { onOpen(position) })
+            }
+        }
+        if (expanded) {
+            IconButton(onClick = {
+                expanded = false
+                list.requestScrollToItem(0)
+            }) {
+                Icon(AppIcons.ChevronLeft, stringResource(R.string.chat_images_collapse))
+            }
         }
     }
 }
 
 /** 右上角的小 ✕。深色圆底 + 白叉，压在任何底图上都看得清。 */
 @Composable
-private fun RemoveBadge(onRemove: () -> Unit, modifier: Modifier = Modifier) {
+private fun RemoveBadge(onRemove: () -> Unit, number: Int?, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .padding(2.dp)
@@ -271,45 +321,11 @@ private fun RemoveBadge(onRemove: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Icon(
             imageVector = AppIcons.Close,
-            contentDescription = stringResource(R.string.attach_remove),
+            contentDescription = if (number == null) stringResource(R.string.attach_remove)
+                else stringResource(R.string.chat_image_remove, number),
             tint = androidx.compose.ui.graphics.Color.White,
             modifier = Modifier.size(11.dp),
         )
-    }
-}
-
-@Composable
-private fun ImageThumb(spec: Attachment, size: Dp, onClick: () -> Unit) {
-    val colors = LocalChatColors.current
-    val surface = LocalAttachmentSurface.current
-    val density = LocalDensity.current
-    val target = with(density) { size.roundToPx() }
-    val bitmap = rememberAttachmentImage(spec, target)
-
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(SoftShape)
-            .background(surface.background)
-            .border(1.dp, surface.border, SoftShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = spec.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                imageVector = AppIcons.Image,
-                contentDescription = null,
-                tint = colors.placeholder,
-                modifier = Modifier.size(20.dp),
-            )
-        }
     }
 }
 
@@ -330,7 +346,11 @@ private fun FileChip(spec: Attachment, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = AppIcons.FileText,
+            imageVector = when {
+                spec.isOriginal && spec.mime.startsWith("audio/") -> AppIcons.Volume
+                spec.isOriginal && spec.mime.startsWith("video/") -> AppIcons.Play
+                else -> AppIcons.FileText
+            },
             contentDescription = null,
             tint = colors.processText,
             modifier = Modifier.size(18.dp),
@@ -344,7 +364,8 @@ private fun FileChip(spec: Attachment, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = stringResource(R.string.attach_char_count, spec.data.length),
+                text = if (spec.isOriginal) originalFileSummary(spec)
+                    else stringResource(R.string.attach_char_count, spec.data.length),
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.placeholder,
                 maxLines = 1,
@@ -358,57 +379,52 @@ private fun FileChip(spec: Attachment, onClick: () -> Unit) {
 // ══════════════════════════════════════════════════════════
 
 /**
- * 一条消息携带的附件（用户气泡里）。
+ * 用户附件独立放在文字上方，助手附件留在原有消息内部。
  *
- * 图片按原始比例占位（用存下来的宽高先撑住），**避免解码完成后高度跳一下** ——
- * 聊天流里跳高度会连带把滚动位置顶掉。
+ * 单图按原始比例占位，多图固定为一行。预览页码按图片计，不含文件。
  */
 @Composable
 fun MessageAttachments(
     attachments: List<Attachment>,
     onOpenImage: (Attachment) -> Unit,
     modifier: Modifier = Modifier,
-    /** 在用户气泡里时换一套配色 —— 灰底灰框压在蓝气泡上很脏。 */
     inUserBubble: Boolean = false,
+    onOpenImageAt: ((Int) -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     if (attachments.isEmpty()) return
-    val images = attachments.filter { it.isImage }
-    val files = attachments.filter { !it.isImage }
+    val slots = remember(attachments) { ChatAttachmentSlots(attachments) }
+    fun open(index: Int) {
+        if (onOpenImageAt != null) onOpenImageAt(index) else onOpenImage(slots.images[index].value)
+    }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = if (inUserBubble) modifier else modifier.fillMaxWidth(),
+        horizontalAlignment = if (inUserBubble) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        images.forEach { spec ->
-            AttachmentSurface(inUserBubble = inUserBubble) {
-                BubbleImage(spec, onClick = { onOpenImage(spec) })
+        if (slots.images.size == 1) {
+            AttachmentSurface {
+                BubbleImage(slots.images.first().value, onLongClick = onLongClick, onClick = { open(0) })
             }
+        } else if (slots.images.isNotEmpty()) {
+            ChatImageStrip(slots, onLongClick = onLongClick, onOpen = ::open)
         }
-        files.forEach { spec ->
-            AttachmentSurface(inUserBubble = inUserBubble) {
-                FileChip(spec, onClick = {})
+        if (inUserBubble) {
+            if (slots.files.isNotEmpty()) MessageFileShelf(slots.files, onOpenImage, onLongClick)
+        } else {
+            slots.files.forEach { (_, spec) ->
+                MessageFileAttachment(spec, onClick = { onOpenImage(spec) })
             }
         }
     }
 }
 
-/**
- * 附件的底板配色。
- *
- * 两种场合各一套：
- * - 常规（输入栏上方、AI 侧）：浅灰底 + 描边，跟页面其它卡片一致
- * - **用户气泡内**：用正文色的低透明度去压蓝底。灰底灰框在蓝气泡上像贴了张
- *   打了补丁的纸，而低透明度黑既保持了气泡的整体感，又仍然分得出"这是一块内容"。
- */
+/** 单张图片和待发送文件共用的底板。用户图片已独立于正文气泡。 */
 @Composable
-private fun AttachmentSurface(
-    inUserBubble: Boolean,
-    content: @Composable () -> Unit,
-) {
+private fun AttachmentSurface(content: @Composable () -> Unit) {
     val colors = LocalChatColors.current
-    val background = if (inUserBubble) colors.onUserBubble.copy(alpha = 0.06f) else colors.fieldBackground
-    val border = if (inUserBubble) colors.onUserBubble.copy(alpha = 0.14f) else colors.outline
-    CompositionLocalProvider(LocalAttachmentSurface provides AttachmentSurfaceColors(background, border)) {
+    CompositionLocalProvider(LocalAttachmentSurface provides AttachmentSurfaceColors(colors.fieldBackground, colors.outline)) {
         content()
     }
 }
@@ -420,12 +436,10 @@ private val LocalAttachmentSurface = staticCompositionLocalOf {
 }
 
 @Composable
-private fun BubbleImage(spec: Attachment, onClick: () -> Unit) {
-    val colors = LocalChatColors.current
+private fun BubbleImage(spec: Attachment, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
     val surface = LocalAttachmentSurface.current
     val density = LocalDensity.current
     val target = with(density) { BubbleImageWidth.roundToPx() }
-    val bitmap = rememberAttachmentImage(spec, target)
 
     val ratio = if (spec.width > 0 && spec.height > 0) {
         spec.width.toFloat() / spec.height.toFloat()
@@ -440,24 +454,10 @@ private fun BubbleImage(spec: Attachment, onClick: () -> Unit) {
             .aspectRatio(ratio)
             .clip(SoftShape)
             .background(surface.background)
-            .clickable(onClick = onClick),
+            .combinedClickable(onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = spec.name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                imageVector = AppIcons.Image,
-                contentDescription = null,
-                tint = colors.placeholder,
-                modifier = Modifier.size(24.dp),
-            )
-        }
+        ChatImageContent(spec, target, ContentScale.Fit, spec.name)
     }
 }
 
@@ -483,10 +483,11 @@ fun AttachmentPanelContent(
     onPickFile: () -> Unit,
     onOpenSettings: () -> Unit,
     onGenerateImage: () -> Unit = {},
+    onPickOriginal: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
-        // demo `.grid`：四格等宽，「生成图片」是高亮的那一格
+        // 三格等宽：拍照 / 相册 / 文件（生图入口统一收敛至头像三键、底栏画室与消息书签）
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -512,17 +513,11 @@ fun AttachmentPanelContent(
                 seed = 33,
                 modifier = Modifier.weight(1f),
             )
-            AttachmentTile(
-                label = stringResource(R.string.attach_generate_image),
-                icon = AppIcons.Wand,
-                onClick = onGenerateImage,
-                seed = 34,
-                hot = true,
-                modifier = Modifier.weight(1f),
-            )
         }
+        Spacer(Modifier.height(10.dp))
+        OriginalFilePickerRow(onPickOriginal)
         // demo `.opts`：虚线隔开的一行设置
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         DashedDivider()
         Row(
             modifier = Modifier
@@ -606,6 +601,39 @@ private fun AttachmentTile(
 //  全屏查看
 // ══════════════════════════════════════════════════════════
 
+@Composable
+internal fun TextAttachmentPreview(
+    spec: Attachment,
+    onDismiss: () -> Unit,
+    onAddToDraft: ((Attachment) -> Unit)? = null,
+) {
+    if (spec.isOriginal) {
+        ChatOriginalFilePreview(spec, onDismiss, onAddToDraft)
+        return
+    }
+    val context = LocalContext.current
+    val chunks = remember(spec.data) { textChunks(spec.data) }
+    JournalDialog(onDismissRequest = onDismiss) {
+        Text(
+            spec.name, style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.heightIn(max = 96.dp).verticalScroll(rememberScrollState()),
+        )
+        Text(stringResource(R.string.attach_char_count, spec.data.length), style = MaterialTheme.typography.labelSmall)
+        if (spec.sourceTruncated) {
+            Text(stringResource(R.string.attachment_source_truncated), style = MaterialTheme.typography.labelSmall)
+        }
+        LazyColumn(Modifier.weight(1f, fill = false).padding(vertical = 8.dp)) {
+            items(chunks.size) { index -> Text(chunks[index], style = MaterialTheme.typography.bodyMedium) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SheetButton(stringResource(R.string.action_close), onDismiss, Modifier.weight(1f))
+            SheetButton(stringResource(R.string.action_copy), {
+                copyToClipboard(context, spec.data)
+            }, Modifier.weight(1f), primary = true)
+        }
+    }
+}
+
 /** 图片按 Fit 缩放居中。支持真双指捏合缩放、双击放大、长按瞬时看原图及底栏快捷操作。 */
 @Composable
 fun AttachmentViewerDialog(
@@ -622,6 +650,8 @@ fun AttachmentViewerDialog(
     onSaveToVault: ((Attachment) -> Unit)? = null,
     onSaveImage: ((Attachment) -> Unit)? = null,
     onUseAsReference: ((Attachment) -> Unit)? = null,
+    initialIndex: Int? = null,
+    onAddToDraft: ((Attachment) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     // 全屏尺寸解码：屏幕最长边的真实像素数（上限 2048px），清晰又不把超大原图整张解进内存
@@ -631,7 +661,7 @@ fun AttachmentViewerDialog(
     }
 
     val pages = images.ifEmpty { listOf(initial) }
-    val startIndex = pages.indexOf(initial).coerceAtLeast(0)
+    val startIndex = initialIndex?.takeIf { it in pages.indices } ?: pages.indexOf(initial).coerceAtLeast(0)
     val pagerState = rememberPagerState(initialPage = startIndex) { pages.size }
     val current = pages.getOrNull(pagerState.currentPage) ?: initial
     val currentOriginal = originalFor(current)
@@ -671,13 +701,19 @@ fun AttachmentViewerDialog(
             )
             val hasActions = onCircleEdit != null || onModify != null || onClipToZine != null ||
                 onMintSticker != null || onSaveToVault != null || onSaveImage != null ||
-                onUseAsReference != null || onToggleFavorite != null
+                onUseAsReference != null || onToggleFavorite != null || onAddToDraft != null
             if (hasActions) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (onAddToDraft != null) {
+                        ViewerFooterChip(
+                            text = stringResource(R.string.chat_image_add_to_draft),
+                            onClick = { onAddToDraft(current) },
+                        )
+                    }
                     if (onCircleEdit != null) {
                         ViewerFooterChip(
                             text = stringResource(R.string.markup_action),
@@ -719,7 +755,8 @@ fun AttachmentViewerDialog(
                     if (onToggleFavorite != null && isFavoriteFor != null) {
                         val fav = isFavoriteFor(current)
                         ViewerFooterChip(
-                            text = if (fav) "★ " + stringResource(R.string.gallery_unfavorite) else "☆ " + stringResource(R.string.gallery_favorite),
+                            text = stringResource(if (fav) R.string.gallery_unfavorite else R.string.gallery_favorite),
+                            favorite = fav,
                             emphasized = fav,
                             onClick = { onToggleFavorite(current) },
                         )
@@ -735,29 +772,14 @@ fun AttachmentViewerDialog(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            HorizontalPager(state = pagerState, userScrollEnabled = zoomState.floatValue <= 1.02f, modifier = Modifier.fillMaxSize()) { page ->
                 val attachment = pages[page]
                 // 每页按需解码。翻页时只保留 Pager 组合的附近图片。
-                val pageBitmap = rememberAttachmentImage(attachment, target)
+                val pageBitmap = rememberAttachmentImageState(attachment, target)
                 val pageOriginal = originalFor(attachment)
                 val originalBitmap = pageOriginal?.let { rememberAttachmentImage(it, target) }
                 Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-                    if (pageBitmap != null) {
-                        com.simplechat.app.ui.common.ZoomableViewerSurface(
-                            bitmap = pageBitmap,
-                            contentDescription = attachment.name,
-                            zoomState = zoomState,
-                            originalBitmap = originalBitmap,
-                            onSingleTap = onDismiss,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = AppIcons.Image,
-                            contentDescription = null,
-                            tint = LocalContentColor.current.copy(alpha = 0.68f),
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
+                    Picture(pageBitmap, attachment.name, originalBitmap)
                 }
             }
             if (pages.size > 1) {
@@ -795,6 +817,7 @@ private fun ViewerFooterChip(
     text: String,
     onClick: () -> Unit,
     emphasized: Boolean = false,
+    favorite: Boolean? = null,
 ) {
     val ink = LocalContentColor.current
     Box(
@@ -811,11 +834,12 @@ private fun ViewerFooterChip(
             .padding(horizontal = 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = ink,
-            maxLines = 1,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (favorite != null) Text(
+                if (favorite) "★ " else "☆ ", modifier = Modifier.favoritePop(favorite),
+                style = MaterialTheme.typography.labelMedium, color = if (favorite) Color(0xFFFFD166) else ink,
+            )
+            Text(text = text, style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1)
+        }
     }
 }

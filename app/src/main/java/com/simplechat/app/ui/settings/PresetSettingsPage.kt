@@ -32,6 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
@@ -48,6 +50,8 @@ import com.simplechat.app.ui.theme.primary
 @Composable
 internal fun PresetsPage(
     presets: List<Preset>,
+    onMove: (Preset, Int) -> Unit,
+    onCopy: (Preset) -> Unit,
     onEdit: (Preset?) -> Unit,
     onDelete: (Preset) -> Unit,
 ) {
@@ -75,6 +79,9 @@ internal fun PresetsPage(
                 if (index > 0) RowDivider(inset = 16.dp)
                 PresetRow(
                     preset = preset,
+                    onMoveUp = if (index > 0) ({ onMove(preset, -1) }) else null,
+                    onMoveDown = if (index < presets.lastIndex) ({ onMove(preset, 1) }) else null,
+                    onCopy = { onCopy(preset) },
                     onEdit = { onEdit(preset) },
                     onDelete = { onDelete(preset) },
                 )
@@ -86,6 +93,7 @@ internal fun PresetsPage(
 
     SettingsCard {
         SettingsActionRow(
+            modifier = Modifier.guideAnchor(GuideTarget.PresetList),
             label = stringResource(R.string.preset_new),
             hint = stringResource(R.string.preset_new_hint),
             onClick = { onEdit(null) },
@@ -105,6 +113,9 @@ internal fun PresetsPage(
 @Composable
 private fun PresetRow(
     preset: Preset,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
+    onCopy: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -132,14 +143,16 @@ private fun PresetRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconCircleButton(
-            icon = AppIcons.Trash,
-            contentDescription = stringResource(R.string.preset_delete_action),
-            onClick = onDelete,
-            size = 34.dp,
-            iconSize = 16.dp,
-            tint = colors.processText,
-        )
+        var open by remember { mutableStateOf(false) }
+        Box {
+            IconCircleButton(icon = AppIcons.More, contentDescription = stringResource(R.string.imagegen_history_actions), onClick = { open = true })
+            com.simplechat.app.ui.common.AppMenu(expanded = open, onDismissRequest = { open = false }) {
+                if (onMoveUp != null) com.simplechat.app.ui.common.AppMenuItem(stringResource(R.string.sw_move_up), AppIcons.ChevronLeft) { open = false; onMoveUp() }
+                if (onMoveDown != null) com.simplechat.app.ui.common.AppMenuItem(stringResource(R.string.sw_move_down), AppIcons.ChevronRight) { open = false; onMoveDown() }
+                com.simplechat.app.ui.common.AppMenuItem(stringResource(R.string.sw_copy_preset), AppIcons.Copy) { open = false; onCopy() }
+                com.simplechat.app.ui.common.AppMenuItem(stringResource(R.string.action_delete), AppIcons.Trash) { open = false; onDelete() }
+            }
+        }
     }
 }
 

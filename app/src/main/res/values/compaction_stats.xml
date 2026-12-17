@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stats_summary_tokens">摘要约 %1$s tokens</string>
+    <string name="stats_summary_ratio">摘要约 %1$s tokens，占已压缩原文的 %2$.1f%%</string>
+    <string name="stats_compacted_growth">压缩后多占约 %1$s tokens</string>
+</resources>

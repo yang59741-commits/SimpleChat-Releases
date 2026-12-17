@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_manage_selected">批量管理</string>
+    <string name="memory_delete_selected_body">将永久删除选中的 %1$d 条记忆。</string>
+    <string name="memory_reminder_future_required">提醒时间已过。请选择未来的时间，或清除提醒。</string>
+</resources>

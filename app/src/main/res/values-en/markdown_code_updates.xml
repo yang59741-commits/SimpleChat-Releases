@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="code_enable_wrap">Wrap lines</string>
+    <string name="code_disable_wrap">Turn off wrapping</string>
+    <string name="code_fullscreen">Full screen</string>
+</resources>

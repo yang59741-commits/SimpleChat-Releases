@@ -17,6 +17,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,9 +27,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.media.offline.OfflineAsrModelManager
 import com.simplechat.app.media.offline.OfflineAsrModelState
 import com.simplechat.app.ui.chat.SpeechVoice
+import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -39,6 +45,7 @@ internal fun VoicePage(
     selectedName: String,
     voices: List<SpeechVoice>?,
     previewing: Boolean,
+    playbackControls: @Composable () -> Unit,
     error: String?,
     onSelect: (SpeechVoice?) -> Unit,
     onPreview: (SpeechVoice?) -> Unit,
@@ -54,6 +61,7 @@ internal fun VoicePage(
     }
 
     SettingsSectionLabel(
+        modifier = Modifier.guideAnchor(GuideTarget.VoicePreview),
         text = stringResource(R.string.tts_voice),
         help = stringResource(R.string.tts_voice_hint),
     )
@@ -80,9 +88,9 @@ internal fun VoicePage(
         error != null -> error
         voices == null -> stringResource(R.string.tts_voice_loading)
         voices.isEmpty() -> stringResource(R.string.tts_voice_empty)
-        previewing -> stringResource(R.string.tts_voice_preview_running)
         else -> null
     }
+    if (previewing) playbackControls()
     if (statusHint != null) {
         Text(
             text = statusHint,
@@ -148,11 +156,35 @@ private fun OfflineAsrSection(
     manager: OfflineAsrModelManager,
     onDeleted: () -> Unit,
 ) {
+    var confirmDelete by remember(manager) { mutableStateOf(false) }
     val state by manager.state.collectAsState()
+    var confirmMetered by remember { mutableStateOf(false) }
+    if (confirmMetered) AppConfirmDialog(
+        title = stringResource(R.string.offline_asr_download),
+        message = stringResource(R.string.asr_metered),
+        confirmText = stringResource(R.string.offline_asr_download),
+        onDismiss = { confirmMetered = false },
+        onConfirm = { confirmMetered = false; manager.startDownload() },
+    )
+    if (confirmDelete && state is OfflineAsrModelState.Ready) {
+        AppConfirmDialog(
+            title = stringResource(R.string.asr_confirm_delete_title),
+            message = stringResource(R.string.asr_confirm_delete_body),
+            confirmText = stringResource(R.string.action_delete),
+            destructive = true,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                onDeleted()
+                manager.deleteModel()
+            },
+        )
+    }
     val prefs by manager.preferences.collectAsState()
     val colors = LocalChatColors.current
 
     SettingsSectionLabel(
+        modifier = Modifier.guideAnchor(GuideTarget.VoiceOffline),
         text = stringResource(R.string.offline_asr_section_title),
         help = stringResource(R.string.offline_asr_footer_hint),
     )
@@ -204,7 +236,7 @@ private fun OfflineAsrSection(
                             modifier = Modifier
                                 .clip(PillShape)
                                 .background(colors.capsuleSelected)
-                                .clickable { manager.startDownload() }
+                                .clickable { if (manager.isMeteredNetwork()) confirmMetered = true else manager.startDownload() }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Text(
@@ -234,10 +266,7 @@ private fun OfflineAsrSection(
                             modifier = Modifier
                                 .clip(PillShape)
                                 .background(colors.fieldBackground)
-                                .clickable {
-                                    onDeleted()
-                                    manager.deleteModel()
-                                }
+                                .clickable { confirmDelete = true }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Text(
@@ -275,6 +304,11 @@ private fun OfflineAsrSection(
                 checked = prefs.includeEmotionHint,
                 onCheckedChange = { manager.setIncludeEmotionHint(it) },
             )
+            RowDivider(inset = 16.dp)
+            SettingsSwitchRow(label = stringResource(R.string.asr_hold), checked = prefs.holdToSpeak,
+                onCheckedChange = manager::setHoldToSpeak)
+            RowDivider(inset = 16.dp)
+            com.simplechat.app.media.offline.OfflineSpeechTrial(prefs.holdToSpeak)
         }
     }
 }

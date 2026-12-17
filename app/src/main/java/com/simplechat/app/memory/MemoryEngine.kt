@@ -1,13 +1,22 @@
 package com.simplechat.app.memory
 
 import android.util.Log
+import com.simplechat.app.R
+import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.MemoryMutation
 import com.simplechat.app.net.MemoryTools
+import com.simplechat.app.net.ModelInfo
+import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.net.requestPlainText
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Collections
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class MemoryContext(
     val text: String = "",
@@ -16,12 +25,20 @@ data class MemoryContext(
     val overflowed: Boolean = false,
     val snapshotEntries: List<MemoryEntry> = emptyList(),
     val totalCount: Int = 0,
+    val semanticScores: Map<String, Float> = emptyMap(),
 )
 
 class MemoryEngine(
     internal val memoryStore: MemoryStore,
     private val semanticIndexerProvider: (() -> com.simplechat.app.embedding.SemanticIndexer?)? = null,
+    private val chatApiProvider: (() -> ChatApi?)? = null,
+    private val openCodeSessionIdProvider: (() -> String)? = null,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
+    val warehouseStore: MemoryWarehouseStore?
+        get() = memoryStore.warehouseStore
+
+    private val compressionMutex = Mutex()
     suspend fun contextFor(query: String, conversationId: String = ""): String =
         contextWithSources(query, conversationId = conversationId).text
 
@@ -52,13 +69,18 @@ class MemoryEngine(
         onStatus: ((String?) -> Unit)? = null,
         onSuggestion: ((VoiceMemoryExtractor.Candidate) -> Unit)? = null,
         previousAssistantText: String? = null,
+        onActiveMemoryEngaged: ((Set<String>) -> Unit)? = null,
     ): MemoryTools? {
         val state = readStateForTools() ?: return null
         if (!state.enabled) return null
         if (conversationId.isNotBlank() && conversationId in state.pausedConversationIds) return null
         val effectiveMode = state.writeMode.takeIf { it in MemoryWriteMode.ALL } ?: MemoryWriteMode.HYBRID
         val readOnly = effectiveMode == MemoryWriteMode.READ_ONLY || roleplay
-        if (readOnly && (state.entries.isEmpty() || preseededSnapshot == state.entries)) return null
+        val hasWarehouse = memoryStore.warehouseStore != null && runCatching {
+            val wh = memoryStore.readWarehouse()
+            wh.entries.isNotEmpty() || wh.clusters.isNotEmpty()
+        }.getOrDefault(false)
+        if (readOnly && !hasWarehouse && (state.entries.isEmpty() || preseededSnapshot == state.entries)) return null
         val reportedOperations = Collections.synchronizedSet(mutableSetOf<String>())
         val emitMutationOnce: (MemoryMutation) -> Unit = { mutation ->
             val key = mutation.operationId.ifEmpty { "${mutation.action}:${mutation.memoryId}" }
@@ -91,7 +113,19 @@ class MemoryEngine(
             onSuggestion = onSuggestion,
             remindersEnabled = state.remindersEnabled,
             readOnly = readOnly,
-            currentWriteAllowed = { memoryStore.read().allowsToolWrite(conversationId, effectiveMode) },
+            readWarehouse = memoryStore.warehouseStore?.let { { memoryStore.readWarehouse() } },
+            restore = { id ->
+                memoryStore.restoreFromWarehouseTool(
+                    entryId = id,
+                    conversationId = conversationId,
+                    sessionMode = effectiveMode,
+                    onCommitted = emitMutationOnce,
+                ).also { res ->
+                    if (res.status == "promoted") semanticIndexerProvider?.invoke()?.request()
+                }
+            },
+            onActiveRecalled = { ids -> if (ids.isNotEmpty()) onActiveMemoryEngaged?.invoke(ids) },
+            onActiveUpdated = { id -> onActiveMemoryEngaged?.invoke(setOf(id)) },
         )
     }
 
@@ -117,6 +151,7 @@ class MemoryEngine(
                 scores
             } else emptyMap()
             MemorySelection.contextWithSources(state.entries, query, aliasOf = aliasOf, semanticScores = semanticScores)
+                .copy(semanticScores = semanticScores)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -162,6 +197,191 @@ class MemoryEngine(
 
     suspend fun readAll(): MemoryState = memoryStore.read()
 
+    suspend fun recordTurnUsage(
+        conversationId: String,
+        userText: String,
+        citedMemoryIds: Set<String> = emptySet(),
+        recalledOrUpdatedIds: Set<String> = emptySet(),
+        semanticScores: Map<String, Float> = emptyMap(),
+        nowMs: Long = this.nowMs(),
+    ): TurnUsageResult = try {
+        memoryStore.recordTurnUsage(
+            conversationId = conversationId,
+            userText = userText,
+            citedMemoryIds = citedMemoryIds,
+            recalledOrUpdatedIds = recalledOrUpdatedIds,
+            semanticScores = semanticScores,
+            nowMs = nowMs,
+        ).also { result ->
+            if (result.migratedEntries.isNotEmpty()) {
+                semanticIndexerProvider?.invoke()?.request()
+            }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        TurnUsageResult()
+    }
+
+    suspend fun promoteFromWarehouse(entryId: String): PromoteResult =
+        memoryStore.promoteFromWarehouse(entryId).also { result ->
+            if (result.status == "promoted") semanticIndexerProvider?.invoke()?.request()
+        }
+
+    suspend fun demoteToWarehouse(entryId: String): Boolean =
+        memoryStore.demoteToWarehouse(entryId).also { changed ->
+            if (changed) semanticIndexerProvider?.invoke()?.request()
+        }
+
+    suspend fun undoCompression(): Boolean = memoryStore.undoWarehouseCompression()
+
+    suspend fun undoHistorySnapshot(snapshotId: String): Boolean =
+        memoryStore.undoHistorySnapshot(snapshotId).also { changed ->
+            if (changed) semanticIndexerProvider?.invoke()?.request()
+        }
+
+    /**
+     * 触发公共记忆仓库的可逆遗忘压缩（默认手动模式忽略 6h 失败退避，最小阈值 2 条；自动模式需 >= 24 条且满足 6h 退避）。
+     */
+    suspend fun compressWarehouseNow(
+        stored: StoredSettings,
+        model: ModelInfo? = null,
+        manual: Boolean = true,
+        chatApi: ChatApi? = null,
+        openCodeSessionId: String? = null,
+        conversationId: String = "",
+    ): CompressionResult {
+        val providerKind = ProviderKind.entries.firstOrNull { it.name == stored.providerId } ?: ProviderKind.DEEPSEEK
+        val hasCredentials = stored.hasKey || providerKind == ProviderKind.OPENCODE_GO
+        val now = nowMs()
+        if (!hasCredentials) {
+            if (!manual) {
+                runCatching { memoryStore.warehouseStore?.recordCompressionFailure(now) }
+            }
+            return CompressionResult("no_credentials")
+        }
+        val api = chatApi ?: chatApiProvider?.invoke() ?: return CompressionResult("failed", errorMessage = "ChatApi unavailable")
+        val resolvedModel = model ?: MemoryWarehouseCompression.selectFlashModel(stored)
+        val sessionId = openCodeSessionId ?: openCodeSessionIdProvider?.invoke().orEmpty()
+        return compressWarehouseWith(manual = manual, nowMs = now, conversationId = conversationId) { systemPrompt, userPrompt ->
+            api.requestPlainText(
+                stored = stored,
+                model = resolvedModel,
+                openCodeSessionId = sessionId,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                maxTokens = MemoryWarehouseCompression.COMPRESSION_MAX_TOKENS,
+                temperature = MemoryWarehouseCompression.COMPRESSION_TEMPERATURE,
+                thinkingEnabled = false,
+            )
+        }
+    }
+
+    internal suspend fun compressWarehouseWith(
+        manual: Boolean,
+        nowMs: Long = this.nowMs(),
+        conversationId: String = "",
+        requestText: suspend (systemPrompt: String, userPrompt: String) -> String?,
+    ): CompressionResult {
+        val ws = memoryStore.warehouseStore ?: return CompressionResult("disabled")
+        if (!manual && !compressionMutex.tryLock()) {
+            return CompressionResult("busy")
+        }
+        return try {
+            if (manual) {
+                compressionMutex.withLock {
+                    runCompressionLocked(ws, manual = true, nowMs, conversationId, requestText)
+                }
+            } else {
+                runCompressionLocked(ws, manual = false, nowMs, conversationId, requestText)
+            }
+        } finally {
+            if (!manual) compressionMutex.unlock()
+        }
+    }
+
+    private suspend fun runCompressionLocked(
+        ws: MemoryWarehouseStore,
+        manual: Boolean,
+        nowMs: Long,
+        conversationId: String,
+        requestText: suspend (systemPrompt: String, userPrompt: String) -> String?,
+    ): CompressionResult {
+        fun allowed(state: MemoryState): Boolean = state.enabled && (manual ||
+            (state.writeMode != MemoryWriteMode.READ_ONLY && conversationId !in state.pausedConversationIds))
+
+        val (activeState, warehouse) = try {
+            memoryStore.withLockedState { current ->
+                if (!allowed(current)) return@withLockedState null
+                val activeIds = current.entries.mapTo(HashSet()) { it.id }
+                ws.pruneActiveDuplicates(activeIds)
+                current to ws.read()
+            } ?: return CompressionResult("disabled")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return CompressionResult("failed", errorMessage = error.message)
+        }
+        val minRequired = if (manual) MemoryTiering.MIN_CLUSTER_SIZE else MemoryTiering.WAREHOUSE_COMPRESS_THRESHOLD_M
+        if (warehouse.entries.size < minRequired) {
+            return CompressionResult("insufficient")
+        }
+        if (warehouse.clusters.size >= MemoryTiering.MAX_COMPRESSED_CLUSTERS) return CompressionResult("full")
+        if (!manual && !MemoryTiering.canAutoCompress(warehouse, nowMs)) {
+            return CompressionResult("skipped_backoff")
+        }
+        val batch = MemoryWarehouseCompression.selectBatch(warehouse.entries)
+        val rawResponse = try {
+            requestText(MemoryWarehouseCompression.SYSTEM_PROMPT, MemoryWarehouseCompression.buildPrompt(batch))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            runCatching { ws.recordCompressionFailure(nowMs) }
+            return CompressionResult("failed", errorMessage = error.message)
+        }
+        val plan = rawResponse?.let {
+            MemoryWarehouseCompression.parseAndPlan(
+                raw = it,
+                currentEntries = batch,
+                nowMs = nowMs,
+                currentTurn = activeState.globalTurnCounter,
+            )
+        }
+        if (plan == null) {
+            runCatching { ws.recordCompressionFailure(nowMs) }
+            return CompressionResult("failed")
+        }
+        val applied = try {
+            memoryStore.withLockedState { current ->
+                if (!allowed(current)) return@withLockedState null
+                if (plan.isEmpty) {
+                    ws.recordEmptyCompression(nowMs)
+                    true
+                } else {
+                    ws.applyCompressionPlan(plan, nowMs = nowMs)
+                }
+            } ?: return CompressionResult("disabled")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            runCatching { ws.recordCompressionFailure(nowMs) }
+            if (error is AppTextException && error.text.resId == R.string.memory_warehouse_full) {
+                return CompressionResult("full")
+            }
+            return CompressionResult("failed", errorMessage = error.message)
+        }
+        if (plan.isEmpty) return CompressionResult("empty")
+        return if (applied) {
+            CompressionResult(
+                status = "compressed",
+                clustersCreated = plan.clusters.size,
+                entriesCompressed = plan.replacedEntries.size,
+            )
+        } else {
+            CompressionResult("failed")
+        }
+    }
+
     private suspend fun readStateForTools(): MemoryState? = try {
         memoryStore.read()
     } catch (cancelled: CancellationException) {
@@ -182,7 +402,7 @@ class MemoryEngine(
     }
 
     companion object {
-        private val MUTATED_STATUSES = setOf("saved", "updated", "deleted")
+        private val MUTATED_STATUSES = setOf("saved", "updated", "deleted", "restored")
     }
 }
 
@@ -217,7 +437,7 @@ internal object MemorySelection {
         else -> ""
     }
 
-    private fun terms(value: String): Set<String> {
+    internal fun terms(value: String): Set<String> {
         val text = value.lowercase(Locale.ROOT)
         val result = Regex("[\\p{L}\\p{N}]+").findAll(text).map { it.value }.toMutableSet()
         Regex("[\\p{IsHan}]+").findAll(text).forEach { run ->
@@ -227,7 +447,7 @@ internal object MemorySelection {
         return result
     }
 
-    private fun relevance(entry: MemoryEntry, queryTerms: Set<String>): Int {
+    internal fun relevance(entry: MemoryEntry, queryTerms: Set<String>): Int {
         if (queryTerms.isEmpty()) return 0
         val topicHits = if (entry.topic.isBlank()) 0 else terms(entry.topic).count { it in queryTerms }
         val contentHits = terms(entry.content).count { it in queryTerms }

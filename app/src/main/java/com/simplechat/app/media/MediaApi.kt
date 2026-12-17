@@ -18,6 +18,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -27,10 +28,13 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 
 internal class SynthesizedSpeech(val audio: ByteArray, val config: MediaConfig)
 
@@ -42,6 +46,12 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(30, TimeUnit.SECONDS).readTimeout(180, TimeUnit.SECONDS)
         .callTimeout(240, TimeUnit.SECONDS).build()
+
+    private val directoryClient = client.newBuilder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .build()
 
     suspend fun generateImage(config: MediaConfig, prompt: String, reference: Attachment? = null): Attachment =
         generateImage(config, prompt, listOfNotNull(reference))
@@ -69,11 +79,127 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             } finally { probe?.recycle() }
         }
         val root = requestImageJson(config, imageBody(config, prompt, preparedRefs, options))
+        generatedImage(root, service = "image")
+    }
+
+    internal suspend fun generateMonetwlDecoration(config: MonetwlCoverConfig, prompt: String): Attachment =
+        withContext(Dispatchers.Default) {
+            mediaRequire(config.isSupportedModel(), R.string.zine_cover_model_unsupported)
+            mediaRequire(prompt.isNotBlank(), R.string.media_err_prompt_empty)
+            val payload = buildJsonObject {
+                put("model", config.model)
+                put("prompt", prompt)
+                put("n", 1)
+                put("size", "1024x1536")
+                put("quality", "high")
+            }.toString().encodeToByteArray()
+            // A gateway may already have billed a POST when the connection drops.
+            val body = object : RequestBody() {
+                override fun isOneShot() = true
+                override fun contentType() = JSON_TYPE
+                override fun contentLength() = payload.size.toLong()
+                override fun writeTo(sink: BufferedSink) { sink.write(payload) }
+            }
+            val request = Request.Builder().url(endpoint(config.baseUrl, "images/generations"))
+                .header("Authorization", "Bearer ${config.apiKey}").post(body).build()
+            val service = "chat"
+            val root = requestJson(request, service)
+            generatedImage(root, service)
+        }
+
+    internal suspend fun generateMonetwlMagazineCover(
+        config: MonetwlCoverConfig,
+        prompt: String,
+        sourceImage: ByteArray,
+        sourceMimeType: String = "image/jpeg",
+        layoutReference: ByteArray? = null,
+    ): Attachment = withContext(Dispatchers.Default) {
+        mediaRequire(config.isSupportedModel(), R.string.zine_cover_model_unsupported)
+        mediaRequire(prompt.isNotBlank(), R.string.media_err_prompt_empty)
+        mediaRequire(sourceImage.isNotEmpty() && sourceImage.size <= MAX_IMAGE, R.string.media_err_media_size)
+        val cleanMime = sourceMimeType.trim().lowercase()
+        val ext = when (cleanMime) {
+            "image/jpeg" -> "jpg"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> mediaError(R.string.media_err_image_format)
+        }
+        val refBytes = layoutReference?.takeIf { it.isNotEmpty() }
+        if (refBytes != null) {
+            mediaRequire(refBytes.size <= MAX_IMAGE, R.string.media_err_media_size)
+        }
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("model", config.model)
+            .addFormDataPart("prompt", prompt)
+            .addFormDataPart("n", "1")
+            .addFormDataPart("size", "1024x1536")
+            .addFormDataPart("quality", "high")
+            .apply {
+                // OpenAI / NewAPI /images/edits expects image[] when sending multiple images, image for single.
+                val fieldName = if (refBytes != null) "image[]" else "image"
+                addFormDataPart(fieldName, "cover.$ext", sourceImage.toRequestBody(cleanMime.toMediaType()))
+                if (refBytes != null) {
+                    val refMime = ApiImage.mediaTypeOf(refBytes, "image/jpeg")
+                    val refExt = when (refMime) {
+                        "image/png" -> "png"
+                        "image/webp" -> "webp"
+                        else -> "jpg"
+                    }
+                    addFormDataPart(fieldName, "layout_ref.$refExt", refBytes.toRequestBody(refMime.toMediaType()))
+                }
+            }
+            .build()
+        // A gateway may already have billed a POST when the connection drops.
+        val body = object : RequestBody() {
+            override fun isOneShot() = true
+            override fun contentType() = multipart.contentType()
+            override fun contentLength() = multipart.contentLength()
+            override fun writeTo(sink: BufferedSink) { multipart.writeTo(sink) }
+        }
+        val request = Request.Builder()
+            .url(endpoint(config.baseUrl, "images/edits"))
+            .header("Authorization", "Bearer ${config.apiKey}")
+            .post(body)
+            .build()
+        val service = "chat"
+        val root = requestJson(request, service)
+        generatedImage(root, service)
+    }
+
+    internal suspend fun fetchMonetwlModels(baseUrl: String, apiKey: String): Result<List<String>> =
+        withContext(Dispatchers.Default) {
+            try {
+                mediaRequire(MonetwlCoverConfig.isValidKey(apiKey), R.string.media_err_key_format)
+                val request = Request.Builder()
+                    .url(endpoint(baseUrl, "models"))
+                    .header("Authorization", "Bearer $apiKey")
+                    .get()
+                    .build()
+                val bytes = exchange(request, MAX_MODELS_RESPONSE, service = "chat", httpClient = directoryClient)
+                val root = try {
+                    Json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject
+                } catch (_: Exception) {
+                    mediaError(R.string.media_err_bad_json)
+                }
+                val data = root["data"] as? JsonArray ?: mediaError(R.string.media_err_empty_response)
+                val ids = data.mapNotNull { entry ->
+                    ((entry as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                Result.success(ids)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+        }
+
+    private suspend fun generatedImage(root: JsonObject, service: String): Attachment {
         val item = (root["data"] as? JsonArray)?.firstOrNull() as? JsonObject ?: mediaError(R.string.media_err_no_image)
         val encoded = (item["b64_json"] as? JsonPrimitive)?.contentOrNull
         val bytes = if (!encoded.isNullOrBlank()) decodeAudioOrImage(encoded, MAX_IMAGE) else {
             val url = (item["url"] as? JsonPrimitive)?.contentOrNull ?: mediaError(R.string.media_err_no_image)
-            exchange(Request.Builder().url(secureUrl(url, allowQuery = true)).get().build(), MAX_IMAGE, "image")
+            downloadImageUrl(url, service)
         }
         mediaRequire(bytes.isNotEmpty(), R.string.media_err_empty_image)
         val format = ApiImage.detect(bytes)
@@ -83,8 +209,26 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         )
         val mime = ApiImage.mediaTypeOf(bytes, null)
         val size = imageSizeOf(bytes)
-        Attachment(Attachment.Kind.IMAGE, "generated.${mime.substringAfter('/')}", mime,
+        return Attachment(Attachment.Kind.IMAGE, "generated.${mime.substringAfter('/')}", mime,
             Base64.getEncoder().encodeToString(bytes), width = size?.first ?: 0, height = size?.second ?: 0)
+    }
+
+    // Generated image URLs are unauthenticated and may redirect to a CDN/object store.
+    private suspend fun downloadImageUrl(initialUrl: String, service: String): ByteArray {
+        var currentUrl = secureUrl(initialUrl, allowQuery = true)
+        repeat(MAX_IMAGE_REDIRECTS + 1) { hop ->
+            val request = Request.Builder().url(currentUrl).get().build()
+            when (val outcome = executeExchange(request, MAX_IMAGE, service, client, captureRedirect = true)) {
+                is ExchangeOutcome.Bytes -> return outcome.data
+                is ExchangeOutcome.Redirect -> {
+                    if (hop >= MAX_IMAGE_REDIRECTS) mediaError(R.string.media_err_http, outcome.code)
+                    val resolved = request.url.resolve(outcome.location)?.toString()
+                        ?: mediaError(R.string.media_err_https)
+                    currentUrl = secureUrl(resolved, allowQuery = true)
+                }
+            }
+        }
+        mediaError(R.string.media_err_http, 302)
     }
 
     /**
@@ -109,6 +253,16 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             }
         }
         throw lastError ?: AppTextException(R.string.media_err_key_missing)
+    }
+
+    internal suspend fun checkModelDirectory(url: String, key: String, service: String): Int {
+        mediaRequire(key.isNotBlank(), R.string.media_err_key_missing)
+        validateKey(key)
+        val request = Request.Builder().url(secureUrl(url).trimEnd('/') + "/models")
+            .header("Authorization", "Bearer $key").build()
+        val models = requestJson(request, service)["data"] as? kotlinx.serialization.json.JsonArray
+            ?: mediaError(R.string.media_err_empty_response)
+        return models.size
     }
 
     suspend fun recognize(config: MediaConfig, wav: ByteArray): String {
@@ -178,17 +332,42 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         catch (_: Exception) { mediaError(R.string.media_err_bad_json) }
     }
 
-    private suspend fun exchange(request: Request, limit: Int, service: String): ByteArray = suspendCancellableCoroutine { continuation ->
-        val call = com.simplechat.app.net.NetworkRouting.client(client, service).newCall(request)
+    private sealed interface ExchangeOutcome {
+        class Bytes(val data: ByteArray) : ExchangeOutcome
+        class Redirect(val code: Int, val location: String) : ExchangeOutcome
+    }
+
+    private suspend fun exchange(
+        request: Request,
+        limit: Int,
+        service: String,
+        httpClient: OkHttpClient = client,
+    ): ByteArray = when (val outcome = executeExchange(request, limit, service, httpClient, captureRedirect = false)) {
+        is ExchangeOutcome.Bytes -> outcome.data
+        is ExchangeOutcome.Redirect -> mediaError(R.string.media_err_http, outcome.code)
+    }
+
+    private suspend fun executeExchange(
+        request: Request,
+        limit: Int,
+        service: String,
+        httpClient: OkHttpClient,
+        captureRedirect: Boolean,
+    ): ExchangeOutcome = suspendCancellableCoroutine { continuation ->
+        val call = com.simplechat.app.net.NetworkRouting.client(httpClient, service).newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (continuation.isActive) continuation.resumeWith(Result.failure(AppTextIOException(AppText.of(R.string.media_err_network))))
             }
             override fun onResponse(call: Call, response: Response) {
-                val result = runCatching {
+                val result = runCatching<ExchangeOutcome> {
                     response.use {
-                        val body = it.body ?: mediaError(R.string.media_err_empty_response)
+                        if (captureRedirect && it.code in REDIRECT_CODES) {
+                            val location = it.header("Location")?.trim()
+                            if (!location.isNullOrEmpty()) return@runCatching ExchangeOutcome.Redirect(it.code, location)
+                        }
+                        val body = it.body
                         mediaRequire(body.contentLength() <= limit, R.string.media_err_response_size)
                         body.byteStream().use { stream ->
                             val output = ByteArrayOutputStream()
@@ -203,7 +382,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
                             if (!it.isSuccessful) {
                                 throw AppTextException(httpErrorMessage(it.code, String(bytes, Charsets.UTF_8)))
                             }
-                            bytes
+                            ExchangeOutcome.Bytes(bytes)
                         }
                     }
                 }.recoverCatching { failure ->
@@ -222,6 +401,11 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         private const val REFERENCE_MAX_EDGE = 1536
         private const val REFERENCE_COMPRESS_THRESHOLD_BYTES = 700 * 1024
         private const val MAX_RESPONSE = 32 * 1024 * 1024
+        private const val MAX_MODELS_RESPONSE = 4 * 1024 * 1024
+        private const val MAX_IMAGE_REDIRECTS = 5
+        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+        private val DATA_URI_BASE64_PREFIX =
+            Regex("""^data:[A-Za-z0-9.+/-]+(?:;[A-Za-z0-9.=+-]+)*;base64,""", RegexOption.IGNORE_CASE)
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
         internal fun shouldFallbackImageKey(error: AppTextException): Boolean = when (error.text) {
@@ -238,8 +422,10 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         internal fun httpErrorMessage(status: Int, payload: String): AppText {
             val code = runCatching {
                 val root = Json.parseToJsonElement(payload) as? JsonObject
-                ((root?.get("error") as? JsonObject)?.get("code") as? JsonPrimitive)?.contentOrNull
-                    ?: (root?.get("code") as? JsonPrimitive)?.contentOrNull
+                val errorObj = root?.get("error") as? JsonObject
+                (errorObj?.get("code") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: (errorObj?.get("type") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: (root?.get("code") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             }.getOrNull().orEmpty()
             val lower = code.lowercase()
             return when {
@@ -367,16 +553,22 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             return false
         }
 
+        internal fun supportsTransparentOutput(model: String): Boolean =
+            model.substringBeforeLastVersion() !in setOf("doubao-seedream-5-0-lite", "doubao-seedream-4-5", "doubao-seedream-4-0")
+
+        internal fun requiresSingleTransparentReference(model: String): Boolean =
+            model.substringBeforeLastVersion() in setOf("doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash")
+
         internal fun validateTransparentInput(config: MediaConfig, options: ImageOptions, references: List<Attachment>): Boolean {
             if (!options.transparent) return false
-            return when (ImageOptions.pricingModel(config).substringBeforeLastVersion()) {
-                "doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash" -> {
+            val model = ImageOptions.pricingModel(config)
+            return when {
+                requiresSingleTransparentReference(model) -> {
                     mediaRequire(references.singleOrNull()?.mime.equals("image/png", ignoreCase = true),
                         R.string.media_err_transparent_reference)
                     true
                 }
-                "doubao-seedream-5-0-lite", "doubao-seedream-4-5", "doubao-seedream-4-0" ->
-                    mediaError(R.string.media_err_transparent_model)
+                !supportsTransparentOutput(model) -> mediaError(R.string.media_err_transparent_model)
                 else -> false
             }
         }
@@ -491,8 +683,22 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         }
 
         private fun decodeAudioOrImage(value: String, limit: Int): ByteArray {
-            mediaRequire(value.length <= (limit.toLong() + 2) / 3 * 4, R.string.media_err_media_size)
-            val bytes = try { Base64.getDecoder().decode(value) } catch (_: IllegalArgumentException) { mediaError(R.string.media_err_bad_media) }
+            val maxEncoded = (limit.toLong() + 2) / 3 * 4
+            mediaRequire(value.length <= maxEncoded + maxEncoded / 32 + 256, R.string.media_err_media_size)
+            val trimmed = value.trim()
+            val stripped = DATA_URI_BASE64_PREFIX.find(trimmed)?.let { trimmed.substring(it.range.last + 1) } ?: trimmed
+            val compact = if (stripped.any { it == '\n' || it == '\r' || it == ' ' || it == '\t' }) {
+                buildString(stripped.length) {
+                    for (ch in stripped) {
+                        if (ch != '\n' && ch != '\r' && ch != ' ' && ch != '\t') append(ch)
+                    }
+                }
+            } else {
+                stripped
+            }
+            mediaRequire(compact.isNotEmpty(), R.string.media_err_bad_media)
+            mediaRequire(compact.length <= maxEncoded, R.string.media_err_media_size)
+            val bytes = try { Base64.getDecoder().decode(compact) } catch (_: IllegalArgumentException) { mediaError(R.string.media_err_bad_media) }
             mediaRequire(bytes.size <= limit, R.string.media_err_media_size)
             return bytes
         }

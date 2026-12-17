@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.simplechat.app.App
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.ChatDraft
 import com.simplechat.app.data.ChatRepository
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.db.DraftEntity
@@ -12,6 +13,7 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -72,6 +74,7 @@ class SharedComposerRegressionTest {
         await { repo.findDraft(key) == expected }
         assertEquals(expected, composer.beforeEdit.value)
         assertEquals(listOf(draftFile, sharedFile), composer.beforeEditAttachments.value)
+        assertEquals(ChatDraft(expected, listOf(draftFile, sharedFile)), repo.draftStore.load(key))
         assertEquals(oldMessage, composer.editing.value)
         assertEquals("unsaved edits to the old message", composer.input.value)
         assertEquals(listOf(editFile), composer.pending.value)
@@ -102,6 +105,46 @@ class SharedComposerRegressionTest {
         assertEquals("unfinished edits", old.input.value)
         assertEquals("previous conversation draft", old.beforeEdit.value)
         assertEquals(listOf(file), old.pending.value)
+    }
+
+    @Test
+    fun onlyAttachmentsSurviveTitleChangesTextSavesAndAColdComposer() = withFixture { vm, repo ->
+        val key = DraftEntity.NewConversation
+        val files = listOf(
+            Attachment(Attachment.Kind.IMAGE, "test.png", "image/png", "AQID".repeat(530_000)),
+            Attachment(Attachment.Kind.TEXT, "notes.txt", "text/plain", "中文🌱"),
+        )
+        repo.draftStore.save(key, "", files)
+        repo.saveDraftTitle(key, "Temporary title")
+        repo.saveDraftTitle(key, null)
+        val composer = vm.composerFor(key)
+        await { composer.loaded }
+        assertEquals(files, composer.pending.value)
+        composer.input.value = "new text"
+        vm.flushComposer(composer)
+        await { repo.findDraft(key) == "new text" }
+        assertEquals(files, repo.draftStore.load(key).attachments)
+        composer.input.value = ""
+        composer.pending.value = emptyList()
+        vm.flushComposer(composer)
+        await { repo.draftCount() == 0 }
+        assertEquals(ChatDraft(), repo.draftStore.load(key))
+    }
+
+    @Test
+    fun movingThenDeletingAnAttachmentOnlyDraftUpdatesTheHistoryAndRemovesItsPayload() = withFixture { _, repo ->
+        val key = DraftEntity.NewConversation
+        val id = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "fixture", title = "Fixture")
+        val file = Attachment(Attachment.Kind.TEXT, "notes.txt", data = "note")
+        repo.draftStore.save(key, "", listOf(file))
+        repo.draftStore.save(id, "", listOf(file), moveFrom = key)
+        assertEquals(ChatDraft(), repo.draftStore.load(key))
+        assertEquals(listOf(id), repo.observeDraftConversationIds().first())
+        assertEquals(listOf(file), repo.draftStore.load(id).attachments)
+        repo.deleteConversations(listOf(id))
+        assertEquals(0, repo.draftCount())
+        repo.saveDraft(id, "new")
+        assertEquals(ChatDraft("new"), repo.draftStore.load(id))
     }
 
     private fun withFixture(check: suspend (ChatViewModel, ChatRepository) -> Unit) = runBlocking {

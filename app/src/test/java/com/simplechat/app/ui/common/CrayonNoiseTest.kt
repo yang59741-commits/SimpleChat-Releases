@@ -11,6 +11,16 @@ import org.junit.Test
 class CrayonNoiseTest {
 
     @Test
+    fun largeBottleSeedsKeepSecondOctaveInterpolationBounded() {
+        val sea = kotlin.math.abs("sample-0|sample-1|sample-2".hashCode()) + 17
+        for (seed in listOf(sea + 15, sea + 52, sea + 89, Int.MIN_VALUE, Int.MAX_VALUE)) {
+            val x = seed * 0.7f
+            assertTrue(CrayonNoise.sample(x, 0.2f, seed) in -1f..1f)
+            assertTrue(CrayonNoise.sample(0.2f, x, seed) in -1f..1f)
+        }
+    }
+
+    @Test
     fun `同样的输入永远得到同样的值`() {
         for (i in 0 until 200) {
             val x = i * 0.37f

@@ -167,15 +167,22 @@ class SearchTimelineInteractionTest {
         val bounds = start.bounds
         var latest = start
         repeat(12) {
+            val visible = latest.labels[target]
+            val delta = when {
+                visible != null -> (bounds.center.x - visible.bounds.center.x).coerceIn(-bounds.width * 0.45f, bounds.width * 0.45f)
+                latest.labels.keys.all { it.substringAfterLast(' ').toInt() > 8 } -> bounds.width * 0.45f
+                else -> -bounds.width * 0.45f
+            }
+            val startX = bounds.center.x - delta / 2
             val down = SystemClock.uptimeMillis()
             for (step in 0..12) {
-                val point = Offset(bounds.left + bounds.width * (0.85f - 0.7f * step / 12), bounds.center.y)
+                val point = Offset(startX + delta * step / 12, bounds.center.y)
                 sendTouch(activity, down, if (step == 0) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_MOVE, point)
                 SystemClock.sleep(16)
             }
             // Pause before releasing so the tap below targets a stationary chip.
             SystemClock.sleep(100)
-            sendTouch(activity, down, MotionEvent.ACTION_UP, Offset(bounds.left + bounds.width * 0.15f, bounds.center.y))
+            sendTouch(activity, down, MotionEvent.ACTION_UP, Offset(startX + delta, bounds.center.y))
             instrument.waitForIdleSync()
             instrument.runOnMainSync {
                 assertTrue("Index stole drag in $prefix", index.panelWidthPx > 0f && index.revealed == 0f && !index.isOpen)
@@ -183,7 +190,7 @@ class SearchTimelineInteractionTest {
             latest = requireNotNull(rowFrame(root, prefix))
             latest.labels[target]?.takeIf { it.fullyVisible }?.let { return it.bounds.center }
         }
-        throw AssertionError("$target stayed offscreen in $bounds; last visible labels: ${latest.labels.keys}")
+        throw AssertionError("$target stayed offscreen in $bounds; last visible labels: ${latest.labels}")
     }
 
     private fun sendTouch(activity: MainActivity, down: Long, action: Int, point: Offset) {

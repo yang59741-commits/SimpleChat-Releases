@@ -28,6 +28,9 @@ class McpStore(context: Context) {
         val name: String,
         val url: String,
         val encryptedToken: String = "",
+        val encryptedHeaders: String = "",
+        val allowLanHttp: Boolean = false,
+        val disabledTools: Set<String> = emptySet(),
         val enabled: Boolean = true,
         val tools: List<McpToolSpec> = emptyList(),
         val lastSyncedAt: Long = 0L,
@@ -69,9 +72,35 @@ class McpStore(context: Context) {
         }
     }
 
+    internal fun backupEndpoints(): List<com.simplechat.app.data.BackupMcpEndpoint> {
+        ensureLoaded()
+        return synchronized(lock) { storedServers.mapNotNull { item ->
+            com.simplechat.app.data.BackupMcpEndpoint.from(item.name, item.url, item.allowLanHttp, item.disabledTools)
+        }.distinctBy { it.url } }
+    }
+
+    internal fun restoreEndpoints(entries: List<com.simplechat.app.data.BackupMcpEndpoint>): Int {
+        ensureLoaded()
+        var added = 0
+        for (entry in entries) {
+            val safe = com.simplechat.app.data.BackupMcpEndpoint.from(entry.name, entry.url, entry.allowLanHttp, entry.disabledTools) ?: continue
+            synchronized(lock) {
+                val exists = storedServers.any { com.simplechat.app.data.BackupMcpEndpoint.from(it.name, it.url, allowLanHttp = true)?.url == safe.url }
+                if (!exists) {
+                    upsert(name = safe.name, url = safe.url, apiToken = "", enabled = false,
+                        allowLanHttp = safe.allowLanHttp, initialDisabledTools = safe.disabledTools)
+                    added++
+                }
+            }
+        }
+        return added
+    }
+
     fun enabledWithTools(): List<McpServerConfig> {
         if (!loaded && !isMainThread()) ensureLoaded()
-        return _servers.value.filter { it.enabled && !it.tokenUnavailable && it.tools.isNotEmpty() }
+        return _servers.value.filter { it.enabled && !it.tokenUnavailable }.mapNotNull { server ->
+            server.copy(tools = server.tools.filter { it.name !in server.disabledTools }).takeIf { it.tools.isNotEmpty() }
+        }
     }
 
     fun isEnabledConfiguration(server: McpServerConfig): Boolean {
@@ -86,6 +115,9 @@ class McpStore(context: Context) {
         url: String,
         apiToken: String,
         enabled: Boolean = true,
+        allowLanHttp: Boolean = false,
+        headers: Map<String, String> = emptyMap(),
+        initialDisabledTools: Set<String> = emptySet(),
     ): McpServerConfig {
         val (updated, storedSnapshot) = synchronized(lock) {
             ensureLoaded()
@@ -95,7 +127,7 @@ class McpStore(context: Context) {
             val sameOrigin = existing != null && McpProtocol.sameOrigin(existing.url, url.trim())
             val token = apiToken.trim()
             val preserveLocked = sameOrigin && existing?.tokenUnavailable == true && token.isEmpty()
-            val changed = existing == null || existing.url != url.trim() || existing.apiToken != token
+            val changed = existing == null || existing.url != url.trim() || existing.apiToken != token || existing.headers != headers || existing.allowLanHttp != allowLanHttp
             val stored = storedServers.firstOrNull { it.id == existing?.id }
             val encrypted = encryptedMcpToken(existing, stored?.encryptedToken.orEmpty(), url.trim(), token, SecretBox::encrypt)
             val nextServer = McpServerConfig(
@@ -104,6 +136,13 @@ class McpStore(context: Context) {
                 url = url.trim(),
                 apiToken = token,
                 tokenUnavailable = preserveLocked,
+                headers = headers,
+                allowLanHttp = allowLanHttp,
+                disabledTools = when {
+                    existing == null -> initialDisabledTools
+                    sameOrigin -> existing.disabledTools
+                    else -> emptySet()
+                },
                 connectionVersion = if (changed) UUID.randomUUID().toString() else existing!!.connectionVersion,
                 enabled = enabled,
                 tools = if (changed) emptyList() else existing?.tools.orEmpty(),
@@ -114,7 +153,12 @@ class McpStore(context: Context) {
             } else {
                 list.add(nextServer)
             }
-            nextServer to updateMemoryLocked(list, nextServer.id, encrypted)
+            val headerCipher = when {
+                sameOrigin && existing?.headers == headers -> stored?.encryptedHeaders.orEmpty()
+                headers.isEmpty() -> ""
+                else -> checkNotNull(SecretBox.encrypt(json.encodeToString(headers)))
+            }
+            nextServer to updateMemoryLocked(list, nextServer.id, encrypted, headerCipher)
         }
         persistStored(storedSnapshot)
         return updated
@@ -134,6 +178,19 @@ class McpStore(context: Context) {
             updateMemoryLocked(_servers.value.map { if (it.id == id) it.copy(enabled = enabled) else it })
         }
         persistStored(storedSnapshot)
+    }
+
+    fun setToolEnabled(id: String, tool: String, enabled: Boolean) {
+        val snapshot = synchronized(lock) {
+            ensureLoaded()
+            updateMemoryLocked(_servers.value.map {
+                if (it.id != id) it else it.copy(
+                    disabledTools = if (enabled) it.disabledTools - tool else it.disabledTools + tool,
+                    connectionVersion = UUID.randomUUID().toString(),
+                )
+            })
+        }
+        persistStored(snapshot)
     }
 
     fun updateTools(server: McpServerConfig, tools: List<McpToolSpec>, syncedAt: Long = System.currentTimeMillis()): Boolean {
@@ -157,12 +214,17 @@ class McpStore(context: Context) {
     private fun toConfig(item: StoredServer): McpServerConfig {
         val token = if (item.encryptedToken.isEmpty()) "" else
             SecretBox.decrypt(item.encryptedToken).takeIf { it.isNotEmpty() }
+        val headers = if (item.encryptedHeaders.isEmpty()) emptyMap() else SecretBox.decrypt(item.encryptedHeaders)
+            ?.let { runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrNull() }
         return McpServerConfig(
             id = item.id,
             name = item.name,
             url = item.url,
             apiToken = token.orEmpty(),
-            tokenUnavailable = token == null,
+            tokenUnavailable = token == null || headers == null,
+            headers = headers.orEmpty(),
+            allowLanHttp = item.allowLanHttp,
+            disabledTools = item.disabledTools,
             enabled = item.enabled,
             tools = item.tools,
             lastSyncedAt = item.lastSyncedAt,
@@ -174,6 +236,7 @@ class McpStore(context: Context) {
         list: List<McpServerConfig>,
         changedId: String? = null,
         encryptedToken: String = "",
+        encryptedHeaders: String = "",
     ): List<StoredServer> {
         val existing = storedServers.associateBy { it.id }
         val stored = list.map { server ->
@@ -182,6 +245,9 @@ class McpStore(context: Context) {
                 name = server.name,
                 url = server.url,
                 encryptedToken = if (server.id == changedId) encryptedToken else existing.getValue(server.id).encryptedToken,
+                encryptedHeaders = if (server.id == changedId) encryptedHeaders else existing.getValue(server.id).encryptedHeaders,
+                allowLanHttp = server.allowLanHttp,
+                disabledTools = server.disabledTools,
                 enabled = server.enabled,
                 tools = server.tools,
                 lastSyncedAt = server.lastSyncedAt,

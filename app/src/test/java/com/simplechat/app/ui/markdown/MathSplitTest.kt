@@ -18,6 +18,25 @@ class MathSplitTest {
 
     private fun segments(content: String) = splitMath(content)
 
+    @Test fun unitsChemicalsAndDosageRemainPlainInProse() {
+        val text = "速度 m/s²，剂量 5 mg/m² 或 50μg；水 H₂O、CO₂ 和 B₁₂。"
+        assertEquals(listOf(ContentSegment.Text(text)), segments(text))
+    }
+
+    @Test fun englishPriceBeforeAnInlineVariableKeepsBothDelimiters() {
+        val text = "Pay \$50 for Basic (\$x+1\$)"
+        val parts = segments(text)
+        assertEquals(ContentSegment.Text("Pay \$50 for Basic ("), parts.first())
+        assertEquals(listOf("x+1"), parts.filterIsInstance<ContentSegment.Formula>().map { it.tex })
+    }
+
+    @Test fun displayInListKeepsFollowingProseAndNestedCodeDistinct() {
+        val text = "1. Calculation \$\$x+1\$\$\n\n    continuation\n\n        code"
+        val parts = markdownMathParts(text)
+        assertEquals("\n\ncontinuation\n\n    code", (parts.last() as MathPart.Prose).text)
+        assertEquals(parts, StreamingMathSplitter().parts(text))
+    }
+
     @Test
     fun warmedProseReusesFinalBlockTextAndOffsets() {
         val raw = "## Steps\n\nCompute \\(x^2\\) and <b>verify</b>.\nNext line."

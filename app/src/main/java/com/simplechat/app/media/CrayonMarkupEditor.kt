@@ -7,6 +7,8 @@ import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Path as AndroidPath
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -91,7 +93,7 @@ import kotlinx.coroutines.withContext
 data class NormPoint(val x: Float, val y: Float)
 
 /** 单笔红蜡笔轨迹。 */
-data class MarkupStroke(val points: List<NormPoint>)
+data class MarkupStroke(val points: List<NormPoint>, val widthFactor: Float = 1f)
 
 /** 归一化 0..1000 整数外接框，直接对齐 Seedream 5.5 `<bbox>ymin xmin ymax xmax</bbox>` 协议。 */
 data class NormBBox(val ymin: Int, val xmin: Int, val ymax: Int, val xmax: Int) {
@@ -103,6 +105,7 @@ data class MarkupEditSubmission(
     val prompt: String,
     val annotatedAttachment: Attachment?,
     val bbox: NormBBox?,
+    val userPrompt: String = prompt,
 )
 
 /** 纯 JVM 可测的红蜡笔坐标换算与提示词构造工具。 */
@@ -132,7 +135,24 @@ object CrayonMarkupGeometry {
      * 简单单圈 → 仅传 `[原图] + <bbox>`（省参考图费，让模型原生融合光影）；
      * 多处涂圈 → 双传 `[原图, 红圈标注图] + <bbox>` 确保复杂选区指哪改哪且输出中去除红圈。
      */
-    fun shouldAttachAnnotatedCopy(strokes: List<MarkupStroke>): Boolean = strokes.size > 1
+    fun shouldAttachAnnotatedCopy(strokes: List<MarkupStroke>): Boolean {
+        if (strokes.size != 1) return strokes.size > 1
+        val points = strokes.single().points
+        if (points.size < 3) return false
+        val box = computeBBox(strokes, pad = 0f) ?: return false
+        val width = (box.xmax - box.xmin) / 1000f
+        val height = (box.ymax - box.ymin) / 1000f
+        val first = points.first()
+        val last = points.last()
+        // A closed outline close to its bounding rectangle can use a single cheap box.
+        if (kotlin.math.hypot(first.x - last.x, first.y - last.y) > max(width, height) * 0.15f) return true
+        var twiceArea = 0f
+        for (i in points.indices) {
+            val next = points[(i + 1) % points.size]
+            twiceArea += points[i].x * next.y - next.x * points[i].y
+        }
+        return kotlin.math.abs(twiceArea) < width * height * 1.7f
+    }
 
     fun buildPrompt(
         userInstruction: String,
@@ -141,7 +161,9 @@ object CrayonMarkupGeometry {
     ): String {
         val clean = userInstruction.trim()
         val box = computeBBox(strokes) ?: return clean
-        val tag = box.toSeedreamTag()
+        val tag = if (strokes.size > 1) {
+            strokes.mapNotNull { computeBBox(listOf(it))?.toSeedreamTag() }.distinct().joinToString(" ")
+        } else box.toSeedreamTag()
         return if (attachAnnotatedImage) {
             "保持图1的整体主体、构图、画风与未标出区域不变，严格参照图2中红色蜡笔圈出的位置（$tag）执行局部修改，最终成品中不要保留红色圈线：$clean"
         } else {
@@ -183,7 +205,7 @@ internal suspend fun prepareMarkupSubmission(
     val bbox = CrayonMarkupGeometry.computeBBox(strokes) ?: return null
     val attachCopy = CrayonMarkupGeometry.shouldAttachAnnotatedCopy(strokes)
     val annotated = if (attachCopy) renderCopy() ?: return null else null
-    return MarkupEditSubmission(CrayonMarkupGeometry.buildPrompt(instruction, strokes, attachCopy), annotated, bbox)
+    return MarkupEditSubmission(CrayonMarkupGeometry.buildPrompt(instruction, strokes, attachCopy), annotated, bbox, instruction.trim())
 }
 
 /** 在后台线程把红蜡笔轨迹合成到原图副本上（供多处复杂圈选双图传参）。 */
@@ -227,6 +249,7 @@ internal suspend fun renderAnnotatedAttachment(
                     strokeJoin = AndroidPaint.Join.ROUND
                 }
                 for (stroke in strokes) {
+                    paint.strokeWidth = max(mutable.width, mutable.height) * 0.011f * stroke.widthFactor
                     if (stroke.points.isEmpty()) continue
                     val path = AndroidPath()
                     stroke.points.forEachIndexed { idx, p ->
@@ -241,15 +264,16 @@ internal suspend fun renderAnnotatedAttachment(
                         canvas.drawPath(path, paint)
                     }
                 }
+                val png = decoded.hasAlpha()
                 val bytes = ByteArrayOutputStream().use { out ->
-                    check(mutable.compress(Bitmap.CompressFormat.JPEG, 88, out))
+                    check(mutable.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 88, out))
                     out.toByteArray()
                 }
                 if (mutable !== scaled) mutable.recycle()
                 Attachment(
                     kind = Attachment.Kind.IMAGE,
-                    name = "markup-annotated.jpg",
-                    mime = "image/jpeg",
+                    name = if (png) "markup-annotated.png" else "markup-annotated.jpg",
+                    mime = if (png) "image/png" else "image/jpeg",
                     data = Base64.getEncoder().encodeToString(bytes),
                     width = scaled.width,
                     height = scaled.height,
@@ -398,6 +422,10 @@ internal fun CrayonMarkupEditorDialog(
     val scope = rememberCoroutineScope()
     val bitmap = rememberAttachmentImage(image, 1280)
     val strokes = remember { mutableStateListOf<MarkupStroke>() }
+    val redo = remember { mutableStateListOf<MarkupStroke>() }
+    var widthIndex by remember { mutableIntStateOf(1) }
+    val penWidth = when (widthIndex) { 0 -> 0.55f; 1 -> 1f; else -> 1.8f }
+    var confirmClose by remember { mutableStateOf(false) }
     val pathCache = remember { MarkupPathCache() }
     var instruction by remember { mutableStateOf("") }
     var warning by remember { mutableStateOf<String?>(null) }
@@ -406,11 +434,20 @@ internal fun CrayonMarkupEditorDialog(
     var scale by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
 
-    val exportFailedText = stringResource(R.string.image_chat_save_failed)
+    val exportFailedText = stringResource(R.string.studio_markup_failed)
     val needStrokeText = stringResource(R.string.markup_need_stroke)
 
+    fun close() {
+        if (!submitting) {
+            if (strokes.isNotEmpty() || instruction.isNotBlank()) confirmClose = true else onDismiss()
+        }
+    }
+    if (confirmClose) com.simplechat.app.ui.common.AppConfirmDialog(
+        title = stringResource(R.string.studio_markup_discard), confirmText = stringResource(R.string.services_discard_confirm),
+        onDismiss = { confirmClose = false }, onConfirm = { confirmClose = false; onDismiss() }, destructive = true,
+    )
     Dialog(
-        onDismissRequest = { if (!submitting) onDismiss() },
+        onDismissRequest = ::close,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val view = LocalView.current
@@ -444,7 +481,7 @@ internal fun CrayonMarkupEditorDialog(
                     IconCircleButton(
                         icon = AppIcons.Close,
                         contentDescription = stringResource(R.string.action_close),
-                        onClick = { if (!submitting) onDismiss() },
+                        onClick = ::close,
                         size = 44.dp,
                         tint = MarkupInk,
                     )
@@ -453,18 +490,24 @@ internal fun CrayonMarkupEditorDialog(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.weight(1f),
                     )
+                    Row(Modifier.weight(2f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    MarkupTopPill(stringResource(when (widthIndex) { 0 -> R.string.studio_pen_thin; 1 -> R.string.studio_pen_normal; else -> R.string.studio_pen_thick }), !submitting) { widthIndex = (widthIndex + 1) % 3 }
+                    MarkupTopPill(stringResource(R.string.studio_markup_reset), !submitting && scale > 1f) { scale = 1f; pan = Offset.Zero }
+                    if (redo.isNotEmpty()) MarkupTopPill(stringResource(R.string.studio_markup_redo), !submitting) { strokes += redo.removeAt(redo.lastIndex) }
                     if (strokes.isNotEmpty()) {
                         MarkupTopPill(
                             text = stringResource(R.string.markup_undo),
                             enabled = !submitting,
-                            onClick = { strokes.removeAt(strokes.lastIndex) },
+                            onClick = { redo += strokes.removeAt(strokes.lastIndex) },
                         )
                         MarkupTopPill(
                             text = stringResource(R.string.markup_clear),
                             enabled = !submitting,
-                            onClick = { strokes.clear(); scale = 1f; pan = Offset.Zero },
+                            onClick = { redo.addAll(strokes.asReversed()); strokes.clear(); scale = 1f; pan = Offset.Zero },
                         )
                     }
+                }
+
                 }
 
                 // 中央画布：单指画红蜡笔，双指缩放平移
@@ -475,7 +518,7 @@ internal fun CrayonMarkupEditorDialog(
                         .fillMaxWidth()
                         .clipToBounds()
                         .onSizeChanged { viewport = it }
-                        .pointerInput(bitmap, viewport, submitting) {
+                        .pointerInput(bitmap, viewport, submitting, penWidth) {
                             if (submitting) return@pointerInput
                             awaitEachGesture {
                                 val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -532,7 +575,8 @@ internal fun CrayonMarkupEditorDialog(
                                     }
                                 }
                                 if (!multiTouch && pathCache.activePoints.isNotEmpty()) {
-                                    strokes += MarkupStroke(pathCache.finishActive())
+                                    redo.clear()
+                                    strokes += MarkupStroke(pathCache.finishActive(), penWidth)
                                 } else {
                                     pathCache.resetActive()
                                 }
@@ -572,21 +616,21 @@ internal fun CrayonMarkupEditorDialog(
                                 val left = (vw - drawW) / 2f
                                 val top = (vh - drawH) / 2f
                                 val strokePx = 4.5.dp.toPx() / scale.coerceAtLeast(1f)
-                                val strokeStyle = pathCache.strokeFor(strokePx)
+                                val strokeStyle = pathCache.strokeFor(strokePx * penWidth)
 
                                 pathCache.syncGeometry(left, top, drawW, drawH, strokes)
 
                                 for (i in strokes.indices) {
                                     val cached = pathCache.completedPaths[i]
                                     if (cached != null) {
-                                        drawPath(path = cached, color = RedCrayonStrokeColor, style = strokeStyle)
+                                        drawPath(path = cached, color = RedCrayonStrokeColor, style = pathCache.strokeFor(strokePx * strokes[i].widthFactor))
                                     } else {
                                         val pts = strokes[i].points
                                         if (pts.size == 1) {
                                             val p = pts[0]
                                             drawCircle(
                                                 color = RedCrayon,
-                                                radius = strokePx * 0.9f,
+                                                radius = strokePx * strokes[i].widthFactor * 0.9f,
                                                 center = Offset(left + p.x * drawW, top + p.y * drawH),
                                             )
                                         }
@@ -597,7 +641,7 @@ internal fun CrayonMarkupEditorDialog(
                                     val p = active[0]
                                     drawCircle(
                                         color = RedCrayon,
-                                        radius = strokePx * 0.9f,
+                                        radius = strokePx * penWidth * 0.9f,
                                         center = Offset(left + p.x * drawW, top + p.y * drawH),
                                     )
                                 } else if (active.size >= 2) {
@@ -636,9 +680,9 @@ internal fun CrayonMarkupEditorDialog(
                             BasicTextField(
                                 value = instruction,
                                 onValueChange = { if (!submitting) instruction = it },
-                                singleLine = true,
+                                minLines = 2, maxLines = 3,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MarkupInk),
-                                cursorBrush = SolidColor(RedCrayon),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.fillMaxWidth(),
                                 decorationBox = { inner ->
                                     if (instruction.isEmpty()) {

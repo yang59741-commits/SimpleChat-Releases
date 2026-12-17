@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zine_sticky_section_title">本周便签板</string>
+    <string name="zine_sticky_section_done_only">%1$d 条已完成</string>
+    <string name="zine_sticky_saved_count">完成 %1$d 条 · 原刊留存 %2$d 张</string>
+    <string name="zine_sticky_remark_all_done">收尾真利落！</string>
+    <string name="zine_sticky_a11y_board">本周手绘便签板，共 %1$d 条便签</string>
+    <string name="zine_sticky_previous">上一张便签</string>
+    <string name="zine_sticky_next">拿开顶板查看下一张</string>
+    <string name="zine_sticky_restack">重新叠好</string>
+    <string name="zine_sticky_position">第 %1$d 张，共 %2$d 张</string>
+    <string-array name="sample_zine_completed_notes">
+        <item>给蓝门刷第二遍海风漆</item>
+        <item>给鲸鱼做一张大号借书证</item>
+        <item>退潮前去礁石边拾贝壳</item>
+        <item>挂上「涨潮也营业」的木牌</item>
+        <item>给窗边的灯换灯泡</item>
+        <item>为鲸鱼留好靠海的座位</item>
+        <item>把月亮放回夜空</item>
+    </string-array>
+    <string name="sample_zine_sticky_comment">攒了一周星光！</string>
+    <string name="zine_sticky_manual_notice">手动装订使用云端文字模型时，会发送最多 6 条已完成便签的内容节选、状态和截止日期，包括锁定便签。自动装订不发送便签。</string>
+</resources>

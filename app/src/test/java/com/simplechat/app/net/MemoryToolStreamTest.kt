@@ -138,13 +138,15 @@ class MemoryToolStreamTest {
         }).stream(request).toList()
         assertTrue(tools.calls.isEmpty())
         turns = 0
-        val events = SearchChatStream(search = null, memoryTools = tools, complete = {
+        val events = SearchChatStream(search = null, memoryTools = tools, terminalText = { "tools finished" }, complete = {
             turns++
             flowOf(call("read_memories"), StreamEvent.Stopped("tool_calls"), StreamEvent.Done)
         }).stream(request).toList()
         assertEquals(SearchChatStream.MAX_TOOL_TURNS + 1, turns)
         assertEquals(SearchChatStream.MAX_TOOL_TURNS, tools.calls.size)
-        assertTrue(events.any { it is StreamEvent.Error })
+        assertEquals("tools finished", events.filterIsInstance<StreamEvent.Content>().last().text)
+        assertEquals(StreamEvent.Done, events.last())
+        assertTrue(events.none { it is StreamEvent.Error })
     }
 
     @Test fun `repeated id and name deltas blank arguments reasoning without thinking flag and extra_content survive tool round`() = runBlocking {
@@ -182,7 +184,7 @@ class MemoryToolStreamTest {
         assertEquals("call-dup", requests[1].messages.last().toolCallId)
     }
 
-    @Test fun `final wrap-up turn sets toolChoice none while keeping tools intact`() = runBlocking {
+    @Test fun `final wrap-up turn omits tool schemas and tool choice`() = runBlocking {
         val tools = Tools { _, _ -> """{"status":"ok"}""" }
         val requests = mutableListOf<ChatRequestDto>()
         val events = SearchChatStream(search = null, memoryTools = tools, complete = { req ->
@@ -197,7 +199,7 @@ class MemoryToolStreamTest {
         assertTrue(events.none { it is StreamEvent.Error })
         assertEquals(SearchChatStream.MAX_TOOL_TURNS + 1, requests.size)
         assertEquals("auto", requests.first().toolChoice)
-        assertEquals("none", requests.last().toolChoice)
-        assertEquals(tools.definitions, requests.last().tools)
+        assertEquals(null, requests.last().toolChoice)
+        assertEquals(null, requests.last().tools)
     }
 }

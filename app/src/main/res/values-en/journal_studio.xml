@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_caption_cat">A cat in the neon rain</string>
+    <string name="studio_caption_lighthouse">Watercolor lighthouse</string>
+    <string name="studio_caption_forest">Misty morning woods</string>
+    <string name="studio_caption_bookshop">A rainy night bookshop</string>
+    <string name="studio_caption_cocoa">Cocoa with %1$s</string>
+    <string name="studio_caption_photo">A snapshot of %1$s</string>
+    <string name="studio_caption_cover">Cover for %1$s</string>
+</resources>

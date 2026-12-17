@@ -1,0 +1,5 @@
+<resources>
+    <string name="guide_private_check_body">设置每日提醒时间，点圆圈拍照打卡。完成后，当天的日历上就会留下爪印。</string>
+    <string name="private_check_sticker">打卡加油</string>
+    <string name="private_setting_unavailable">当前无法通过设置助手更改此项。</string>
+</resources>

@@ -104,6 +104,17 @@ class EmbeddingConsentTest {
         assertTrue(endpoint.bodies.none { "MEMORY-FIXTURE" in it })
     }
 
+    @Test fun pausingMemoryPreservesItsExistingVectorsWithoutResendingThem() = fixture {
+        memories.value = memories.value.copy(enabled = true)
+        index.syncNow()
+        val before = vectors.storedHashes(config.value.embeddingSignature)
+        val requests = endpoint.bodies.size
+        memories.value = memories.value.copy(enabled = false)
+        index.syncNow()
+        assertEquals(before, vectors.storedHashes(config.value.embeddingSignature))
+        assertEquals(requests, endpoint.bodies.size)
+    }
+
     @Test fun clearingConversationVectorsKeepsMemoriesAndClearingAllEmptiesTheCache() = fixture {
         addConversations(1)
         memories.value = memories.value.copy(enabled = true)

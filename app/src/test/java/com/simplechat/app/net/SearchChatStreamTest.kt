@@ -231,11 +231,11 @@ class SearchChatStreamTest {
         assertEquals(1, events.count { it == StreamEvent.Done })
     }
 
-    @Test fun `model that keeps requesting tools ends with an explicit error within bounded turns`() = runBlocking {
+    @Test fun `model that keeps requesting tools finishes after the tool-free wrap up`() = runBlocking {
         var requests = 0
         var searches = 0
         val received = mutableListOf<ChatRequestDto>()
-        val events = SearchChatStream(search = { searches++; emptyList() }, complete = {
+        val events = SearchChatStream(search = { searches++; emptyList() }, terminalText = { "tools finished" }, complete = {
             requests++
             received += it
             flowOf(tool(0, "call-$requests", "web_search", """{"query":"news-$requests"}"""), StreamEvent.Done)
@@ -243,7 +243,9 @@ class SearchChatStreamTest {
         assertEquals(SearchChatStream.MAX_TOOL_TURNS + 1, requests)
         assertEquals(SearchChatStream.MAX_SEARCHES, searches)
         assertTrue(received.last().messages.last().content.toString().contains("工具调用轮次已达上限"))
-        assertTrue(events.any { it is StreamEvent.Error })
+        assertTrue(received.last().tools.isNullOrEmpty())
+        assertEquals("tools finished", events.filterIsInstance<StreamEvent.Content>().last().text)
+        assertTrue(events.none { it is StreamEvent.Error })
         assertEquals(1, events.count { it == StreamEvent.Done })
     }
 

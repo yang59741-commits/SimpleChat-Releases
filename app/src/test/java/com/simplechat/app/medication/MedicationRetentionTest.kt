@@ -216,7 +216,7 @@ class MedicationRetentionTest {
     // ── 周刊引用保护：删原图前自动归档到 zine/ ────────────────
 
     @Test
-    fun `ZineStore preserveExternalImage copies referenced medication and reward files into zine dir`() {
+    fun `ZineStore preserveExternalImage copies referenced check-in and reward files into zine dir`() {
         val tempRoot = Files.createTempDirectory("zine-preserve-test").toFile()
         try {
             val zineStore = ZineStore(tempRoot)

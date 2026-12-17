@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深度思考：蜡笔涂鸦波浪线（CrayonScribble）同源矢量小图标。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M2,13.6C3.7,8.4 5.2,8.4 6.0,13.2C6.8,17.8 8.3,17.3 9.7,12.3C11.1,7.3 12.7,7.3 13.8,12.3C14.9,17.3 16.4,17.3 17.8,12.3C19.0,8.7 20.6,9.2 22,10.6"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

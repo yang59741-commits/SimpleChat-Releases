@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="formula_view">查看公式</string>
+    <string name="formula_copy">复制 LaTeX</string>
+</resources>

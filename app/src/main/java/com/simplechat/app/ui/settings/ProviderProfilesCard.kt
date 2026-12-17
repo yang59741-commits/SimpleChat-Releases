@@ -1,5 +1,16 @@
 package com.simplechat.app.ui.settings
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Text
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.AppMenu
+import com.simplechat.app.ui.common.AppMenuItem
+import com.simplechat.app.ui.common.IconCircleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
@@ -15,9 +28,12 @@ import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppConfirmDialog
 
 internal fun profileModels(stored: StoredSettings, kind: ProviderKind): List<ModelInfo> {
-    val ids = stored.providerProfiles.firstOrNull { it.id == stored.activeProfileId }?.modelIds.orEmpty()
-    return if (ids.isEmpty()) ModelCatalog.knownModels(kind)
-    else ids.distinct().map { ModelCatalog.find(kind, it) }
+    val activeProfile = stored.activeProfile
+    if (activeProfile != null) {
+        val picked = activeProfile.pickerModels(alwaysIncludeId = stored.modelId)
+        if (picked.isNotEmpty()) return picked
+    }
+    return ModelCatalog.knownModels(kind)
 }
 
 @Composable
@@ -32,7 +48,6 @@ internal fun ProviderProfilesCard(
     var addingKind by remember { mutableStateOf<ProviderKind?>(null) }
     var renamingId by remember { mutableStateOf<String?>(null) }
     var removingId by remember { mutableStateOf<String?>(null) }
-    val active = stored.providerProfiles.firstOrNull { it.id == stored.activeProfileId }
 
     SettingsSectionLabel(
         text = stringResource(R.string.provider_profiles_title),
@@ -41,37 +56,33 @@ internal fun ProviderProfilesCard(
     SettingsCard {
         stored.providerProfiles.forEachIndexed { index, profile ->
             if (index > 0) RowDivider(inset = 16.dp)
-            SettingsNavRow(
-                icon = null,
-                label = profile.name,
-                value = if (profile.id == stored.activeProfileId) {
-                    stringResource(R.string.provider_profile_current)
-                } else profile.modelId.ifBlank { profile.kind.displayName },
-                onClick = { onSelect(profile.id) },
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val selected = profile.id == stored.activeProfileId
+                Row(Modifier.weight(1f).selectable(selected, role = Role.RadioButton, onClick = { onSelect(profile.id) })
+                    .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected, onClick = null)
+                    Text(profile.name, Modifier.padding(start = 8.dp))
+                }
+                var open by remember(profile.id) { mutableStateOf(false) }
+                Box {
+                    IconCircleButton(AppIcons.More, stringResource(R.string.imagegen_history_actions), { open = true })
+                    AppMenu(expanded = open, onDismissRequest = { open = false }) {
+                        AppMenuItem(stringResource(R.string.provider_profile_rename), AppIcons.Edit) { open = false; renamingId = profile.id }
+                        if (stored.providerProfiles.size > 1) AppMenuItem(stringResource(R.string.provider_profile_remove), AppIcons.Trash) {
+                            open = false; removingId = profile.id
+                        }
+                    }
+                }
+            }
         }
         if (stored.providerProfiles.isNotEmpty()) RowDivider(inset = 16.dp)
         SettingsActionRow(
+            modifier = Modifier.guideAnchor(GuideTarget.ApiProfile),
             label = stringResource(R.string.provider_profile_add),
             hint = null,
             onClick = { adding = true },
         )
-        if (active != null) {
-            RowDivider(inset = 16.dp)
-            SettingsActionRow(
-                label = stringResource(R.string.provider_profile_rename),
-                hint = null,
-                onClick = { renamingId = active.id },
-            )
-            RowDivider(inset = 16.dp)
-            SettingsActionRow(
-                label = stringResource(R.string.provider_profile_remove),
-                hint = if (stored.providerProfiles.size == 1) stringResource(R.string.provider_profile_keep_one) else null,
-                destructive = true,
-                enabled = stored.providerProfiles.size > 1,
-                onClick = { removingId = active.id },
-            )
-        }
+
     }
 
     if (adding) ChoiceDialog(

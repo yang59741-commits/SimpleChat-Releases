@@ -1,0 +1,6 @@
+<resources>
+    <string name="table_size">%1$d行 × %2$d列  ↗</string>
+    <string name="table_copy">复制表格</string>
+    <string name="table_copy_markdown">复制 Markdown</string>
+    <string name="table_expand">全屏看表</string>
+</resources>

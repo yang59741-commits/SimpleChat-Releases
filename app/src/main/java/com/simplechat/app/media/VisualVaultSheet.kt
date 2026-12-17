@@ -2,6 +2,13 @@ package com.simplechat.app.media
 
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import android.widget.Toast
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.AttachmentFiles
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
+import com.simplechat.app.medication.LocalMedicationPrivacy
+import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.CrayonSheet
@@ -60,6 +69,7 @@ import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
+import com.simplechat.app.ui.common.rememberAssistantProfile
 import com.simplechat.app.ui.theme.LocalChatColors
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -74,11 +84,64 @@ internal fun VisualVaultSheet(
     vaultStore: VisualVaultStore,
     selectedCardIds: Set<String> = emptySet(),
     onPickCard: (VaultCard) -> Unit,
-    onDeleteCustom: (VaultCard) -> Unit = { vaultStore.deleteCustomCard(it.id) },
+    onDeleteCustom: (VaultCard) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val state by remember(vaultStore) { vaultStore.flow() }.collectAsState(initial = remember(vaultStore) { vaultStore.read() })
     var tab by rememberSaveable { mutableStateOf(VaultCardKind.CHARACTER) }
+    var deleting by remember { mutableStateOf<VaultCard?>(null) }
+    deleting?.let { card ->
+        AppConfirmDialog(
+            title = stringResource(R.string.vault_confirm_delete_title),
+            message = stringResource(R.string.vault_confirm_delete_body, card.name),
+            confirmText = stringResource(R.string.action_delete),
+            destructive = true,
+            onDismiss = { deleting = null },
+            onConfirm = {
+                deleting = null
+                onDeleteCustom(card)
+            },
+        )
+    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf<VaultCard?>(null) }
+    var picked by remember { mutableStateOf(emptyList<Attachment>()) }
+    var saving by remember { mutableStateOf(false) }
+    val picker = rememberReferenceImagesPicker(
+        enabled = !saving,
+        maxItems = if (tab == VaultCardKind.CHARACTER) 3 else 1,
+        onSelected = { picked = it },
+        onError = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+        onLoading = {},
+    )
+    val existing = editing
+    if (existing != null || picked.isNotEmpty()) {
+        SaveToVaultDialog(
+            initialKind = existing?.kind ?: tab,
+            defaultName = existing?.name.orEmpty(),
+            defaultNote = existing?.note.orEmpty(),
+            lockedKind = true,
+            saving = saving,
+            onDismiss = { if (!saving) { editing = null; picked = emptyList() } },
+        ) { kind, name, note ->
+            if (!saving) {
+                saving = true
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            if (existing != null) vaultStore.editCustomCard(existing.id, name, note)
+                            else vaultStore.saveCard(kind, name, note, picked.map { AttachmentFiles.materialize(context, it).also { image -> require(image.data.isNotBlank()) } })
+                        }
+                        picked = emptyList()
+                        editing = null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) { Toast.makeText(context, R.string.attach_read_failed, Toast.LENGTH_LONG).show() }
+                    finally { saving = false }
+                }
+            }
+        }
+    }
     val cards = if (tab == VaultCardKind.CHARACTER) state.characters else state.styles
     val colors = LocalChatColors.current
 
@@ -113,6 +176,10 @@ internal fun VisualVaultSheet(
                 height = 36.dp,
                 modifier = Modifier.fillMaxWidth(),
             )
+            CapsuleButton(
+                text = stringResource(if (tab == VaultCardKind.CHARACTER) R.string.vault_add_char else R.string.vault_add_style),
+                onClick = picker.gallery,
+            )
             if (cards.isEmpty()) {
                 Text(
                     text = stringResource(
@@ -124,7 +191,7 @@ internal fun VisualVaultSheet(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 420.dp),
+                    modifier = Modifier.heightIn(max = 380.dp),
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -134,11 +201,23 @@ internal fun VisualVaultSheet(
                             vaultStore = vaultStore,
                             selected = card.id in selectedCardIds,
                             onPick = { onPickCard(card) },
-                            onDelete = if (card.fromReward) null else ({ onDeleteCustom(card) }),
+                            onEdit = if (card.fromReward) null else ({ editing = card }),
+                            onDelete = if (card.fromReward) null else ({ deleting = card }),
                         )
                     }
                 }
             }
+            Spacer(Modifier.height(2.dp))
+            SheetButton(
+                text = if (selectedCardIds.isNotEmpty()) {
+                    stringResource(R.string.vault_done_with_count, selectedCardIds.size)
+                } else {
+                    stringResource(R.string.vault_done_button)
+                },
+                onClick = onDismiss,
+                primary = selectedCardIds.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -150,6 +229,7 @@ internal fun VaultCardRow(
     selected: Boolean,
     onPick: (() -> Unit)?,
     onDelete: (() -> Unit)?,
+    onEdit: (() -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
     val coverFile = remember(card.id, card.imageFiles) {
@@ -225,7 +305,7 @@ internal fun VaultCardRow(
             }
             if (card.fromReward) {
                 Text(
-                    text = stringResource(R.string.vault_from_reward),
+                    text = stringResource(if (LocalMedicationPrivacy.current) R.string.daily_checkin_vault else R.string.vault_from_reward),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -253,6 +333,7 @@ internal fun VaultCardRow(
                 onClick = onPick,
             )
         }
+        if (onEdit != null) CapsuleButton(text = stringResource(R.string.action_edit), onClick = onEdit)
         if (onDelete != null) {
             IconCircleButton(
                 icon = AppIcons.Trash,
@@ -271,10 +352,13 @@ internal fun SaveToVaultDialog(
     initialKind: VaultCardKind,
     defaultName: String = "",
     defaultNote: String = "",
+    lockedKind: Boolean = false,
+    saving: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (kind: VaultCardKind, name: String, note: String) -> Unit,
 ) {
     val colors = LocalChatColors.current
+    val assistantName = rememberAssistantProfile().name
     var kind by rememberSaveable { mutableStateOf(initialKind) }
     var name by rememberSaveable { mutableStateOf(defaultName) }
     var note by rememberSaveable { mutableStateOf(defaultNote) }
@@ -292,7 +376,7 @@ internal fun SaveToVaultDialog(
                 ),
                 style = MaterialTheme.typography.titleMedium,
             )
-            SegmentedSwitch(
+            if (!lockedKind) SegmentedSwitch(
                 options = VaultCardKind.entries,
                 selected = kind,
                 onSelect = { kind = it },
@@ -315,7 +399,7 @@ internal fun SaveToVaultDialog(
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier.fillMaxWidth(),
                     decorationBox = { inner ->
-                        if (name.isEmpty()) Text(stringResource(R.string.vault_name_hint), style = MaterialTheme.typography.bodyMedium, color = colors.placeholder)
+                        if (name.isEmpty()) Text(stringResource(R.string.vault_name_hint, assistantName), style = MaterialTheme.typography.bodyMedium, color = colors.placeholder)
                         inner()
                     },
                 )
@@ -346,7 +430,7 @@ internal fun SaveToVaultDialog(
                     onClick = { onConfirm(kind, name.trim(), note.trim()) },
                     modifier = Modifier.weight(1f),
                     primary = true,
-                    enabled = name.isNotBlank(),
+                    enabled = name.isNotBlank() && !saving,
                 )
             }
         }

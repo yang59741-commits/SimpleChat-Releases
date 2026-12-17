@@ -65,7 +65,7 @@ internal fun messageIndexPreview(
     message: UiMessage,
     labels: MessageIndexLabels = MessageIndexLabels(),
 ): String {
-    val text = message.content.trim()
+    val text = AlieStickers.previewText(message.content).trim()
     if (text.isNotEmpty()) return text
 
     val attachments = message.attachments

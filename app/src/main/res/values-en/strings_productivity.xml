@@ -32,7 +32,7 @@
     <!-- 3.4 Lightweight Remote MCP (Streamable HTTP) -->
     <string name="settings_mcp">Remote MCP Tools</string>
     <string name="mcp_section_title">Streamable HTTP Tool Servers</string>
-    <string name="mcp_intro_hint">Connect remote or LAN tool servers via MCP Streamable HTTP. Once synced, toggle the MCP chip above the input bar whenever needed. Use HTTPS. HTTP is supported only for localhost and 127.0.0.1. Up to 40 tools are synced per server.</string>
+    <string name="mcp_intro_hint">Connect remote or LAN tool servers via MCP Streamable HTTP. Once synced, toggle the MCP chip above the input bar whenever needed. Use HTTPS for public servers. To use HTTP on a private network, enable local HTTP for that server. Up to 40 tools are synced per server.</string>
     <string name="mcp_add_server">Add MCP server</string>
     <string name="mcp_add_server_hint">Enter a Streamable HTTP endpoint URL and optional Bearer token</string>
     <string name="mcp_edit_server">Edit MCP server</string>
@@ -48,7 +48,7 @@
     <string name="mcp_field_url">Endpoint URL</string>
     <string name="mcp_field_token">Bearer Token (optional)</string>
     <string name="mcp_field_token_placeholder">Leave blank if no auth needed</string>
-    <string name="mcp_invalid_url">Use HTTPS. HTTP is supported only for localhost and 127.0.0.1.</string>
+    <string name="mcp_invalid_url">Use HTTPS for public servers. To use HTTP on a private network, enable local HTTP for that server.</string>
     <string name="mcp_lan_denied">Nearby devices permission is required for LAN servers.</string>
     <string name="mcp_lan_retry">Allow LAN access and sync again</string>
     <string name="mcp_save_failed">The token could not be saved securely. Unlock the device and try again.</string>

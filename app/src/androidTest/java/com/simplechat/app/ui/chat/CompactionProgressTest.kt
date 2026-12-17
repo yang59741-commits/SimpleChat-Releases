@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.simplechat.app.App
 import com.simplechat.app.R
+import com.simplechat.app.data.BackupCompaction
 import com.simplechat.app.data.BackupConversation
 import com.simplechat.app.data.BackupFile
 import com.simplechat.app.data.BackupMessage
@@ -47,17 +48,26 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CompactionProgressTest {
-    @Test
-    fun filteredSecondBatchDoesNotReplaceFirstCommittedSummary() = checkProgress(longSummary = false)
+    private enum class Scenario { FILTERED_SECOND, LONG_FIRST, REWRITE }
 
     @Test
-    fun aLongFirstSummaryStopsBeforeSubmittingUnreadMessages() = checkProgress(longSummary = true)
+    fun filteredSecondBatchDoesNotReplaceFirstCommittedSummary() = checkProgress(Scenario.FILTERED_SECOND)
 
-    private fun checkProgress(longSummary: Boolean) = runBlocking {
+    @Test
+    fun aLongFirstSummaryStopsBeforeSubmittingUnreadMessages() = checkProgress(Scenario.LONG_FIRST)
+
+    @Test
+    fun manualRewriteKeepsCoverageAndRejectsRegrowthWithoutTouchingRecentMessages() =
+        checkProgress(Scenario.REWRITE)
+
+    private fun checkProgress(scenario: Scenario) = runBlocking {
+        val longSummary = scenario == Scenario.LONG_FIRST
+        val rewrite = scenario == Scenario.REWRITE
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as App
         val name = "progress-${UUID.randomUUID()}"
         val files = File(app.cacheDir, name).apply { mkdirs() }
@@ -93,16 +103,25 @@ class CompactionProgressTest {
                 BackupMessage(
                     id = "m$i", parentId = if (i == 0) "" else "m${i - 1}",
                     role = if (i % 2 == 0) "user" else "assistant",
-                    content = "BEGIN[$i]" + "x".repeat(textLength) + "END[$i]", createdAt = i.toLong(),
+                    // An ASCII summary of the same character length still saves tokens over Chinese.
+                    content = "BEGIN[$i]" + "文".repeat(textLength) + "END[$i]", createdAt = i.toLong(),
                 )
             }
+            val oldSummary = "Keep the Tuesday appointment." + " An obsolete detail.".repeat(24)
             val conversation = BackupConversation(
                 "c", "Batch fixture", "CREATIVE", provider = "CUSTOM", model = mainId,
                 createdAt = 0, updatedAt = 12, messages = messages,
+                compactions = if (rewrite) {
+                    listOf(BackupCompaction("existing", "m9", oldSummary, 10, 10, scopeMessageId = "m0"))
+                } else emptyList(),
             )
             repo.importParsed(BackupFile(exportedAt = 13, conversations = listOf(conversation)), ImportMode.MERGE)
 
-            val firstSummary = if (longSummary) "S".repeat(textLength) else "complete first summary"
+            val firstSummary = when (scenario) {
+                Scenario.LONG_FIRST -> "S".repeat(textLength)
+                Scenario.FILTERED_SECOND -> "complete first summary"
+                Scenario.REWRITE -> "Keep the Tuesday appointment."
+            }
             val sent = CopyOnWriteArrayList<String>()
             val anchorsAtSend = CopyOnWriteArrayList<String>()
             val client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -115,8 +134,9 @@ class CompactionProgressTest {
                 val anchor = runBlocking { repo.getCompactions("c").singleOrNull()?.throughMessageId }
                 anchorsAtSend += anchor.orEmpty()
                 val first = sent.size == 1
-                val choice = JSONObject().put("delta", JSONObject().put("content", if (first) firstSummary else "partial reply"))
-                    .put("finish_reason", if (first) "stop" else "content_filter")
+                val reply = if (first) firstSummary else if (rewrite) oldSummary else "partial reply"
+                val choice = JSONObject().put("delta", JSONObject().put("content", reply))
+                    .put("finish_reason", if (first || rewrite) "stop" else "content_filter")
                 val frame = JSONObject().put("choices", JSONArray().put(choice))
                 Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
                     .body("data: $frame\n\ndata: [DONE]\n\n".toResponseBody("text/event-stream".toMediaType())).build()
@@ -131,6 +151,34 @@ class CompactionProgressTest {
                 withTimeout(10_000) { while (vm.activeProfileId != profile || vm.settings.model.id != mainId) delay(16) }
                 vm.openConversation("c")
                 withTimeout(10_000) { while (vm.switching || vm.messages.size != messages.size) delay(16) }
+                if (rewrite) {
+                    val before = vm.contextStats
+                    vm.compactContext(auto = true)
+                    withTimeout(10_000) { while (vm.compacting) delay(16) }
+                    assertTrue(sent.isEmpty())
+                    vm.compactContext()
+                    withTimeout(10_000) { while (vm.compacting) delay(16) }
+                    assertNull(vm.banner)
+                    assertTrue(oldSummary in sent.single())
+                    assertEquals(firstSummary, vm.compaction?.summary)
+                    assertEquals("m9", vm.compaction?.throughMessageId)
+                    val after = vm.contextStats
+                    assertTrue(after.summaryTokens in 1 until before.summaryTokens)
+                    assertTrue(after.compactedOriginalTokens > after.summaryTokens)
+                    assertEquals(before.compactedOriginalTokens, after.compactedOriginalTokens)
+                    assertTrue(after.compactedTokenSaving > before.compactedTokenSaving)
+
+                    val committed = requireNotNull(vm.compaction)
+                    vm.compactContext()
+                    withTimeout(10_000) { while (vm.compacting) delay(16) }
+                    assertEquals(Res.get(R.string.compact_no_saving), vm.banner)
+                    assertEquals(listOf("m9", "m9"), anchorsAtSend.toList())
+                    assertTrue(firstSummary in sent.last())
+                    assertTrue(sent.none { "BEGIN[" in it })
+                    assertEquals(committed, vm.compaction)
+                    assertEquals(committed, repo.getCompactions("c").single())
+                    return@withContext
+                }
                 vm.compactContext()
                 withTimeout(10_000) { while (vm.compacting || vm.banner == null) delay(16) }
                 val detail = if (longSummary) {
@@ -141,6 +189,10 @@ class CompactionProgressTest {
                 assertEquals(Res.get(R.string.compact_failed_detail, detail), vm.banner)
             }
 
+            val path = repo.loadActivePath("c")
+            assertEquals(messages.map { it.id }, path.map { it.id })
+            assertEquals(messages.map { it.content }, path.map { it.content })
+            if (rewrite) return@runBlocking
             assertEquals(if (longSummary) listOf("") else listOf("", "m0"), anchorsAtSend.toList())
             sent.forEachIndexed { i, transcript ->
                 assertTrue(transcript.length <= maxChars)
@@ -151,7 +203,6 @@ class CompactionProgressTest {
             val saved = repo.getCompactions("c").single()
             assertEquals("m0", saved.throughMessageId)
             assertEquals(firstSummary, saved.summary)
-            assertEquals(messages.map { it.id }, repo.loadActivePath("c").map { it.id })
         } finally {
             withContext(Dispatchers.Main) { active?.viewModelScope?.coroutineContext?.job?.cancelAndJoin() }
             settings.selectProfile(previous.activeProfileId)

@@ -20,14 +20,11 @@
     <string name="checkin_rename_project">Rename</string>
     <string name="checkin_project_dialog_title">Set daily task name</string>
     <string name="checkin_project_dialog_hint">Name your daily habit, leave blank to use “Daily check-in”, or pick a quick preset below:</string>
-    <string name="checkin_project_placeholder">e.g. Drink water, Workout, Reading, Early sleep</string>
+    <string name="checkin_project_placeholder">Drink water, Exercise, Reading</string>
     <string name="checkin_project_clear">Reset</string>
     <string name="checkin_preset_water">Drink water</string>
     <string name="checkin_preset_workout">Workout</string>
     <string name="checkin_preset_read">Reading</string>
-    <string name="checkin_preset_sleep">Early sleep</string>
-    <string name="checkin_preset_vocab">Study</string>
-    <string name="checkin_preset_journal">Journal</string>
 
     <!-- Daily check-in copy -->
     <string name="v3_med_today_pending">Not checked in yet today</string>

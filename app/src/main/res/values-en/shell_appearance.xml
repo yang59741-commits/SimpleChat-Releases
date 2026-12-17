@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cold_start_animation">Play intro animation on cold start</string>
+
+    <string name="birthday_title">Birthday greeting</string>
+    <string name="birthday_unset">Not set</string>
+    <string name="birthday_date">%1$s %2$d</string>
+    <string name="birthday_choose">My birthday</string>
+    <string name="birthday_solar">Gregorian</string>
+    <string name="birthday_lunar">Lunar</string>
+    <string name="birthday_leap_month">Born in a leap month</string>
+    <string name="birthday_leap_month_hint">Use the matching leap month when it occurs, otherwise use the regular month.</string>
+    <string name="birthday_short_month">In a 29-day lunar month, the greeting appears on the 29th.</string>
+    <string name="birthday_lunar_date">Lunar %1$s / %2$s</string>
+    <string name="birthday_leap_lunar_date">Leap %1$s / %2$s</string>
+    <string name="birthday_next">Next birthday · %1$s</string>
+    <string name="birthday_today">Today · %1$s</string>
+    <string name="birthday_range">The lunar calendar ends on December 31, 2100. No later date is available.</string>
+    <string-array name="birthday_lunar_months">
+        <item>M1</item>
+        <item>M2</item>
+        <item>M3</item>
+        <item>M4</item>
+        <item>M5</item>
+        <item>M6</item>
+        <item>M7</item>
+        <item>M8</item>
+        <item>M9</item>
+        <item>M10</item>
+        <item>M11</item>
+        <item>M12</item>
+    </string-array>
+    <string-array name="birthday_lunar_days">
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+        <item>6</item>
+        <item>7</item>
+        <item>8</item>
+        <item>9</item>
+        <item>10</item>
+        <item>11</item>
+        <item>12</item>
+        <item>13</item>
+        <item>14</item>
+        <item>15</item>
+        <item>16</item>
+        <item>17</item>
+        <item>18</item>
+        <item>19</item>
+        <item>20</item>
+        <item>21</item>
+        <item>22</item>
+        <item>23</item>
+        <item>24</item>
+        <item>25</item>
+        <item>26</item>
+        <item>27</item>
+        <item>28</item>
+        <item>29</item>
+        <item>30</item>
+    </string-array>
+    <string name="birthday_month">Month</string>
+    <string name="birthday_day">Day</string>
+    <string name="birthday_day_value">%1$d</string>
+    <string name="birthday_select">Select</string>
+    <string name="birthday_saved">Saved · %1$s</string>
+    <string name="birthday_save">Save birthday</string>
+    <string name="birthday_local">Your calendar, month and day stay on this device. No birth year is needed.</string>
+    <string name="birthday_leap">A February 29 greeting only appears on that date in leap years.</string>
+    <string name="birthday_error">Could not update your birthday. Please try again.</string>
+    <string name="birthday_seasons">Seasonal preview</string>
+    <string name="birthday_preview">Preview</string>
+    <string name="birthday_spring">Spring strawberries</string>
+    <string name="birthday_summer">Summer citrus</string>
+    <string name="birthday_autumn">Autumn chestnuts</string>
+    <string name="birthday_winter">Winter blueberries</string>
+    <string name="birthday_intro_off">Off. You can still preview the greeting here.</string>
+    <string name="birthday_motion_off">System animations are off. Showing the illustration only.</string>
+    <string name="birthday_priority">On your birthday, launch the app from the home screen after it has closed. Your birthday greeting takes priority over holidays.</string>
+    <string name="birthday_clear">Clear birthday</string>
+    <string name="birthday_clear_title">Clear your saved birthday (%1$s)?</string>
+    <string name="birthday_clear_note">Seasonal and holiday greetings will resume. The intro switch will stay as it is.</string>
+</resources>

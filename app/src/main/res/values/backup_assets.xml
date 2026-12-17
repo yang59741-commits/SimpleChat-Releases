@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_restored_zine">；周刊 %1$d 期、拍立得 %2$d 张</string>
+    <string name="backup_restored_assets">；个人资料与用量记录 %1$d 项</string>
+    <string name="storage_database">聊天数据库</string>
+    <string name="storage_chat_images">聊天附件</string>
+    <string name="storage_medication">打卡照片与奖励</string>
+    <string name="storage_studio">画室与设定库</string>
+    <string name="storage_zine">周刊</string>
+    <string name="storage_offline">离线语音模型</string>
+    <string name="storage_tts">朗读音频与表格摘要缓存</string>
+    <string name="storage_vectors">语义向量数据库</string>
+    <string name="storage_breakdown">本地存储</string>
+    <string name="storage_clear">清理可再生缓存</string>
+    <string name="storage_clear_detail">删除朗读音频与表格摘要，下次使用时重新生成。</string>
+</resources>

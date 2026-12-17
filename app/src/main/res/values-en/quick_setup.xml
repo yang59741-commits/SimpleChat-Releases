@@ -1,0 +1,21 @@
+<resources>
+    <string name="quick_setup_title">Quick setup</string>
+    <string name="quick_setup_entry_hint">Enter an API key and choose a chat model.</string>
+    <string name="quick_setup_current">Chat with the current connection</string>
+    <string name="quick_setup_step_one">01　Provider and API key</string>
+    <string name="quick_setup_step_two">02　Choose a chat model</string>
+    <string name="quick_setup_hint">Get an API key from your provider. Built-in providers include an address and a default model.</string>
+    <string name="quick_setup_test_hint">Optional. Request the model list using your key. No chats are sent.</string>
+    <string name="quick_setup_count">Found %1$d models. Chat access has not been tested.</string>
+    <string name="quick_setup_choose">Choose a model or enter its ID</string>
+    <string name="quick_setup_manual">Enter model ID</string>
+    <string name="quick_setup_save_hint">Saving adds this connection and makes it active. Your other connections are kept.</string>
+    <string name="quick_setup_start">Save and start chatting</string>
+    <string name="quick_setup_advanced">More connection settings</string>
+    <string name="quick_setup_endpoint_hint">Use the HTTPS address from your provider. Changing it clears the key for this draft.</string>
+    <string name="quick_setup_auth_error">Access denied. Check the key and model list permissions.</string>
+    <string name="quick_setup_rate_error">Request limited. Retry later or check your quota.</string>
+    <string name="quick_setup_test_error">Could not fetch models. Check your network, address and key.</string>
+    <string name="quick_setup_no_models">No models found. Keep the default or enter a model ID for a custom provider.</string>
+    <string name="quick_setup_save_error">Could not save. Check your entries and device encryption, then retry. Your draft is still here.</string>
+</resources>

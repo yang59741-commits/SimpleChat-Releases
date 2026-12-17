@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.simplechat.app.db.LinkedConversationRow
 import com.simplechat.app.db.ZineMessageRow
 import com.simplechat.app.media.DoubaoRealtimeProtocol
+import com.simplechat.app.medication.MedicationRecord
 import com.simplechat.app.medication.MedicationState
 import com.simplechat.app.medication.RewardState
 import com.simplechat.app.medication.WeatherKind
@@ -12,6 +13,9 @@ import com.simplechat.app.memory.MemoryConsolidation
 import com.simplechat.app.memory.MemoryEntry
 import com.simplechat.app.memory.MemoryOrigin
 import com.simplechat.app.memory.MemoryState
+import com.simplechat.app.notes.StickyNote
+import com.simplechat.app.notes.StickyNoteRules
+import com.simplechat.app.notes.StickyNoteStatus
 import com.simplechat.app.ui.chat.AlieStickers
 import java.time.DayOfWeek
 import java.time.Instant
@@ -48,13 +52,6 @@ enum class ZineSeasonAnimal(val id: String) {
     BEAR("bear"),
     WOLF("wolf");
 
-    fun seasonKey(): String = when (this) {
-        DOG -> "spring"
-        TIGER -> "summer"
-        BEAR -> "autumn"
-        WOLF -> "winter"
-    }
-
     companion object {
         fun ofMonth(month: Int): ZineSeasonAnimal = when (month) {
             3, 4, 5 -> DOG
@@ -72,7 +69,9 @@ enum class ZineSeasonAnimal(val id: String) {
 @Serializable
 data class ZineSettings(
     val autoBind: Boolean = true,
-    /** 周日晚推送时刻：`20:30` / `21:00` / `22:00`。 */
+    /** 开启打卡提醒时，周日晚等打卡后再自动装订，避免漏掉周日满勤印章。 */
+    val waitForMedication: Boolean = true,
+    /** 固定/兜底推送时刻：`21:00` / `23:00` / `mon_08:00`（兼容旧值 `20:30` / `22:00`）。 */
     val deliveryTime: String = "21:00",
     val autoCover: Boolean = true,
     val privacyDefault: Boolean = false,
@@ -80,7 +79,7 @@ data class ZineSettings(
     val stampTone: ZineStampTone = ZineStampTone.AUTO,
     /** null = 跟随每期所属季节；非空 = 强制统一使用该季节印章。 */
     val seasonOverride: ZineSeasonAnimal? = null,
-    /** 自定义满勤主徽章文件名（保存在 `filesDir/zine/` 下）；null = 默认手账蜡笔星印占位符。 */
+    /** 自定义满勤爪印文件名（保存在 `filesDir/zine/` 下）；null = 默认手账星印。 */
     val customPawFile: String? = null,
     /** 空串 = 自动选择低成本 Flash 模型；非空 = 指定的模型 ID。 */
     val modelId: String = "",
@@ -94,10 +93,19 @@ data class ZineSettings(
 
     internal fun allowsCloud(scheduled: Boolean) = !scheduled || allowBackgroundCloud
 
+    val isMondayMorningDelivery: Boolean
+        get() = deliveryTime == DELIVERY_MONDAY_MORNING
+
     fun parsedDeliveryTime(): LocalTime = when (deliveryTime) {
         "20:30" -> LocalTime.of(20, 30)
         "22:00" -> LocalTime.of(22, 0)
+        "23:00" -> LocalTime.of(23, 0)
+        DELIVERY_MONDAY_MORNING -> LocalTime.of(8, 0)
         else -> LocalTime.of(21, 0)
+    }
+
+    companion object {
+        const val DELIVERY_MONDAY_MORNING = "mon_08:00"
     }
 }
 
@@ -170,7 +178,7 @@ data class ZineVoiceClip(
     val quote: String,
     val memorySaved: Boolean = false,
     val lines: List<String> = emptyList(),
-    val stickerId: String = "",
+    val stickerId: String = "alie_hug",
     val note: String = "",
     val bars: List<Int> = DEFAULT_WAVE_BARS,
 ) {
@@ -182,7 +190,7 @@ data class ZineVoiceClip(
 @Immutable
 @Serializable
 data class ZineLetter(
-    val stickerId: String = "",
+    val stickerId: String = "alie_happy",
     val action: String = "",
     val paragraphs: List<String> = emptyList(),
 )
@@ -197,6 +205,27 @@ data class ZineMedSummary(
 ) {
     val full: Boolean get() = done >= total && total > 0
 }
+
+@Immutable
+@Serializable
+data class ZineStickyNoteItem(
+    val id: String,
+    val content: String,
+    val done: Boolean = false,
+    val locked: Boolean = false,
+    val colorIndex: Int = 0,
+    val dueLabel: String = "",
+    val tiltSeed: Int = 0,
+)
+
+@Immutable
+@Serializable
+data class ZineStickyBoard(
+    val notes: List<ZineStickyNoteItem> = emptyList(),
+    val assistantComment: String = "",
+    val activeCount: Int = 0,
+    val doneCount: Int = 0,
+)
 
 @Immutable
 @Serializable
@@ -230,7 +259,63 @@ data class ZineIssue(
     val capsuleSealed: Boolean = false,
     val createdAt: Long = 0L,
     val autoBound: Boolean = false,
+    val editorialSource: ZineEditorialSource? = null,
+    val pendingCloudRetry: Boolean = false,
+    val excerpts: List<ZineExcerpt> = emptyList(),
+    /** 再次装订会更新 createdAt 以提醒读者，封面期限仍从首次装订起算。旧刊沿用原有的 createdAt。 */
+    val firstBoundAt: Long? = null,
+    val editedFields: Set<ZineEditorialField> = emptySet(),
+    val lockedFields: Set<ZineEditorialField> = emptySet(),
+    val coverLockedByUser: Boolean = false,
+    /** 月份栏杂志封面文件（`magazineCoverIsFull == true` 为完整成品杂志封面；`false` 为旧版无字装饰底图，展示时本机合成）。 */
+    val magazineCoverFile: String? = null,
+    val magazineCoverIsFull: Boolean = false,
+    val magazineDesign: String? = null,
+    /** 新绘的封面或画室夹图。旧刊的 cover-* 也可能是归档的打卡实拍，不能仅凭文件名认定。 */
+    val coverIsArtwork: Boolean = false,
+    val stickyBoard: ZineStickyBoard = ZineStickyBoard(),
+) {
+    internal val coverLockAt: Long get() = (firstBoundAt ?: createdAt) + 48L * 60 * 60 * 1000
+
+    internal fun isCoverLocked(nowMs: Long = System.currentTimeMillis()): Boolean = coverLockedByUser || nowMs >= coverLockAt
+
+    internal fun magazineForCover(source: String?): String? = magazineCoverFile?.takeIf { source != null && source == coverFile }
+
+    // 撤销或重拍后，即使封面已定稿也不能引用已失效的奖励或实拍图。
+    internal fun coverAfterCheckIns(updatedDays: List<ZineDayStamp>): String? = coverFile?.takeUnless { file ->
+        days.any { it.rewardFile == file || it.photoFile == file } &&
+            updatedDays.none { it.done && (it.rewardFile == file || it.photoFile == file) }
+    }
+}
+
+/** 手动摘录仅参与本地排版，不作为长期记忆、模型输入或海报内容。 */
+@Serializable
+@Immutable
+data class ZineExcerpt(
+    val id: String,
+    val weekId: String,
+    val text: String,
+    val note: String,
+    val color: Int,
+    val createdAt: Long,
+    val source: ZineExcerptSource? = null,
 )
+
+/** 消息 ID 定位具体分支，版本号只记录摘录当时的显示顺序。 */
+@Serializable
+@Immutable
+data class ZineExcerptSource(
+    val conversationId: String,
+    val messageId: String,
+    val variantIndex: Int,
+    val role: String,
+    val createdAt: Long,
+    val canLocate: Boolean = true,
+    val conversationTitle: String = "",
+)
+
+@Serializable
+enum class ZineEditorialSource { AI, LOCAL_FALLBACK }
 
 /** 用户手动从生图画作夹进某一周手账周刊的拍立得候选条目。 */
 @Immutable
@@ -264,9 +349,15 @@ data class ZineState(
     val clippedPolaroids: List<ClippedZinePolaroid> = emptyList(),
     val pendingCovers: Map<String, String> = emptyMap(),
     val draftSnapshot: ZineDraftSnapshot? = null,
+    val pendingExcerpts: List<ZineExcerpt> = emptyList(),
 ) {
+    fun excerptsFor(weekId: String): List<ZineExcerpt> =
+        issues.firstOrNull { it.id == weekId }?.excerpts ?: pendingExcerpts.filter { it.weekId == weekId }
+
     val latestIssue: ZineIssue? get() = issues.firstOrNull()
-    internal fun needsScheduledIssue(weekId: String) = settings.autoBind && issues.none { it.id == weekId && it.autoBound }
+    internal fun needsScheduledIssue(weekId: String) = settings.autoBind && issues.none {
+        it.id == weekId && it.autoBound && !(it.pendingCloudRetry && settings.allowBackgroundCloud)
+    }
     val pendingBannerIssue: ZineIssue?
         get() = latestIssue?.takeIf { it.sealed && it.id != dismissedBannerIssueId }
 }
@@ -281,9 +372,10 @@ data class ZineChronicleSummary(
 )
 
 /**
- * 本周七天攒稿印章状态（周一 = 1 … 周日 = 7）。
+ * 本周七天集章状态（周一 = 1 … 周日 = 7）。
  *
- * 当天存在有效对话、新增/更新长期记忆或每日事宜打卡任一记录，即视为已集到当天攒稿印章。
+ * 当天完成每日打卡即盖上当天爪印印章（与周刊内「七日打卡印章」一一对应）；
+ * 同时保留聊过天与新增记忆标记供点击某天展开明细查看。
  */
 @Immutable
 data class ZineDraftDay(
@@ -294,8 +386,9 @@ data class ZineDraftDay(
     val milestone: Boolean = false,
     val isToday: Boolean = false,
     val isFuture: Boolean = false,
+    val rewardFile: String? = null,
 ) {
-    val stamped: Boolean get() = hasChat || hasMemory || hasMed
+    val stamped: Boolean get() = hasMed
 }
 
 @Immutable
@@ -337,7 +430,7 @@ data class ZineDraftSnapshot(
 }
 
 /**
- * 纯逻辑编译器：把一周 4 域本地数据（对话、长期记忆、每日事宜打卡与天气奖励、实时语音通话）
+ * 纯逻辑编译器：把一周 4 域本地数据（对话、长期记忆、每日打卡与天气奖励、实时语音通话）
  * 聚合为结构化草稿、拼装单次低成本排版提示词，并把模型 JSON 解析（或离线兜底）成一期 [ZineIssue]。
  */
 object ZineCompiler {
@@ -386,12 +479,274 @@ object ZineCompiler {
         val topics: List<TopicDraft>,
         val memories: List<ZineMemoryItem>,
         val voiceSessions: List<VoiceSessionDraft>,
+        val newMemoryCount: Int = memories.size,
+        val stickyNotes: List<ZineStickyNoteItem> = emptyList(),
+        val stickyBoardSnapshot: ZineStickyBoard = ZineStickyBoard(),
     )
 
     private val WEEKDAYS_ZH = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
     private val DATE_MD = DateTimeFormatter.ofPattern("MM.dd")
+    private val STICKY_DUE_MD = DateTimeFormatter.ofPattern("MM/dd")
     private val TIME_HM = DateTimeFormatter.ofPattern("HH:mm")
     private val POSTMARK_FMT = DateTimeFormatter.ofPattern("yyyy.MM.dd")
+    private const val MAX_STICKY_PROMPT_ITEMS = 6
+    private const val MAX_STICKY_BOARD_COMMENT_LEN = 28
+    private val ALLOWED_STICKERS = setOf(
+        "alie_hug", "alie_happy", "alie_pat", "alie_cheer",
+        "alie_shy", "alie_love", "alie_sleepy", "alie_thinking",
+        "alie_ok",
+    )
+    private val FALLBACK_EPIGRAPH_MED_REGEX = Regex("""^这周一共聊了 (\d+) 轮，盖下 \d+ 枚印章，把零碎日常装订成册。$""")
+    private val FALLBACK_LETTER_MED_REGEX = Regex("""^(?:最棒的是这周 7 天打卡印章全部集齐了，给自己鼓鼓掌吧。|这周也稳稳盖下了 \d+ 枚印章，照顾好自己比什么都重要。|不管这周节奏快还是慢，先好好休息一下，把心放轻松。)(.*)$""")
+
+    /** 清理消息或模型输出中的 `[[sticker:...]]` / `[表情：...]` 等表情代码，避免裸代码泄露进周刊。 */
+    fun sanitizeText(raw: String, allowStickerFallback: Boolean = false): String {
+        val stripped = AlieStickers.withoutStickers(raw).trim().replace(Regex("\\s+"), " ")
+        if (stripped.isNotEmpty()) return stripped
+        if (!allowStickerFallback) return ""
+        return AlieStickers.compactionText(raw)
+            .trim()
+            .removePrefix("（")
+            .removeSuffix("）")
+            .replace(Regex("\\s+"), " ")
+    }
+
+    /** 展示侧兜底清洗：优先留正文，纯表情兜底为人类可读描述，绝不展示 `[[sticker:...]]`。 */
+    fun sanitizeDisplayText(raw: String): String =
+        if (AlieStickers.mayContainSticker(raw)) sanitizeText(raw, allowStickerFallback = true) else raw
+
+    /** 清洗已存档周刊中可能残留的旧版表情代码。 */
+    fun sanitizeIssueStickers(issue: ZineIssue): ZineIssue {
+        val nextTitle = sanitizeDisplayText(issue.title)
+        val nextEpigraph = sanitizeDisplayText(issue.epigraph)
+        val nextTopics = issue.topics.map { t ->
+            val name = sanitizeDisplayText(t.name)
+            val quote = sanitizeDisplayText(t.quote)
+            if (name == t.name && quote == t.quote) t else t.copy(name = name, quote = quote)
+        }
+        val nextVoice = issue.voiceClips.map { v ->
+            val title = sanitizeDisplayText(v.title)
+            val quote = sanitizeDisplayText(v.quote)
+            val note = sanitizeDisplayText(v.note)
+            val lines = v.lines.map { line ->
+                val idx = line.indexOf('：')
+                if (idx in 1..16) {
+                    val prefix = line.substring(0, idx + 1)
+                    val body = sanitizeDisplayText(line.substring(idx + 1))
+                    prefix + body
+                } else {
+                    sanitizeDisplayText(line)
+                }
+            }
+            if (title == v.title && quote == v.quote && note == v.note && lines == v.lines) v
+            else v.copy(title = title, quote = quote, note = note, lines = lines)
+        }
+        val nextAction = sanitizeDisplayText(issue.letter.action)
+        val nextParas = issue.letter.paragraphs.map(::sanitizeDisplayText)
+        val nextLetter = if (nextAction == issue.letter.action && nextParas == issue.letter.paragraphs) {
+            issue.letter
+        } else {
+            issue.letter.copy(action = nextAction, paragraphs = nextParas)
+        }
+        val nextBoardComment = sanitizeDisplayText(issue.stickyBoard.assistantComment)
+        val nextBoardNotes = issue.stickyBoard.notes.map { item ->
+            val content = sanitizeDisplayText(item.content)
+            if (content == item.content) item else item.copy(content = content)
+        }
+        val nextStickyBoard = if (
+            nextBoardComment == issue.stickyBoard.assistantComment &&
+            nextBoardNotes == issue.stickyBoard.notes
+        ) {
+            issue.stickyBoard
+        } else {
+            issue.stickyBoard.copy(notes = nextBoardNotes, assistantComment = nextBoardComment)
+        }
+        return if (
+            nextTitle == issue.title &&
+            nextEpigraph == issue.epigraph &&
+            nextTopics == issue.topics &&
+            nextVoice == issue.voiceClips &&
+            nextLetter == issue.letter &&
+            nextStickyBoard == issue.stickyBoard
+        ) {
+            issue
+        } else {
+            issue.copy(
+                title = nextTitle,
+                epigraph = nextEpigraph,
+                topics = nextTopics,
+                voiceClips = nextVoice,
+                letter = nextLetter,
+                stickyBoard = nextStickyBoard,
+            )
+        }
+    }
+
+    internal data class MedicationWeekSlice(
+        val days: List<ZineDayStamp>,
+        val medSummary: ZineMedSummary,
+        val rewardPolaroids: List<ZinePolaroid>,
+    )
+
+    // 奖励会预先生成。按打卡所属日揭晓，文字补记不解锁，实拍凭证归档后仍算有效。
+    private fun RewardState.revealed(day: LocalDate, record: MedicationRecord?) =
+        if (record?.selfReported == false) images[day] else null
+
+    internal fun buildMedicationSlice(
+        window: WeekWindow,
+        medicationState: MedicationState,
+        rewardState: RewardState,
+        zone: ZoneId = ZoneId.systemDefault(),
+        previousDays: List<ZineDayStamp> = emptyList(),
+    ): MedicationWeekSlice {
+        val checkedTimes = mutableListOf<Int>()
+        val days = (0..6).map { offset ->
+            val day = window.start.plusDays(offset.toLong())
+            val record = medicationState.records[day]
+            val reward = rewardState.revealed(day, record)
+            // 清理原图前周刊已把引用换成自己的归档副本。补记同周其他日期时仍须保留它。
+            val previous = if (record?.selfReported == false) previousDays.find { it.isoDate == day.toString() } else null
+            val archivedPhoto = previous?.photoFile?.takeIf { record?.isPlaceholder == true && ZineStore.isClipName(it) }
+            val archivedReward = previous?.takeIf { reward == null && it.rewardFile?.let(ZineStore::isClipName) == true }
+            val done = record != null
+            val timeStr = if (record != null) {
+                val local = Instant.ofEpochMilli(record.at).atZone(zone).toLocalTime()
+                checkedTimes += local.hour * 60 + local.minute
+                local.format(TIME_HM)
+            } else {
+                ""
+            }
+            val wxLabel = reward?.weather?.let { weatherLabel(it.kind) }.orEmpty()
+            val tempStr = reward?.weather?.let { "${it.temperature}°" }.orEmpty()
+            val milestone = reward?.milestone != null
+            ZineDayStamp(
+                wd = WEEKDAYS_ZH[offset],
+                date = day.format(DATE_MD),
+                isoDate = day.toString(),
+                done = done,
+                time = timeStr,
+                weather = archivedReward?.weather ?: wxLabel,
+                temp = archivedReward?.temp ?: tempStr,
+                milestone = archivedReward?.milestone ?: milestone,
+                rewardFile = reward?.file ?: archivedReward?.rewardFile,
+                photoFile = record?.photo?.takeUnless { record.isPlaceholder } ?: archivedPhoto,
+                rewardTitle = archivedReward?.rewardTitle ?: reward?.milestone?.let { "连签第 $it 天纪念" }
+                    ?: reward?.weather?.let { "${day.format(DATE_MD)} · ${weatherLabel(it.kind)}夜打卡" }
+                    ?: if (record?.isPlaceholder == false) "${day.format(DATE_MD)} 打卡留念" else "",
+            )
+        }
+        val medDone = days.count { it.done }
+        val avgTime = circularMeanMinute(checkedTimes)?.let { avg ->
+            String.format(Locale.US, "%02d:%02d", avg / 60, avg % 60)
+        }.orEmpty()
+        val medHeadline = when {
+            medDone >= 7 -> "本周 7/7 满勤 · 每一天都认真按时打卡"
+            medDone >= 5 -> "本周 $medDone/7 打卡 · 稳稳守住自己的节奏"
+            medDone > 0 -> "本周 $medDone/7 打卡 · 慢慢来，每一笔都算数"
+            else -> "本周尚未开启每日打卡记录"
+        }
+        val medSummary = ZineMedSummary(
+            done = medDone,
+            total = 7,
+            avgTime = avgTime,
+            headline = medHeadline,
+        )
+        val rewardPolaroids = days.filter { it.done && (it.rewardFile != null || it.photoFile != null) }
+            .sortedByDescending { if (it.milestone) 2 else if (it.rewardFile != null) 1 else 0 }
+            .take(4)
+            .map { d ->
+                ZinePolaroid(
+                    day = d.wd,
+                    date = d.date,
+                    title = d.rewardTitle.ifBlank { "${d.wd} 打卡留念" },
+                    weather = listOf(d.weather, d.temp).filter { it.isNotBlank() }.joinToString(" "),
+                    milestone = d.milestone,
+                    imageFile = d.rewardFile ?: d.photoFile,
+                    isReward = d.rewardFile != null,
+                )
+            }
+        return MedicationWeekSlice(days = days, medSummary = medSummary, rewardPolaroids = rewardPolaroids)
+    }
+
+    /**
+     * 周日打卡（或奖励图到达、撤销打卡）后，将当周已出刊周刊的 7 日印章、满勤圆章与拍立得同步刷新，
+     * 保留已拆封/已盖章状态、自定义封面与模型撰写的正文；若是离线兜底文案则同步升级为满勤措辞。
+     */
+    fun syncIssueWithMedication(
+        issue: ZineIssue,
+        medicationState: MedicationState,
+        rewardState: RewardState,
+        clippedPolaroids: List<ClippedZinePolaroid> = emptyList(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): ZineIssue {
+        val start = runCatching { LocalDate.parse(issue.weekStartIso) }.getOrNull() ?: return issue
+        val window = weekWindow(start, zone)
+        val slice = buildMedicationSlice(window, medicationState, rewardState, zone, previousDays = issue.days)
+        val manualFromClips = clippedPolaroids
+            .filter { it.weekId == issue.id }
+            .sortedByDescending { it.createdAt }
+            .map { it.toPolaroid() }
+        // 实拍图与手动夹图都可能标记为非奖励；实拍图由最新打卡记录重建。
+        val oldProofs = issue.days.mapNotNull { it.photoFile }
+        val retained = issue.polaroids.filter { !it.isReward && it.imageFile !in oldProofs }
+        val mergedPolaroids = (manualFromClips + retained + slice.rewardPolaroids)
+            .distinctBy { it.imageFile }
+            .take(6)
+
+        val nextStats = issue.stats.copy(
+            medDone = slice.medSummary.done,
+            medTotal = slice.medSummary.total,
+        )
+        val nextCover = issue.coverAfterCheckIns(slice.days)
+            ?: mergedPolaroids.firstOrNull()?.imageFile?.takeUnless { issue.isCoverLocked() }
+        val nextEpigraph = FALLBACK_EPIGRAPH_MED_REGEX.matchEntire(issue.epigraph)?.let { m ->
+            val turns = m.groupValues[1].toIntOrNull() ?: nextStats.turns
+            if (slice.medSummary.done > 0) {
+                "这周一共聊了 ${turns} 轮，盖下 ${slice.medSummary.done} 枚印章，把零碎日常装订成册。"
+            } else {
+                "这周一起留下了 ${turns} 轮对话，每一句认真聊过的事都在纸页里发着光。"
+            }
+        } ?: issue.epigraph
+        val nextMoods = issue.moods.map { mood ->
+            when {
+                slice.medSummary.full && mood == "认真打卡" -> "七日满勤"
+                !slice.medSummary.full && mood == "七日满勤" -> "认真打卡"
+                else -> mood
+            }
+        }.distinct()
+        val nextParagraphs = issue.letter.paragraphs.map { para ->
+            FALLBACK_LETTER_MED_REGEX.matchEntire(para)?.let { m ->
+                val tail = m.groupValues[1]
+                val lead = when {
+                    slice.medSummary.full -> "最棒的是这周 7 天打卡印章全部集齐了，给自己鼓鼓掌吧。"
+                    slice.medSummary.done > 0 -> "这周也稳稳盖下了 ${slice.medSummary.done} 枚印章，照顾好自己比什么都重要。"
+                    else -> "不管这周节奏快还是慢，先好好休息一下，把心放轻松。"
+                }
+                lead + tail
+            } ?: para
+        }
+        val nextLetter = if (nextParagraphs == issue.letter.paragraphs) {
+            issue.letter
+        } else {
+            issue.letter.copy(paragraphs = nextParagraphs)
+        }
+        val nextMagazine = issue.magazineForCover(nextCover)
+        val nextIssue = issue.copy(
+            coverFile = nextCover,
+            coverIsArtwork = if (nextCover == issue.coverFile) issue.coverIsArtwork
+                else nextCover != null && manualFromClips.any { it.imageFile == nextCover },
+            magazineCoverFile = nextMagazine,
+            magazineCoverIsFull = nextMagazine != null && issue.magazineCoverIsFull,
+            epigraph = nextEpigraph,
+            moods = nextMoods,
+            stats = nextStats,
+            days = slice.days,
+            medSummary = slice.medSummary,
+            polaroids = mergedPolaroids,
+            letter = nextLetter,
+        )
+        return sanitizeIssueStickers(nextIssue.keepEditorialFrom(issue, scheduled = true))
+    }
 
     fun weekWindow(anchor: LocalDate, zone: ZoneId = ZoneId.systemDefault()): WeekWindow {
         val monday = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -432,6 +787,94 @@ object ZineCompiler {
     fun weatherShort(weather: WeatherNow?): String =
         if (weather == null) "" else "${weatherLabel(weather.kind)} ${weather.temperature}°"
 
+    fun collectStickyBoardSnapshot(
+        notes: List<StickyNote>,
+        startEpochMs: Long,
+        endEpochMs: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): ZineStickyBoard {
+        val selected = notes.filter { note ->
+            if (note.status != StickyNoteStatus.DONE) return@filter false
+            // 周一补装上周的刊物时，没有历史版本的便签不能套用本周新建或修改的内容。
+            if (note.createdAt > endEpochMs || note.updatedAt > endEpochMs) return@filter false
+            if (StickyNoteRules.normalizeContent(note.content).isEmpty()) return@filter false
+            note.createdAt in startEpochMs..endEpochMs ||
+                note.updatedAt in startEpochMs..endEpochMs ||
+                (note.dueAt != null && note.dueAt in startEpochMs..endEpochMs)
+        }
+        val ranked = selected.sortedWith(
+            compareByDescending<StickyNote> { maxOf(it.updatedAt, it.createdAt) }
+                .thenByDescending { it.createdAt }
+                .thenBy { it.id },
+        )
+        val displayNotes = ranked.map { note ->
+            ZineStickyNoteItem(
+                id = note.id,
+                content = StickyNoteRules.normalizeContent(sanitizeDisplayText(note.content)),
+                done = true,
+                locked = note.locked,
+                colorIndex = StickyNoteRules.normalizeColorIndex(note.colorIndex),
+                dueLabel = note.dueAt?.let { formatStickyDueLabel(it, zone) }.orEmpty(),
+                tiltSeed = if (note.tiltSeed != 0) note.tiltSeed else StickyNoteRules.defaultTiltSeed(note.id),
+            )
+        }
+        return completedBoard(displayNotes)
+    }
+
+    private fun completedBoard(notes: List<ZineStickyNoteItem>) = ZineStickyBoard(
+        notes = notes,
+        assistantComment = when (notes.size) {
+            0 -> "留点空也好。"
+            1 -> "这一步很棒！"
+            else -> "攒了不少成果！"
+        },
+        doneCount = notes.size,
+    )
+
+    // 兼容只提供原始列表的装订输入。已绑定的空快照也要保留，避免重新引入其他便签。
+    private fun WeekRawData.completedNotes(): List<ZineStickyNoteItem> =
+        (if (stickyBoardSnapshot == ZineStickyBoard()) stickyNotes else stickyBoardSnapshot.notes)
+            .filter { it.done }
+
+    internal fun formatStickyDueLabel(dueAt: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        Instant.ofEpochMilli(dueAt).atZone(zone).toLocalDate().format(STICKY_DUE_MD)
+
+    internal fun parseStickyBoardComment(rawComment: String?, fallback: String): String {
+        val base = rawComment?.let { sanitizeText(it, allowStickerFallback = false) }
+            ?.replace(Regex("[\\r\\n]+"), " ")
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            .orEmpty()
+        if (base.isEmpty()) return fallback
+        var unwrapped = base
+        var changed = true
+        while (changed && unwrapped.isNotEmpty()) {
+            changed = false
+            val next = when {
+                unwrapped.length >= 2 && unwrapped.first() == '"' && unwrapped.last() == '"' ->
+                    unwrapped.substring(1, unwrapped.length - 1)
+                unwrapped.length >= 2 && unwrapped.first() == '\'' && unwrapped.last() == '\'' ->
+                    unwrapped.substring(1, unwrapped.length - 1)
+                unwrapped.length >= 2 && unwrapped.first() == '“' && unwrapped.last() == '”' ->
+                    unwrapped.substring(1, unwrapped.length - 1)
+                unwrapped.length >= 2 && unwrapped.first() == '‘' && unwrapped.last() == '’' ->
+                    unwrapped.substring(1, unwrapped.length - 1)
+                unwrapped.length >= 2 && unwrapped.first() == '「' && unwrapped.last() == '」' ->
+                    unwrapped.substring(1, unwrapped.length - 1)
+                unwrapped.length >= 2 && unwrapped.first() == '『' && unwrapped.last() == '』' ->
+                    unwrapped.substring(1, unwrapped.length - 1)
+                else -> unwrapped
+            }.trim()
+            if (next != unwrapped) {
+                unwrapped = next
+                changed = true
+            }
+        }
+        val cleaned = unwrapped.replace("\"", "").replace("“", "").replace("”", "").trim()
+        if (cleaned.isEmpty()) return fallback
+        return cleaned.take(MAX_STICKY_BOARD_COMMENT_LEN)
+    }
+
     fun collectWeekData(
         window: WeekWindow,
         conversations: List<LinkedConversationRow>,
@@ -442,78 +885,15 @@ object ZineCompiler {
         placeName: String,
         zone: ZoneId = ZoneId.systemDefault(),
         clippedPolaroids: List<ClippedZinePolaroid> = emptyList(),
+        stickyNotes: List<StickyNote> = emptyList(),
     ): WeekRawData {
         val convById = conversations.associateBy { it.id }
 
-        // 1. 7-day medication stamps & weather polaroids
-        val checkedTimes = mutableListOf<Int>()
-        val days = (0..6).map { offset ->
-            val day = window.start.plusDays(offset.toLong())
-            val record = medicationState.records[day]
-            val reward = rewardState.images[day]
-            val done = record != null
-            val timeStr = if (record != null) {
-                val local = Instant.ofEpochMilli(record.at).atZone(zone).toLocalTime()
-                checkedTimes += local.hour * 60 + local.minute
-                local.format(TIME_HM)
-            } else {
-                ""
-            }
-            val wxLabel = reward?.weather?.let { weatherLabel(it.kind) }.orEmpty()
-            val tempStr = reward?.weather?.let { "${it.temperature}°" }.orEmpty()
-            val milestone = reward?.milestone != null
-            ZineDayStamp(
-                wd = WEEKDAYS_ZH[offset],
-                date = day.format(DATE_MD),
-                isoDate = day.toString(),
-                done = done,
-                time = timeStr,
-                weather = wxLabel,
-                temp = tempStr,
-                milestone = milestone,
-                rewardFile = reward?.file,
-                photoFile = record?.photo?.takeUnless { record.isPlaceholder },
-                rewardTitle = reward?.milestone?.let { "连签第 $it 天纪念" }
-                    ?: reward?.weather?.let { "${day.format(DATE_MD)} · ${weatherLabel(it.kind)}夜打卡" }
-                    ?: if (done) "${day.format(DATE_MD)} 打卡留念" else "",
-            )
-        }
-        val medDone = days.count { it.done }
-        val avgTime = if (checkedTimes.isNotEmpty()) {
-            // Handle midnight wrap-around around 22:00..02:00 gracefully
-            val shifted = checkedTimes.map { if (it < 5 * 60) it + 24 * 60 else it }
-            val avg = (shifted.average().roundToInt()) % (24 * 60)
-            String.format(Locale.US, "%02d:%02d", avg / 60, avg % 60)
-        } else {
-            ""
-        }
-        val medHeadline = when {
-            medDone >= 7 -> "本周 7/7 满勤 · 每一天都认真按时打卡"
-            medDone >= 5 -> "本周 $medDone/7 打卡 · 稳稳守住自己的节奏"
-            medDone > 0 -> "本周 $medDone/7 打卡 · 慢慢来，每一笔都算数"
-            else -> "本周尚未开启每日打卡记录"
-        }
-        val medSummary = ZineMedSummary(
-            done = medDone,
-            total = 7,
-            avgTime = avgTime,
-            headline = medHeadline,
-        )
-
-        val rewardPolaroids = days.filter { it.done && (it.rewardFile != null || it.photoFile != null) }
-            .sortedByDescending { if (it.milestone) 2 else if (it.rewardFile != null) 1 else 0 }
-            .take(4)
-            .map { d ->
-                ZinePolaroid(
-                    day = d.wd,
-                    date = d.date,
-                    title = d.rewardTitle.ifBlank { "${d.wd} 打卡留念" },
-                    weather = listOf(d.weather, d.temp).filter { it.isNotBlank() }.joinToString(" "),
-                    milestone = d.milestone,
-                    imageFile = d.rewardFile ?: d.photoFile,
-                    isReward = d.rewardFile != null,
-                )
-            }
+        // 1. 7-day check-in stamps & weather polaroids
+        val medSlice = buildMedicationSlice(window, medicationState, rewardState, zone)
+        val days = medSlice.days
+        val medSummary = medSlice.medSummary
+        val rewardPolaroids = medSlice.rewardPolaroids
         val manualPolaroids = clippedPolaroids
             .filter { it.weekId == window.id }
             .sortedByDescending { it.createdAt }
@@ -530,17 +910,23 @@ object ZineCompiler {
             .mapNotNull { (convId, list) ->
                 val uMsgs = list.filter { it.role.equals("user", ignoreCase = true) && it.content.isNotBlank() }
                 if (uMsgs.isEmpty()) return@mapNotNull null
-                val title = convById[convId]?.title?.trim()?.takeIf { it.isNotBlank() }
-                    ?: uMsgs.first().content.trim().replace(Regex("\\s+"), " ").take(18)
+                val cleanedTexts = uMsgs.map { sanitizeText(it.content, allowStickerFallback = false) }
+                val firstReadable = cleanedTexts.firstOrNull { it.isNotEmpty() }
+                    ?: sanitizeText(uMsgs.first().content, allowStickerFallback = true)
+                val title = convById[convId]?.title?.let { sanitizeText(it, allowStickerFallback = true) }
+                    ?.takeIf { it.isNotBlank() }
+                    ?: firstReadable.take(18)
                 val lastDay = Instant.ofEpochMilli(list.last().createdAt).atZone(zone).toLocalDate()
                 val wd = WEEKDAYS_ZH[(lastDay.dayOfWeek.value - 1).coerceIn(0, 6)]
-                val sample = uMsgs.lastOrNull { it.content.trim().length >= 8 }?.content ?: uMsgs.last().content
+                val sample = cleanedTexts.lastOrNull { it.length >= 8 }
+                    ?: cleanedTexts.lastOrNull { it.isNotEmpty() }
+                    ?: sanitizeText(uMsgs.last().content, allowStickerFallback = true)
                 TopicDraft(
                     conversationId = convId,
                     title = title,
                     turns = uMsgs.size,
                     dateLabel = "$wd ${lastDay.format(DATE_MD)}",
-                    sampleUserQuote = sample.trim().replace(Regex("\\s+"), " ").take(72),
+                    sampleUserQuote = sample.take(72),
                 )
             }
             .sortedByDescending { it.turns }
@@ -570,6 +956,14 @@ object ZineCompiler {
         val voiceClusters = clusterVoiceSessions(voiceMsgs, convById, weekMemoryEntries, zone)
         val totalVoiceMinutes = voiceClusters.sumOf { it.durationMinutes }
 
+        // 5. Sticky-note board snapshot for this week
+        val stickyBoardSnapshot = collectStickyBoardSnapshot(
+            notes = stickyNotes,
+            startEpochMs = window.startEpochMs,
+            endEpochMs = window.endEpochMs,
+            zone = zone,
+        )
+
         return WeekRawData(
             window = window,
             postmarkPlace = placeName.trim().ifBlank { "手账邮局" },
@@ -580,7 +974,10 @@ object ZineCompiler {
             polaroids = polaroids,
             topics = topicDrafts,
             memories = weekMemories,
+            newMemoryCount = weekMemoryEntries.size,
             voiceSessions = voiceClusters.take(3),
+            stickyNotes = stickyBoardSnapshot.notes,
+            stickyBoardSnapshot = stickyBoardSnapshot,
         )
     }
 
@@ -602,7 +999,7 @@ object ZineCompiler {
         return voiceIndices.sorted().map { messages[it] }
     }
 
-    private fun effectiveCreatedAt(entry: MemoryEntry): Long =
+    internal fun effectiveCreatedAt(entry: MemoryEntry): Long =
         if (entry.createdAt > 0L) entry.createdAt else entry.updatedAt
 
     private fun clusterVoiceSessions(
@@ -643,14 +1040,18 @@ object ZineCompiler {
                         effectiveCreatedAt(entry) in voiceStart..(voiceEnd + 15 * 60_000L)
                 }
             }
-            val convTitle = convById[convId]?.title?.trim().orEmpty()
-            val formattedLines = group.take(8).map { row ->
+            val convTitle = convById[convId]?.title?.let { sanitizeText(it, allowStickerFallback = true) }.orEmpty()
+            val formattedLines = group.take(8).mapNotNull { row ->
                 val prefix = if (row.role.equals("user", ignoreCase = true)) "我：" else "TA："
-                prefix + row.content.trim().replace(Regex("\\s+"), " ").take(90)
+                val body = sanitizeText(row.content, allowStickerFallback = true).take(90)
+                if (body.isBlank()) null else prefix + body
             }
-            val quote = group.lastOrNull { it.role.equals("user", ignoreCase = true) && it.content.trim().length >= 6 }
-                ?.content?.trim()?.replace(Regex("\\s+"), " ")?.take(96)
-                ?: group.last().content.trim().replace(Regex("\\s+"), " ").take(96)
+            val cleanedUserQuotes = group
+                .filter { it.role.equals("user", ignoreCase = true) }
+                .map { sanitizeText(it.content, allowStickerFallback = false) }
+            val quote = cleanedUserQuotes.lastOrNull { it.length >= 6 }?.take(96)
+                ?: cleanedUserQuotes.lastOrNull { it.isNotEmpty() }?.take(96)
+                ?: sanitizeText(group.last().content, allowStickerFallback = true).take(96)
             VoiceSessionDraft(
                 id = "vc-${idx + 1}",
                 conversationTitle = convTitle.ifBlank { "${wd}语音通话" },
@@ -665,7 +1066,7 @@ object ZineCompiler {
         }.sortedByDescending { it.durationMinutes }
     }
 
-    const val SYSTEM_PROMPT = """你是蜡笔手账周刊编辑。请根据用户本周的真实聊天主题、新增记忆、每日事宜打卡与天气、语音通话片段，编排一期温暖克制、有烟火气的《每周手账周刊》。
+    const val SYSTEM_PROMPT = """你是私人蜡笔手账周刊编辑。请根据用户本周的真实聊天主题、新增记忆、每日打卡与天气、语音通话片段与便签板已完成事项，编排一期温暖克制、有烟火气的《每周手账周刊》。
 严格要求：
 1. 只能基于提供的真实记录总结，绝不凭空编造未发生过的事件或隐私信息。
 2. 语气自然、细腻、有陪伴感，不要说教、不要空洞鸡汤、不要使用 Markdown 语法。
@@ -675,41 +1076,47 @@ object ZineCompiler {
   "epigraph": "封面引言（24-56字，概括这周的小确幸或情绪底色）",
   "moods": ["3到4个简短氛围关键词，不带#号，每个2-6字"],
   "topics": [{"name": "话题名(<=16字)", "quote": "一句概括或摘录(<=45字)"}],
-  "voice_clips": [{"title": "片段标题(<=16字)", "quote": "最值得留念的一句话", "note": "助手简短手写批注(<=32字)", "sticker": "可选：从 available_stickers 中挑选最契合的贴纸 ID；若列表为空请留空字符串"}],
+  "voice_clips": [{"title": "片段标题(<=16字)", "quote": "最值得留念的一句话", "note": "助手简短手写批注(<=32字)", "sticker": "alie_hug|alie_happy|alie_pat|alie_cheer|alie_love|alie_sleepy"}],
+  "sticky_board_comment": "可选，只为收录的已完成便签写一句温暖短评，4至8字，最多10字。不提待办，不推断所有计划都完成了。无便签留空。",
   "letter_action": "周尾寄语开头的小动作描写（8-24字，如：把这周的纸页抚平，在灯下写完最后几行）",
   "letter_paragraphs": ["2到3段写给用户的真诚周尾寄语，每段35-70字"],
-  "letter_sticker": "可选：从 available_stickers 中挑选最契合的贴纸 ID；若列表为空请留空字符串",
+  "letter_sticker": "alie_happy|alie_hug|alie_pat|alie_cheer|alie_love",
   "cover_caption": "封面插画的一句简短中文图注（10-22字）",
-  "cover_prompt": "A concise English scene prompt (1-2 sentences, warm hand-drawn crayon picture-book atmosphere matching this week's mood and season, NO text or numbers inside the image)"
+  "cover_prompt": "A concise English description of the scene, mood and season (1-2 sentences, leave the drawing style unspecified, NO text or numbers inside the image)"
 }"""
+
+    internal fun systemPrompt(privateCheckIns: Boolean, designMagazine: Boolean = false): String {
+        val prompt = if (privateCheckIns) SYSTEM_PROMPT.checkInText() else SYSTEM_PROMPT
+        if (!designMagazine) return prompt
+        return prompt.dropLast(1).trimEnd() + """,
+  "magazine_design": ${ZineMagazineDesign.SCHEMA}
+}
+根据本期氛围与季节，为杂志装饰纸挑选画法、配色、图案。magazine_design 每项从 | 分隔的选项中选一个英文值，禁止添加描述、姓名或原文。"""
+    }
 
     fun buildUserPrompt(
         raw: WeekRawData,
         assistantName: String,
         personaHint: String,
+        privateCheckIns: Boolean = false,
+        includeStickyBoard: Boolean = true,
     ): String = buildJsonObject {
         put("assistant_name", assistantName)
         if (personaHint.isNotBlank()) {
             put("persona_hint", personaHint.trim().take(260))
         }
         put("week", "${raw.window.dateRange} (${raw.window.id})")
-        put("season", raw.window.seasonAnimal.seasonKey())
+        put("season_animal", raw.window.seasonAnimal.id)
         put("place", raw.postmarkPlace)
         put("stats", buildJsonObject {
             put("turns", raw.totalTurns)
             put("new_memories", raw.memories.size)
-            put("checkin_done", raw.medSummary.done)
-            put("checkin_total", raw.medSummary.total)
-            put("avg_checkin_time", raw.medSummary.avgTime)
-            put("voice_minutes", raw.totalVoiceMinutes)
-        })
-        put("available_stickers", buildJsonArray {
-            AlieStickers.all.forEach { sticker ->
-                add(buildJsonObject {
-                    put("id", sticker.id)
-                    put("label", sticker.label)
-                })
+            put("checkins_done", raw.medSummary.done)
+            put("checkins_total", raw.medSummary.total)
+            if (!privateCheckIns) {
+                put("avg_checkin_time", raw.medSummary.avgTime)
             }
+            put("voice_minutes", raw.totalVoiceMinutes)
         })
         put("weathers", buildJsonArray {
             raw.days.filter { it.weather.isNotBlank() }.forEach { d ->
@@ -746,7 +1153,20 @@ object ZineCompiler {
                 })
             }
         })
-    }.toString()
+        val boardNotes = if (includeStickyBoard) raw.completedNotes() else emptyList()
+        if (boardNotes.isNotEmpty()) {
+            put("本周便签板", buildJsonObject {
+                put("active_count", 0)
+                put("done_count", boardNotes.size)
+                put("notes", buildJsonArray {
+                    boardNotes.take(MAX_STICKY_PROMPT_ITEMS).forEach { n ->
+                        val duePart = if (n.dueLabel.isNotBlank()) " (${n.dueLabel})" else ""
+                        add(JsonPrimitive("[已完成] ${n.content.take(48)}$duePart"))
+                    }
+                })
+            })
+        }
+    }.toString().let { if (privateCheckIns) it.checkInText() else it }
 
     fun assembleIssue(
         raw: WeekRawData,
@@ -755,15 +1175,16 @@ object ZineCompiler {
         assistantName: String,
         coverFile: String?,
         nowMs: Long = System.currentTimeMillis(),
+        allowStickyBoardComment: Boolean = true,
     ): ZineIssue {
         val parsed = llmJsonRaw?.let { MemoryConsolidation.extractJsonObject(it) }
 
         val fallbackTitle = buildFallbackTitle(raw)
         val fallbackEpigraph = buildFallbackEpigraph(raw)
-        val title = parsed.str("title")?.take(28)?.ifBlank { fallbackTitle } ?: fallbackTitle
-        val epigraph = parsed.str("epigraph")?.take(90)?.ifBlank { fallbackEpigraph } ?: fallbackEpigraph
+        val title = parsed.str("title")?.let { sanitizeText(it) }?.take(28)?.ifBlank { fallbackTitle } ?: fallbackTitle
+        val epigraph = parsed.str("epigraph")?.let { sanitizeText(it) }?.take(90)?.ifBlank { fallbackEpigraph } ?: fallbackEpigraph
 
-        val moods = parsed.strList("moods").map { it.removePrefix("#").trim() }
+        val moods = parsed.strList("moods").map { sanitizeText(it).removePrefix("#").trim() }
             .filter { it.isNotBlank() }
             .take(4)
             .ifEmpty { buildFallbackMoods(raw) }
@@ -774,69 +1195,79 @@ object ZineCompiler {
             raw.topics.mapIndexed { idx, draft ->
                 val override = llmTopics.getOrNull(idx)
                 val pct = ((draft.turns.toFloat() / maxTopicTurns) * 100f).roundToInt().coerceIn(24, 100)
+                val cleanDraftTitle = sanitizeDisplayText(draft.title)
+                val cleanDraftQuote = sanitizeDisplayText(draft.sampleUserQuote)
                 ZineTopic(
-                    name = override.str("name")?.take(20)?.ifBlank { draft.title } ?: draft.title,
+                    name = override.str("name")?.let { sanitizeText(it) }?.take(20)?.ifBlank { cleanDraftTitle } ?: cleanDraftTitle,
                     turns = draft.turns,
                     pct = pct,
                     date = draft.dateLabel,
-                    quote = override.str("quote")?.take(64)?.ifBlank { draft.sampleUserQuote } ?: draft.sampleUserQuote,
+                    quote = override.str("quote")?.let { sanitizeText(it) }?.take(64)?.ifBlank { cleanDraftQuote } ?: cleanDraftQuote,
                 )
             }
         } else {
             emptyList()
         }
 
-        val availableStickers = AlieStickers.all
-        val allowedStickerIds = availableStickers.mapTo(HashSet()) { it.id }
-
         val llmVoices = (parsed?.get("voice_clips") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val voiceClips = raw.voiceSessions.mapIndexed { idx, vs ->
             val ov = llmVoices.getOrNull(idx)
-            val fallbackSticker = if (availableStickers.isNotEmpty()) {
-                availableStickers[idx % availableStickers.size].id
-            } else {
-                ""
-            }
-            val sticker = ov.str("sticker")?.takeIf { it in allowedStickerIds } ?: fallbackSticker
+            val sticker = ov.str("sticker")?.takeIf { it in ALLOWED_STICKERS } ?: if (idx == 0) "alie_hug" else "alie_happy"
             val mins = vs.durationMinutes
             val durationStr = String.format(Locale.US, "%02d:00", mins)
             val waveBars = List(20) { bi ->
                 val seed = abs((vs.id.hashCode() * 31 + bi * 17)) % 72
                 22 + seed
             }
+            val cleanTitle = sanitizeDisplayText(vs.conversationTitle)
+            val cleanQuote = sanitizeDisplayText(vs.userQuote)
             ZineVoiceClip(
                 id = vs.id,
-                title = ov.str("title")?.take(22)?.ifBlank { vs.conversationTitle } ?: vs.conversationTitle,
+                title = ov.str("title")?.let { sanitizeText(it) }?.take(22)?.ifBlank { cleanTitle } ?: cleanTitle,
                 whenLabel = vs.whenLabel,
                 duration = durationStr,
-                quote = ov.str("quote")?.take(110)?.ifBlank { vs.userQuote } ?: vs.userQuote,
+                quote = ov.str("quote")?.let { sanitizeText(it) }?.take(110)?.ifBlank { cleanQuote } ?: cleanQuote,
                 memorySaved = raw.memories.isNotEmpty() && vs.memorySaved,
                 lines = vs.lines.map { it.replaceFirst("TA：", "$assistantName：") },
                 stickerId = sticker,
-                note = ov.str("note")?.take(50)?.ifBlank { "这段对话的语气我记在纸页里了。" }
+                note = ov.str("note")?.let { sanitizeText(it) }?.take(50)?.ifBlank { "这段对话的语气我记在纸页里了。" }
                     ?: "这段对话的语气我记在纸页里了。",
                 bars = waveBars,
             )
         }
 
-        val letterSticker = parsed.str("letter_sticker")?.takeIf { it in allowedStickerIds }
-            ?: availableStickers.firstOrNull()?.id.orEmpty()
-        val letterAction = parsed.str("letter_action")?.take(42)?.ifBlank { null }
+        val letterSticker = parsed.str("letter_sticker")?.takeIf { it in ALLOWED_STICKERS }
+            ?: if (raw.medSummary.full) "alie_cheer" else "alie_happy"
+        val letterAction = parsed.str("letter_action")?.let { sanitizeText(it) }?.take(42)?.ifBlank { null }
             ?: "把这周的纸页整理好，轻轻折上书角，在台灯下写完最后几行："
         val letterParagraphs = parsed.strList("letter_paragraphs")
+            .map { sanitizeText(it) }
             .filter { it.isNotBlank() }
             .take(3)
             .ifEmpty { buildFallbackLetter(raw, assistantName) }
 
-        val coverCaption = parsed.str("cover_caption")?.take(32)?.ifBlank { null }
+        val coverCaption = parsed.str("cover_caption")?.let { sanitizeText(it) }?.take(32)?.ifBlank { null }
             ?: "${raw.window.dateRange} · ${raw.postmarkPlace}"
         val coverPrompt = parsed.str("cover_prompt")?.take(320)?.ifBlank { null }
             ?: seasonalCoverPrompt(raw.window.seasonAnimal)
 
         val resolvedCover = coverFile ?: raw.polaroids.firstOrNull()?.imageFile
 
+        val baseStickyBoard = completedBoard(raw.completedNotes())
+        val stickyBoard = baseStickyBoard.copy(
+            assistantComment = parseStickyBoardComment(
+                rawComment = parsed.str("sticky_board_comment").takeIf {
+                    allowStickyBoardComment && baseStickyBoard.notes.isNotEmpty()
+                },
+                fallback = baseStickyBoard.assistantComment,
+            ),
+        )
+
         return ZineIssue(
             id = raw.window.id,
+            editorialSource = if (listOf("title", "epigraph").any { !parsed.str(it).isNullOrBlank() } ||
+                parsed.strList("letter_paragraphs").any { it.isNotBlank() }
+            ) ZineEditorialSource.AI else ZineEditorialSource.LOCAL_FALLBACK,
             vol = vol,
             monthGroup = raw.window.monthGroup,
             weekStartIso = raw.window.start.toString(),
@@ -850,10 +1281,11 @@ object ZineCompiler {
             coverFile = resolvedCover,
             coverCaption = coverCaption,
             coverPrompt = coverPrompt,
+            magazineDesign = ZineMagazineDesign.parse(parsed?.get("magazine_design")),
             seasonAnimal = raw.window.seasonAnimal.id,
             stats = ZineStats(
                 turns = raw.totalTurns,
-                newMemories = raw.memories.size,
+                newMemories = raw.newMemoryCount,
                 medDone = raw.medSummary.done,
                 medTotal = raw.medSummary.total,
                 voiceMinutes = raw.totalVoiceMinutes,
@@ -872,6 +1304,7 @@ object ZineCompiler {
             sealed = true,
             capsuleSealed = false,
             createdAt = nowMs,
+            stickyBoard = stickyBoard,
         )
     }
 
@@ -913,14 +1346,15 @@ object ZineCompiler {
         val days = (0..6).map { offset ->
             val day = window.start.plusDays(offset.toLong())
             val isFuture = day.isAfter(today)
-            val hasMed = !isFuture && day in medicationState.records
-            val milestone = hasMed && rewardState.images[day]?.milestone != null
+            val record = if (isFuture) null else medicationState.records[day]
+            val reward = rewardState.revealed(day, record)
             ZineDraftDay(
                 date = day,
                 hasChat = day in chatDays || (!isFuture && saved?.hasChat(day) == true),
                 hasMemory = day in memoryDays || (!isFuture && saved?.hasMemory(day) == true),
-                hasMed = hasMed,
-                milestone = milestone,
+                hasMed = record != null,
+                milestone = reward?.milestone != null,
+                rewardFile = reward?.file,
                 isToday = day == today,
                 isFuture = isFuture,
             )
@@ -972,7 +1406,7 @@ object ZineCompiler {
         },
         buildString {
             if (raw.medSummary.full) {
-                append("最棒的是这周 7 天每日打卡印章全部集齐了，给自己鼓鼓掌吧。")
+                append("最棒的是这周 7 天打卡印章全部集齐了，给自己鼓鼓掌吧。")
             } else if (raw.medSummary.done > 0) {
                 append("这周也稳稳盖下了 ${raw.medSummary.done} 枚印章，照顾好自己比什么都重要。")
             } else {
@@ -985,6 +1419,14 @@ object ZineCompiler {
         "新的一周也要顺顺利利，随时叫我，${assistantName}一直都在。",
     )
 
+    internal fun circularMeanMinute(minutes: List<Int>): Int? {
+        val radiansPerMinute = 2.0 * Math.PI / 1440
+        val x = minutes.sumOf { kotlin.math.cos(it * radiansPerMinute) }
+        val y = minutes.sumOf { kotlin.math.sin(it * radiansPerMinute) }
+        if (kotlin.math.hypot(x, y) < 1e-9) return null
+        return Math.floorMod((kotlin.math.atan2(y, x) / radiansPerMinute).roundToInt(), 1440)
+    }
+
     fun seasonalCoverPrompt(season: ZineSeasonAnimal): String {
         val seasonAtmosphere = when (season) {
             ZineSeasonAnimal.DOG -> "gentle spring morning breeze with soft cherry blossom petals and sunlit desk"
@@ -992,7 +1434,7 @@ object ZineCompiler {
             ZineSeasonAnimal.BEAR -> "cozy autumn afternoon with maple leaves drifting outside a warm window"
             ZineSeasonAnimal.WOLF -> "cozy winter evening beside a warm desk lamp, steaming mug and sketchbook"
         }
-        return "Warm hand-drawn pastel crayon storybook illustration of a peaceful personal journal scene, $seasonAtmosphere, inviting atmospheric lighting, painterly paper texture, no text, no letters, no numbers."
+        return "A peaceful personal journal scene, $seasonAtmosphere, inviting atmospheric lighting, no text, no letters, no numbers."
     }
 
     private fun JsonObject?.str(key: String): String? =

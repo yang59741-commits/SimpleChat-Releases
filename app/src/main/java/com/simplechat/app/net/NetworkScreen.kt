@@ -18,9 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.settings.RowDivider
+import com.simplechat.app.ui.settings.SettingsActionRow
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsFootnote
 import com.simplechat.app.ui.settings.SettingsNavRow
@@ -28,6 +31,13 @@ import com.simplechat.app.ui.settings.SettingsSectionLabel
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.LaunchedEffect
+import com.simplechat.app.App
+import com.simplechat.app.data.userMessage
 
 private const val ModeDirect = "DIRECT"
 private const val ModeSystem = "SYSTEM"
@@ -42,6 +52,7 @@ private class RouteRow(
 
 private val RouteRows = listOf(
     RouteRow("chat", R.string.network_chat, { it.chat }) { p, m -> p.copy(chat = m) },
+    RouteRow("search", R.string.net_search_route, { it.search }) { p, m -> p.copy(search = m) },
     RouteRow("vision", R.string.network_vision, { it.vision }) { p, m -> p.copy(vision = m) },
     RouteRow("embedding", R.string.network_embedding, { it.embedding }) { p, m -> p.copy(embedding = m) },
     RouteRow("image", R.string.network_image, { it.image }) { p, m -> p.copy(image = m) },
@@ -69,6 +80,24 @@ fun NetworkPage() {
     var failed by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     val current = pending ?: stored
+    val context = LocalContext.current
+    val container = (context.applicationContext as App).container
+    var status by remember { mutableStateOf("") }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    fun updateStatus() {
+        val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val active = manager.getNetworkCapabilities(manager.activeNetwork)
+        val physical = manager.allNetworks.any { network ->
+            manager.getNetworkCapabilities(network)?.let { c -> c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) } == true
+        }
+        val flags = listOf(physical, active?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true,
+            active?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
+        val words = flags.map { context.getString(if (it) R.string.net_yes else R.string.net_no) }
+        status = context.getString(R.string.net_diagnostics_detail, words[0], words[1], words[2])
+    }
+    LaunchedEffect(current) { updateStatus() }
 
     fun choose(next: NetworkPreferences) {
         if (next == current) return
@@ -92,7 +121,58 @@ fun NetworkPage() {
     val directLabel = stringResource(R.string.network_direct)
     val systemLabel = stringResource(R.string.network_system)
 
+    SettingsSectionLabel(text = stringResource(R.string.net_diagnostics))
+    SettingsCard {
+        if (status.isNotBlank()) {
+            Text(
+                text = status,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+            RowDivider(inset = 16.dp)
+        }
+        SettingsActionRow(
+            label = stringResource(R.string.net_test_route),
+            hint = testResult,
+            enabled = !testing,
+            onClick = {
+                if (!testing) scope.launch {
+                    testing = true
+                    try {
+                        updateStatus()
+                        val code = withContext(Dispatchers.IO) {
+                            val settings = container.settingsStore.flow.first()
+                            val request = okhttp3.Request.Builder().url(settings.baseUrl.ifBlank { ProviderKind.DEEPSEEK.defaultBaseUrl }).head().build()
+                            NetworkRouting.client(container.httpClient, "chat").newBuilder().followRedirects(false).build()
+                                .newCall(request).execute().use { it.code }
+                        }
+                        testResult = context.getString(R.string.net_test_response, code)
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { testResult = e.userMessage() }
+                    finally { testing = false }
+                }
+            },
+        )
+        RowDivider(inset = 16.dp)
+        SettingsActionRow(
+            label = stringResource(R.string.net_all_direct),
+            hint = null,
+            onClick = { choose(NetworkPreferences()) },
+        )
+        RowDivider(inset = 16.dp)
+        SettingsActionRow(
+            label = stringResource(R.string.net_all_system),
+            hint = null,
+            onClick = {
+                choose(NetworkPreferences(ModeSystem, ModeSystem, ModeSystem, ModeSystem, ModeSystem, ModeSystem, ModeSystem))
+            },
+        )
+    }
     SettingsSectionLabel(
+        modifier = Modifier.guideAnchor(GuideTarget.NetworkRoutes),
         text = stringResource(R.string.network_group_services),
         help = stringResource(R.string.network_intro),
     )

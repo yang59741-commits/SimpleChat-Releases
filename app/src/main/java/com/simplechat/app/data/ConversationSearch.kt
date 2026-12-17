@@ -16,6 +16,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal enum class HistorySearchPhase { LEXICAL, SEMANTIC, COMPLETE }
+
+internal data class HistorySearchResult(
+    val query: String = "",
+    val phase: HistorySearchPhase = HistorySearchPhase.COMPLETE,
+    val hits: List<com.simplechat.app.db.ConversationSearchHit> = emptyList(),
+    val semanticIds: Set<String> = emptySet(),
+)
+
 /**
  * 全文索引的增量维护。
  *
@@ -172,6 +181,7 @@ internal class ConversationSearch(
     private val messages = db.messageDao()
     private val searchDao = db.searchDao()
     private val summaries = db.summaryDao()
+    private val messageDigests = db.messageDigestDao()
 
     suspend fun search(currentId: String, query: String, since: Long?, until: Long?): String = withContext(Dispatchers.IO) {
         val terms = ConversationLookup.terms(query)
@@ -179,8 +189,19 @@ internal class ConversationSearch(
         val ranged = since != null || until != null
         val rangeNote = if (ranged) "已按时间范围筛选。" else ""
         if (tokens.isEmpty) {
-            val all = recent(currentId, 60, since, until)
-            return@withContext ConversationLookup.fullOverviewJson(all, "未提供关键词，已按顺序全量浏览。$rangeNote")
+            val all = recent(currentId, 60, since, until, digestView = true)
+            val convIds = all.map { it.conversation.id }
+            val digestsByConversation = if (convIds.isEmpty()) emptyMap() else {
+                convIds.chunked(500)
+                    .flatMap { chunk -> runCatching { messageDigests.getForConversations(chunk) }.getOrDefault(emptyList()) }
+                    .groupBy { it.conversationId }
+                    .mapValues { (_, list) -> list.associateBy { it.messageId } }
+            }
+            return@withContext ConversationLookup.fullOverviewJson(
+                candidates = all,
+                note = "未提供关键词，已按顺序全量浏览。$rangeNote",
+                digestsByConversation = digestsByConversation,
+            )
         }
         val lexical = try {
             if (indexer.sync(budgetMs = SYNC_BUDGET_MS)) indexed(currentId, tokens, terms, since, until, limit = FUSION_POOL) else null
@@ -335,9 +356,9 @@ internal class ConversationSearch(
         return withSummaries(ranked)
     }
 
-    private suspend fun recent(currentId: String, limit: Int, since: Long?, until: Long?): List<ConversationLookup.Candidate> {
+    private suspend fun recent(currentId: String, limit: Int, since: Long?, until: Long?, digestView: Boolean = false): List<ConversationLookup.Candidate> {
         val rows = conversations.linkedRecentConversations(currentId, limit, since ?: Long.MIN_VALUE, until ?: Long.MAX_VALUE)
-        val candidates = ConversationLookup.recent(currentId, rows.map { it to messages.linkedMessageRows(it.id, "") }, limit)
+        val candidates = ConversationLookup.recent(currentId, rows.map { it to messages.linkedMessageRows(it.id, "", digestView) }, limit)
             .map { it.copy(messages = ConversationLookup.within(it.messages, since, until)) }
             .filter { it.messages.isNotEmpty() }
         return withSummaries(candidates)
@@ -349,13 +370,13 @@ internal class ConversationSearch(
         return candidates.map { candidate -> byId[candidate.conversation.id]?.let { candidate.copy(summary = summaryText(it)) } ?: candidate }
     }
 
-    private suspend fun loadBestRows(conversationId: String, terms: List<String>): List<com.simplechat.app.db.LinkedMessageRow> {
-        var rows = messages.linkedMessageRows(conversationId, terms.firstOrNull().orEmpty())
+    private suspend fun loadBestRows(conversationId: String, terms: List<String>, digestView: Boolean = false): List<com.simplechat.app.db.LinkedMessageRow> {
+        var rows = messages.linkedMessageRows(conversationId, terms.firstOrNull().orEmpty(), digestView)
         if (terms.size > 1) {
             val active = ConversationLookup.activeEvidence(rows)
             if (active.none { ConversationLookup.score(it.content, terms) > 0 }) {
                 for (term in terms.drop(1)) {
-                    val candidate = messages.linkedMessageRows(conversationId, term)
+                    val candidate = messages.linkedMessageRows(conversationId, term, digestView)
                     if (ConversationLookup.activeEvidence(candidate).any { ConversationLookup.score(it.content, terms) > 0 }) {
                         rows = candidate
                         break
@@ -373,14 +394,25 @@ internal class ConversationSearch(
         aroundMessageId: String? = null,
         beforeMessageId: String? = null,
         aliasOf: ((com.simplechat.app.db.LinkedMessageRow) -> String)? = null,
+        view: String = com.simplechat.app.net.HistoryReadQuery.VIEW_FULL,
     ): String = withContext(Dispatchers.IO) {
         val terms = ConversationLookup.terms(query)
+        val normalizedView = if (view.equals(com.simplechat.app.net.HistoryReadQuery.VIEW_DIGEST, ignoreCase = true)) {
+            com.simplechat.app.net.HistoryReadQuery.VIEW_DIGEST
+        } else {
+            com.simplechat.app.net.HistoryReadQuery.VIEW_FULL
+        }
         if (conversationId == currentId) {
-            return@withContext ConversationLookup.evidenceJson(null, emptyList(), terms)
+            return@withContext ConversationLookup.evidenceJson(null, emptyList(), terms, view = normalizedView)
         }
         val header = conversations.linkedHeader(conversationId)
-        val rows = if (header == null) emptyList() else loadBestRows(conversationId, terms)
+        val digestView = normalizedView == com.simplechat.app.net.HistoryReadQuery.VIEW_DIGEST
+        val rows = if (header == null) emptyList() else loadBestRows(conversationId, terms, digestView)
         val summary = if (header == null) "" else summaries.find(conversationId)?.let(::summaryText).orEmpty()
+        val digestsById = if (header != null && digestView) {
+            runCatching { messageDigests.getForConversation(conversationId).associateBy { it.messageId } }
+                .getOrDefault(emptyMap())
+        } else emptyMap()
         val semanticFocusIds = if (header != null && aroundMessageId.isNullOrBlank() && beforeMessageId.isNullOrBlank() && query.isNotBlank()) {
             runCatching { semanticIndexer?.cachedMatchedMessageIds(conversationId, query).orEmpty().toSet() }.getOrDefault(emptySet())
         } else emptySet()
@@ -393,6 +425,8 @@ internal class ConversationSearch(
             beforeMessageId = beforeMessageId,
             aliasOf = aliasOf,
             semanticFocusIds = semanticFocusIds,
+            view = normalizedView,
+            digests = digestsById,
         )
     }
 
@@ -401,13 +435,16 @@ internal class ConversationSearch(
 
     /**
      * 供前端抽屉搜索页复用：走 FTS4 BM25 + 文本附件/图片描述 + 会话摘要同义词召回。
-     * 只在索引追平预算内运行，失败或超时返回空列表，由外层与精确子串结果平滑合并。
+     * 在预算内追平索引，超时后仍搜索已有索引，再与精确子串结果合并。
      */
     suspend fun searchForUi(query: String): List<com.simplechat.app.db.ConversationSearchHit> = withContext(Dispatchers.IO) {
         val tokens = SearchTokens.query(query)
         if (tokens.isEmpty) return@withContext emptyList()
-        val synced = try { indexer.sync(budgetMs = UI_SYNC_BUDGET_MS) } catch (_: SQLiteException) { false }
-        if (!synced) return@withContext emptyList()
+        try {
+            indexer.sync(budgetMs = UI_SYNC_BUDGET_MS)
+        } catch (_: SQLiteException) {
+            // 查询仍可使用上一次成功构建的索引。
+        }
         val hits = try {
             searchDao.matchAll(tokens.match).mapNotNull { row ->
                 val info = MatchInfo.parse(row.info) ?: return@mapNotNull null

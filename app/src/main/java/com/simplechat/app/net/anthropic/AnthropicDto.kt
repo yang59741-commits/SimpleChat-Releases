@@ -93,7 +93,10 @@ data class AnthropicRequest(
         } else if (promptCaching && (maxTokens == null || maxTokens <= 0)) {
             fields["max_tokens"] = JsonPrimitive(defaultLimit)
         }
-        if (disableToolCalls) fields["tool_choice"] = buildJsonObject { put("type", "none") }
+        if (disableToolCalls) {
+            fields.remove("tools")
+            fields.remove("tool_choice")
+        }
         if (promptCaching) AnthropicPromptCaching.applyBreakpoints(this, json, fields)
         return JsonObject(fields).toString()
     }
@@ -103,7 +106,7 @@ data class AnthropicRequest(
         const val DEFAULT_NATIVE_MAX_TOKENS = 8_192
 
         fun requiresOutputLimit(style: ApiStyle, baseUrl: String, model: String): Boolean =
-            style == ApiStyle.ANTHROPIC && AnthropicPromptCaching.shouldEnable(baseUrl, model)
+            style == ApiStyle.ANTHROPIC && (!isDeepSeekAnthropicEndpoint(baseUrl) || AnthropicPromptCaching.shouldEnable(baseUrl, model))
     }
 }
 

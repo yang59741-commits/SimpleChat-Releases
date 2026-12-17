@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手账周刊到达提醒：手账本（AppIcons.JournalBook）同源小图标。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M5,3H18A2,2 0,0 1,20 5V19A2,2 0,0 1,18 21H5A1,1 0,0 1,4 20V4A1,1 0,0 1,5 3ZM8,3V21M13,3V10L15,8.5L17,10V3"
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

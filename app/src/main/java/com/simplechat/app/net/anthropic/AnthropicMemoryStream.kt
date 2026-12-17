@@ -19,6 +19,7 @@ import kotlinx.serialization.json.*
 internal class AnthropicMemoryStream(
     private val tools: MemoryTools?,
     private val resumeServerSearch: Boolean = false,
+    private val terminalText: () -> String = { com.simplechat.app.data.Res.get(com.simplechat.app.R.string.net_tools_finished) },
     private val complete: (AnthropicRequest, (String) -> Boolean) -> Flow<StreamEvent>,
 ) {
     fun stream(request: AnthropicRequest): Flow<StreamEvent> = flow {
@@ -101,7 +102,7 @@ internal class AnthropicMemoryStream(
                 continue
             }
             if (clientToolTurns >= SearchChatStream.MAX_TOOL_TURNS) {
-                emit(StreamEvent.Error("工具调用轮数已达上限，模型未完成回答。", retryable = true))
+                emit(StreamEvent.Content(terminalText()))
                 emit(StreamEvent.Done)
                 return@flow
             }
@@ -111,7 +112,7 @@ internal class AnthropicMemoryStream(
             val toolBlocks = receipt.blocks.values.filter { (it["type"] as? JsonPrimitive)?.contentOrNull == "tool_use" }
             val readOnlyIndices = toolBlocks.indices.filter { idx ->
                 val name = (toolBlocks[idx]["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                name in declared && name in READ_ONLY_CLIENT_TOOLS
+                name in declared && (name in READ_ONLY_CLIENT_TOOLS || clientTools.isReadOnly(name))
             }
             val prefetched = hashMapOf<Int, String>()
             val names = toolBlocks.map { (it["name"] as? JsonPrimitive)?.contentOrNull }
@@ -156,6 +157,7 @@ internal class AnthropicMemoryStream(
             next = next.copy(
                 messages = next.messages + listOf(assistant, AnthropicMessageParam("user", JsonArray(results))),
                 title = null,
+                tools = if (wrapUp) emptyList() else next.tools,
                 disableToolCalls = wrapUp,
             )
         }

@@ -1,0 +1,14 @@
+<resources>
+    <string name="backup_missing_attachment">找不到附件原件「%1$s」，未能完成备份。</string>
+    <string name="backup_password_required">请输入备份口令。</string>
+    <string name="backup_password_invalid">口令不正确或文件已损坏，请重新选择备份并输入口令。</string>
+    <string name="backup_unlock">解锁备份</string>
+    <string name="backup_encrypt">使用口令加密</string>
+    <string name="backup_include_usage">包含用量账本和余额快照</string>
+    <string name="backup_password_hint">请妥善保存口令，恢复备份时需要使用。</string>
+    <string name="backup_password">备份口令</string>
+    <string name="backup_password_confirm">再次输入口令</string>
+    <string name="backup_days_ago">距上次完整备份已 %1$d 天</string>
+    <string name="backup_working">正在导出备份…</string>
+    <string name="backup_export_percent">正在导出 · %1$d%%</string>
+</resources>

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -132,9 +133,14 @@ fun SettingsTopBar(title: String, onBack: (() -> Unit)? = null, action: (@Compos
 }
 
 @Composable
-fun SettingsSectionLabel(text: String, help: String? = null) {
+fun SettingsSectionLabel(
+    text: String,
+    help: String? = null,
+    settingKey: String? = null,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier.padding(
+        modifier = modifier.settingHighlight(text, settingKey).padding(
             start = 4.dp,
             top = 24.dp,
             bottom = if (help.isNullOrBlank()) 10.dp else 6.dp,
@@ -156,10 +162,10 @@ fun SettingsSectionLabel(text: String, help: String? = null) {
 }
 
 @Composable
-fun SettingsCard(content: @Composable () -> Unit) {
+fun SettingsCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val colors = LocalChatColors.current
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .hardShadow(SketchShapes.Card)
             .crayonBorder(SketchShapes.Card, color = colors.crayonLine.copy(alpha = 0.50f), width = 1.35.dp)
@@ -210,7 +216,7 @@ internal fun SettingsFootnote(text: String, color: Color? = null) {
 }
 
 /**
- * 一级入口行：图标 + 标题 +（可选）当前值 + 箭头。
+ * 一级入口行支持在标题下显示说明，在右侧显示当前值。
  * 图标传 `null` 即为二级页面里的行 —— 二级不配图标。
  */
 @Composable
@@ -219,9 +225,13 @@ fun SettingsNavRow(
     label: String,
     value: String?,
     onClick: () -> Unit,
+    settingKey: String? = null,
+    hint: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .settingHighlight(label, settingKey)
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
@@ -237,23 +247,44 @@ fun SettingsNavRow(
                 modifier = Modifier.size(21.dp),
             )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            // 标题吃掉全部剩余空间 → 值 + 箭头被顶到最右，形成一条整齐的右边线
-            modifier = Modifier.weight(1f),
-        )
-        if (value != null) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(max = 190.dp),
-            )
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val stacked = maxWidth < 240.dp || (LocalDensity.current.fontScale >= 1.2f && maxWidth < 360.dp)
+            val title: @Composable (Modifier) -> Unit = { modifier ->
+                if (hint.isNullOrBlank()) {
+                    Text(label, modifier, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                } else {
+                    SettingsRowTitleAndHint(
+                        label = label,
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        hint = hint,
+                        collapseLongHint = false,
+                        modifier = modifier,
+                    )
+                }
+            }
+            if (value.isNullOrBlank()) {
+                title(Modifier)
+            } else if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    title(Modifier)
+                    Text(
+                        value, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                val valueWidth = (maxWidth * 0.42f).coerceAtMost(190.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    title(Modifier.weight(1f))
+                    Text(
+                        value, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End, modifier = Modifier.widthIn(max = valueWidth),
+                    )
+                }
+            }
         }
         Icon(
             imageVector = AppIcons.ChevronRight,
@@ -364,10 +395,13 @@ internal fun SettingsActionRow(
     icon: ImageVector? = null,
     help: String? = null,
     collapseLongHint: Boolean = true,
+    settingKey: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .settingHighlight(label, settingKey)
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -419,11 +453,13 @@ internal fun SettingsSwitchRow(
     enabled: Boolean = true,
     help: String? = null,
     collapseLongHint: Boolean = true,
+    settingKey: String? = null,
 ) {
     val colors = LocalChatColors.current
     val haptic = LocalHapticFeedback.current
     Row(
         modifier = Modifier
+            .settingHighlight(label, settingKey)
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .toggleable(

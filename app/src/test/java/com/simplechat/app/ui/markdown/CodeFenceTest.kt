@@ -18,6 +18,25 @@ class CodeFenceTest {
 
     private val light = false
 
+    @Test fun languageAliasesAndInfoString() {
+        val document = "~~~py main.py\n  print(1)\n~~~"
+        val root = MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(document)
+        val fence = FenceSource(document, root.children.single { it.type == MarkdownElementTypes.CODE_FENCE })
+        assertEquals("py", fence.language)
+        assertEquals("  print(1)", fence.fullSource())
+        val aliases = mapOf("py" to "PYTHON", "js" to "JAVASCRIPT", "ts" to "TYPESCRIPT", "kt" to "KOTLIN",
+            "sh" to "SHELL", "bash" to "SHELL", "rs" to "RUST", "c++" to "CPP")
+        aliases.forEach { (short, canonical) -> assertEquals(canonical, codeSyntaxLanguage(short).name) }
+    }
+
+    @Test fun finalHighlightOfMultilineCommentMatchesAFullParse() {
+        val code = "/* comment\ncontinues */\nval n = 1"
+        val streaming = IncrementalHighlight()
+        streaming.of("/* comment\n", "kt", light)
+        streaming.of(code, "kt", light)
+        assertEquals(IncrementalHighlight().of(code, "kt", light), CodeHighlightCache.warm(code, "kt", light))
+    }
+
     @Test
     fun emptyFenceDoesNotDisplayClosingMarker() {
         for (document in listOf("~~~kotlin\n~~~", "~~~\n~~~")) {

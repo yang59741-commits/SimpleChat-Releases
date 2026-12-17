@@ -11,7 +11,6 @@ import java.io.ByteArrayOutputStream
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -41,25 +40,80 @@ class OfflineSenseVoiceEngine(
     private val sessionLock = Any()
     private var loaded: LoadedModel? = null
 
-    class Recording internal constructor(private val recorder: AudioRecord, private val bufferSize: Int) {
-        private val stopping = AtomicBoolean(false)
-        internal val audio = CompletableDeferred<ByteArray>()
+    data class CaptureProgress(val seconds: Int = 0, val peak: Float = 0f, val finished: Boolean = false)
+    val loadingModel = kotlinx.coroutines.flow.MutableStateFlow(false)
 
-        @Synchronized
-        fun stop() {
+    class Recording internal constructor(
+        private val recorder: AudioRecord,
+        private val bufferSize: Int,
+        private val releaseFocus: () -> Unit,
+    ) {
+        private val stopping = AtomicBoolean(false)
+        private val discarded = AtomicBoolean(false)
+        internal val segments = kotlinx.coroutines.channels.Channel<ByteArray>(capacity = 2)
+        val progress = kotlinx.coroutines.flow.MutableStateFlow(CaptureProgress())
+        val cancelled: Boolean get() = discarded.get()
+
+        fun cancel() {
+            discarded.set(true)
+            stop()
+        }
+
+        @Synchronized fun stop() {
             if (stopping.compareAndSet(false, true)) runCatching { recorder.stop() }
         }
 
         internal fun capture() {
-            val captured = runCatching {
-                readOfflinePcm(bufferSize, MAX_AUDIO_BYTES, stopping::get) { chunk, length ->
-                    recorder.read(chunk, 0, length)
+            var total = 0L
+            var lastUpdate = 0L
+            try {
+                while (!stopping.get()) {
+                    val pcm = readOfflinePcm(bufferSize, MAX_AUDIO_BYTES, stopping::get) { chunk, length ->
+                        val n = recorder.read(chunk, 0, length)
+                        if (n > 0) {
+                            total += n
+                            if (total - lastUpdate >= SenseVoiceFrontend.SAMPLE_RATE / 4) {
+                                var peak = 0
+                                for (i in 0 until n - 1 step 2) {
+                                    val sample = (chunk[i + 1].toInt() shl 8) or (chunk[i].toInt() and 255)
+                                    peak = maxOf(peak, kotlin.math.abs(sample))
+                                }
+                                progress.value = CaptureProgress((total / (SenseVoiceFrontend.SAMPLE_RATE * 2)).toInt(), peak / 32768f)
+                                lastUpdate = total
+                            }
+                        }
+                        n
+                    }
+                    if (pcm.isNotEmpty() && !cancelled && !segments.trySend(pcm).isSuccess) {
+                        error(com.simplechat.app.data.Res.get(com.simplechat.app.R.string.asr_processing_busy))
+                    }
                 }
+                segments.close()
+            } catch (e: Exception) {
+                segments.close(e)
+            } finally {
+                stop()
+                recorder.release()
+                releaseFocus()
+                progress.value = progress.value.copy(finished = true)
             }
-            stop()
-            recorder.release()
-            captured.fold({ audio.complete(it) }, { audio.completeExceptionally(it) })
         }
+    }
+
+    suspend fun transcribeRecording(recording: Recording): SenseVoiceTranscript {
+        val text = StringBuilder()
+        var result = SenseVoiceTranscript("")
+        for (segment in recording.segments) {
+            if (recording.cancelled) break
+            val next = transcribe(segment)
+            if (next.text.isNotBlank()) {
+                if (text.lastOrNull()?.isLetterOrDigit() == true && text.last().code < 128 &&
+                    next.text.first().isLetterOrDigit() && next.text.first().code < 128) text.append(' ')
+                text.append(next.text)
+                result = next
+            }
+        }
+        return result.copy(text = if (recording.cancelled) "" else text.toString())
     }
 
     @SuppressLint("MissingPermission")
@@ -74,16 +128,31 @@ class OfflineSenseVoiceEngine(
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SenseVoiceFrontend.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize * 2)
         }.getOrNull() ?: return null
+        val audio = modelManager.appContext.getSystemService(android.media.AudioManager::class.java)
+        var recording: Recording? = null
+        val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setOnAudioFocusChangeListener { change ->
+                if (change < 0) recording?.stop()
+            }.build()
+        if (audio.requestAudioFocus(focus) != android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            recorder.release()
+            return null
+        }
         if (runCatching {
                 recorder.startRecording()
                 recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
             }.getOrDefault(false)
         ) {
-            val recording = Recording(recorder, bufferSize)
-            Thread(recording::capture, "SimpleChat-OfflineASR").start()
-            return recording
+            val started = Recording(recorder, bufferSize) { audio.abandonAudioFocusRequest(focus) }
+            recording = started
+            Thread(started::capture, "SimpleChat-OfflineASR").start()
+            return started
         }
         recorder.release()
+        audio.abandonAudioFocusRequest(focus)
         return null
     }
 
@@ -98,7 +167,14 @@ class OfflineSenseVoiceEngine(
     }
 
     internal fun transcribePcm16(pcm16: ShortArray): SenseVoiceTranscript {
-        val model = synchronized(sessionLock) { ensureLoadedLocked().also { users++ } }
+        val model = synchronized(sessionLock) {
+            loadingModel.value = loaded == null
+            try {
+                ensureLoadedLocked().also { users++ }
+            } finally {
+                loadingModel.value = false
+            }
+        }
         try {
             return transcribeWithModel(pcm16, model)
         } finally {

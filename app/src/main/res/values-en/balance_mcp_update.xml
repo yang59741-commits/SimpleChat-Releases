@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_release_browser">Open releases in browser</string>
+    <string name="update_browser_failed">Could not open a browser</string>
+    <string name="mcp_hide_tools">Collapse tools</string>
+    <string name="mcp_show_tools">Show tools and schemas</string>
+    <string name="mcp_transport_hint">Enter a Streamable HTTP endpoint. JSON and SSE responses are supported. Legacy standalone SSE subscriptions need a Streamable HTTP endpoint.</string>
+    <string name="mcp_locked_secret">Credentials could not be decrypted. Re-enter them before syncing.</string>
+    <string name="mcp_hide_token">Hide credentials</string>
+    <string name="mcp_show_token">Show credentials</string>
+    <string name="mcp_origin_changed">The service origin changed. Previous credentials will stay with the old origin.</string>
+    <string name="mcp_allow_lan">Allow local HTTP for this service</string>
+    <string name="mcp_lan_warning">Use only on a trusted local network. HTTP sends messages and credentials without encryption.</string>
+    <string name="mcp_request_headers">Custom headers · one per line</string>
+    <string name="mcp_invalid_headers">Use one name: value per line. Duplicate names and reserved headers are unavailable.</string>
+    <string name="mcp_dns_error">Service host could not be resolved</string>
+    <string name="mcp_connect_error">Could not connect to the service</string>
+    <string name="mcp_timeout">Service timed out</string>
+    <string name="balance_foreign_title">Available balance · %1$s</string>
+    <string name="ledger_settings_assistant">Settings assistant</string>
+    <string name="ledger_deleted_chat">Deleted conversation</string>
+    <string name="ledger_image_number">Images generated</string>
+    <string name="ledger_estimate_price">Estimate cache savings</string>
+    <string name="ledger_unit_price">Input price (CNY per million tokens)</string>
+    <string name="ledger_cost_estimate">Estimated savings at this price: ¥%1$.2f</string>
+</resources>

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
+import com.simplechat.app.balance.currencySymbol
 import com.simplechat.app.balance.BalanceController
 import com.simplechat.app.balance.BalanceError
 import com.simplechat.app.balance.BalanceMonitor
@@ -71,6 +72,7 @@ internal fun BalancePage(
     database: com.simplechat.app.db.AppDatabase? = null,
     tokenLedgerStore: com.simplechat.app.balance.TokenLedgerStore? = null,
 ) {
+    var ledgerRefresh by remember { mutableStateOf(0) }
     val state by controller.state.collectAsState()
     val deepSeekState by deepSeek.state.collectAsState()
     val deepSeekCurrency = currencyMode.resolvedCode()
@@ -89,6 +91,7 @@ internal fun BalancePage(
         deepSeekCurrency = deepSeekCurrency,
         refreshEnabled = !busy,
         onRefresh = {
+            ledgerRefresh++
             scope.launch { deepSeek.refresh() }
             scope.launch { controller.refresh() }
         },
@@ -97,7 +100,7 @@ internal fun BalancePage(
     QuotaSection(monetwl = state, deepSeek = deepSeekState, deepSeekCurrency = deepSeekCurrency, snapshots = snapshots)
 
     if (database != null && tokenLedgerStore != null) {
-        TokenLedgerSection(database = database, ledgerStore = tokenLedgerStore)
+        TokenLedgerSection(database = database, ledgerStore = tokenLedgerStore, refresh = ledgerRefresh)
     }
 
     SettingsSectionLabel(
@@ -164,11 +167,11 @@ internal fun BalancePage(
         }
         RowDivider(16.dp)
         BalanceAction(stringResource(R.string.balance_open_keys), icon = AppIcons.Globe) {
-            uriHandler.openUri("https://monetwl.com/app/keys")
+            runCatching { uriHandler.openUri("https://monetwl.com/app/keys") }
         }
         RowDivider(16.dp)
         BalanceAction(stringResource(R.string.balance_open_docs), icon = AppIcons.Info) {
-            uriHandler.openUri("https://monetwl.com/app/docs#balance")
+            runCatching { uriHandler.openUri("https://monetwl.com/app/docs#balance") }
         }
     }
     Spacer(Modifier.height(24.dp))
@@ -340,13 +343,15 @@ internal fun BalanceNavRow(
     deepSeekCurrency: String,
     onClick: () -> Unit,
 ) {
-    val total = balanceHeroTotals(state, deepSeek, deepSeekCurrency).total
+    val totals = balanceHeroTotals(state, deepSeek, deepSeekCurrency)
+    val total = totals.total
     val value = when {
         total != null -> stringResource(
             R.string.balance_currency_amount,
             stringResource(R.string.balance_currency_symbol),
             total.money(),
         )
+        totals.deepSeekOther != null -> stringResource(R.string.balance_currency_amount, currencySymbol(totals.deepSeekOther.currency, "").trim(), totals.deepSeekOther.total.money())
         state.configured || deepSeek.configured -> stringResource(R.string.balance_no_amount)
         else -> stringResource(R.string.balance_badge_unconfigured)
     }

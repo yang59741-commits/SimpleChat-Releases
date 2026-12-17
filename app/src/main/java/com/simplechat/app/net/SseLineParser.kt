@@ -25,6 +25,8 @@ internal class SseLineParser(private val json: Json) {
 
     var requestCacheUsage = StreamEvent.RequestCacheUsage()
         private set
+    var malformedTail = false
+        private set
 
     sealed interface Result {
         /** 解析出若干事件。 */
@@ -55,10 +57,15 @@ internal class SseLineParser(private val json: Json) {
     internal fun parseEvent(event: String, data: String): Result {
         if (data.trim() == DONE) return Result.Done
         if (data.isBlank()) return Result.Ignore
-        val root = runCatching { json.parseToJsonElement(data) as? JsonObject }.getOrNull()
+        val element = try { json.parseToJsonElement(data) } catch (_: kotlinx.serialization.SerializationException) {
+            malformedTail = true
+            return Result.Events(emptyList())
+        }
+        malformedTail = false
+        val root = element as? JsonObject
         val choice = (root?.get("choices") as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? JsonObject
         val finishReason = (choice?.get("finish_reason") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-        return Result.Events(decode(data, event), finishReason)
+        return Result.Events(decode(element, event), finishReason)
     }
 
     private fun gatewayToolId(obj: JsonObject?): String {
@@ -73,8 +80,7 @@ internal class SseLineParser(private val json: Json) {
     }
 
     /** 解析一段 JSON 负载。脏数据静默丢弃，绝不因为一行坏数据中断整条流。 */
-    private fun decode(data: String, event: String): List<StreamEvent> {
-        val element = runCatching { json.parseToJsonElement(data) }.getOrNull()
+    private fun decode(element: kotlinx.serialization.json.JsonElement, event: String): List<StreamEvent> {
         val eventType = event.ifBlank { ((element as? JsonObject)?.get("type") as? JsonPrimitive)?.contentOrNull.orEmpty() }
         if (eventType == "content") {
             val value = element as? JsonPrimitive ?: (element as? JsonObject)?.let { it["content"] ?: it["text"] } as? JsonPrimitive
@@ -103,7 +109,7 @@ internal class SseLineParser(private val json: Json) {
         // 必须先判错误对象：ChatChunkDto 开了 ignoreUnknownKeys，
         // 会把 {"error":{...}} 成功解析成一个空 choices 的 chunk，
         // 从而让错误被静默吞掉。
-        extractErrorMessage(obj)?.let { return listOf(StreamEvent.Error(it)) }
+        extractErrorMessage(obj)?.let { return listOf(streamError(obj, it)) }
 
         if (eventType == "status") {
             val status = (obj["status"] as? JsonPrimitive)?.contentOrNull.orEmpty()

@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +35,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.App
+import androidx.compose.ui.graphics.asAndroidBitmap
+import com.simplechat.app.ui.common.transparencyGrid
 import com.simplechat.app.R
 import com.simplechat.app.balance.ImageUsageEntry
 import com.simplechat.app.data.Attachment
@@ -45,7 +50,11 @@ import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.common.SheetButton
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonBorder
+import com.simplechat.app.ui.common.rememberAssistantProfile
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.zine.ZineCompiler
+import com.simplechat.app.zine.rememberCoverLocked
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -66,6 +75,7 @@ internal fun MintStickerDialog(
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as App).container }
     val colors = LocalChatColors.current
+    val assistantName = rememberAssistantProfile().name
     val scope = rememberCoroutineScope()
     val preview = rememberAttachmentImage(image, 400)
     var isTransparent by remember(image) { mutableStateOf<Boolean?>(null) }
@@ -100,6 +110,7 @@ internal fun MintStickerDialog(
                         .size(72.dp)
                         .clip(SketchShapes.Small)
                         .background(colors.fieldBackground)
+                        .transparencyGrid(preview?.asAndroidBitmap()?.hasAlpha() == true)
                         .crayonBorder(SketchShapes.Small, colors.outline, width = 1.dp, wobble = 0.4f),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -115,7 +126,7 @@ internal fun MintStickerDialog(
                 val options = com.simplechat.app.ui.chat.CustomStickerStore.extractOptions
                 val config = mintConfig
                 val hint = when {
-                    isTransparent == true -> stringResource(R.string.sticker_mint_transparent_hint)
+                    isTransparent == true -> stringResource(R.string.sticker_mint_transparent_hint, assistantName)
                     config == null -> ""
                     else -> {
                         val cost = ImageOptions.estimatedCostFen(1, options = options, model = ImageOptions.pricingModel(config))
@@ -229,7 +240,12 @@ internal fun ClipToZineDialog(
     val scope = rememberCoroutineScope()
     val preview = rememberAttachmentImage(image, 400)
     var caption by rememberSaveable(image.name) { mutableStateOf(defaultCaption.take(24)) }
-    var asCover by rememberSaveable { mutableStateOf(false) }
+    val zine by container.zineStore.flow.collectAsStateWithLifecycle()
+    val today = LocalDate.now()
+    val weekId = remember(today) { ZineCompiler.weekWindow(today).id }
+    val coverLocked = rememberCoverLocked(zine.issues.firstOrNull { it.id == weekId })
+    var asCover by rememberSaveable(weekId, coverLocked) { mutableStateOf(false) }
+    val requestCover = asCover && !coverLocked
     var working by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -237,7 +253,7 @@ internal fun ClipToZineDialog(
         onDismissRequest = { if (!working) onDismiss() },
         properties = DialogProperties(decorFitsSystemWindows = false),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.zine_clip_title), style = MaterialTheme.typography.titleMedium)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -284,17 +300,23 @@ internal fun ClipToZineDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .toggleable(value = asCover, enabled = !working, role = Role.Switch, onValueChange = { asCover = it })
+                    .toggleable(value = requestCover, enabled = !working && !coverLocked,
+                        role = Role.Switch, onValueChange = { asCover = it })
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.zine_clip_as_cover),
+                    text = stringResource(when {
+                        !coverLocked -> R.string.zine_clip_as_cover
+                        zine.issues.any { it.id == weekId && it.coverLockedByUser && it.coverLockAt > System.currentTimeMillis() } ->
+                            R.string.zine_cover_manual_hint
+                        else -> R.string.zine_cover_lock_hint
+                    }),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                AppSwitch(checked = asCover, onCheckedChange = null)
+                AppSwitch(checked = requestCover, onCheckedChange = null, enabled = !coverLocked && !working)
             }
             errorText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.danger) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -311,7 +333,7 @@ internal fun ClipToZineDialog(
                                 val weatherLabel = runCatching {
                                     val place = container.rewardStore.read().settings.place ?: return@runCatching ""
                                     container.weatherApi.forecast(place, anchor)?.let { wx ->
-                                        "${com.simplechat.app.zine.ZineCompiler.weatherLabel(wx.kind)} ${wx.temperature}°"
+                                        "${ZineCompiler.weatherLabel(wx.kind)} ${wx.temperature}°"
                                     }.orEmpty()
                                 }.getOrDefault("")
                                 container.zineStore.clipImageToWeek(
@@ -319,10 +341,18 @@ internal fun ClipToZineDialog(
                                     image = image,
                                     caption = caption,
                                     weather = weatherLabel,
-                                    setAsCover = asCover,
+                                    setAsCover = requestCover,
                                     anchor = anchor.toLocalDate(),
                                 )
-                                onDone(Res.get(if (asCover) R.string.zine_clip_cover_done else R.string.zine_clip_done))
+                                val week = ZineCompiler.weekWindow(anchor.toLocalDate())
+                                val coverSet = requestCover && container.zineStore.read().issues.none {
+                                    it.id == week.id && it.isCoverLocked()
+                                }
+                                if (coverSet) container.zineGenerator.magazineCovers.onCoverChanged(week.id, scheduled = false)
+                                onDone(Res.get(
+                                    if (coverSet) R.string.inspiration_cover_done else R.string.inspiration_clip_done,
+                                    week.dateRange,
+                                ))
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Exception) {

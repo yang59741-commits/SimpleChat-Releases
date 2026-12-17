@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.history
 
+import com.simplechat.app.ui.common.JournalPin
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -7,6 +8,7 @@ import android.util.LruCache
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,6 +34,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,7 +66,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,6 +91,7 @@ import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.Space
+import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.paper
@@ -97,6 +102,11 @@ import com.simplechat.app.ui.theme.TabularNumbers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.min
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * 抽屉内**所有全宽元素**共用的左右内边距（demo `.drawer` 的 `padding: 0 16px`）。
@@ -142,6 +152,8 @@ fun HistoryDrawerContent(
     currentConversationId: String?,
     selectionMode: Boolean,
     selectedIds: List<String>,
+    today: LocalDate,
+    onSelectVisible: () -> Unit,
     onSearchClick: () -> Unit,
     onClick: (ConversationEntity) -> Unit,
     onEnterSelection: (ConversationEntity) -> Unit,
@@ -161,10 +173,9 @@ fun HistoryDrawerContent(
 ) {
     val colors = LocalChatColors.current
     val profile = rememberAssistantProfile()
-    val drawerAvatars = rememberConversationAvatars()
+    val wolfAvatars = rememberConversationAvatars()
     // 抽屉级复用常用蜡笔图标的 VectorPainter，避免首屏 15 行会话重复光栅化同一组路径
     val sharedMorePainter = rememberVectorPainter(AppIcons.More)
-    val sharedPinPainter = rememberVectorPainter(AppIcons.Pin)
     val sharedImagePainter = rememberVectorPainter(AppIcons.Image)
     val sharedCirclePainter = rememberVectorPainter(AppIcons.Circle)
     val sharedCircleCheckPainter = rememberVectorPainter(AppIcons.CircleCheck)
@@ -202,7 +213,7 @@ fun HistoryDrawerContent(
         SearchBox(hint = searchHint, onClick = onSearchClick)
 
         // ── 新建对话 ─────────────────────────────────────
-        NewChatButton(onClick = onNewConversation)
+        NewChatButton(imageChats, onClick = onNewConversation)
 
         // 分段控件的 label 不是 @Composable：文案先在外面取好
         val chatsLabel = stringResource(R.string.hist_tab_chats)
@@ -217,25 +228,20 @@ fun HistoryDrawerContent(
         )
 
         if (selectionMode) {
-            SelectionHeader(count = selectedIds.size)
+            SelectionHeader(selectedIds.size, conversations.isNotEmpty() && conversations.all { it.id in selectedIds }, onSelectVisible)
         }
 
         // ── 列表 ─────────────────────────────────────────
-        val grouped = remember(conversations) { groupConversations(conversations) }
+        val grouped = remember(conversations, today) {
+            groupConversations(conversations, today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
+        }
         val selectedIdSet = remember(selectedIds) {
             if (selectedIds.isEmpty()) emptySet() else selectedIds.toHashSet()
         }
-        val flatIds = remember(grouped) { grouped.flatMap { (_, list) -> list.map { it.id } } }
-        val avatarIndices = remember(flatIds, drawerAvatars.size) {
+        val avatarIndices = remember(grouped, wolfAvatars.size) {
             assignConversationAvatarIndices(
-                conversationIds = flatIds,
-                count = drawerAvatars.size,
-            )
-        }
-        val placeholderIndices = remember(flatIds) {
-            assignConversationAvatarIndices(
-                conversationIds = flatIds,
-                count = DrawerPlaceholderLightBg.size,
+                conversationIds = grouped.flatMap { (_, list) -> list.map { it.id } },
+                count = wolfAvatars.size,
             )
         }
 
@@ -267,6 +273,7 @@ fun HistoryDrawerContent(
                     items(items = items, key = { it.id }, contentType = { "conversation" }) { conversation ->
                         ConversationRow(
                             conversation = conversation,
+                            today = today,
                             activity = statusFor(conversation.id),
                             current = conversation.id == currentConversationId,
                             selectionMode = selectionMode,
@@ -283,29 +290,24 @@ fun HistoryDrawerContent(
                             onTogglePin = { onTogglePin(conversation) },
                             onDelete = { onDelete(conversation) },
                             morePainter = sharedMorePainter,
-                            pinPainter = sharedPinPainter,
                             circlePainter = sharedCirclePainter,
                             circleCheckPainter = sharedCircleCheckPainter,
                             leading = {
-                                val drawerAvatar = if (drawerAvatars.isNotEmpty()) {
-                                    val idx = avatarIndices[conversation.id]
-                                    if (idx != null) {
-                                        drawerAvatars.getOrNull(idx)
-                                    } else {
-                                        pickConversationAvatar(drawerAvatars, conversation.id)
-                                    }
-                                } else {
-                                    null
-                                }
                                 ConversationBadge(
                                     imageChat = conversation.imageChat == true,
                                     imageCover = imageChatCovers[conversation.id],
-                                    // 优先轮换用户在工坊配置的侧边栏头像集；否则若有主头像则用主头像；均未配置时画柔和手账色块圆章
-                                    avatar = drawerAvatar ?: profile.avatar,
-                                    preClippedAvatar = drawerAvatar != null,
-                                    darkMuted = drawerAvatar != null,
-                                    placeholderTitle = conversation.title,
-                                    placeholderToneIndex = placeholderIndices[conversation.id] ?: 0,
+                                    // 没自定义头像时，每个对话各取一张内置表情（按列表滑动窗口去重）；自定义了就一律用自定义的
+                                    avatar = if (wolfAvatars.isNotEmpty()) {
+                                        val idx = avatarIndices[conversation.id]
+                                        if (idx != null) {
+                                            wolfAvatars.getOrNull(idx)
+                                        } else {
+                                            pickConversationAvatar(wolfAvatars, conversation.id)
+                                        }
+                                    } else {
+                                        profile.avatar
+                                    },
+                                    darkMuted = wolfAvatars.isNotEmpty(),
                                     imagePainter = sharedImagePainter,
                                 )
                             },
@@ -319,9 +321,11 @@ fun HistoryDrawerContent(
         DashedDivider(Modifier.padding(horizontal = DrawerInset))
 
         if (selectionMode) {
+            val allPinned = selectedIds.isNotEmpty() && conversations.filter { it.id in selectedIdSet }.all { it.pinned }
             SelectionActionBar(
                 count = selectedIds.size,
-                onPin = { onPinSelected(true) },
+                allPinned = allPinned,
+                onPin = { onPinSelected(!allPinned) },
                 onDelete = onDeleteSelected,
                 onCancel = onExitSelection,
             )
@@ -397,62 +401,16 @@ private fun rememberConversationImageThumbnail(
     return cached ?: loaded
 }
 
-/** 未配置侧边栏或主头像时的柔和手账色板（日/夜各 6 档，相邻会话自动去重）。 */
-private val DrawerPlaceholderLightBg = listOf(
-    Color(0xFFF6E7C3),
-    Color(0xFFD6E9F2),
-    Color(0xFFDCEBD5),
-    Color(0xFFE7DFEE),
-    Color(0xFFF6DCD6),
-    Color(0xFFF9E1CF),
-)
-
-private val DrawerPlaceholderDarkBg = listOf(
-    Color(0xFF473C26),
-    Color(0xFF283E4A),
-    Color(0xFF2D422C),
-    Color(0xFF3C334B),
-    Color(0xFF4B302C),
-    Color(0xFF4C3526),
-)
-
-private val DrawerPlaceholderLightInk = listOf(
-    Color(0xFF6B4F1D),
-    Color(0xFF27526A),
-    Color(0xFF35582C),
-    Color(0xFF4E3B6B),
-    Color(0xFF77382F),
-    Color(0xFF7B4121),
-)
-
-private val DrawerPlaceholderDarkInk = listOf(
-    Color(0xFFF1D494),
-    Color(0xFFA7D3EB),
-    Color(0xFFB3D9A3),
-    Color(0xFFD0C0EC),
-    Color(0xFFF2B6AC),
-    Color(0xFFF5C1A0),
-)
-
-private fun conversationInitialBadgeText(title: String): String {
-    val first = title.trim().firstOrNull { it.isLetterOrDigit() }
-    return first?.uppercase() ?: "✦"
-}
-
-/** 会话行最前面的小圆：普通聊天优先展示用户侧边栏头像或主头像，未配置时显示柔和手账色块圆章；生图聊天优先展示首张生成图缩略图。 */
+/** 会话行最前面的小圆（demo `.conv .wolf` / `.conv .dot`）：普通聊天是助手头像，生图聊天优先展示首张生成图缩略图。 */
 @Composable
-private fun ConversationBadge(
+internal fun ConversationBadge(
     imageChat: Boolean,
     imageCover: Attachment?,
     avatar: ImageBitmap?,
-    preClippedAvatar: Boolean,
     darkMuted: Boolean,
-    placeholderTitle: String,
-    placeholderToneIndex: Int,
     imagePainter: Painter? = null,
 ) {
     val colors = LocalChatColors.current
-    val dark = LocalIsDarkTheme.current
     if (imageChat) {
         val coverBitmap = rememberConversationImageThumbnail(imageCover, size = 34.dp)
         if (coverBitmap != null) {
@@ -481,42 +439,21 @@ private fun ConversationBadge(
                 )
             }
         }
-    } else if (avatar != null) {
+    } else {
         AssistantAvatar(
             avatar = avatar,
             size = 34.dp,
             contentDescription = null,
             borderWidth = 0.dp,
             darkMuted = darkMuted,
-            preClipped = preClippedAvatar,
+            preClipped = darkMuted,
         )
-    } else {
-        val idx = Math.floorMod(placeholderToneIndex, DrawerPlaceholderLightBg.size)
-        val bg = if (dark) DrawerPlaceholderDarkBg[idx] else DrawerPlaceholderLightBg[idx]
-        val fg = if (dark) DrawerPlaceholderDarkInk[idx] else DrawerPlaceholderLightInk[idx]
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .background(bg, CircleShape)
-                .border(1.1.dp, fg.copy(alpha = if (dark) 0.28f else 0.22f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = conversationInitialBadgeText(placeholderTitle),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = fg,
-                maxLines = 1,
-            )
-        }
     }
 }
 
 /** demo `.newbtn`：卡片色、`--r` 手绘圆角、硬投影，粗体字。 */
 @Composable
-private fun NewChatButton(onClick: () -> Unit) {
+private fun NewChatButton(imageChats: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .padding(start = DrawerInset, end = DrawerInset, top = 12.dp, bottom = 8.dp)
@@ -539,7 +476,7 @@ private fun NewChatButton(onClick: () -> Unit) {
             modifier = Modifier.size(20.dp),
         )
         Text(
-            text = stringResource(R.string.topbar_new_chat),
+            text = stringResource(if (imageChats) R.string.history_new_image_chat else R.string.topbar_new_chat),
             style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -599,6 +536,7 @@ private fun DrawerFoot(onClick: () -> Unit) {
 @Composable
 private fun SelectionActionBar(
     count: Int,
+    allPinned: Boolean,
     onPin: () -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
@@ -612,8 +550,8 @@ private fun SelectionActionBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BarAction(
-            label = stringResource(R.string.action_pin),
-            icon = AppIcons.Pin,
+            label = stringResource(if (allPinned) R.string.action_unpin else R.string.action_pin),
+            icon = if (allPinned) AppIcons.PinOff else AppIcons.Pin,
             enabled = enabled,
             onClick = onPin,
             modifier = Modifier.weight(1f),
@@ -698,7 +636,7 @@ private fun SearchBox(hint: String, onClick: () -> Unit) {
                 shadow = false,
                 seed = 9,
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = FieldThickness),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -719,7 +657,7 @@ private fun SearchBox(hint: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SelectionHeader(count: Int) {
+private fun SelectionHeader(count: Int, allSelected: Boolean, onSelectVisible: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -730,6 +668,13 @@ private fun SelectionHeader(count: Int) {
             text = stringResource(R.string.hist_selected_count, count),
             // 勾选时数字一直在变：等宽数字，整串不左右抖
             style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            stringResource(if (allSelected) R.string.history_deselect_all else R.string.history_select_all),
+            modifier = Modifier.clickable(onClick = onSelectVisible).padding(8.dp),
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
     }
@@ -745,6 +690,22 @@ private fun GroupHeader(label: String) {
         color = colors.processText,
         modifier = Modifier.padding(start = DrawerInset + 4.dp, top = 14.dp, bottom = 6.dp),
     )
+}
+
+@Composable
+internal fun HistoryUndoBar(count: Int, failed: Boolean, onUndo: () -> Unit, modifier: Modifier = Modifier) {
+    Snackbar(
+        modifier = modifier.navigationBarsPadding().imePadding().padding(8.dp),
+        action = {
+            TextButton(onClick = onUndo) {
+                Text(stringResource(if (count > 0) R.string.markup_undo else R.string.action_close),
+                    color = MaterialTheme.colorScheme.inversePrimary)
+            }
+        },
+    ) {
+        Text(if (failed && count == 0) stringResource(R.string.history_delete_failed)
+            else stringResource(R.string.history_pending_delete, count))
+    }
 }
 
 @Composable
@@ -779,6 +740,7 @@ private fun ConversationStatusIndicator(activity: ConversationActivity, modifier
 @Composable
 internal fun ConversationRow(
     conversation: ConversationEntity,
+    today: LocalDate,
     current: Boolean,
     selectionMode: Boolean,
     selected: Boolean,
@@ -796,7 +758,6 @@ internal fun ConversationRow(
     /** 行首的小圆（头像 / 生图图标）。搜索页不画。 */
     leading: (@Composable () -> Unit)? = null,
     morePainter: Painter? = null,
-    pinPainter: Painter? = null,
     circlePainter: Painter? = null,
     circleCheckPainter: Painter? = null,
 ) {
@@ -822,7 +783,7 @@ internal fun ConversationRow(
                 // demo `.conv.on`：当前会话铺一块淡淡的品牌色纸片
                 .background(
                     when {
-                        selected || current -> colors.capsuleSelected
+                        selected || (!selectionMode && current) -> colors.capsuleSelected
                         else -> Color.Transparent
                     },
                     ConvShape,
@@ -857,19 +818,29 @@ internal fun ConversationRow(
                 leading?.invoke()
             }
             Column(modifier = Modifier.weight(1f)) {
-                Box(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = highlightedTitle(conversation.title, highlightQuery, highlightColor),
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (selectionMode && activity != null) {
-                        ConversationStatusIndicator(activity, Modifier.align(Alignment.CenterEnd).offset(x = 9.dp))
-                    }
+                    if (selectionMode && activity != null && activity != ConversationActivity.IDLE)
+                        ConversationStatusIndicator(activity, Modifier.padding(start = 4.dp))
                 }
+                val locale = LocalConfiguration.current.locales[0]
+                val time = remember(conversation.updatedAt, today, locale) {
+                    val updated = Instant.ofEpochMilli(conversation.updatedAt).atZone(ZoneId.systemDefault())
+                    val pattern = when {
+                        updated.toLocalDate() == today -> "HH:mm"
+                        updated.toLocalDate() > today.minusDays(7) -> "EEE"
+                        else -> "M/d"
+                    }
+                    updated.format(DateTimeFormatter.ofPattern(pattern, locale))
+                }
+                Text(time, style = MaterialTheme.typography.labelSmall, color = colors.processText)
                 if (snippet != null) {
                     Spacer(Modifier.size(2.dp))
                     Text(
@@ -882,18 +853,7 @@ internal fun ConversationRow(
                 }
             }
             if (!selectionMode) {
-                /*
-                 * 置顶标记用灰色：品牌色在列表里只留给「当前会话 / 搜索高亮」，
-                 * 每条置顶都亮一个彩点，视线就被拉散了。
-                 */
-                if (conversation.pinned) {
-                    Icon(
-                        painter = pinPainter ?: rememberVectorPainter(AppIcons.Pin),
-                        contentDescription = stringResource(R.string.a11y_pinned),
-                        tint = colors.processText,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
+                if (conversation.pinned) JournalPin(Modifier.size(17.dp))
                 /*
                  * 「更多」= 长按菜单的可见入口（不知道能长按的人也找得到）。
                  * 刻意做轻：次要色、32dp —— 它在每一行都出现，抢眼就成了噪音。
@@ -905,7 +865,7 @@ internal fun ConversationRow(
                         contentDescription = stringResource(R.string.a11y_chat_options),
                         onClick = { menuOpen = true },
                         tint = colors.processText,
-                        size = 32.dp,
+                        size = 42.dp,
                         painter = morePainter,
                     )
                     if (activity != null) {
@@ -958,27 +918,22 @@ private fun highlightedTitle(
     query: String,
     highlightColor: Color,
 ) = buildAnnotatedString {
-    if (query.isBlank()) {
-        append(title)
-        return@buildAnnotatedString
+    append(title)
+    for (term in searchTerms(query)) {
+        var start = title.indexOf(term, ignoreCase = true)
+        while (start >= 0) {
+            val end = start + term.length
+            addStyle(SpanStyle(color = highlightColor), start, end)
+            start = title.indexOf(term, end, ignoreCase = true)
+        }
     }
-    val start = title.indexOf(query, ignoreCase = true)
-    if (start < 0) {
-        append(title)
-        return@buildAnnotatedString
-    }
-    val end = start + query.length
-    append(title.substring(0, start))
-    withStyle(SpanStyle(color = highlightColor)) {
-        append(title.substring(start, end))
-    }
-    append(title.substring(end))
 }
 
 /** 按时间分组。置顶恒在最前。 */
-fun groupConversations(    conversations: List<ConversationEntity>,
+fun groupConversations(
+    conversations: List<ConversationEntity>,
     now: Long = System.currentTimeMillis(),
-): List<Pair<HistoryGroup, List<ConversationEntity>>> =
-    HistoryGroup.entries
-        .map { group -> group to conversations.filter { groupOf(it, now) == group } }
-        .filter { it.second.isNotEmpty() }
+): List<Pair<HistoryGroup, List<ConversationEntity>>> {
+    val groups = conversations.groupBy { groupOf(it, now) }
+    return HistoryGroup.entries.mapNotNull { group -> groups[group]?.let { group to it } }
+}

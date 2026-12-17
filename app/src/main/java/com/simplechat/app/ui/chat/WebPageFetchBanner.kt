@@ -44,6 +44,9 @@ internal fun activeWebFetchBannerUrl(
 internal fun WebPageFetchBanner(
     url: String,
     fetching: Boolean,
+    attached: Boolean,
+    allowProxy: Boolean = false,
+    onProxyChange: (Boolean) -> Unit = {},
     onFetch: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -88,7 +91,11 @@ internal fun WebPageFetchBanner(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(
-                    if (fetching) R.string.webpage_fetching else R.string.webpage_fetch_prompt,
+                    when {
+                        fetching -> R.string.webpage_fetching
+                        attached -> R.string.webpage_attached_preview
+                        else -> R.string.webpage_fetch_prompt
+                    },
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -102,6 +109,7 @@ internal fun WebPageFetchBanner(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (!attached) com.simplechat.app.ui.common.CapsuleButton(text = stringResource(R.string.di_system_proxy), selected = allowProxy, enabled = !fetching, onClick = { onProxyChange(!allowProxy) })
         IconCircleButton(
             icon = AppIcons.Close,
             contentDescription = stringResource(R.string.action_close),

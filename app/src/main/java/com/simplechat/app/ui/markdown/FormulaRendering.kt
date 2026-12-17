@@ -3,6 +3,16 @@ package com.simplechat.app.ui.markdown
 import android.util.Log
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -19,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +37,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,10 +49,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.sp
+import com.simplechat.app.R
+import com.simplechat.app.ui.chat.copyToClipboard
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -87,7 +110,7 @@ internal data class FormulaBoxMetrics(
     val baselinePx: Float,
 )
 
-private const val FormulaCacheMaxEntries = 256
+private const val FormulaCacheMaxEntries = 384
 private const val FormulaLogTag = "FormulaRendering"
 internal const val MathAxisHeightRatio = 0.25f
 
@@ -333,7 +356,7 @@ private fun renderPreparedFormula(
         // `latex-renderer:1.7.3` from triggering an unsynchronized UI-thread remeasure when
         // app theme and Android system dark mode differ.
         val baseInline = measurer.inlineContent(styledTex, config, measurerDarkFlag)
-            ?: return PreparedFormula(inline = null, failed = display && unmeasuredDisplayHasDiagnostics(styledTex))
+            ?: return PreparedFormula(inline = null, failed = unmeasuredDisplayHasDiagnostics(styledTex))
         val dimensions = measurer.measure(styledTex, config, measurerDarkFlag)
             ?: return PreparedFormula(inline = baseInline, failed = false)
         val fontSizePx = with(density) { fontSize.toPx() }
@@ -529,10 +552,13 @@ internal fun constrainInlineFormula(
     }
     return InlineTextContent(clampedPlaceholder) { alternateText ->
         val scrollState = rememberScrollState()
+        var viewing by remember(alternateText) { mutableStateOf(false) }
+        if (viewing) FormulaViewer(alternateText) { viewing = false }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clipToBounds()
+                .clickable(onClickLabel = stringResource(R.string.formula_view)) { viewing = true }
                 .formulaHorizontalFades(scrollState, fadeColor),
         ) {
             Box(
@@ -577,7 +603,7 @@ internal fun rememberFormulaInlineContent(
     var entries by remember(renderer, formulas, emphasizedTokens, emphasizedColor) {
         mutableStateOf(
             formulas.mapNotNull { (id, tex) ->
-                renderer.cached(tex, display = false, inkColor = inkFor(id))?.inline?.let { id.toString() to it }
+                renderer.cached(tex, display = false, inkColor = inkFor(id))?.inlineOrWarning(tex)?.let { id.toString() to it }
             }.toMap(),
         )
     }
@@ -586,7 +612,7 @@ internal fun rememberFormulaInlineContent(
     if (entries.size < formulas.size) {
         LaunchedEffect(renderer, formulas, emphasizedTokens, emphasizedColor) {
             val prepared = formulas.mapNotNull { (id, tex) ->
-                renderer.prepare(tex, display = false, inkColor = inkFor(id)).inline?.let { id.toString() to it }
+                renderer.prepare(tex, display = false, inkColor = inkFor(id)).inlineOrWarning(tex)?.let { id.toString() to it }
             }.toMap()
             if (entries != prepared) entries = prepared
         }
@@ -595,7 +621,7 @@ internal fun rememberFormulaInlineContent(
 }
 
 @Composable
-internal fun DisplayFormula(tex: String, modifier: Modifier) {
+internal fun DisplayFormula(tex: String, modifier: Modifier, streaming: Boolean = false) {
     val answer = remember(tex) { isAnswerFormula(tex) }
     val fontSize = if (answer) AnswerFormulaFontSize else DisplayFormulaFontSize
     val renderer = LocalFormulaRenderer.current ?: rememberFormulaRenderer()
@@ -604,12 +630,17 @@ internal fun DisplayFormula(tex: String, modifier: Modifier) {
     val scrollState = key(tex) { rememberScrollState() }
     val prepared = result
     val surfaceColor = if (answer) Color.Transparent else MaterialTheme.colorScheme.surface
-    val fadeColor = if (answer) LocalFormulaFadeColor.current ?: LocalChatColors.current.aiBubble else surfaceColor
+    val fadeColor = if (answer) LocalFormulaFadeColor.current ?: MaterialTheme.colorScheme.surface else surfaceColor
     val fallbackInkColor = MaterialTheme.colorScheme.onSurface
+    var viewing by remember(tex) { mutableStateOf(false) }
+    if (viewing) FormulaViewer(tex) { viewing = false }
     BoxWithConstraints(
         modifier = modifier
+            .retainMinHeightWhileStreaming(streaming, tex)
             .clip(DisplayFormulaShape)
             .background(surfaceColor)
+            .clickable(enabled = tex.isNotBlank() && prepared?.failed != true,
+                onClickLabel = stringResource(R.string.formula_view)) { viewing = true }
             .formulaHorizontalFades(scrollState, fadeColor) { prepared != null },
     ) {
         val minContentWidth = if (constraints.hasBoundedWidth) maxWidth else 0.dp
@@ -628,10 +659,10 @@ internal fun DisplayFormula(tex: String, modifier: Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    prepared == null || tex.isBlank() -> {
-                        val height = with(LocalDensity.current) { (fontSize.toPx() * 0.20f).toDp() }
-                        Spacer(Modifier.height(height))
-                    }
+                    tex.isBlank() -> Unit
+                    prepared == null -> Spacer(Modifier.height(
+                        if (tex.length > 90 || '\n' in tex || "\\frac" in tex || "\\begin" in tex) 72.dp else 48.dp,
+                    ))
                     prepared.inline == null && !prepared.failed -> {
                         // Preserve the native display path for valid zero-width or zero-height
                         // constructs, including labels and standalone spacing.
@@ -640,13 +671,91 @@ internal fun DisplayFormula(tex: String, modifier: Modifier) {
                         Latex(source, config = buildFormulaConfig(fontSize, fallbackInkColor, renderer.darkTheme))
                     }
                     prepared.inline == null -> {
-                        Text(
-                            text = tex,
-                            style = SimpleChatTypography.bodyLarge.copy(fontSize = if (answer) fontSize else InlineFormulaFontSize),
-                            color = fallbackInkColor,
-                        )
+                        FormulaWarning(tex)
                     }
                     else -> prepared.inline.children(tex)
+                }
+            }
+        }
+    }
+}
+
+private fun PreparedFormula.inlineOrWarning(tex: String): InlineTextContent? {
+    inline?.let { return it }
+    if (!failed) return null
+    return InlineTextContent(
+        Placeholder((tex.length.coerceIn(4, 22) * 9 + 10).sp, 24.sp, PlaceholderVerticalAlign.TextCenter),
+    ) { FormulaWarning(tex) }
+}
+
+@Composable
+private fun FormulaWarning(tex: String) {
+    val context = LocalContext.current
+    val colors = LocalChatColors.current
+    Text(
+        text = tex,
+        modifier = Modifier.background(colors.fieldBackground, DisplayFormulaShape)
+            .clickable(onClickLabel = stringResource(R.string.formula_copy)) { copyToClipboard(context, tex) }
+            .padding(horizontal = 5.dp),
+        fontFamily = FontFamily.Monospace,
+        color = colors.warningText,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun FormulaViewer(tex: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val renderer = LocalFormulaRenderer.current ?: rememberFormulaRenderer()
+    var prepared by remember(renderer, tex) { mutableStateOf(renderer.cached(tex, display = true)) }
+    LaunchedEffect(renderer, tex) { prepared = renderer.prepare(tex, display = true) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.formula_view), Modifier.weight(1f).padding(start = 16.dp),
+                    style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { copyToClipboard(context, tex) }) { Text(stringResource(R.string.formula_copy)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds(), contentAlignment = Alignment.Center) {
+                val inline = prepared?.inline
+                if (inline == null) {
+                    Text(tex, Modifier.padding(16.dp), fontFamily = FontFamily.Monospace)
+                } else {
+                    val density = LocalDensity.current
+                    val width = with(density) { inline.placeholder.width.toPx() }.coerceAtLeast(1f)
+                    val height = with(density) { inline.placeholder.height.toPx() }.coerceAtLeast(1f)
+                    val viewportWidth = constraints.maxWidth.toFloat()
+                    val viewportHeight = constraints.maxHeight.toFloat()
+                    val fit = minOf(1f, viewportWidth / width, viewportHeight / height).coerceAtLeast(0.001f)
+                    var zoom by remember(tex, fit) { mutableFloatStateOf(fit) }
+                    var pan by remember(tex, fit) { mutableStateOf(Offset.Zero) }
+                    Box(Modifier.fillMaxSize()
+                        .pointerInput(tex, fit) {
+                            detectTapGestures(onDoubleTap = {
+                                zoom = if (zoom > fit) fit else maxOf(1f, fit * 2)
+                                pan = Offset.Zero
+                            })
+                        }
+                        .pointerInput(tex, fit, viewportWidth, viewportHeight) {
+                            detectTransformGestures { centroid, delta, factor, _ ->
+                                val next = (zoom * factor).coerceIn(fit, 6f)
+                                val anchor = centroid - Offset(size.width / 2f, size.height / 2f)
+                                val shifted = anchor + (pan - anchor) * (next / zoom) + delta
+                                val maxX = ((width * next - viewportWidth) / 2).coerceAtLeast(0f)
+                                val maxY = ((height * next - viewportHeight) / 2).coerceAtLeast(0f)
+                                pan = Offset(shifted.x.coerceIn(-maxX, maxX), shifted.y.coerceIn(-maxY, maxY))
+                                zoom = next
+                            }
+                        }, contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.wrapContentSize(Alignment.Center, unbounded = true)
+                            .requiredSize(with(density) { width.toDp() }, with(density) { height.toDp() })
+                            .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }) {
+                            inline.children(tex)
+                        }
+                    }
                 }
             }
         }

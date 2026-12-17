@@ -226,7 +226,7 @@ internal object TokenLedger {
             .map { (convId, b) ->
                 ConversationTokenSummary(
                     conversationId = convId,
-                    title = conversationTitles[convId].orEmpty().ifBlank { convId.take(8) },
+                    title = conversationTitles[convId].orEmpty(),
                     totalTokens = b.total,
                     turns = b.turns,
                 )
@@ -237,7 +237,11 @@ internal object TokenLedger {
         val hitRate = if (cacheMeasuredInput > 0L) {
             (totalCacheRead.toFloat() / cacheMeasuredInput.toFloat()).coerceIn(0f, 1f)
         } else null
-        val savedTokens = (totalCacheRead * 9L) / 10L
+        val savedTokens = byModel.sumOf {
+            val model = it.model.lowercase()
+            val discount = if (model.contains("gpt-4o") || model.contains("gpt-4.1")) 0.5 else 0.9
+            (it.cacheReadTokens * discount).toLong()
+        }
 
         return TokenLedgerReport(
             totalInputTokens = totalInput,

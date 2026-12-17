@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.balance.ImageLedgerSummary
 import com.simplechat.app.balance.TokenLedger
 import com.simplechat.app.balance.TokenLedgerReport
@@ -89,8 +91,19 @@ private object TokenLedgerUiCache {
 internal fun TokenLedgerSection(
     database: AppDatabase,
     ledgerStore: TokenLedgerStore,
+    refresh: Int = 0,
 ) {
     val colors = LocalChatColors.current
+    var estimatePrice by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var editingPrice by remember { mutableStateOf(false) }
+    if (editingPrice) com.simplechat.app.ui.common.AppTextInputDialog(
+        title = stringResource(R.string.ledger_unit_price), initial = estimatePrice, onDismiss = { editingPrice = false },
+        onConfirm = { raw ->
+            val price = raw.toDoubleOrNull()
+            if (price == null || price.isFinite() && price >= 0) estimatePrice = if (price == null) "" else raw
+            editingPrice = false
+        },
+    )
     var window by remember { mutableStateOf(TokenLedgerWindow.DAYS_7) }
     val initialSnapshot = remember(database) { TokenLedgerUiCache.get(database, TokenLedgerWindow.DAYS_7) }
     var report by remember(database) { mutableStateOf(initialSnapshot?.report) }
@@ -98,7 +111,7 @@ internal fun TokenLedgerSection(
     val enteredAtUptimeMs = remember(database) { SystemClock.uptimeMillis() }
     var refreshedAfterEntry by remember(database) { mutableStateOf(false) }
 
-    LaunchedEffect(database, ledgerStore, window) {
+    LaunchedEffect(database, ledgerStore, window, refresh) {
         val cached = TokenLedgerUiCache.get(database, window)
         if (cached != null) {
             report = cached.report
@@ -110,7 +123,7 @@ internal fun TokenLedgerSection(
             delay(remainingSettleMs)
         }
         val now = System.currentTimeMillis()
-        if (refreshedAfterEntry && cached != null && now - cached.loadedAtMs < TAB_SWITCH_FRESH_MS) {
+        if (refresh == 0 && refreshedAfterEntry && cached != null && now - cached.loadedAtMs < TAB_SWITCH_FRESH_MS) {
             return@LaunchedEffect
         }
         val since = window.sinceEpochMs(now)
@@ -135,6 +148,7 @@ internal fun TokenLedgerSection(
     }
 
     SettingsSectionLabel(
+        modifier = Modifier.guideAnchor(GuideTarget.BalanceLedger),
         text = stringResource(R.string.ledger_section_title),
         help = stringResource(R.string.ledger_footnote),
     )
@@ -176,7 +190,7 @@ internal fun TokenLedgerSection(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             ),
                             color = if (selected) {
-                                MaterialTheme.colorScheme.onSurface
+                                colors.sayText
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -224,6 +238,11 @@ internal fun TokenLedgerSection(
                 }
 
                 if (current.estimatedSavedTokens > 0L) {
+                    val price = estimatePrice.toDoubleOrNull()
+                    androidx.compose.material3.TextButton(onClick = { editingPrice = true }) {
+                        Text(if (price == null) stringResource(R.string.ledger_estimate_price) else
+                            stringResource(R.string.ledger_cost_estimate, current.estimatedSavedTokens * price / 1_000_000))
+                    }
                     Text(
                         text = stringResource(
                             R.string.ledger_cache_saved_hint,
@@ -303,7 +322,11 @@ internal fun TokenLedgerSection(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = conv.title,
+                                    text = when {
+                                        conv.conversationId == "__settings_assistant__" -> stringResource(R.string.ledger_settings_assistant)
+                                        conv.title.isBlank() -> stringResource(R.string.ledger_deleted_chat)
+                                        else -> conv.title
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -336,7 +359,7 @@ internal fun TokenLedgerSection(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         LedgerMetricTile(
-                            label = stringResource(R.string.ledger_image_section),
+                            label = stringResource(R.string.ledger_image_number),
                             value = stringResource(R.string.ledger_image_count, imgs.imageCount),
                             modifier = Modifier.weight(1f),
                         )
@@ -347,7 +370,7 @@ internal fun TokenLedgerSection(
                         )
                     }
                     if (imgs.unknownPriceCount > 0) {
-                        Text(stringResource(R.string.ledger_image_unknown_cost_count, imgs.unknownPriceCount))
+                        Text(stringResource(R.string.ledger_image_unknown_cost_count, imgs.unknownPriceCount), style = MaterialTheme.typography.bodySmall, color = colors.actionText)
                     }
                 }
             }

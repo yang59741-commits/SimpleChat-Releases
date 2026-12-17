@@ -69,17 +69,40 @@ class ZineStoreAssetsTest {
         assertTrue(store.read().issues.single().autoBound)
     }
 
-    @Test fun consecutiveClipsKeepDistinctImagesAndReplacingTheManualCoverReleasesItsFile() = runBlocking {
-        fun image(color: Int): com.simplechat.app.data.Attachment {
-            val bmp = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
-            bmp.eraseColor(color)
-            val bytes = java.io.ByteArrayOutputStream().use { out ->
-                try { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) } finally { bmp.recycle() }
-                out.toByteArray()
-            }
-            return com.simplechat.app.data.Attachment(com.simplechat.app.data.Attachment.Kind.IMAGE, "fixture.png",
-                "image/png", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+    private fun image(color: Int): com.simplechat.app.data.Attachment {
+        val bmp = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(color)
+        val bytes = java.io.ByteArrayOutputStream().use { out ->
+            try { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) } finally { bmp.recycle() }
+            out.toByteArray()
         }
+        return com.simplechat.app.data.Attachment(com.simplechat.app.data.Attachment.Kind.IMAGE, "fixture.png",
+            "image/png", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+    }
+
+    @Test fun clippingAfterCoverDeadlineAddsPhotoWithoutChangingOrQueuingACover() = runBlocking {
+        val anchor = java.time.LocalDate.of(2026, 12, 6)
+        val week = ZineCompiler.weekWindow(anchor)
+        val cover = File(store.dir, "cover-${week.id}-15.jpg").apply { writeText("original") }
+        store.saveIssue(ZineIssue(
+            id = week.id, vol = 1, monthGroup = "", weekStartIso = week.start.toString(), weekEndIso = week.end.toString(),
+            dateRange = "", postmarkPlace = "", postmarkDate = "", title = "", epigraph = "",
+            coverFile = cover.name, coverCaption = "Original", createdAt = System.currentTimeMillis() - 49L * 60 * 60 * 1000,
+        ))
+
+        val clip = store.clipImageToWeek(context, image(Color.BLUE), "New", setAsCover = true, anchor = anchor)
+        val state = ZineStore(context).read()
+        val bound = state.issues.single()
+        assertEquals(clip.toPolaroid(), bound.polaroids.single())
+        assertTrue(requireNotNull(store.clipFile(clip.imageFile)).isFile)
+        assertEquals(cover.name, bound.coverFile)
+        assertEquals("Original", bound.coverCaption)
+        assertEquals("original", cover.readText())
+        assertTrue(state.pendingCovers.isEmpty())
+        assertEquals(listOf(cover.name), requireNotNull(store.dir.list()).filter { it.startsWith("cover-") })
+    }
+
+    @Test fun consecutiveClipsKeepDistinctImagesAndReplacingTheManualCoverReleasesItsFile() = runBlocking {
         val anchor = java.time.LocalDate.of(2026, 12, 6)
         val first = store.clipImageToWeek(context, image(Color.RED), "First", setAsCover = true, anchor = anchor)
         val oldCover = requireNotNull(store.coverFile(store.read().pendingCovers[first.weekId]))

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="asr_space_error">Free up storage and resume the download.</string>
+    <string name="asr_network_error">Download interrupted. Check the network route and resume.</string>
+    <string name="asr_integrity_error">File verification failed. Retry or check your network route.</string>
+    <string name="asr_background_error">Open the app and start the download again.</string>
+    <string name="asr_downloading_title">Downloading offline speech model</string>
+    <string name="asr_metered">This connection is metered or is not Wi-Fi. The full model uses about 228 MB of data. Continue?</string>
+    <string name="asr_processing_busy">Transcription could not keep up. Try a shorter recording.</string>
+    <string name="asr_voice_settings">Voice and read-aloud</string>
+    <string name="asr_ready_short">Offline model ready</string>
+    <string name="asr_missing_short">Offline model unavailable</string>
+    <string name="asr_hold">Hold to speak, release to transcribe</string>
+    <string name="asr_hold_chip">Hold to speak</string>
+    <string name="asr_trial">Test offline speech</string>
+    <string name="asr_no_speech">No speech was detected. Please try again.</string>
+    <string name="asr_engine_loading">Loading the speech engine…</string>
+    <string name="asr_level">Recording %1$d s · Level %2$d%%</string>
+    <string name="asr_voice_summary">%1$s · %2$s</string>
+    <string name="asr_trial_emotion">Emotion: %1$s</string>
+    <string name="asr_neutral">Neutral</string>
+    <string name="asr_unknown">Unclassified</string>
+    <string name="asr_trial_failed">Transcription failed. Check the offline model and try again.</string>
+</resources>

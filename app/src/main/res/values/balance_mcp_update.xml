@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_release_browser">在浏览器查看发布页</string>
+    <string name="update_browser_failed">未能打开浏览器</string>
+    <string name="mcp_hide_tools">收起工具</string>
+    <string name="mcp_show_tools">展开工具与参数</string>
+    <string name="mcp_transport_hint">填写 Streamable HTTP 的单一端点。支持 JSON 或 SSE 响应；旧式独立 SSE 订阅地址需要服务端提供新版端点。</string>
+    <string name="mcp_locked_secret">无法解密此服务的凭据。请重新填写后同步。</string>
+    <string name="mcp_hide_token">隐藏凭据</string>
+    <string name="mcp_show_token">显示凭据</string>
+    <string name="mcp_origin_changed">服务地址已变更，原凭据不会发送到新地址。</string>
+    <string name="mcp_allow_lan">允许本服务使用局域网 HTTP</string>
+    <string name="mcp_lan_warning">仅用于可信局域网。HTTP 请求内容与凭据可能被同网设备读取。</string>
+    <string name="mcp_request_headers">自定义请求头 · 每行一项</string>
+    <string name="mcp_invalid_headers">请求头应使用“名称: 值”，不能重复或覆盖协议头。</string>
+    <string name="mcp_dns_error">找不到服务地址</string>
+    <string name="mcp_connect_error">无法连接至服务</string>
+    <string name="mcp_timeout">服务响应超时</string>
+    <string name="balance_foreign_title">%1$s 可用余额</string>
+    <string name="ledger_settings_assistant">设置助手</string>
+    <string name="ledger_deleted_chat">已删除会话</string>
+    <string name="ledger_image_number">生成张数</string>
+    <string name="ledger_estimate_price">估算缓存节省金额</string>
+    <string name="ledger_unit_price">输入单价（元 / 百万 Token）</string>
+    <string name="ledger_cost_estimate">按所填单价估算节省 ¥%1$.2f</string>
+</resources>

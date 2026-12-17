@@ -1,0 +1,21 @@
+<resources>
+    <string name="quick_setup_title">快速接入</string>
+    <string name="quick_setup_entry_hint">填写 API Key，选择聊天模型</string>
+    <string name="quick_setup_current">使用当前连接聊天</string>
+    <string name="quick_setup_step_one">01　选择服务商，填写密钥</string>
+    <string name="quick_setup_step_two">02　确认聊天模型</string>
+    <string name="quick_setup_hint">在服务商的控制台获取 API Key。内置服务已填好地址和默认模型。</string>
+    <string name="quick_setup_test_hint">可选。用密钥请求模型列表，不发送聊天内容。</string>
+    <string name="quick_setup_count">获取到 %1$d 个模型。能读取列表不代表已验证聊天权限。</string>
+    <string name="quick_setup_choose">请选择模型或填写模型 ID</string>
+    <string name="quick_setup_manual">手动输入模型 ID</string>
+    <string name="quick_setup_save_hint">保存会新增并切换到这条连接。原有连接都会保留。</string>
+    <string name="quick_setup_start">保存并开始聊天</string>
+    <string name="quick_setup_advanced">更多连接设置</string>
+    <string name="quick_setup_endpoint_hint">填写服务商提供的 HTTPS 接口地址。更换地址后需重新填写密钥。</string>
+    <string name="quick_setup_auth_error">服务商拒绝了请求。请核对密钥和模型列表权限。</string>
+    <string name="quick_setup_rate_error">请求受限，请稍后再试或检查服务商额度。</string>
+    <string name="quick_setup_test_error">暂时无法获取模型列表。请检查网络、接口地址和密钥。</string>
+    <string name="quick_setup_no_models">没有获取到模型。可直接使用默认模型，自定义服务也可手填模型 ID。</string>
+    <string name="quick_setup_save_error">无法保存连接。请检查输入和设备加密状态后重试。草稿已保留。</string>
+</resources>

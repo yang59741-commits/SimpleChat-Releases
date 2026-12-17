@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="asr_space_error">存储空间不足，请释放空间后继续下载。</string>
+    <string name="asr_network_error">下载未完成，可检查网络路由后继续下载。</string>
+    <string name="asr_integrity_error">模型文件校验失败，请重试或检查网络路由。</string>
+    <string name="asr_background_error">请打开应用后重新开始下载。</string>
+    <string name="asr_downloading_title">正在下载离线语音模型</string>
+    <string name="asr_metered">当前使用计费网络或未连接 Wi-Fi。下载完整模型约需 228 MB 流量。继续下载？</string>
+    <string name="asr_processing_busy">录音转写未能跟上，请缩短录音后重试。</string>
+    <string name="asr_voice_settings">语音与朗读</string>
+    <string name="asr_ready_short">离线模型就绪</string>
+    <string name="asr_missing_short">离线模型未就绪</string>
+    <string name="asr_hold">按住说话，松开转写</string>
+    <string name="asr_hold_chip">按住说</string>
+    <string name="asr_trial">离线试说</string>
+    <string name="asr_no_speech">没有听清，请再说一次。</string>
+    <string name="asr_engine_loading">首次启动引擎中…</string>
+    <string name="asr_level">录音 %1$d 秒 · 音量 %2$d%%</string>
+    <string name="asr_voice_summary">%1$s · %2$s</string>
+    <string name="asr_trial_emotion">情绪：%1$s</string>
+    <string name="asr_neutral">平静</string>
+    <string name="asr_unknown">未识别</string>
+    <string name="asr_trial_failed">转写失败，请检查离线模型后再试。</string>
+</resources>

@@ -13,6 +13,16 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.foundation.lazy.LazyColumn
+import com.simplechat.app.ui.chat.MessageRole
+import com.simplechat.app.ui.chat.copyToClipboard
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,11 +82,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.simplechat.app.App
 import com.simplechat.app.R
+import com.simplechat.app.medication.LocalMedicationPrivacy
 import com.simplechat.app.medication.MedicationBanner
 import com.simplechat.app.medication.MedicationNudge
 import com.simplechat.app.medication.message
 import com.simplechat.app.medication.rememberMedicationCapture
 import com.simplechat.app.ui.chat.ChatViewModel
+import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AssistantAvatar
 import com.simplechat.app.ui.common.CapsuleButton
@@ -118,28 +130,38 @@ fun VoiceChatScreen(
     val controller = session.controller
 
     var permissionDenied by remember { mutableStateOf(false) }
-    var medicationNotice by remember { mutableStateOf<String?>(null) }
+    var medicationNotice by remember(LocalMedicationPrivacy.current) { mutableStateOf<String?>(null) }
     val medicationCapture = rememberMedicationCapture { result -> medicationNotice = result.message(context) }
     var pendingCaptureUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var pendingCallId by rememberSaveable { mutableStateOf<String?>(null) }
+    var resumeAfterPicker by rememberSaveable { mutableStateOf(false) }
+    var pickerError by remember { mutableStateOf<String?>(null) }
+    var showTranscript by rememberSaveable { mutableStateOf(false) }
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-    fun handlePickedImage(uri: Uri?) {
+    fun handlePickedImage(uri: Uri?, capture: Uri? = null) {
         val callId = pendingCallId
         pendingCallId = null
-        if (uri == null || callId == null) return
         val app = context.applicationContext
-        session.sharePhotoDuringCall(
+        if (callId != null && callId == session.photoCallId) controller.resumeAfterPicker(keepMicMuted = !resumeAfterPicker)
+        resumeAfterPicker = false
+        val job = if (uri == null || callId == null) null else session.sharePhotoDuringCall(
             callId = callId,
             importImage = { AttachmentImport.image(app, uri).getOrThrow() },
             assistantDisplayName = latestProfileName,
             describe = vm::describeImageForVoiceCall,
         )
+        if (capture != null) {
+            if (job == null) AttachmentImport.discardCapture(app, capture)
+            else job.invokeOnCompletion { AttachmentImport.discardCapture(app, capture) }
+        }
     }
 
     val takePhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = pendingCaptureUri
         pendingCaptureUri = null
-        handlePickedImage(uri.takeIf { ok })
+        handlePickedImage(uri.takeIf { ok }, capture = uri)
     }
 
     val galleryPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -149,12 +171,19 @@ fun VoiceChatScreen(
     fun launchVoiceCamera() {
         val callId = session.photoCallId ?: return
         if (controller.visionBusy || pendingCallId != null) return
-        val uri = runCatching { AttachmentImport.newCaptureUri(context) }.getOrNull() ?: return
+        val uri = runCatching { AttachmentImport.newCaptureUri(context) }.getOrElse {
+            pickerError = context.getString(R.string.attach_camera_file_failed)
+            return
+        }
         pendingCaptureUri = uri
         pendingCallId = callId
+        pickerError = null
+        resumeAfterPicker = controller.status == RealtimeCallStatus.ACTIVE
+        controller.pause()
         runCatching { takePhotoLauncher.launch(uri) }.onFailure {
-            pendingCallId = null
             pendingCaptureUri = null
+            handlePickedImage(null, capture = uri)
+            pickerError = context.getString(R.string.call_camera_unavailable)
         }
     }
 
@@ -162,10 +191,14 @@ fun VoiceChatScreen(
         val callId = session.photoCallId ?: return
         if (controller.visionBusy || pendingCallId != null) return
         pendingCallId = callId
+        pickerError = null
+        resumeAfterPicker = controller.status == RealtimeCallStatus.ACTIVE
+        controller.pause()
         runCatching {
             galleryPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }.onFailure {
-            pendingCallId = null
+            handlePickedImage(null)
+            pickerError = context.getString(R.string.call_gallery_unavailable)
         }
     }
 
@@ -208,10 +241,24 @@ fun VoiceChatScreen(
         }
     }
 
+    var confirmNewConversation by remember { mutableStateOf(false) }
     fun startNewConversation() {
         session.hangUp()
         onNewConversation()
         ensurePermissionAndStart()
+    }
+
+    if (confirmNewConversation) {
+        AppConfirmDialog(
+            title = stringResource(R.string.topbar_new_chat),
+            message = stringResource(R.string.voice_call_confirm_new_body),
+            confirmText = stringResource(R.string.topbar_new_chat),
+            onDismiss = { confirmNewConversation = false },
+            onConfirm = {
+                confirmNewConversation = false
+                startNewConversation()
+            },
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -224,6 +271,8 @@ fun VoiceChatScreen(
     }
 
     BackHandler { backOrMinimize() }
+
+    if (showTranscript) CallTranscriptSheet(controller, profile.name) { showTranscript = false }
 
     val status = controller.status
     val timerText = remember(controller.elapsedSeconds) { formatCallDuration(controller.elapsedSeconds) }
@@ -286,25 +335,27 @@ fun VoiceChatScreen(
                 ConversationHeaderAction(
                     icon = AppIcons.MessageSquarePlus,
                     contentDescription = stringResource(R.string.topbar_new_chat),
-                    onClick = ::startNewConversation,
+                    onClick = {
+                        if (session.isLiveCall) confirmNewConversation = true else startNewConversation()
+                    },
                 )
             }
 
             // ── 头像 + 两圈往外扩的蜡笔环（demo `.call .ring`）──────────
-            Spacer(Modifier.size(36.dp))
+            Spacer(Modifier.size(if (landscape) 2.dp else 36.dp))
             CallRing(
                 active = ringActive,
                 ringColor = ringColor,
-                size = 170.dp,
+                size = if (landscape) 50.dp else 170.dp,
             ) {
                 AssistantAvatar(
                     avatar = profile.avatar,
-                    size = 150.dp,
+                    size = if (landscape) 44.dp else 150.dp,
                     contentDescription = profile.name,
                     modifier = Modifier.hardShadow(CircleShape),
                 )
             }
-            Spacer(Modifier.size(20.dp))
+            Spacer(Modifier.size(if (landscape) 2.dp else 20.dp))
             Text(
                 text = profile.name,
                 style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
@@ -321,10 +372,13 @@ fun VoiceChatScreen(
                     text = controller.errorMessage.orEmpty(),
                     error = true,
                 )
-                permissionDenied -> ConversationStatus(
-                    text = stringResource(R.string.voicechat_permission),
-                    error = true,
-                )
+                permissionDenied -> {
+                    ConversationStatus(text = stringResource(R.string.voicechat_permission), error = true)
+                    CapsuleButton(text = stringResource(R.string.call_permission_settings), selected = false, onClick = {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null)))
+                    })
+                }
                 status == RealtimeCallStatus.MUTED -> ConversationStatus(
                     text = controller.statusNotice ?: stringResource(R.string.voicechat_muted_status, timerText),
                 )
@@ -344,16 +398,55 @@ fun VoiceChatScreen(
                     text = controller.statusNotice ?: stringResource(R.string.voicechat_idle),
                 )
             }
+            pickerError?.let { ConversationStatus(text = it, error = true) }
+            if (controller.isConnected) {
+                val route = controller.externalRouteName ?: stringResource(
+                    if (controller.speakerphoneOn) R.string.call_speakerphone else R.string.call_earpiece,
+                )
+                Text(route, Modifier.background(colors.fieldBackground, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall, color = colors.processText)
+            }
 
             // ── 实时字幕区（demo `.sub`）：居中大字，长回复可在框内滚动 ──
             val captionScroll = rememberScrollState()
-            LaunchedEffect(userCaption, assistantCaption) {
-                captionScroll.animateScrollTo(captionScroll.maxValue)
+            val swipeThreshold = with(LocalDensity.current) { 48.dp.toPx() }
+            val transcriptGesture = remember(swipeThreshold) {
+                object : NestedScrollConnection {
+                    var pulled = 0f
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                        if (source == NestedScrollSource.UserInput) {
+                            pulled = if (available.y < 0) pulled - available.y else 0f
+                            if (pulled >= swipeThreshold) {
+                                pulled = 0f
+                                showTranscript = true
+                            }
+                        }
+                        return Offset.Zero
+                    }
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        pulled = 0f
+                        return Velocity.Zero
+                    }
+                }
+            }
+            LaunchedEffect(captionScroll) {
+                var wasAtBottom = true
+                var previousMax = Int.MAX_VALUE
+                androidx.compose.runtime.snapshotFlow {
+                    Triple(captionScroll.value, captionScroll.maxValue, captionScroll.isScrollInProgress)
+                }.collect { (position, max, scrolling) ->
+                    if (max == Int.MAX_VALUE) return@collect
+                    if (max != previousMax && wasAtBottom && !scrolling && max < Int.MAX_VALUE) captionScroll.scrollTo(max)
+                    previousMax = max
+                    wasAtBottom = captionScroll.value >= max - 2
+                }
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .clickable(onClickLabel = stringResource(R.string.call_transcript)) { showTranscript = true }
+                    .nestedScroll(transcriptGesture)
                     .padding(horizontal = 30.dp, vertical = 14.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
@@ -534,7 +627,7 @@ fun VoiceChatScreen(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(34.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 10.dp, bottom = 40.dp),
+                modifier = Modifier.padding(top = if (landscape) 2.dp else 10.dp, bottom = if (landscape) 4.dp else 24.dp),
             ) {
                 val disconnected = status == RealtimeCallStatus.IDLE || status == RealtimeCallStatus.ERROR
                 val muted = status == RealtimeCallStatus.MUTED
@@ -576,7 +669,7 @@ fun VoiceChatScreen(
                     iconRotation = 135f,
                 )
                 CallButton(
-                    icon = AppIcons.Volume,
+                    icon = if (controller.speakerphoneOn) AppIcons.Volume else AppIcons.Phone,
                     label = stringResource(
                         if (controller.speakerphoneOn) R.string.voicechat_speaker_on
                         else R.string.voicechat_speaker_off,
@@ -609,6 +702,36 @@ internal fun formatCallDuration(seconds: Int): String {
     return String.format(Locale.US, "%02d:%02d", mins, secs)
 }
 
+@Composable
+private fun CallTranscriptSheet(controller: DoubaoVoiceCallController, assistant: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val user = stringResource(R.string.voicechat_user_prefix)
+    val lines = controller.transcript
+    com.simplechat.app.ui.common.CrayonSheet(onDismiss = onDismiss) {
+        Text(stringResource(R.string.call_transcript), style = MaterialTheme.typography.titleMedium)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 450.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(lines.size, key = { i -> lines[i].role.name + "/" + lines[i].providerId }) { i ->
+                val line = lines[i]
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (line.role == MessageRole.USER) user else assistant,
+                            style = MaterialTheme.typography.labelMedium, color = LocalChatColors.current.processText)
+                        Text(line.text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    androidx.compose.material3.TextButton(onClick = { copyToClipboard(context, line.text) }) {
+                        Text(stringResource(R.string.action_copy))
+                    }
+                }
+            }
+            if (controller.userLiveText.isNotBlank()) item { Text(user + controller.userLiveText) }
+            if (controller.assistantLiveText.isNotBlank()) item { Text(assistant + " · " + controller.assistantLiveText) }
+            if (lines.isEmpty() && controller.userLiveText.isBlank() && controller.assistantLiveText.isBlank()) {
+                item { Text(stringResource(R.string.call_transcript_empty), color = LocalChatColors.current.processText) }
+            }
+        }
+    }
+}
+
 /** demo `.call .ctl .hang` 的 `#d9534f`。 */
 private val HangUpRed = Color(0xFFD9534F)
 
@@ -628,8 +751,9 @@ private fun CallButton(
     tint: Color = MaterialTheme.colorScheme.onSurface,
     iconRotation: Float = 0f,
 ) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .size(size)
             .crayonPressable(
                 shape = CircleShape,
@@ -650,6 +774,8 @@ private fun CallButton(
                 .size(iconSize)
                 .rotate(iconRotation),
         )
+    }
+    Text(label, style = MaterialTheme.typography.labelSmall, color = LocalChatColors.current.processText, maxLines = 2)
     }
 }
 

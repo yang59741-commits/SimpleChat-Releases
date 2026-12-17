@@ -56,6 +56,7 @@ fun MessageEntity.toUi(): UiMessage = UiMessage(
     tps = tps,
     timeline = ReplyBlocks.decode(timeline),
     stopReason = stopReason,
+    createdAt = createdAt,
 )
 
 fun MessageStatus.toStorage(): String = name

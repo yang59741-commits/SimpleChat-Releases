@@ -11,6 +11,10 @@ class McpProtocolTest {
     fun `accepts HTTPS and restricts HTTP to explicitly allowed loopback hosts`() {
         assertTrue(McpProtocol.isValidServerUrl("https://mcp.example.com/v1/mcp"))
         assertFalse(McpProtocol.isValidServerUrl("http://192.168.1.20:3001/mcp"))
+        assertTrue(McpProtocol.isValidServerUrl("http://192.168.1.20:3001/mcp", allowLanHttp = true))
+        assertFalse(McpProtocol.isValidServerUrl("http://public.example.com/mcp", allowLanHttp = true))
+        assertTrue(McpProtocol.parseHeaders("Authorization: test") == null)
+        assertEquals(mapOf("X-Test" to "fixture"), McpProtocol.parseHeaders("X-Test: fixture"))
         assertTrue(McpProtocol.isLanAddress("https://192.168.1.20/mcp"))
         assertTrue(McpProtocol.isLanAddress("https://dev.local/mcp"))
         assertFalse(McpProtocol.isLanAddress("https://10.example.test/mcp"))

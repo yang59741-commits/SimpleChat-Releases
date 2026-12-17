@@ -63,10 +63,43 @@ internal fun httpStatusRes(code: Int): Int? = when (code) {
  *
  * 顺序：已知状态码 → 服务端具体文案 → 带状态码的兜底。
  */
-internal fun httpErrorText(code: Int, serverMessage: String?): String =
-    httpStatusRes(code)?.let { Res.get(it) }
+internal fun httpErrorText(code: Int, serverMessage: String?): String {
+    val message = serverMessage.orEmpty().lowercase()
+    val detail = when {
+        code == 429 && GatewayKeyPool.classifyHttpFailure(code, message) == GatewayKeyFailureAction.ROTATE_AUTH_OR_QUOTA -> R.string.error_http_payment_required
+        code == 400 && listOf("context length", "context_length", "maximum context", "too many tokens", "上下文").any { it in message } -> R.string.net_context_limit
+        code == 400 && listOf("image", "vision", "multimodal", "图片").any { it in message } -> R.string.net_image_limit
+        else -> httpStatusRes(code)
+    }
+    return detail?.let { resId ->
+        runCatching { Res.get(resId) }.getOrNull()
+    }
         ?: serverMessage?.trim()?.takeIf { it.isNotEmpty() }
-        ?: Res.get(R.string.error_http_status, code)
+        ?: runCatching { Res.get(R.string.error_http_status, code) }.getOrElse { "HTTP $code" }
+}
+
+internal fun streamError(obj: kotlinx.serialization.json.JsonObject, message: String): StreamEvent.Error {
+    val err = obj["error"] as? kotlinx.serialization.json.JsonObject ?: obj
+    val kind = listOf("type", "code", "status").mapNotNull { (err[it] as? kotlinx.serialization.json.JsonPrimitive)?.content }.joinToString(" ").lowercase()
+    val code = Regex("""\b[45][0-9]{2}\b""").find(kind)?.value?.toIntOrNull() ?: when {
+        "quota" in kind || "balance" in kind || "billing" in kind || "credit" in kind -> 402
+        "rate_limit" in kind || "rate-limit" in kind -> 429
+        "authentication" in kind || "api_key" in kind -> 401
+        "permission" in kind -> 403
+        "overloaded" in kind -> 529
+        "server_error" in kind || "api_error" in kind -> 500
+        "invalid_request" in kind -> 400
+        else -> null
+    }
+    return StreamEvent.Error(message, code, code == 429 || (code ?: 0) >= 500)
+}
+
+/** Keep the countdown numeric so it remains readable for either application locale. */
+internal fun formatGatewayCooldownMessage(remainingMs: Long): String {
+    val seconds = (remainingMs.coerceAtLeast(1_000L) + 999) / 1_000
+    val duration = "%d:%02d:%02d".format(java.util.Locale.ROOT, seconds / 3600, seconds / 60 % 60, seconds % 60)
+    return runCatching { Res.get(R.string.net_cooldown_duration, duration) }.getOrElse { "HTTP 429 ($duration)" }
+}
 
 /** 网络异常落成文字（供流式客户端在 `catch (IOException)` 里用）。 */
 internal fun Throwable.networkText(): String = when (this) {

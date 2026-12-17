@@ -1,0 +1,18 @@
+<resources>
+    <string name="bg_open_tasks">View tasks</string>
+    <string name="bg_failed_title">Background task failed</string>
+    <string name="bg_failed_hint">%1$s · Tap to review and retry</string>
+    <string name="reasoning_level_low">Low</string>
+    <string name="reasoning_level_medium">Medium</string>
+    <string name="models_fetch_partial">%1$d connections succeeded, %2$d failed\n%3$s</string>
+    <string name="chat_resume_instruction">Continue from where your previous reply ended without repeating the existing text.</string>
+    <string name="chat_key_rotated">Switched to a backup key and continued the request</string>
+    <string name="chat_recover_keys">Manage keys</string>
+    <string name="chat_recover_reset">Reset cooldown and retry</string>
+    <string name="chat_recover_compact">Compact context</string>
+    <string name="chat_recover_route">Use system proxy and retry</string>
+    <string name="chat_network_settings">Network routing</string>
+    <string name="chat_mcp_running">Calling MCP · %1$s</string>
+    <string name="share_item_error">Attachment %1$d: %2$s</string>
+    <string name="share_item_progress">Reading attachment %1$d of %2$d</string>
+</resources>

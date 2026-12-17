@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.Res
 import com.simplechat.app.net.WebSearchProvider
@@ -77,6 +80,7 @@ private class FieldEdit(
     val initial: String,
     val placeholder: String,
     val secret: Boolean,
+    val presets: List<Pair<String, String>> = emptyList(),
     val apply: (MediaConfig, String) -> MediaConfig,
 )
 
@@ -92,6 +96,7 @@ private class FieldEdit(
 @Composable
 fun ServicesPage(
     onLeave: () -> Unit,
+    onOpenVoice: () -> Unit,
     openImport: Boolean = false,
     onImportOpened: () -> Unit = {},
 ) {
@@ -101,17 +106,21 @@ fun ServicesPage(
     val settingsStore = remember { (context.applicationContext as App).container.settingsStore }
     val semanticIndexer = remember { (context.applicationContext as App).container.semanticIndexer }
     val cachedVectors by semanticIndexer.cachedCount.collectAsState()
+    val indexStatus by semanticIndexer.status.collectAsState()
+    var confirmVectorClear by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     var saved by remember { mutableStateOf(MediaConfig()) }
     var draft by remember { mutableStateOf(MediaConfig()) }
     var loaded by remember { mutableStateOf(false) }
+    var recoverUnreadable by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var embeddingSyncBusy by remember { mutableStateOf(false) }
     var embeddingSyncNotice by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeError by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<FieldEdit?>(null) }
+    var leaveForVoice by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var ttsDetailsExpanded by rememberSaveable { mutableStateOf(false) }
     var chatProfileId by remember { mutableStateOf("") }
@@ -153,7 +162,13 @@ fun ServicesPage(
             val connection = settingsStore.flow.first()
             chatProfileId = connection.activeProfileId
             chatProfileName = connection.activeProfile?.name.orEmpty()
-            val current = store.flow.first().copy(chatBaseUrl = connection.baseUrl,
+            val media = try {
+                store.flow.first()
+            } catch (error: AppTextException) {
+                recoverUnreadable = true
+                throw error
+            }
+            val current = media.copy(monetwlCover = null, chatBaseUrl = connection.baseUrl,
                 chatApiKey = connection.apiKey, chatModel = connection.modelId)
             saved = current
             draft = current
@@ -185,9 +200,16 @@ fun ServicesPage(
                     output.toString(Charsets.UTF_8.name())
                 } ?: error(Res.get(R.string.services_file_open_failed))
             }
-            draft = store.importJson(text)
+            draft = store.importJson(text, draft)
             notice = importedText
             noticeError = false
+        }
+    }
+    val exportTemplate = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) perform {
+            withContext(Dispatchers.IO) {
+                checkNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(store.redactedTemplate()) }
+            }
         }
     }
     fun launchImport() {
@@ -216,10 +238,18 @@ fun ServicesPage(
 
     SettingsCard {
         SettingsActionRow(
+            settingKey = "media.import_config_json",
             label = stringResource(R.string.services_import),
             hint = stringResource(R.string.services_import_hint),
             enabled = loaded && !busy,
             onClick = { launchImport() },
+        )
+        RowDivider(inset = 16.dp)
+        SettingsActionRow(
+            label = stringResource(R.string.sw_export_template),
+            hint = null,
+            enabled = loaded && !busy,
+            onClick = { exportTemplate.launch("simplechat-services-template.json") },
         )
     }
 
@@ -228,6 +258,13 @@ fun ServicesPage(
     val keyPlaceholder = stringResource(R.string.services_key_placeholder)
     val modelLabel = stringResource(R.string.label_model)
     val defaults = remember { MediaConfig() }
+    val urlPresets = remember {
+        listOf(
+            "OpenAI" to "https://api.openai.com/v1",
+            "DashScope" to "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "Ark" to "https://ark.cn-beijing.volces.com/api/v3",
+        )
+    }
 
     fun open(edit: FieldEdit) {
         if (!busy && loaded) editing = edit
@@ -235,11 +272,19 @@ fun ServicesPage(
 
     @Composable
     fun UrlRow(value: String, placeholder: String, apply: (MediaConfig, String) -> MediaConfig) {
+        val presets = remember(placeholder, urlPresets) {
+            buildList {
+                if (placeholder.startsWith("https://") && urlPresets.none { it.second == placeholder }) {
+                    add("Default" to placeholder)
+                }
+                addAll(urlPresets)
+            }
+        }
         SettingsNavRow(
             icon = null,
             label = "Base URL",
             value = value.ifBlank { unset },
-            onClick = { open(FieldEdit("Base URL", value, placeholder, secret = false, apply = apply)) },
+            onClick = { open(FieldEdit("Base URL", value, placeholder, secret = false, presets = presets, apply = apply)) },
         )
     }
 
@@ -263,7 +308,30 @@ fun ServicesPage(
         )
     }
 
-    SettingsSectionLabel(stringResource(R.string.services_group_chat))
+    val highlight = com.simplechat.app.ui.settings.LocalSettingsHighlight.current.orEmpty()
+    val services = (context.applicationContext as App).container
+    @Composable
+    fun TestDirectoryRow(url: String, key: String, service: String) {
+        RowDivider(inset = 16.dp)
+        SettingsActionRow(
+            label = stringResource(R.string.sw_test_endpoint),
+            hint = null,
+            enabled = loaded && !busy && url.isNotBlank() && key.isNotBlank(),
+            onClick = {
+                perform {
+                    val count = if (service == "chat") {
+                        MediaApi.secureUrl(url)
+                        services.chatApi.fetchModelMetadata(url, key, settingsStore.flow.first().resolvedApiStyle).getOrThrow().size
+                    } else services.mediaApi.checkModelDirectory(url, key, service)
+                    notice = context.getString(R.string.api_test_ok, count)
+                    noticeError = false
+                }
+            },
+        )
+    }
+    var voicePlayer by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { voicePlayer?.release() } }
+    SettingsSectionLabel(stringResource(R.string.services_group_chat), modifier = Modifier.guideAnchor(GuideTarget.ServicesChat))
     SettingsFootnote(chatProfileName)
     SettingsCard {
         UrlRow(draft.chatBaseUrl, "https://…") { c, v -> c.copy(chatBaseUrl = v) }
@@ -271,9 +339,11 @@ fun ServicesPage(
         KeyRow(draft.chatApiKey) { c, v -> c.copy(chatApiKey = v) }
         RowDivider(inset = 16.dp)
         TextRow(modelLabel, draft.chatModel, "") { c, v -> c.copy(chatModel = v) }
+        TestDirectoryRow(draft.chatBaseUrl, draft.chatApiKey, "chat")
     }
 
     SettingsSectionLabel(
+        settingKey = highlight.takeIf { it.startsWith("media.search") },
         text = stringResource(R.string.services_group_search),
         help = stringResource(R.string.services_search_hint),
     )
@@ -286,24 +356,55 @@ fun ServicesPage(
                 text = stringResource(R.string.services_search_provider_tavily),
                 selected = draft.searchProvider == WebSearchProvider.TAVILY,
                 enabled = loaded && !busy,
-                onClick = { draft = draft.copy(searchProvider = WebSearchProvider.TAVILY) },
+                onClick = { draft = draft.withSearchProvider(WebSearchProvider.TAVILY) },
             )
             CapsuleButton(
                 text = stringResource(R.string.services_search_provider_bocha),
                 selected = draft.searchProvider == WebSearchProvider.BOCHA,
                 enabled = loaded && !busy,
-                onClick = { draft = draft.copy(searchProvider = WebSearchProvider.BOCHA) },
+                onClick = { draft = draft.withSearchProvider(WebSearchProvider.BOCHA) },
             )
         }
         RowDivider(inset = 16.dp)
-        repeat(5) { slot ->
+        var requestedSlots by rememberSaveable(draft.searchProvider) { mutableStateOf(1) }
+        val slots = maxOf(requestedSlots, (draft.searchApiKeys.indexOfLast(String::isNotBlank) + 2).coerceAtLeast(1))
+        repeat(slots.coerceAtMost(5)) { slot ->
             if (slot > 0) RowDivider(inset = 16.dp)
             val value = if (slot == 0) draft.searchApiKey else draft.searchApiKeys.getOrElse(slot - 1) { "" }
             KeyRow(value, stringResource(R.string.services_search_key_slot, slot + 1)) { c, v -> c.withSearchKey(slot, v) }
         }
+        if (slots < 5) {
+            RowDivider(inset = 16.dp)
+            SettingsActionRow(
+                label = stringResource(R.string.sw_more_keys),
+                hint = null,
+                enabled = loaded && !busy,
+                onClick = { requestedSlots = slots + 1 },
+            )
+        }
+        RowDivider(inset = 16.dp)
+        SettingsActionRow(
+            label = stringResource(R.string.sw_test_search),
+            hint = stringResource(R.string.services_search_test_hint),
+            enabled = loaded && !busy && (draft.searchApiKey.isNotBlank() || draft.searchApiKeys.any(String::isNotBlank)),
+            onClick = {
+                val selected = draft
+                perform {
+                    com.simplechat.app.net.WebSearchApi().search(selected.webSearchKeys(), "SimpleChat", selected.searchProvider)
+                    val name = when (selected.searchProvider) {
+                        WebSearchProvider.TAVILY -> R.string.services_search_provider_tavily
+                        WebSearchProvider.BOCHA -> R.string.services_search_provider_bocha
+                    }
+                    notice = context.getString(R.string.services_search_test_success, context.getString(name))
+                    noticeError = false
+                }
+            },
+        )
     }
 
     SettingsSectionLabel(
+        settingKey = highlight.takeIf { it.startsWith("media.image") },
+        modifier = Modifier.guideAnchor(GuideTarget.ServicesImage),
         text = stringResource(R.string.services_group_image),
         help = stringResource(R.string.services_image_hint),
     )
@@ -376,27 +477,36 @@ fun ServicesPage(
                 onClick = { draft = draft.copy(imageModel = SeedreamPro) },
             )
         }
+        TestDirectoryRow(draft.imageBaseUrl, draft.effectiveImageApiKey, "image")
     }
 
-    SettingsSectionLabel(stringResource(R.string.services_group_asr))
+    SettingsSectionLabel(stringResource(R.string.services_group_asr), settingKey = highlight.takeIf { it.startsWith("media.asr") })
     SettingsCard {
-        UrlRow(draft.asrBaseUrl, "https://…") { c, v -> c.copy(asrBaseUrl = v) }
-        RowDivider(inset = 16.dp)
-        KeyRow(draft.asrApiKey) { c, v -> c.copy(asrApiKey = v) }
-        RowDivider(inset = 16.dp)
-        TextRow(modelLabel, draft.asrModel, defaults.asrModel) { c, v -> c.copy(asrModel = v) }
+        SettingsNavRow(
+            icon = null,
+            label = stringResource(R.string.asr_voice_settings),
+            value = null,
+            onClick = {
+                if (dirty) {
+                    leaveForVoice = true
+                    confirmLeave = true
+                } else onOpenVoice()
+            },
+        )
     }
 
-    SettingsSectionLabel(stringResource(R.string.services_group_vision))
+    SettingsSectionLabel(stringResource(R.string.services_group_vision), settingKey = highlight.takeIf { it.startsWith("media.vision") })
     SettingsCard {
         UrlRow(draft.visionBaseUrl, "https://…") { c, v -> c.copy(visionBaseUrl = v) }
         RowDivider(inset = 16.dp)
         KeyRow(draft.visionApiKey) { c, v -> c.copy(visionApiKey = v) }
         RowDivider(inset = 16.dp)
         TextRow(modelLabel, draft.visionModel, defaults.visionModel) { c, v -> c.copy(visionModel = v) }
+        TestDirectoryRow(draft.visionBaseUrl, draft.visionApiKey, "vision")
     }
 
     SettingsSectionLabel(
+        settingKey = highlight.takeIf { it.startsWith("media.embedding") },
         text = stringResource(R.string.services_group_embedding),
         help = stringResource(R.string.services_embedding_hint),
     )
@@ -412,6 +522,17 @@ fun ServicesPage(
         UrlRow(draft.embeddingBaseUrl, "https://…") { c, v -> c.copy(embeddingBaseUrl = v) }
         RowDivider(inset = 16.dp)
         KeyRow(draft.embeddingApiKey) { c, v -> c.copy(embeddingApiKey = v) }
+        if (draft.visionApiKey.isNotBlank() && draft.visionBaseUrl.isNotBlank()) {
+            RowDivider(inset = 16.dp)
+            SettingsActionRow(
+                label = stringResource(R.string.memory_index_reuse),
+                hint = null,
+                enabled = loaded && !busy,
+                onClick = {
+                    draft = draft.copy(embeddingBaseUrl = draft.visionBaseUrl, embeddingApiKey = draft.visionApiKey)
+                },
+            )
+        }
         RowDivider(inset = 16.dp)
         TextRow(modelLabel, draft.embeddingModel, defaults.embeddingModel) { c, v -> c.copy(embeddingModel = v) }
         Row(
@@ -432,12 +553,19 @@ fun ServicesPage(
                 enabled = loaded && !busy,
                 onClick = { draft = draft.copy(embeddingDimensions = 1024) },
             )
+            CapsuleButton(
+                text = stringResource(R.string.memory_index_auto_dims),
+                selected = draft.embeddingDimensions == 0,
+                enabled = loaded && !busy,
+                onClick = { draft = draft.copy(embeddingDimensions = 0) },
+            )
         }
+        TestDirectoryRow(draft.embeddingBaseUrl, draft.embeddingApiKey, "embedding")
         RowDivider(inset = 16.dp)
         SettingsActionRow(
-            icon = AppIcons.Refresh,
             label = stringResource(R.string.services_embedding_sync),
-            hint = embeddingSyncNotice ?: stringResource(R.string.services_embedding_sync_hint, cachedVectors),
+            hint = indexStatus.lastError ?: if (indexStatus.syncing || embeddingSyncNotice == null)
+                stringResource(R.string.memory_index_status, cachedVectors, indexStatus.desired) else embeddingSyncNotice.orEmpty(),
             enabled = loaded && !busy && !embeddingSyncBusy,
             collapseLongHint = embeddingSyncNotice == null,
             onClick = {
@@ -459,7 +587,7 @@ fun ServicesPage(
                         } catch (e: Exception) {
                             embeddingSyncNotice = when (e) {
                                 is AppTextException -> e.text.resolve()
-                                else -> failedIoText
+                                else -> e.localizedMessage ?: failedIoText
                             }
                         } finally {
                             embeddingSyncBusy = false
@@ -468,11 +596,29 @@ fun ServicesPage(
                 }
             },
         )
+        if (indexStatus.syncing || embeddingSyncBusy) {
+            RowDivider(inset = 16.dp)
+            SettingsActionRow(
+                label = stringResource(R.string.memory_index_cancel),
+                hint = null,
+                onClick = { semanticIndexer.cancelSync(); embeddingSyncNotice = null },
+            )
+        }
+        RowDivider(inset = 16.dp)
+        SettingsActionRow(
+            label = stringResource(R.string.memory_index_clear),
+            hint = null,
+            destructive = true,
+            enabled = cachedVectors > 0,
+            onClick = { confirmVectorClear = true },
+        )
     }
 
     SettingsSectionLabel(
+        settingKey = highlight.takeIf { it.startsWith("media.tts") },
+        modifier = Modifier.guideAnchor(GuideTarget.ServicesSpeech),
         text = stringResource(R.string.services_group_tts),
-        help = stringResource(R.string.services_tts_hint),
+        help = stringResource(R.string.sw_tts_hint),
     )
     fun formatSignedRate(value: Int): String = when {
         value > 0 -> "+$value"
@@ -603,6 +749,15 @@ fun ServicesPage(
                 )
                 RowDivider(inset = 16.dp)
 
+                SettingsSwitchRow(
+                    label = stringResource(R.string.services_tts_silent_condense),
+                    hint = stringResource(R.string.services_tts_silent_condense_hint),
+                    checked = draft.ttsSilentCondense,
+                    enabled = loaded && !busy,
+                    onCheckedChange = { draft = draft.copy(ttsSilentCondense = it) },
+                )
+                RowDivider(inset = 16.dp)
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -666,21 +821,62 @@ fun ServicesPage(
                 }
             }
         }
+        RowDivider(inset = 16.dp)
+        SettingsActionRow(
+            label = stringResource(R.string.sw_test_speech),
+            hint = null,
+            enabled = loaded && !busy && draft.speechApiKey.isNotBlank() && draft.speakerId.isNotBlank(),
+            onClick = {
+                perform {
+                    voicePlayer?.release()
+                    voicePlayer = null
+                    val bytes = services.mediaApi.synthesize(draft, context.getString(R.string.tts_voice_preview_text))
+                    val player = android.media.MediaPlayer()
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val temp = java.io.File.createTempFile("voice-preview-", ".mp3", context.cacheDir)
+                            try {
+                                temp.writeBytes(bytes)
+                                java.io.FileInputStream(temp).use { player.setDataSource(it.fd) }
+                                player.prepare()
+                            } finally { temp.delete() }
+                        }
+                        player.setOnCompletionListener { it.release(); voicePlayer = null }
+                        voicePlayer = player
+                        player.start()
+                    } catch (error: Exception) {
+                        player.release()
+                        voicePlayer = null
+                        throw error
+                    }
+                }
+            },
+        )
     }
 
     // ── 保存 ──
     Spacer(Modifier.size(24.dp))
 
     PrimaryPillButton(
+        modifier = Modifier.guideAnchor(GuideTarget.ServicesSave),
         text = stringResource(R.string.services_save),
         enabled = dirty && !busy,
         onClick = {
             val target = draft
             perform {
                 val chatChanged = target.chatBaseUrl != saved.chatBaseUrl ||
-                    target.chatApiKey != saved.chatApiKey || target.chatModel != saved.chatModel
-                store.save(target, chatProfileId.takeIf { chatChanged && it.isNotBlank() })
-                saved = target
+                    target.chatApiKey != saved.chatApiKey ||
+                    target.chatModel != saved.chatModel ||
+                    target.chatApiKeys.isNotEmpty()
+                store.save(target, chatProfileId.takeIf { chatChanged && it.isNotBlank() }, recoverUnreadable = recoverUnreadable)
+                recoverUnreadable = false
+                val synced = if (chatChanged && chatProfileId.isNotBlank() && target.chatApiKeys.isNotEmpty()) {
+                    target.copy(chatApiKeys = emptyList())
+                } else {
+                    target
+                }
+                draft = synced
+                saved = synced
                 embeddingSyncNotice = null
                 semanticIndexer.refreshCachedCount()
                 if (target.hasEmbedding) semanticIndexer.request()
@@ -708,6 +904,8 @@ fun ServicesPage(
             secret = edit.secret,
             // 这里只改草稿，真正生效要点「保存配置」—— 按钮叫「确定」而不是「保存」
             confirmText = stringResource(R.string.action_ok),
+            presets = edit.presets,
+            presetsTitle = if (edit.presets.isNotEmpty()) stringResource(R.string.sw_url_presets) else null,
             onDismiss = { editing = null },
             onConfirm = { value ->
                 draft = edit.apply(draft, value.trim())
@@ -716,17 +914,22 @@ fun ServicesPage(
         )
     }
 
+    if (confirmVectorClear) AppConfirmDialog(
+        title = stringResource(R.string.memory_index_clear), message = stringResource(R.string.memory_index_clear_hint),
+        confirmText = stringResource(R.string.action_clear), destructive = true, onDismiss = { confirmVectorClear = false },
+        onConfirm = { confirmVectorClear = false; semanticIndexer.cancelSync(); scope.launch { semanticIndexer.clearAll(); embeddingSyncNotice = null } },
+    )
     if (confirmLeave) {
         AppConfirmDialog(
             title = stringResource(R.string.services_discard_title),
             message = stringResource(R.string.services_discard_body),
             confirmText = stringResource(R.string.services_discard_confirm),
             destructive = true,
-            onDismiss = { confirmLeave = false },
+            onDismiss = { confirmLeave = false; leaveForVoice = false },
             onConfirm = {
                 confirmLeave = false
                 draft = saved
-                onLeave()
+                if (leaveForVoice) onOpenVoice() else onLeave()
             },
         )
     }

@@ -9,6 +9,8 @@ interface MemoryTools {
     val cacheablePolicy: String get() = policy
     val dynamicPolicy: String get() = ""
     val definitions: List<ToolDto>
+    /** 标记某工具为只读无副作用，供双协议流式循环安全并发执行。 */
+    fun isReadOnly(name: String): Boolean = false
     suspend fun execute(name: String, arguments: String): String
     fun onToolBatchStart() {}
     fun onToolBatchEnd() {}
@@ -32,6 +34,7 @@ fun combineClientTools(vararg tools: MemoryTools?): MemoryTools? {
         override val policy: String =
             listOf(cacheablePolicy, dynamicPolicy).filter { it.isNotBlank() }.joinToString("\n\n")
         override val definitions: List<ToolDto> = available.flatMap { it.definitions }
+        override fun isReadOnly(name: String): Boolean = owners[name]?.isReadOnly(name) == true
         override suspend fun execute(name: String, arguments: String): String =
             owners[name]?.execute(name, arguments) ?: "{\"status\":\"rejected\",\"reason\":\"本轮未提供此工具\"}"
         override fun onToolBatchStart() {

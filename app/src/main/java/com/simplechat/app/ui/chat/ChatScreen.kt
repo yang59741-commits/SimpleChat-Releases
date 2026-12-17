@@ -1,70 +1,41 @@
 package com.simplechat.app.ui.chat
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.net.Uri
+import com.simplechat.app.ui.PageTurn
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.App
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -72,29 +43,29 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutBoundsHolder
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.simplechat.app.BuildConfig
 import com.simplechat.app.R
 import com.simplechat.app.ui.BottomTabInsetState
 import com.simplechat.app.ui.ImeSuppressedState
@@ -103,15 +74,10 @@ import com.simplechat.app.ui.LocalImeSuppressed
 import com.simplechat.app.ui.LocalTabActive
 import com.simplechat.app.ui.bottomInsetPadding
 import com.simplechat.app.ui.effectiveBottomInsetPx
-import androidx.compose.ui.unit.sp
-import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.data.AttachmentImport
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.db.ConversationEntity
-import com.simplechat.app.media.ActiveImageGenBar
-import com.simplechat.app.media.ActiveVoiceCallBar
 import com.simplechat.app.media.ClipToZineDialog
 import com.simplechat.app.media.CrayonMarkupEditorDialog
 import com.simplechat.app.media.ImageComposerDraft
@@ -120,100 +86,49 @@ import com.simplechat.app.media.MediaPanel
 import com.simplechat.app.media.MintStickerDialog
 import com.simplechat.app.media.SaveToVaultDialog
 import com.simplechat.app.media.VaultCardKind
+import com.simplechat.app.media.isSpeechEligible
 import com.simplechat.app.media.rememberCloudSpeechOutput
 import com.simplechat.app.media.VoiceChatScreen
 import com.simplechat.app.system.ExternalShareParser
 import com.simplechat.app.system.PreparedExternalShare
 import com.simplechat.app.system.ShareOrigin
 import com.simplechat.app.system.ShareQuickAction
-import com.simplechat.app.net.ApiStyle
-import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.ui.common.ReadAloudEnabled
-import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import com.simplechat.app.ui.common.VoiceInputEnabled
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.ComposerBottomFade
-import com.simplechat.app.ui.common.IconCircleButton
-import com.simplechat.app.ui.common.JournalDialog
-import com.simplechat.app.ui.common.JournalDialogAction
 import com.simplechat.app.ui.common.MotionEasing
-import com.simplechat.app.ui.common.SketchShapes
-import com.simplechat.app.ui.common.crayonBorder
-import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.dismissKeyboardOnTouch
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.rememberMotionEnabled
-import com.simplechat.app.ui.markdown.MarkdownStateCacheMax
-import com.simplechat.app.ui.markdown.FormulaRenderer
-import com.simplechat.app.ui.markdown.LocalFormulaRenderer
-import com.simplechat.app.ui.markdown.warmMarkdownCache
-import com.simplechat.app.ui.theme.CrayonGrapeDark
-import com.simplechat.app.ui.theme.CrayonGrapeLight
 import com.simplechat.app.ui.theme.LocalChatColors
-import com.simplechat.app.ui.theme.LocalIsDarkTheme
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.simplechat.app.medication.MedicationBanner
+import com.simplechat.app.medication.LocalMedicationPrivacy
 import com.simplechat.app.medication.MedicationCaptureResult
 import com.simplechat.app.medication.MedicationGateDialog
-import com.simplechat.app.medication.MedicationNudge
 import com.simplechat.app.medication.message
 import com.simplechat.app.medication.rememberMedicationCapture
 import com.simplechat.app.memory.MemoryCheckInLaunch
 import com.simplechat.app.memory.MemoryReminderScheduler
-import com.simplechat.app.memory.MemoryReminderTime
-import com.simplechat.app.memory.VoiceMemoryExtractor
 import com.simplechat.app.net.MemoryMutation
-import com.simplechat.app.zine.ZineArrivalBanner
+import com.simplechat.app.settings.assistant.SettingsTriggerParser
+import com.simplechat.app.settings.catalog.AppSettingRoute
+import com.simplechat.app.zine.rememberJournalEntry
+import com.simplechat.app.ui.guide.GuidePortraitOverride
+import com.simplechat.app.ui.guide.GuidePose
 import androidx.compose.material3.CircularProgressIndicator
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxHeight
 
-/** 输入栏上方最多同时展开一个面板。 */
-private enum class InputPanelState { NONE, THINKING, STATS, SETTINGS, ATTACH, STICKERS }
-
-/** 切换会话的淡入时长。**快** —— 慢一点就从"过渡"变成"等待"了。 */
-private const val SwitchFadeInMs = 160
-
-/** 换会话时等列表真正贴底的上限。超过就先淡入，别把白屏停太久。 */
-private const val BottomSettleMs = 900L
-
-/**
- * 判定"超长对话"的阈值（单条消息字符数）。
- *
- * 只有这种对话才给加载态 —— 因为拖慢首次布局的是**单条消息的文字排版**
- * （一条两万字的段落要排出上千行），不是对话有多少条。
- * 普通长对话（几十条短消息）直接出内容，不闪圈（对齐官方）。
- */
-private const val HugeMessageChars = 20_000
-
-/** 换会话时，慢过这么久才显示转圈 —— 短会话不该闪一下圈圈。 */
+/** 与侧栏收起同时淡入，慢加载才显示进度。 */
+private const val SwitchFadeInMs = 100
 private const val SpinnerDelayMs = 120L
-
-/** 等新会话内容就位的兜底上限。超过就当它已经好了，不能让界面停在透明态。 */
-private const val SwitchLoadTimeoutMs = 2_000L
-
-/** 打字时草稿落库的防抖间隔。与「会话标题」那条同档。 */
-private const val DraftSaveDelayMs = 400L
-
-internal data class SubmittedChatInput(val text: String, val attachments: List<Attachment>, val editingId: String?) {
-    /** null 表示等待落库期间编辑器已变化，保留用户正在编辑的整份内容。 */
-    fun remainingDraft(current: SubmittedChatInput, draftBeforeEdit: String): String? =
-        if (current != this) null else if (editingId == null) "" else draftBeforeEdit
-}
 
 /** 只给沿同一分支追加的一两条消息播入场，不在翻历史或第一次挂载时播放。 */
 internal class MessageArrivals {
@@ -239,133 +154,6 @@ internal class MessageArrivals {
     }
 }
 
-private enum class ExportFormat { Json, Markdown, Text }
-
-private const val MarkdownWarmTailSize = 10
-// 优先保留最近回复的块，并给渲染期间的新缓存项预留空间。
-private const val MarkdownWarmBlockLimit = 128
-private const val MarkdownWarmCacheReserve = 32
-private const val MarkdownWarmBatchSize = 8
-
-private fun UiMessage.warmsMarkdown() = role == MessageRole.ASSISTANT && !streaming &&
-    (content.isNotBlank() || timeline.isNotEmpty())
-
-/** 只检查首屏附近的消息，按从新到旧的顺序挑选已定稿的助手回复。 */
-internal fun markdownTailCandidates(messages: List<UiMessage>): List<UiMessage> =
-    messages.takeLast(MarkdownWarmTailSize).asReversed().filter { it.warmsMarkdown() }
-
-/**
- * 选出打开会话时优先预热的候选回复：
- * - 带搜索/引用跳转目标时，围绕目标消息向外辐射挑选，避免落点正中未解析的长消息/代码块导致主线程卡顿；
- * - 无跳转目标（或未命中）时退回末尾 [MarkdownWarmTailSize] 条。
- */
-internal fun markdownWarmCandidates(messages: List<UiMessage>, targetMessageId: String?): List<UiMessage> {
-    if (targetMessageId.isNullOrBlank()) return markdownTailCandidates(messages)
-    val anchor = messages.indexOfFirst { it.id == targetMessageId }
-    if (anchor < 0) return markdownTailCandidates(messages)
-    val selected = LinkedHashSet<UiMessage>(MarkdownWarmTailSize)
-    fun tryAdd(index: Int) {
-        val msg = messages.getOrNull(index) ?: return
-        if (msg.warmsMarkdown()) selected += msg
-    }
-    tryAdd(anchor)
-    var radius = 1
-    while (selected.size < MarkdownWarmTailSize && (anchor - radius >= 0 || anchor + radius < messages.size)) {
-        tryAdd(anchor + radius)
-        if (selected.size < MarkdownWarmTailSize) tryAdd(anchor - radius)
-        radius++
-    }
-    return selected.toList()
-}
-
-/** 预热候选回复的正文与代码块高亮，沿用助手正文的引用处理。 */
-internal suspend fun warmChatMarkdown(
-    candidates: List<UiMessage>,
-    maxBlocks: Int = MarkdownWarmBlockLimit,
-    visited: MutableSet<String> = HashSet(),
-    renderer: FormulaRenderer? = null,
-    warmCodeDark: Boolean? = null,
-    emphasizedColor: Color? = null,
-): Int {
-    if (candidates.isEmpty() || maxBlocks <= 0) return 0
-    return withContext(Dispatchers.Default) {
-        var remainingBlocks = maxBlocks
-        for (message in candidates) {
-            ensureActive()
-            val blocks = message.timeline.filterNot(::isReceiptCarrierBlock)
-            val answer = if (blocks.isEmpty()) {
-                message.content
-            } else {
-                val timeline = buildTimelineView(blocks, streaming = false)
-                ensureActive()
-                resolveCitationLinks(timeline.answer, timeline.sources)
-            }
-            val available = localReferences(message.timeline)
-            val cited = referencedLocalSources(answer, available)
-            val resolved = message.visibleStickerText(
-                resolveLocalCitationLinks(answer, cited, streaming = false, available = available),
-            )
-            // 与 AssistantBlock + MessageStickerBody 保持一致的贴纸剥离键，确保带贴纸回复命中预热缓存。
-            val textParts = if (AlieStickers.mayContainSticker(resolved, streaming = false)) {
-                AlieStickers.parse(resolved, streaming = false, singleTrailing = true)
-                    .parts
-                    .filterIsInstance<StickerPart.Text>()
-                    .map { it.value }
-            } else {
-                listOf(resolved)
-            }
-            for (part in textParts) {
-                if (remainingBlocks == 0) break
-                remainingBlocks -= warmMarkdownCache(
-                    content = part,
-                    maxBlocks = remainingBlocks,
-                    visited = visited,
-                    renderer = renderer,
-                    warmCodeDark = warmCodeDark,
-                    emphasizedColor = emphasizedColor,
-                )
-            }
-            if (remainingBlocks == 0) break
-        }
-        maxBlocks - remainingBlocks
-    }
-}
-
-private fun splitDraft(raw: String): Pair<String, AlieSticker?> {
-    val sticker = attachedDraftSticker(raw)
-    val text = sticker?.let { raw.removeSuffix(it.token).removeSuffix("\n") } ?: raw
-    return text to sticker
-}
-
-/** 首屏可交互后继续向前预热。按批让出后台线程，切换路径时旧任务可以取消。 */
-private suspend fun warmActivePath(
-    messages: List<UiMessage>,
-    renderer: FormulaRenderer?,
-    warmCodeDark: Boolean,
-    emphasizedColor: Color,
-) = withContext(Dispatchers.Default) {
-    val visited = HashSet<String>()
-    val recentBlocks = warmChatMarkdown(
-        markdownTailCandidates(messages),
-        visited = visited,
-        renderer = renderer,
-        warmCodeDark = warmCodeDark,
-        emphasizedColor = emphasizedColor,
-    )
-    var remaining = MarkdownStateCacheMax - MarkdownWarmCacheReserve - recentBlocks
-    var end = messages.size - MarkdownWarmTailSize
-    while (end > 0 && remaining > 0) {
-        delay(16)
-        val start = (end - MarkdownWarmBatchSize).coerceAtLeast(0)
-        val candidates = messages.subList(start, end).asReversed().filter { it.warmsMarkdown() }
-        remaining -= warmChatMarkdown(
-            candidates, remaining, visited, renderer,
-            warmCodeDark = warmCodeDark, emphasizedColor = emphasizedColor,
-        )
-        end = start
-    }
-}
-
 /**
  * 对话主界面。
  *
@@ -379,13 +167,15 @@ fun ChatScreen(
     onNewConversation: () -> Unit,
     modifier: Modifier = Modifier,
     /**
-     * 生图面板是否打开。由外面持有：底部「生图」标签就是打开这块面板（见 RootTabs），
+     * 生图面板是否打开。由外面持有，可从头像菜单或消息操作进入，
      * 面板自己关掉时通过 [onMediaPanelOpenChange] 告诉外面切回「聊天」。
      */
     mediaPanelOpen: Boolean = false,
     onMediaPanelOpenChange: (Boolean) -> Unit = {},
-    /** 语音聊天盖满全屏时通知外面（收起底部标签栏）。 */
+    voiceChatOpen: Boolean = false,
     onVoiceChatOpenChange: (Boolean) -> Unit = {},
+    scrollToLatestRequested: Boolean = false,
+    onScrolledToLatest: () -> Unit = {},
     /** 从超级岛 / 通知栏点回正在进行的实时语音通话。 */
     openVoiceCallRequested: Boolean = false,
     onVoiceCallRequestHandled: () -> Unit = {},
@@ -394,13 +184,37 @@ fun ChatScreen(
     onIncomingShareConsumed: () -> Unit = {},
     /** 点击周刊拆封信封横幅 → 直达对应一期阅读器。 */
     onOpenZineIssue: (String) -> Unit = {},
+    onOpenJournal: (java.time.LocalDate, Boolean) -> Unit = { _, _ -> },
+    onRememberText: ((String) -> Unit)? = null,
+    focusReading: Boolean = false,
+    onOpenMedicationReward: (java.time.LocalDate) -> Unit = {},
     /** 从主动记忆轻触达通知点进聊天页。 */
     memoryCheckIn: MemoryCheckInLaunch? = null,
     onMemoryCheckInDismissed: () -> Unit = {},
     /** 跳转到记忆库管理页。 */
     onOpenMemory: () -> Unit = {},
-    /** 跳转到设置里的角色形象与画风工坊（可选）。 */
-    onOpenCharacterStudio: (() -> Unit)? = null,
+    /** 跳转到设置里的「模型管理」页。 */
+    onManageModels: (() -> Unit)? = null,
+    onOpenSpeechSettings: () -> Unit = {},
+    onOpenGatewayKeys: () -> Unit = {},
+    onOpenNetworkRouting: () -> Unit = {},
+    /** 打开独立隔离的「设置助手 Sheet」（支持附带初始提问）。 */
+    onOpenSettingsAssistant: (initialPrompt: String?) -> Unit = {},
+    /** 点击错误提示条上的「帮我排查」→ 携带脱敏报错文本打开设置助手。 */
+    onTroubleshootError: ((String) -> Unit)? = null,
+    /** 最近是否通过设置助手修改过模型/通道/网络路由（决定错误条是否显示一键回退）。 */
+    hasConnectivityRollback: Boolean = false,
+    /** 点击错误条上的「回退上次设置」执行本地原子回滚。 */
+    onRollbackConnectivity: (() -> Unit)? = null,
+    /** 来自设置助手的深链：请求展开聊天页内对应面板或助手名片。 */
+    requestedPanelRoute: AppSettingRoute? = null,
+    locateStudioWatermark: Boolean = false,
+    onStudioWatermarkLocated: () -> Unit = {},
+    onRequestedPanelRouteConsumed: () -> Unit = {},
+    /** 设置助手弹层是否打开：打开或正在输入 /setting 时顶栏阿烈自动戴上工程帽。 */
+    settingsAssistantOpen: Boolean = false,
+    /** 打开全屏便签板管理页（支持聚焦到指定便签或直接拉起新建编辑器）。 */
+    onOpenStickyNotes: ((focusNoteId: String?, openNew: Boolean) -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
     val focusManager = LocalFocusManager.current
@@ -410,22 +224,29 @@ fun ChatScreen(
 
     var panel by remember { mutableStateOf(InputPanelState.NONE) }
     var pendingPanel by remember { mutableStateOf<InputPanelState?>(null) }
+    var slashSettingActive by remember { mutableStateOf(false) }
     val composerKey = vm.currentConversationId.orEmpty()
     val composer = remember(vm, composerKey) { vm.composerFor(composerKey) }
     val stickerStore = remember(context) { (context.applicationContext as App).container.settingsStore }
     var deleteTarget by remember { mutableStateOf<UiMessage?>(null) }
 
-    /**
-     * 两条编辑路径，对应两种真实需求：
-     * - 用户消息：**复用输入栏**（官方做法）。一个发送键 = 保存并重发，
-     *   不必让用户在"仅改文字 / 编辑并重发"之间做选择 —— 改了提问，
-     *   旧回答本来就没意义了。
-     * - AI 回复：弹窗二选一。「保存」只留一个新版本；「保存并发送」
-     *   还会据此继续往下生成。
-     */
+    /** 仅保留内部草稿编辑状态以兼容既有测试，UI 编辑入口已移除。 */
     val editId by remember(composer) { derivedStateOf { composer.editing.value?.id } }
-    var aiEditTarget by composer.aiEditing
-    var aiEditText by composer.aiEditText
+    var activeBookmark by remember { mutableStateOf<MessageBookmarkRequest?>(null) }
+    var immediateBookmarkDismiss by remember { mutableStateOf(false) }
+    fun dismissBookmark(immediate: Boolean = false) {
+        if (immediate) immediateBookmarkDismiss = true
+        else if (activeBookmark != null) immediateBookmarkDismiss = false
+        if (activeBookmark != null) activeBookmark = null
+    }
+    val hostOriginHolder = remember { HostOriginHolder() }
+    val hostHeightPxHolder = remember { intArrayOf(0) }
+    val fabBoundsHolder = remember { AnchorBoundsHolder() }
+    val readingResumeBoundsHolder = remember { AnchorBoundsHolder() }
+    val backToBottomCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val readingResumeCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val sidebar = rememberStickyNoteSidebar(composerKey, vm.noteBoardQuietPeriod)
+    var noteProposalsDialogOpen by remember { mutableStateOf(false) }
     var referenceTarget by remember { mutableStateOf<com.simplechat.app.net.LocalReference?>(null) }
     var mutationTarget by remember { mutableStateOf<MemoryMutation?>(null) }
     var reviewingChatSuggestions by remember { mutableStateOf(false) }
@@ -442,45 +263,25 @@ fun ChatScreen(
     fun isVoiceCallLive(): Boolean =
         appContainer.isVoiceCallSessionInitialized && appContainer.voiceCallSession.isLiveCall
     val draftScope = key(composer, editId) { rememberCoroutineScope() }
-    var recording by remember(draftScope) {
-        mutableStateOf<com.simplechat.app.media.offline.OfflineSenseVoiceEngine.Recording?>(null)
-    }
-    var offlineTranscribing by remember(draftScope) { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(draftScope, lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) recording?.stop()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            recording?.stop()
-        }
-    }
-    var voiceChatOpen by rememberSaveable { mutableStateOf(false) }
-    var voiceChatEverOpened by rememberSaveable { mutableStateOf(false) }
+    // 音色来自设置：设置里换一个，回到对话页立即生效（见 SpeechOutput 的 applyVoice）
+    val speaker = rememberCloudSpeechOutput()
+    val voiceInput = rememberChatVoiceInput(vm, composer, editId, draftScope, appContainer, speaker)
     var startNewCallOnEntry by remember { mutableStateOf(false) }
     var voiceCallConfirmOpen by remember { mutableStateOf(false) }
     var activeShareSheet by remember { mutableStateOf<PreparedExternalShare?>(null) }
     var submittingShareId by remember { mutableStateOf<String?>(null) }
     var shareSubmitError by remember(activeShareSheet?.id) { mutableStateOf<String?>(null) }
-    val latestVoiceChatOpenChange by rememberUpdatedState(onVoiceChatOpenChange)
-    LaunchedEffect(voiceChatOpen) {
-        if (voiceChatOpen) voiceChatEverOpened = true
-        latestVoiceChatOpenChange(voiceChatOpen)
-    }
     LaunchedEffect(openVoiceCallRequested) {
         if (openVoiceCallRequested) {
             voiceCallConfirmOpen = false
             if (isVoiceCallLive()) {
                 startNewCallOnEntry = false
-                voiceChatOpen = true
+                onVoiceChatOpenChange(true)
             }
             onVoiceCallRequestHandled()
         }
     }
-    // 语音页开着时整页被换走（比如点了每日事宜提醒通知）：外面别一直以为它还盖着
-    DisposableEffect(Unit) { onDispose { latestVoiceChatOpenChange(false) } }
 
     /** 附件相关的报错。与网络错误分开 —— 后者是 vm.banner，语义不同。 */
     var attachError by remember { mutableStateOf<String?>(null) }
@@ -489,122 +290,26 @@ fun ChatScreen(
     val httpClient = appContainer.httpClient
     val fetchingWebUrlState = remember(draftScope) { mutableStateOf<String?>(null) }
 
-    /*
-     * ── 语音输入 / 朗读 ──────────────────────────────────
-     *
-     * `voiceBase` 记住"按下麦克风之前输入框里已经有什么"：系统的中间结果是
-     * **累计全文**（不是增量），所以每次都用 base + 最新结果重写，
-     * 而不是往上追加 —— 否则说到第三个字时输入框里会出现三份前两个字。
-     */
-    var voiceBase by remember { mutableStateOf("") }
-    var speechError by remember { mutableStateOf<String?>(null) }
-    // VoiceInputEnabled == false 时跳过初始化，消除每次进页的 SpeechRecognizer.isRecognitionAvailable Binder IPC。
-    val voice = if (VoiceInputEnabled) {
-        rememberVoiceInput(onText = { text ->
-            val (_, currentSticker) = splitDraft(composer.input.value)
-            composer.input.value = withDraftSticker(voiceBase + text, currentSticker)
-        })
-    } else null
-    val haptic = LocalHapticFeedback.current
-    // 音色来自设置：设置里换一个，回到对话页立即生效（见 SpeechOutput 的 applyVoice）
-    val speaker = rememberCloudSpeechOutput()
-
     fun openVoiceChat() {
         speaker.stop()
         startNewCallOnEntry = !isVoiceCallLive()
-        voiceChatOpen = true
+        onVoiceChatOpenChange(true)
     }
 
     fun closeVoiceChat() {
-        voiceChatOpen = false
+        onVoiceChatOpenChange(false)
         startNewCallOnEntry = false
-    }
-
-    fun startOfflineVoiceNow() {
-        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
-            vm.currentConversationId.orEmpty() != composer.key || composer.editing.value?.id != editId ||
-            recording != null || offlineTranscribing || !composer.loaded || vm.isSubmittingChatInput
-        ) return
-        speaker.stop()
-        val offlineSenseVoice = appContainer.offlineSenseVoice
-        val capture = offlineSenseVoice.startRecording()
-        if (capture == null) {
-            speechError = Res.get(R.string.offline_asr_mic_failed)
-            return
-        }
-        recording = capture
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        draftScope.launch {
-            try {
-                val audio = capture.audio.await()
-                recording = null
-                offlineTranscribing = true
-                val result = offlineSenseVoice.transcribe(audio)
-                if (vm.currentConversationId.orEmpty() != composer.key || composer.editing.value?.id != editId) return@launch
-                val spoken = result.text.trim()
-                if (spoken.isNotEmpty()) {
-                    val emotionNote = if (offlineAsrManager.preferences.value.includeEmotionHint && result.emotion.isExpressive) {
-                        val emoLabel = when (result.emotion) {
-                            com.simplechat.app.media.offline.SenseVoiceEmotion.HAPPY -> Res.get(R.string.offline_asr_emo_happy)
-                            com.simplechat.app.media.offline.SenseVoiceEmotion.SAD -> Res.get(R.string.offline_asr_emo_sad)
-                            com.simplechat.app.media.offline.SenseVoiceEmotion.ANGRY -> Res.get(R.string.offline_asr_emo_angry)
-                            com.simplechat.app.media.offline.SenseVoiceEmotion.FEARFUL -> Res.get(R.string.offline_asr_emo_fearful)
-                            com.simplechat.app.media.offline.SenseVoiceEmotion.SURPRISED -> Res.get(R.string.offline_asr_emo_surprised)
-                            com.simplechat.app.media.offline.SenseVoiceEmotion.DISGUSTED -> Res.get(R.string.offline_asr_emo_disgusted)
-                            else -> ""
-                        }
-                        if (emoLabel.isNotBlank()) " " + Res.get(R.string.offline_asr_emotion_cue, emoLabel) else ""
-                    } else ""
-                    composer.input.value = appendOfflineTranscript(composer.input.value, spoken + emotionNote)
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                speechError = e.userMessage()
-            } finally {
-                capture.stop()
-                recording = null
-                offlineTranscribing = false
-            }
-        }
-    }
-
-    var permissionDraft by remember { mutableStateOf<CoroutineScope?>(null) }
-    val offlineMicLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        val requestedHere = permissionDraft === draftScope
-        permissionDraft = null
-        if (requestedHere) {
-            if (granted) startOfflineVoiceNow() else speechError = Res.get(R.string.offline_asr_mic_denied)
-        }
-    }
-
-    fun toggleOfflineVoice() {
-        if (offlineTranscribing) return
-        recording?.let {
-            it.stop()
-            return
-        }
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            android.Manifest.permission.RECORD_AUDIO,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            startOfflineVoiceNow()
-        } else {
-            permissionDraft = draftScope
-            offlineMicLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-        }
     }
 
     fun requestVoiceChat() {
         focusManager.clearFocus()
         keyboard?.hide()
+        dismissBookmark()
+        sidebar.dismiss()
         pendingPanel = null
         panel = InputPanelState.NONE
         if (isVoiceCallLive()) {
-            voiceChatOpen = true
+            onVoiceChatOpenChange(true)
         } else {
             voiceCallConfirmOpen = true
         }
@@ -621,6 +326,7 @@ fun ChatScreen(
         }
     }
 
+    var medicationGateOpen by remember { mutableStateOf(false) }
     fun quickAskShare(share: PreparedExternalShare, action: ShareQuickAction, startNewChat: Boolean) {
         val prefix = when (action) {
             ShareQuickAction.EXPLAIN -> Res.get(R.string.share_prompt_explain)
@@ -631,10 +337,13 @@ fun ChatScreen(
         if (share.notes.isNotEmpty()) {
             attachError = share.notes.joinToString("\n")
         }
+        dismissBookmark()
+        sidebar.dismiss()
         pendingPanel = null
         panel = InputPanelState.NONE
         if (vm.shouldHoldForMedication()) {
             applyShareToComposer(share.copy(text = prompt), startNewChat)
+            medicationGateOpen = true
             activeShareSheet = null
             return
         }
@@ -659,6 +368,8 @@ fun ChatScreen(
     LaunchedEffect(incomingShare?.id, composer) {
         val share = incomingShare ?: return@LaunchedEffect
         snapshotFlow { composer.loaded }.first { it }
+        dismissBookmark(immediate = true)
+        sidebar.dismiss()
         pendingPanel = null
         panel = InputPanelState.NONE
         if (mediaPanelOpen) onMediaPanelOpenChange(false)
@@ -678,81 +389,9 @@ fun ChatScreen(
         onIncomingShareConsumed()
     }
 
-    /*
-     * 麦克风权限的当前状态。
-     *
-     * 要**可观察**：用户可能在系统设置里刚授权完回来，这时"长按说话"应该立刻可用，
-     * 而不是等下一次重组才悄悄生效。授权回调里也主动刷一次。
-     */
-    /** 松手后是否要直接发送；以及驱动发送的信号值。 */
-    var sendAfterVoice by remember { mutableStateOf(false) }
-    var voiceSendSignal by remember { mutableStateOf(0) }
-
-    var hasMicrophonePermission by remember {
-        mutableStateOf(
-            VoiceInputEnabled &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    val microphonePermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        hasMicrophonePermission = granted
-        if (granted && voice != null) {
-            voiceBase = splitDraft(composer.input.value).first
-            voice.start()
-        } else if (!granted) {
-            speechError = Res.get(R.string.voice_permission_denied)
-        }
-    }
-
-    // 松手后：识别一结束就发送；没识别到字则提示，不弹键盘
-    val voiceListening = voice?.state?.listening == true
-    LaunchedEffect(voiceListening) {
-        if (!voiceListening && sendAfterVoice) {
-            sendAfterVoice = false
-            if (composer.input.value.isBlank()) {
-                speechError = Res.get(R.string.voice_empty)
-            } else {
-                voiceSendSignal++
-            }
-        }
-    }
-
-    /** 点麦克风：没在录 → 先确认权限再开录；正在录 → 收尾并出结果。 */
-    fun toggleVoice() {
-        val activeVoice = voice ?: return
-        if (activeVoice.state.listening) {
-            activeVoice.stop()
-            return
-        }
-        // 用可观察的那份状态，避免"设置里刚授权过、这里还认为没权限"
-        if (hasMicrophonePermission) {
-            voiceBase = splitDraft(composer.input.value).first
-            activeVoice.start()
-        } else {
-            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    // 识别失败 / 朗读失败都以 banner 告知：与附件报错同一套呈现
-    val voiceError = voice?.state?.error
-    LaunchedEffect(voiceError) {
-        voiceError?.let {
-            speechError = it
-            voice?.consumeError()
-        }
-    }
-    LaunchedEffect(speaker.error) {
-        speaker.error?.let {
-            speechError = it
-            speaker.consumeError()
-        }
-    }
-
-    /** 全屏查看的图片：本条的全部图片 + 当前点开的那张。 */
-    var viewingImage by remember { mutableStateOf<Pair<List<Attachment>, Attachment>?>(null) }
+    // 以页码记录点开的图，同一张原图重复出现时仍能定位到用户选中的那一张。
+    var viewingFile by remember(composer) { mutableStateOf<Pair<Attachment, Boolean>?>(null) }
+    var viewingImage by remember(composer) { mutableStateOf<ChatImagePreview?>(null) }
     val imageGenState by appContainer.imageGenerationController.state.collectAsStateWithLifecycle()
     var chatMarkupTarget by remember(composer) { mutableStateOf<Pair<ImageGeneration?, Attachment>?>(null) }
     var chatStickerTarget by remember(composer) { mutableStateOf<Pair<Attachment, String>?>(null) }
@@ -768,6 +407,9 @@ fun ChatScreen(
         viewingImage = null
         attachError = null
         reviewingChatSuggestions = false
+        noteProposalsDialogOpen = false
+        sidebar.dismiss()
+        dismissBookmark(immediate = true)
         pendingPanel = null
         panel = InputPanelState.NONE
     }
@@ -775,60 +417,43 @@ fun ChatScreen(
     LaunchedEffect(chatSuggestions.isEmpty()) {
         if (chatSuggestions.isEmpty()) reviewingChatSuggestions = false
     }
-
-    LaunchedEffect(composer) {
-        snapshotFlow { composer.draftText }.collectLatest {
-            delay(DraftSaveDelayMs)
-            vm.flushComposer(composer)
-        }
+    val noteProposals = vm.pendingNoteProposals
+    LaunchedEffect(noteProposals.isEmpty()) {
+        if (noteProposals.isEmpty()) noteProposalsDialogOpen = false
     }
 
-    // 用 snapshotFlow 订阅草稿与附件变化，避免 ChatScreen 顶层组合期读 composer.input 引发逐字整页重组。
-    LaunchedEffect(composer) {
-        var lastEditingId: String? = null
-        var first = true
-        snapshotFlow {
-            Triple(composer.input.value, composer.pending.value, composer.editing.value)
-        }.collectLatest { (rawInput, pendingAtts, editing) ->
-            val editingChanged = editing?.id != lastEditingId
-            if (!first && !editingChanged && rawInput.isNotEmpty()) {
-                delay(120)
-            }
-            first = false
-            lastEditingId = editing?.id
-            vm.updatePendingComposerMetrics(rawInput, pendingAtts, editing)
-        }
-    }
-
-    DisposableEffect(lifecycleOwner, composer) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) vm.flushComposer(composer)
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            vm.flushComposer(composer)
-        }
-    }
+    ChatDraftEffects(vm, composer, lifecycleOwner)
 
     /** 收起「修改输入」并还原编辑前的草稿。 */
     fun cancelEdit() {
+        val edited = composer.pending.value
         composer.editing.value = null
         composer.input.value = composer.beforeEdit.value
         composer.pending.value = composer.beforeEditAttachments.value
         composer.beforeEditAttachments.value = emptyList()
+        if (edited.any(Attachment::isOriginal)) vm.flushComposer(composer, edited)
     }
 
     val parentTabActive = LocalTabActive.current
     val overlayOpen = mediaPanelOpen || voiceChatOpen
     val chatLayerActive = parentTabActive && !overlayOpen
+    if (chatLayerActive) vm.pendingSticker?.let { proposal ->
+        key(proposal.id) {
+            StickerConfirmationDialog(
+                proposal = proposal,
+                submitting = vm.isSubmittingImage,
+                onConfirm = { vm.confirmPendingImageProposal(proposal.replyMessageId) },
+                onDismiss = { vm.dismissPendingImageProposal(proposal.replyMessageId) },
+            )
+        }
+    }
 
     /*
      * 返回键：**先收界面上的临时状态，最后才轮到退出 App**。
      *
      * 写在最后的优先级最高（`OnBackPressedDispatcher` 是后添加的先响应），
-     * 所以顺序是：面板 < 消息索引 < 修改输入 < AI 回复编辑弹窗。
-     * 仅在聊天层处于前台且未被抽屉 / 生图 / 语音页遮盖时启用（`chatLayerActive`）。
+     * 所以顺序是：面板 < 修改输入 < 消息索引 < 便签板 < 纸片书签。
+     * 仅在聊天层处于前台且未被抽屉 / 生图 / 语音 / 全屏便签页遮盖时启用（`chatLayerActive`）。
      */
     /** 消息索引的手势状态（§34）—— 左滑跟手，从右侧滑出。 */
     val messageIndex = rememberMessageIndexDragState()
@@ -836,187 +461,29 @@ fun ChatScreen(
         pendingPanel = null
         panel = InputPanelState.NONE
     }
-    BackHandler(enabled = chatLayerActive && messageIndex.isOpen) { messageIndex.collapse() }
     BackHandler(enabled = chatLayerActive && editId != null) { cancelEdit() }
-    BackHandler(enabled = chatLayerActive && aiEditTarget != null) { aiEditTarget = null }
+    BackHandler(enabled = chatLayerActive && messageIndex.isOpen) { messageIndex.collapse() }
+    BackHandler(enabled = chatLayerActive && sidebar.visible) { sidebar.dismiss() }
+    BackHandler(enabled = chatLayerActive && activeBookmark != null) { dismissBookmark() }
 
-
-
-    // ── 导出当前对话 ──────────────────────────────────────
     val scope = rememberCoroutineScope()
-    var exportHint by remember { mutableStateOf<String?>(null) }
+    val exports = rememberChatExportActions(vm, scope)
+    val pickers = rememberChatAttachmentPickers(
+        composer = composer,
+        scope = scope,
+        onNotice = { attachError = it },
+        onStickerImage = { chatStickerTarget = it to "" },
+        onAttachmentsAdded = { vm.flushComposer(it) },
+        originalFilePolicy = vm::originalFilePolicy,
+    )
 
-    /** 系统文件选择器返回后，按选中的格式写出当前会话。 */
-    suspend fun exportTo(uri: Uri, format: ExportFormat) {
-        val text = when (format) {
-            ExportFormat.Markdown -> vm.exportCurrentConversationMarkdown()
-            ExportFormat.Text -> vm.exportCurrentConversationText()
-            ExportFormat.Json -> vm.exportCurrentConversation()
-        }
-        if (text == null) {
-            exportHint = Res.get(R.string.chat_export_empty)
-            return
-        }
-        val ok = withContext(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use {
-                    it.write(text.toByteArray())
-                } ?: error(Res.get(R.string.error_write_failed))
-            }.isSuccess
-        }
-        exportHint = if (ok) Res.get(R.string.export_done) else Res.get(R.string.export_failed_short)
+    // 保留已落位会话的阅读位置。切换时 ID 先变，消息稍后才替换，不能只靠初始下标贴底。
+    val conversationId = vm.currentConversationId
+    var settledConversationId by rememberSaveable { mutableStateOf<String?>(null) }
+    val switchingConversation by remember(vm) {
+        derivedStateOf { vm.currentConversationId != settledConversationId }
     }
-
-    /** 导出文件名：会话标题去掉文件系统不认的字符。 */
-    fun exportFileName(extension: String): String {
-        val base = vm.conversationTitle()
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            // 40 个字符足够放下绝大多数标题；截断后把悬空的左括号/空白收掉，
-            // 免得出现「…（副本 .md」这种切一半的名字
-            .take(40)
-            .trim()
-            .trimEnd('（', '(', '[', '<', ' ', '·', '-', '_')
-            .ifBlank { "conversation" }
-        return "$base.$extension"
-    }
-
-    val exportJsonLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        if (uri != null) scope.launch { exportTo(uri, ExportFormat.Json) }
-    }
-
-    val exportMarkdownLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/markdown"),
-    ) { uri ->
-        if (uri != null) scope.launch { exportTo(uri, ExportFormat.Markdown) }
-    }
-
-    val exportTextLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/plain"),
-    ) { uri ->
-        if (uri != null) scope.launch { exportTo(uri, ExportFormat.Text) }
-    }
-
-    // ── 附件 ──────────────────────────────────────────────
-    //
-    // 三个入口都用系统能力，且**都不需要申请任何权限**：
-    // - 拍照走 ACTION_IMAGE_CAPTURE + FileProvider（相机 App 自己持有相机权限）
-    // - 图片走 PickVisualMedia（系统相册选择器）
-    // - 文件走 OpenDocument
-    // 刻意不申请 READ_MEDIA_IMAGES 之类的权限 —— 为了一个附件功能
-    // 弹一堆系统授权，性价比太差。
-
-    /** 附件读取失败/超限时的统一反馈。 */
-    fun onImportFailed(message: String?) {
-        attachError = message ?: Res.get(R.string.attach_read_failed)
-    }
-
-    /*
-     * 相机要往一个 URI 里写，所以得先在启动前把它建好、记下来，
-     * 回来时才知道去读哪个文件（`TakePicture` 的回调只给一个 Boolean）。
-     */
-    var captureUri by remember { mutableStateOf<Uri?>(null) }
-
-    val cameraPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture(),
-    ) { ok ->
-        val uri = captureUri
-        captureUri = null
-        if (uri == null) return@rememberLauncherForActivityResult
-        if (!ok) {
-            // 用户取消了拍摄 —— 中转文件已经在磁盘上，顺手清掉
-            AttachmentImport.discardCapture(context, uri)
-            return@rememberLauncherForActivityResult
-        }
-        scope.launch {
-            AttachmentImport.image(context, uri)
-                .onSuccess { composer.pending.value = composer.pending.value + it }
-                .onFailure { onImportFailed(it.userMessage()) }
-            AttachmentImport.discardCapture(context, uri)
-        }
-    }
-
-    fun pickCamera() {
-        val uri = runCatching { AttachmentImport.newCaptureUri(context) }.getOrNull()
-        if (uri == null) {
-            onImportFailed(Res.get(R.string.attach_camera_file_failed))
-            return
-        }
-        captureUri = uri
-        cameraPicker.launch(uri)
-    }
-
-    val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            AttachmentImport.image(context, uri)
-                .onSuccess { composer.pending.value = composer.pending.value + it }
-                .onFailure { onImportFailed(it.userMessage()) }
-        }
-    }
-
-    val filePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            /*
-             * 一个入口认三种东西：PDF（渲染成图）、docx（抽文本）、
-             * 以及其余一律按纯文本试。格式按**文件头**判定，不看扩展名。
-             */
-            AttachmentImport.document(context, uri)
-                .onSuccess { result ->
-                    composer.pending.value = composer.pending.value + result.attachments
-                    // 有损的地方要说出来（比如 PDF 只带了前 12 页）
-                    result.note?.let { attachError = it }
-                }
-                .onFailure { onImportFailed(it.userMessage()) }
-        }
-    }
-
-    /** 打开文件选择器。MIME 过滤刻意放到最宽，真正的把关在 `AttachmentImport.text`。 */
-    fun pickFile() {
-        /*
-         * ⚠️ 这里刻意不用 MIME 过滤（传通配），而不是只挑 `text` 那一类。
-         *
-         * `.md` 在不同设备/提供者上被报成 `text/markdown`、`text/x-markdown`
-         * 甚至 `application/octet-stream` —— 按 MIME 过滤会让用户在文件选择器里
-         * **根本看不到自己的 md 文件**，那种"我的文件呢"比"选错了文件"
-         * 更让人困惑。真正的把关放在 `AttachmentImport.text`：
-         * 严格按 UTF-8 解码，二进制文件会直接报"看起来不是纯文本文件"。
-         */
-        filePicker.launch(arrayOf("*/*"))
-    }
-
-    /*
-     * 滚动状态**按会话隔离**。
-     *
-     * 早先是一个 `rememberLazyListState()` 用到底。换会话时 LazyList 会按
-     * "上一个会话的第一个可见条目**下标**"保持原位：新会话条数**更多**就停在
-     * **中间**、**更少**就夹到**尾**、上一个恰好停在顶部就停在**头** ——
-     * 这就是"有的从头、有的从尾、有的是随机中间"。
-     *
-     * ⚠️ 而且 `snapToBottomWhenReady()` 是**一次性**的：它跑完之后才发生那次重排，
-     * 重排又把下标锚回去 —— 谁赢取决于时序，所以看起来是"随机"。
-     * 换成按会话新建状态后起点恒为 0，"滚到底"就成了确定的事。
-     *
-     * 仍然用 `rememberSaveable`：`SaveableStateHolder` 靠它保住"从设置返回对话"的位置。
-     */
-    val listState = rememberSaveable(
-        vm.currentConversationId,
-        saver = LazyListState.Saver,
-    ) {
-        /*
-         * ★ 下标给到"末尾之外"→ LazyList 布局时自动夹到最后一条 = **点进去就在底部**。
-         * 官方同款（`ChatPageMessagesLoaded` 里用的是 `messages.size + 1`）。
-         *
-         * 这是**布局参数**，不是一次滚动：首帧就在底部，不需要测高度、不需要重试循环、
-         * 不需要"贴底守卫"。之前 `ScrollToBottom.kt` 里写的"顶部为原点必须
-         * scrollBy(超大) + 重试"是误诊 —— 那是"用滚动去追落点"的代价，不是方向的代价。
-         */
+    val listState = rememberSaveable(conversationId, saver = LazyListState.Saver) {
         LazyListState(firstVisibleItemIndex = Int.MAX_VALUE)
     }
 
@@ -1034,7 +501,29 @@ fun ChatScreen(
         }
     }
     val messageIndexEntries = remember(vm.currentConversationId, vm.switching, vm.pathRevision, messageCount) {
-        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { buildMessageIndexEntries(vm.messages) }
+        if (vm.switching) emptyList() else Snapshot.withoutReadObservation { buildMessageIndexEntries(vm.messages) }
+    }
+    val speechClockNowState = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            speechClockNowState.longValue = System.currentTimeMillis()
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                speechClockNowState.longValue = System.currentTimeMillis()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(vm.currentConversationId, vm.pathRevision, messageCount, lastMessageId) {
+        speechClockNowState.longValue = System.currentTimeMillis()
+    }
+    val canSpeakMessage = remember(speechClockNowState) {
+        { message: UiMessage -> isSpeechEligible(message.createdAt, speechClockNowState.longValue) }
     }
 
     val density = LocalDensity.current
@@ -1047,6 +536,17 @@ fun ChatScreen(
     /** 顶栏实测高度（含状态栏）—— 顶栏浮在列表上面，列表顶部同样让出这一截。 */
     var topBarHeight by remember { mutableIntStateOf(0) }
     val topBarPadding = with(density) { topBarHeight.toDp() }
+    val config = LocalConfiguration.current
+    val landscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val screenHeightPx = with(density) { config.screenHeightDp.dp.roundToPx() }
+    val compactComposer = remember(landscape, screenHeightPx, density, imeInsets, imeSuppressed) {
+        derivedStateOf {
+            val imeHeight = if (imeSuppressed.suppressed) 0 else imeInsets.getBottom(density)
+            needsCompactChatComposer(
+                landscape, screenHeightPx, imeHeight, topBarHeight, with(density) { 120.dp.roundToPx() },
+            )
+        }
+    }
     val compactedMessageCount by remember(vm) {
         derivedStateOf { vm.contextStats.compactedMessageCount }
     }
@@ -1054,38 +554,17 @@ fun ChatScreen(
     var assistantCardOpen by remember { mutableStateOf(false) }
     var assistantEditOpen by remember { mutableStateOf(false) }
 
-    /** 正在切换会话。此时列表被整份替换，禁止切换逻辑之外的打扰（见下方切换 LaunchedEffect）。 */
-    var switchingConversation by remember { mutableStateOf(false) }
-
-    /**
-     * 路径重建后要保住的位置：`(目标下标, 目标的末尾在屏上的 y, 目标的旧高度)`。
-     *
-     * "末尾"= 操作栏（`‹ n/m › 📋 🔄 ✏️ 🗑`）所在处 —— 用户对"在底部"的定义。
-     * 摆回去见下方那个 `SideEffect` 与紧随其后的修正 effect。
-     */
+    /** 分支重建时保留的下标、行末位置和旧高度。 */
     var pathAnchor by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
 
-    /** 换会话期间列表还没就位 —— 用来决定要不要显示转圈。 */
-    var loadingConversation by remember { mutableStateOf(false) }
-
-    /** 真正显示转圈。 */
-    var showLoading by remember { mutableStateOf(false) }
-
-    /*
-     * 转圈的时机：**慢过一小会儿才转**。
-     *
-     * 先前是"读完库之后才知道是不是超长对话"，可那时慢的地方已经过去了 ——
-     * 用户看到的是一段没有反馈的空白。现在改成按**耗时**判：
-     * 大多数会话几十毫秒就出来了，来不及转圈；真慢的（几百条消息、带图片）才会亮 ——
-     * 这也正好是用户看到"侧边栏动画卡住"的那一段。
-     */
-    LaunchedEffect(loadingConversation) {
-        if (!loadingConversation) {
-            showLoading = false
-            return@LaunchedEffect
+    // 进度只覆盖实际加载，不计入淡入时间。新会话重新开始计时。
+    val loadingConversation = switchingConversation && vm.switching
+    var showLoading by remember(conversationId, loadingConversation) { mutableStateOf(false) }
+    LaunchedEffect(conversationId, loadingConversation) {
+        if (loadingConversation) {
+            delay(SpinnerDelayMs)
+            showLoading = true
         }
-        delay(SpinnerDelayMs)
-        showLoading = true
     }
 
     /**
@@ -1098,6 +577,13 @@ fun ChatScreen(
     var pathRebuilding by remember { mutableStateOf(false) }
 
     var detached by remember { mutableStateOf(false) }
+    LaunchedEffect(scrollToLatestRequested) {
+        if (scrollToLatestRequested) {
+            detached = false
+            listState.scrollToBottom()
+            onScrolledToLatest()
+        }
+    }
 
     /*
      * 「别跟底」的状态。
@@ -1149,24 +635,12 @@ fun ChatScreen(
         }
     }
 
-    // 公式排版与代码块高亮预热使用当前主题和字号，与页面共享同一缓存。
-    val formulaRenderer = LocalFormulaRenderer.current
-    val darkTheme = LocalIsDarkTheme.current
-    SideEffect { vm.isDarkTheme = darkTheme }
-    LaunchedEffect(vm, formulaRenderer, darkTheme, colors.sayText) {
-        snapshotFlow {
-            if (vm.switching || vm.isStreaming) null
-            else vm.currentConversationId to vm.messages.toList()
-        }.collectLatest { settled ->
-            if (settled != null) {
-                warmActivePath(settled.second, formulaRenderer, warmCodeDark = darkTheme, emphasizedColor = colors.sayText)
-            }
-        }
-    }
+    ChatMarkdownWarmup(vm, listState)
 
     /** 追加新消息后跟到底部（用户没离开时）。 */
+    val replacingMessages = switchingConversation || vm.switching
     LaunchedEffect(messageCount) {
-        if (switchingConversation) return@LaunchedEffect
+        if (replacingMessages || jumpTarget != null) return@LaunchedEffect
         if (detached) return@LaunchedEffect
         /*
          * ⚠️ **路径重建不是"来了新消息"。**
@@ -1267,94 +741,29 @@ fun ChatScreen(
         }
     }
 
-    /*
-     * 切换会话：**直接落到最新一条** + 一次快速交叉溶解。
-     *
-     * 直接整份换内容会硬切一下（列表瞬间变样），快速连点会话时尤其明显。
-     * 顺序是"先透明 → 等新内容就位 → 滚到底 → 再淡入"：换内容的那一瞬
-     * 全程不可见，所以看起来就是一次溶解，而不是旧内容闪一下又变成新内容。
-     *
-     * 用 alpha 而不是 `Crossfade`：Crossfade 的出场分支会被重组，
-     * 而两个分支读的是同一份实时列表 —— 淡出的那一份早就变成新内容了。
-     */
-    val dissolve = remember { Animatable(1f) }
-    val dissolving by remember { derivedStateOf { dissolve.value < 0.999f } }
-    // 使用 rememberSaveable 记录已落位会话，避免重建或回切同一会话时误触发白屏溶解并覆盖滚动位置。
-    var settledConversationId by rememberSaveable { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(vm.currentConversationId) {
-        val id = vm.currentConversationId
-        if (id == settledConversationId && !vm.switching) {
-            switchingConversation = false
-            dissolve.snapTo(1f)
-            return@LaunchedEffect
+    // 在首次测量前定位到目标行。用超大 scrollBy 追到底会让 LazyColumn 测量所有中间行。
+    val dissolve = remember(listState) {
+        Animatable(if (switchingConversation && conversationId != null) 0f else 1f)
+    }
+    val dissolving by remember(dissolve) { derivedStateOf { dissolve.value < 0.999f } }
+    if (switchingConversation && !vm.switching) {
+        val target = jumpTarget?.takeIf { it.conversationId == conversationId }
+        val targetIndex = target?.let { jump -> vm.messages.indexOfFirst { it.id == jump.messageId } } ?: -1
+        SideEffect {
+            pathAnchor = null
+            pathRebuilding = false
+            detached = targetIndex >= 0
+            if (targetIndex >= 0) listState.requestScrollToItem(targetIndex)
+            else listState.requestBottomForMeasure(messageCount - 1)
         }
-        val fromAnotherConversation = settledConversationId != null
-
-        // 换会话 = 换了一份完全不同的内容，跟随状态一律重置
-        pathAnchor = null
-        pathRebuilding = false
-
-        if (id == null) {
-            settledConversationId = null
-            switchingConversation = false
-            dissolve.snapTo(1f)
-            return@LaunchedEffect
-        }
-
-        /*
-         * `switching` 兜个底：万一它没能回落（会话被删、任务被顶掉之类），
-         * 消息区不能就这么停在透明状态 —— 那是"白屏"，比跳一下严重得多。
-         */
-        suspend fun awaitLoaded() = withTimeoutOrNull(SwitchLoadTimeoutMs) {
-            snapshotFlow { vm.switching }.first { !it }
-        }
-
-        switchingConversation = true
-        loadingConversation = fromAnotherConversation
-        try {
-            settledConversationId = null
-            /*
-             * 立刻透明，**不做淡出动画** —— 首次打开也一样。
-             *
-             * 顶部为原点之后，"落到最新一条"不再是布局参数一次到位的事：
-             * `firstVisibleItemIndex = Int.MAX_VALUE` 只能夹到最后一条的**顶部**，
-             * 而它的高度是逐帧才长到真实的。所以有一段"往上追"的过程，
-             * 把它一起盖进透明里，用户就只看到一次干净的淡入。
-             */
-            dissolve.snapTo(0f)
-            awaitLoaded()
-
-
-            /*
-             * ★ 首屏贴底必须**逐帧补**，不能只滚一次。
-             *
-             * 列表总高是随文字布局逐帧长到真实的：一次 `scrollBy(超大)` 只能夹到
-             * **当时**已知内容的末尾，下一帧内容更高就又不到底了
-             * （实测日志：滚完之后 fvi=9/off=0，停在最后一条的顶部）。
-             * 所以在有界窗口内每帧补一次，直到真的贴底。
-             */
-            val target = vm.messageJump?.takeIf { it.conversationId == id }
-            val targetIndex = target?.let { jump -> vm.messages.indexOfFirst { it.id == jump.messageId } } ?: -1
-            if (targetIndex >= 0) {
-                detached = true
-                listState.scrollToItem(targetIndex)
-            } else withTimeoutOrNull(BottomSettleMs) {
-                // 等**稳定 3 帧**再收工：第一次 atBottom=true 不代表终点，
-                // 长消息的文字布局还会再长几帧（实测差了一整截）。
-                var stable = 0
-                while (stable < 3) {
-                    listState.scrollToBottom()
-                    withFrameNanos { }
-                    stable = if (listState.isAtBottom()) stable + 1 else 0
-                }
-            }
-            settledConversationId = id
-            dissolve.animateTo(1f, tween(SwitchFadeInMs, easing = MotionEasing))
-        } finally {
-            switchingConversation = false
-            loadingConversation = false
-        }
+    }
+    val motionEnabled = rememberMotionEnabled()
+    LaunchedEffect(dissolve, loadingConversation) {
+        if (loadingConversation) return@LaunchedEffect
+        if (switchingConversation) settledConversationId = conversationId
+        if (dissolve.value == 1f) return@LaunchedEffect
+        if (motionEnabled) dissolve.animateTo(1f, tween(SwitchFadeInMs, easing = MotionEasing))
+        else dissolve.snapTo(1f)
     }
 
     // 搜索结果与正文引用共用同一个气泡高亮，等待会话和分支加载完成。
@@ -1380,6 +789,77 @@ fun ChatScreen(
     fun dismissInput() {
         focusManager.clearFocus()
         keyboard?.hide()
+    }
+
+    fun openStickyNotesManage(focusNoteId: String? = null, openNew: Boolean = false) {
+        val open = onOpenStickyNotes ?: return
+        dismissInput()
+        pendingPanel = null
+        panel = InputPanelState.NONE
+        dismissBookmark()
+        messageIndex.collapse()
+        sidebar.interact()
+        sidebar.dismiss()
+        open(focusNoteId, openNew)
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) dismissBookmark()
+        }
+    }
+    LaunchedEffect(vm.currentConversationId, vm.switching) {
+        dismissBookmark(immediate = true)
+        sidebar.dismiss()
+    }
+    LaunchedEffect(vm.isStreaming, vm.pathRevision) {
+        dismissBookmark(immediate = true)
+    }
+    LaunchedEffect(imeInsets, imeSuppressed, density) {
+        snapshotFlow {
+            val imePx = if (imeSuppressed.suppressed) 0 else imeInsets.getBottom(density)
+            imePx > 0
+        }.distinctUntilChanged().collect { imeOpen ->
+            if (imeOpen) dismissBookmark()
+        }
+    }
+    LaunchedEffect(messageIndex) {
+        snapshotFlow { messageIndex.isOpen || messageIndex.revealed > 0f }
+            .distinctUntilChanged()
+            .collect { indexActive ->
+                if (indexActive) {
+                    dismissBookmark()
+                    sidebar.dismiss()
+                    pendingPanel = null
+                    panel = InputPanelState.NONE
+                    dismissInput()
+                }
+            }
+    }
+    LaunchedEffect(chatLayerActive) {
+        if (!chatLayerActive) {
+            dismissBookmark(immediate = true)
+            sidebar.dismiss()
+        }
+    }
+    val noteBoardRevealEvent = vm.noteBoardRevealEvent
+    val sidebarAllowed = !vm.currentConversationMemoryPaused && vm.settings.mode != ConversationMode.ROLEPLAY
+    LaunchedEffect(noteBoardRevealEvent?.eventId, chatLayerActive, sidebarAllowed) {
+        if (!sidebarAllowed) {
+            sidebar.dismiss()
+            noteBoardRevealEvent?.let { vm.consumeNoteBoardReveal(it.eventId) }
+            return@LaunchedEffect
+        }
+        val event = noteBoardRevealEvent ?: return@LaunchedEffect
+        if (!chatLayerActive) return@LaunchedEffect
+        val wasOpen = sidebar.visible
+        if (sidebar.accept(event, android.os.SystemClock.elapsedRealtime()) && !wasOpen) {
+            pendingPanel = null
+            panel = InputPanelState.NONE
+            dismissBookmark()
+            messageIndex.collapse()
+        }
+        vm.consumeNoteBoardReveal(event.eventId)
     }
 
     /**
@@ -1474,6 +954,8 @@ fun ChatScreen(
         }
         val currentImePx = if (imeSuppressed.suppressed) 0 else imeInsets.getBottom(density)
         val thresholdPx = with(density) { 24.dp.roundToPx() }
+        dismissBookmark()
+        sidebar.dismiss()
         dismissInput()
         if (currentImePx > bottomTabInset.insetPx + thresholdPx) {
             panel = InputPanelState.NONE
@@ -1486,6 +968,8 @@ fun ChatScreen(
 
     fun openImageGeneration(prompt: String, references: List<Attachment>, fromMessage: Boolean = false) {
         dismissInput()
+        dismissBookmark(immediate = true)
+        sidebar.dismiss()
         pendingPanel = null
         panel = InputPanelState.NONE
         val id = vm.currentConversationId.orEmpty()
@@ -1503,8 +987,20 @@ fun ChatScreen(
 
     /** 发出输入栏里的内容（新消息，或编辑中的那条「保存并发送」）。 */
     fun draftInputReady(): Boolean {
-        if (recording != null || offlineTranscribing) {
+        if (voiceInput.isRecording()) {
             android.widget.Toast.makeText(context, R.string.draft_wait_offline_voice, android.widget.Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (composer.importingImages) {
+            android.widget.Toast.makeText(context, R.string.chat_image_import_wait, android.widget.Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (composer.importingOriginal) {
+            android.widget.Toast.makeText(context, R.string.chat_original_import_wait, android.widget.Toast.LENGTH_SHORT).show()
+            return false
+        }
+        vm.originalFileError(composer.pending.value)?.let {
+            attachError = it
             return false
         }
         if (fetchingWebUrlState.value != null) {
@@ -1539,7 +1035,7 @@ fun ChatScreen(
             composer.editing.value = null
             composer.pending.value = if (target == null) emptyList() else composer.beforeEditAttachments.value
             composer.beforeEditAttachments.value = emptyList()
-            vm.flushComposer(composer)
+            vm.flushComposer(composer, submitted.attachments)
             scope.launch { if (composer.key == vm.currentConversationId.orEmpty()) dismissInput() }
         }
         if (target != null) {
@@ -1549,15 +1045,19 @@ fun ChatScreen(
         }
     }
 
-    // ── 每日事宜打卡联动 ──────────────────────────────────────
+    // ── 每日打卡联动 ──────────────────────────────────────
     /*
      * 过了提醒时间还没打卡：输入栏上方挂提醒条；严格模式下发消息先弹窗。
      * 弹窗里选「拍照打卡」→ 打卡成功后**刚才那条自动发出**（输入框里的内容一直没动）。
      */
-    var medicationGateOpen by remember { mutableStateOf(false) }
     var sendAfterCheckIn by rememberSaveable { mutableStateOf(false) }
-    var medicationNotice by remember { mutableStateOf<String?>(null) }
+    var medicationNotice by remember(LocalMedicationPrivacy.current) { mutableStateOf<String?>(null) }
+    var checkInSucceeded by remember { mutableStateOf(false) }
+    var capturedRewardDay by remember { mutableStateOf<java.time.LocalDate?>(null) }
     val medicationCapture = rememberMedicationCapture { result ->
+        checkInSucceeded = result is MedicationCaptureResult.Success
+        capturedRewardDay = (result as? MedicationCaptureResult.Success)?.day?.takeIf { appContainer.rewardStore.read().settings.enabled }
+        if (result is MedicationCaptureResult.Success) appContainer.rewardEngine.prepare(result.day)
         val resume = sendAfterCheckIn
         sendAfterCheckIn = false
         medicationNotice = if (result is MedicationCaptureResult.Success || !resume) {
@@ -1581,6 +1081,20 @@ fun ChatScreen(
     /** 发送键：严格模式下逾期未打卡先拦一下，其余照常发。 */
     fun onSendPressed() {
         if (!draftInputReady()) return
+        if (composer.editing.value == null && composer.pending.value.isEmpty()) {
+            val (typed, sticker) = splitDraft(composer.input.value)
+            if (sticker == null) {
+                SettingsTriggerParser.matchSubmitTrigger(typed)?.let { match ->
+                    composer.input.value = ""
+                    vm.flushComposer(composer)
+                    dismissInput()
+                    pendingPanel = null
+                    panel = InputPanelState.NONE
+                    onOpenSettingsAssistant(match.initialPrompt)
+                    return
+                }
+            }
+        }
         if (vm.shouldHoldForMedication()) {
             dismissInput()
             medicationGateOpen = true
@@ -1590,9 +1104,9 @@ fun ChatScreen(
     }
 
     fun pickSticker(sticker: AlieSticker) {
-        if (vm.isStreaming || !composer.loaded || composer.key != vm.currentConversationId.orEmpty()) return
+        if (!composer.loaded || composer.key != vm.currentConversationId.orEmpty()) return
         val (typed, currentSticker) = splitDraft(composer.input.value)
-        val sendNow = typed.isBlank() &&
+        val sendNow = !vm.isStreaming && typed.isBlank() &&
             composer.pending.value.isEmpty() &&
             currentSticker == null &&
             composer.editing.value == null
@@ -1600,6 +1114,25 @@ fun ChatScreen(
         pendingPanel = null
         panel = InputPanelState.NONE
         if (sendNow) onSendPressed()
+    }
+
+    LaunchedEffect(requestedPanelRoute) {
+        val route = requestedPanelRoute ?: return@LaunchedEffect
+        dismissInput()
+        dismissBookmark()
+        sidebar.dismiss()
+        when (route) {
+            AppSettingRoute.CHAT_PANEL_THINKING -> openPanel(InputPanelState.THINKING)
+            AppSettingRoute.CHAT_PANEL_STATS -> openPanel(InputPanelState.STATS)
+            AppSettingRoute.CHAT_PANEL_SETTINGS -> openPanel(InputPanelState.SETTINGS)
+            AppSettingRoute.ASSISTANT_PROFILE -> {
+                pendingPanel = null
+                panel = InputPanelState.NONE
+                assistantCardOpen = true
+            }
+            else -> Unit
+        }
+        onRequestedPanelRouteConsumed()
     }
 
     // 从底部「生图」标签打开面板时，也和顶栏的生图按钮一样先收起键盘和 ＋ 面板
@@ -1661,26 +1194,32 @@ fun ChatScreen(
                         .weight(1f)
                         .widthIn(max = Space.ContentMaxWidth)
                         .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            hostOriginHolder.origin = coords.boundsInRoot().topLeft
+                            hostHeightPxHolder[0] = coords.size.height
+                        }
                         .messageIndexDrag(messageIndex),
                 ) {
-                    Box(
+                    val viewportPadding = rememberComposerPadding(
+                        fixed = PaddingValues(top = topBarPadding),
+                        composerInset = composerInset,
+                        bottomTabInset = bottomTabInset,
+                        imeSuppressed = imeSuppressed,
+                        navBarInsets = navBarInsets,
+                        imeInsets = imeInsets,
+                    )
+                    // 加载时旧消息仍在 VM 里，不能拿它们测量新列表或响应点击。
+                    if (!loadingConversation) Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .then(
-                                if (switchingConversation || dissolving)
+                                if (dissolving)
                                     Modifier.graphicsLayer { alpha = dissolve.value } else Modifier
                             )
                             // 点消息区空白处收键盘；不消费事件，气泡照常可点
-                            .dismissKeyboardOnTouch(),
+                            .dismissKeyboardOnTouch()
+                            .dismissSidebarOnBlankTap(sidebar),
                     ) {
-                        val viewportPadding = rememberComposerPadding(
-                            fixed = PaddingValues(top = topBarPadding),
-                            composerInset = composerInset,
-                            bottomTabInset = bottomTabInset,
-                            imeSuppressed = imeSuppressed,
-                            navBarInsets = navBarInsets,
-                            imeInsets = imeInsets,
-                        )
                         if (messageCount == 0) {
                             // 空态也要避开顶栏和输入栏，否则"一起创作吧"会压在输入框上
                             Box(
@@ -1690,12 +1229,12 @@ fun ChatScreen(
                             ) {
                                 EmptyState(
                                     assistantName = assistant.name,
+                                    showSuggestions = composer.loaded && composer.input.value.isBlank() && composer.pending.value.isEmpty(),
                                     onSuggestion = { text ->
                                         val (_, currentSticker) = splitDraft(composer.input.value)
                                         composer.input.value = withDraftSticker(text, currentSticker)
-                                        onSendPressed()
                                     },
-                                    modifier = Modifier.align(Alignment.TopCenter),
+                                    modifier = Modifier.align(Alignment.Center),
                                 )
                             }
                         } else {
@@ -1708,6 +1247,19 @@ fun ChatScreen(
                             )
                             val lastAnchoredBottomPx = remember(listState) { intArrayOf(-1) }
                             MessageList(
+                                focusReading = focusReading,
+                                onRememberText = onRememberText?.let { open ->
+                                    { text ->
+                                        dismissInput()
+                                        open(text)
+                                    }
+                                },
+                                onClipText = { message, text, note, color ->
+                                    zineStore.clipChatExcerpt(
+                                        composerKey, vm.currentConversationTitle.orEmpty(), message, text, note, color,
+                                    )
+                                    imageToolNotice = context.getString(R.string.journal_clipped)
+                                },
                                 messages = vm.messages,
                                 onStreamBatch = anchorStreamBatch,
                                 diagramViewport = diagramViewport,
@@ -1719,6 +1271,8 @@ fun ChatScreen(
                                 onOpenCompaction = {
                                     focusManager.clearFocus()
                                     keyboard?.hide()
+                                    dismissBookmark()
+                                    sidebar.dismiss()
                                     pendingPanel = null
                                     panel = InputPanelState.STATS
                                 },
@@ -1833,32 +1387,46 @@ fun ChatScreen(
                                     vm.continueMessage(message)
                                 },
                                 // 回复正文使用英语阅读项目相同的云端音色。
+                                canSpeak = canSpeakMessage,
                                 speakingId = if (ReadAloudEnabled) speaker.speakingId else null,
+                                hasSpeechCache = { message ->
+                                    speaker.hasCachedAudio(
+                                        id = message.id,
+                                        raw = message.withoutAssistantCitations(message.visibleStickerText()),
+                                        createdAt = message.createdAt,
+                                    )
+                                },
                                 speechLoadingId = if (ReadAloudEnabled) speaker.loadingId else null,
                                 autoCollapseThinking = vm.autoCollapseThinking,
                                 onSpeak = { message ->
                                     // 朗读正文（不是时间线里的过程文字）：用户要听的是回答本身
-                                    if (ReadAloudEnabled) speaker.toggle(message.id, message.withoutAssistantCitations(message.visibleStickerText()))
+                                    if (ReadAloudEnabled) {
+                                        speaker.toggle(
+                                            id = message.id,
+                                            raw = message.withoutAssistantCitations(message.visibleStickerText()),
+                                            createdAt = message.createdAt,
+                                            stored = vm.speechSettingsFor(message),
+                                        )
+                                    }
                                 },
                                 onRespeak = { message ->
-                                    if (ReadAloudEnabled) speaker.regenerate(message.id, message.withoutAssistantCitations(message.visibleStickerText()))
-                                },
-                                onEdit = { message ->
-                                    if (message.role == MessageRole.USER) {
-                                        if (composer.editing.value == null) {
-                                            composer.beforeEdit.value = composer.input.value
-                                            composer.beforeEditAttachments.value = composer.pending.value
-                                        }
-                                        composer.editing.value = message
-                                        composer.input.value = message.content
-                                        // 附件跟着进输入栏 —— 改错别字不该顺手把图丢了
-                                        composer.pending.value = message.attachments
-                                        pendingPanel = null
-                                        panel = InputPanelState.NONE
-                                    } else {
-                                        aiEditText = message.content
-                                        aiEditTarget = message
+                                    if (ReadAloudEnabled) {
+                                        speaker.regenerate(
+                                            id = message.id,
+                                            raw = message.withoutAssistantCitations(message.visibleStickerText()),
+                                            createdAt = message.createdAt,
+                                            stored = vm.speechSettingsFor(message),
+                                        )
                                     }
+                                },
+                                onOpenBookmark = { request ->
+                                    dismissInput()
+                                    pendingPanel = null
+                                    panel = InputPanelState.NONE
+                                    sidebar.dismiss()
+                                    if (messageIndex.isOpen) messageIndex.collapse()
+                                    immediateBookmarkDismiss = false
+                                    activeBookmark = request
                                 },
                                 onDelete = { message -> deleteTarget = message },
                                 onFork = { message -> vm.forkFrom(message) },
@@ -1869,8 +1437,15 @@ fun ChatScreen(
                                     vm.switchVariant(message, index)
                                 },
                                 onOpenImage = { message, attachment ->
-                                    val images = message.attachments.filter { it.isImage }
-                                    viewingImage = (if (attachment in images) images else images + attachment) to attachment
+                                    if (attachment.isImage) {
+                                        val images = message.attachments.filter { it.isImage }
+                                        val index = images.indexOf(attachment)
+                                        viewingImage = if (index < 0) ChatImagePreview(images + attachment, images.size)
+                                            else ChatImagePreview(images, index)
+                                    } else viewingFile = attachment to false
+                                },
+                                onOpenImageAt = { message, position ->
+                                    viewingImage = ChatImagePreview(message.attachments.filter { it.isImage }, position)
                                 },
                                 onRetry = { message ->
                                     // 同「重新生成」：换成一条空的流式回复 → 不锚，跟到底部看它写
@@ -1881,36 +1456,103 @@ fun ChatScreen(
                         }
                     }
 
-                    ChatTopBar(
-                        profile = assistant,
-                        onMenu = {
-                            dismissInput()
-                            pendingPanel = null
-                            onOpenDrawer()
-                        },
-                        onOpenCard = {
-                            dismissInput()
-                            assistantCardOpen = true
-                        },
-                        onVoiceChat = ::requestVoiceChat,
-                        onNewChat = {
-                            dismissInput()
-                            onNewConversation()
-                            pendingPanel = null
-                            panel = InputPanelState.NONE
-                            // 新对话 = "我要看新的"，恢复跟随
-                            detached = false
-                        },
-                        onGenerateImage = {
-                            openImageGeneration(
-                                composer.input.value,
-                                composer.pending.value.filter { it.isImage },
-                            )
-                        },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .onSizeChanged { topBarHeight = it.height },
-                    )
+                    if (chatLayerActive) PageTurn(vm.newPages, Modifier.matchParentSize())
+
+                    val atBottom by rememberIsAtBottom(listState)
+                    val painting = remember(imageGenState.records, vm.currentConversationId) {
+                        imageGenState.records.any { record ->
+                            record.sourceConversationId.isNotBlank() && record.sourceConversationId == vm.currentConversationId &&
+                                record.status == com.simplechat.app.media.ImageGenerationStatus.RUNNING
+                        }
+                    }
+                    val portrait by remember(vm, painting, checkInSucceeded, medicationNotice) {
+                        derivedStateOf {
+                            portraitActivity(vm.messages.lastOrNull(), painting, checkInSucceeded && medicationNotice != null)
+                        }
+                    }
+                    // Keep the floating header outside the typing surface.
+                    val compactHeaderWidth = if (compactComposer.value) 300.dp else 0.dp
+                    val composerColumn = if (compactComposer.value) Modifier.padding(start = compactHeaderWidth) else Modifier
+
+                    val entry = rememberJournalEntry(appContainer)
+                    val binding by appContainer.zineGenerator.progress.collectAsStateWithLifecycle()
+                    val overridePose = when {
+                        vm.compacting -> GuidePose.Compression
+                        binding.isRunning -> GuidePose.Binding
+                        else -> null
+                    }
+                    GuidePortraitOverride(overridePose) {
+                        ChatTopBar(
+                            journalUnread = entry.unread,
+                            onAvatarExpand = {
+                                dismissInput()
+                                dismissBookmark()
+                                sidebar.dismiss()
+                                pendingPanel = null
+                                panel = InputPanelState.NONE
+                            },
+                            onOpenJournal = {
+                                val issue = entry.issue
+                                if (issue != null) onOpenZineIssue(issue.id)
+                                else onOpenJournal(entry.date, entry.weekly)
+                            },
+                            hasMessages = messageCount > 0,
+                            readingHistory = rememberReadingHistory(listState, detached),
+                            activity = portrait,
+                            onOpenMessageIndex = if (messageCount > 0) ({
+                                dismissInput()
+                                dismissBookmark()
+                                sidebar.dismiss()
+                                messageIndex.open()
+                            }) else null,
+                            profile = assistant,
+                            onMenu = {
+                                dismissInput()
+                                dismissBookmark()
+                                sidebar.dismiss()
+                                messageIndex.collapse()
+                                pendingPanel = null
+                                onOpenDrawer()
+                            },
+                            onOpenCard = {
+                                dismissInput()
+                                dismissBookmark()
+                                sidebar.dismiss()
+                                assistantCardOpen = true
+                            },
+                            onVoiceChat = ::requestVoiceChat,
+                            onNewChat = {
+                                dismissInput()
+                                dismissBookmark(immediate = true)
+                                sidebar.dismiss()
+                                onNewConversation()
+                                pendingPanel = null
+                                panel = InputPanelState.NONE
+                                // 新对话 = "我要看新的"，恢复跟随
+                                detached = false
+                            },
+                            onGenerateImage = {
+                                openImageGeneration(
+                                    composer.input.value,
+                                    composer.pending.value.filter { it.isImage },
+                                )
+                            },
+                            onOpenSettingsAssistant = {
+                                dismissInput()
+                                dismissBookmark()
+                                sidebar.dismiss()
+                                pendingPanel = null
+                                panel = InputPanelState.NONE
+                                onOpenSettingsAssistant(null)
+                            },
+                            onOpenStickyNotes = onOpenStickyNotes?.let { { openStickyNotesManage(null, false) } },
+                            engineerMode = settingsAssistantOpen || slashSettingActive,
+                            modifier = Modifier
+                                .align(if (compactComposer.value) Alignment.TopStart else Alignment.TopCenter)
+                                .then(if (compactComposer.value) Modifier.width(compactHeaderWidth) else Modifier)
+                                .onSizeChanged { topBarHeight = it.height },
+                        )
+                    }
 
                     /*
                      * 换会话时的白屏转圈。
@@ -1919,7 +1561,7 @@ fun ChatScreen(
                      * 没必要闪个圈；长消息排版慢，这时给个明确的"在加载"，
                      * 比让人看着列表自己往下滑要好。
                      */
-                    if (showLoading) {
+                    if (loadingConversation && showLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier
                                 .align(Alignment.Center)
@@ -1938,10 +1580,46 @@ fun ChatScreen(
                         state = listState,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
+                            .padding(rememberComposerPadding(
+                                fixed = PaddingValues(top = (topBarPadding - 10.dp).coerceAtLeast(12.dp), bottom = 12.dp),
+                                composerInset = composerInset,
+                                bottomTabInset = bottomTabInset,
+                                imeSuppressed = imeSuppressed,
+                                navBarInsets = navBarInsets,
+                                imeInsets = imeInsets,
+                            ))
                             .fillMaxHeight(),
                     )
 
-                    val atBottom by rememberIsAtBottom(listState)
+                    val backToBottomVisible = messageCount > 0 && detached && !atBottom
+                    val readingButtonModifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            rememberComposerPadding(
+                                fixed = PaddingValues(end = 16.dp, bottom = 12.dp),
+                                composerInset = composerInset,
+                                bottomTabInset = bottomTabInset,
+                                imeSuppressed = imeSuppressed,
+                                navBarInsets = navBarInsets,
+                                imeInsets = imeInsets,
+                            ),
+                        )
+                    if (conversationId != null && !replacingMessages && messageCount > 0) key(listState) {
+                        ReadingPositionButton(
+                            conversationId = conversationId,
+                            listState = listState,
+                            vm = vm,
+                            messageCount = messageCount,
+                            detached = detached,
+                            explicitNavigation = jumpTarget != null || scrollToLatestRequested || pathRebuilding,
+                            onDetachChange = { detached = it },
+                            modifier = readingButtonModifier.onGloballyPositioned { coords ->
+                                readingResumeCoords[0] = coords
+                                readingResumeBoundsHolder.rectInRoot = coords.boundsInRoot()
+                            },
+                        )
+                    }
+
                     BackToBottomButton(
                         /*
                          * ★ 显隐判据里必须有 `detached`（用户主动离开底部），**不能只有 `!atBottom`**。
@@ -1954,7 +1632,7 @@ fun ChatScreen(
                          * 所以跟底时这个按钮压根不存在 —— 正是要的。
                          * 留 `!atBottom` 只是为了避免"明明已经在底部还挂着一个回到底部"。
                          */
-                        visible = messageCount > 0 && detached && !atBottom,
+                        visible = backToBottomVisible,
                         // 生成中在按钮外圈转一圈进度环；生成完自动消失
                         generating = vm.isStreaming,
                         onClick = {
@@ -1962,18 +1640,10 @@ fun ChatScreen(
                             detached = false
                             scope.launch { listState.scrollToBottom() }
                         },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(
-                                rememberComposerPadding(
-                                    fixed = PaddingValues(end = 16.dp, bottom = 12.dp),
-                                    composerInset = composerInset,
-                                    bottomTabInset = bottomTabInset,
-                                    imeSuppressed = imeSuppressed,
-                                    navBarInsets = navBarInsets,
-                                    imeInsets = imeInsets,
-                                ),
-                            ),
+                        modifier = readingButtonModifier.onGloballyPositioned { coords ->
+                            backToBottomCoords[0] = coords
+                            fabBoundsHolder.rectInRoot = coords.boundsInRoot()
+                        },
                     )
 
                     /*
@@ -2002,6 +1672,7 @@ fun ChatScreen(
                         ComposerBottomFade(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
+                                .then(composerColumn)
                                 .drawBehind {
                                     val insetPx = effectiveBottomInsetPx(
                                         bottomTabInset,
@@ -2029,31 +1700,45 @@ fun ChatScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
+                            .then(composerColumn)
                             .bottomInsetPadding {
                                 effectiveBottomInsetPx(bottomTabInset, imeSuppressed, navBarInsets, imeInsets)
                             },
                     ) {
                         ChatComposerArea(
+                            compact = compactComposer.value,
                             vm = vm,
+                            speechControls = {
+                                if (speaker.speakingId != null) {
+                                    SpeechPlaybackBar(
+                                        loading = speaker.loadingId != null, paused = speaker.paused,
+                                        position = if (BuildConfig.DEBUG) speaker.position else null,
+                                        onTogglePause = speaker::togglePause, onStop = speaker::stop,
+                                    )
+                                } else if (speaker.needsConfiguration) {
+                                    SpeechConfigurationBar(
+                                        onConfigure = { speaker.consumeError(); onOpenSpeechSettings() },
+                                        onClose = speaker::consumeError,
+                                    )
+                                }
+                            },
                             composer = composer,
                             editId = editId,
                             draftScope = draftScope,
                             scope = scope,
                             panel = panel,
                             onPanelChange = { next ->
+                                if (next != InputPanelState.NONE) {
+                                    dismissBookmark()
+                                    sidebar.dismiss()
+                                }
                                 pendingPanel = null
                                 panel = next
                             },
                             onOpenPanel = ::openPanel,
-                            onOpenVoiceChat = { voiceChatOpen = true },
+                            onOpenVoiceChat = { onVoiceChatOpenChange(true) },
                             onMediaPanelOpenChange = onMediaPanelOpenChange,
                             onOpenZineIssue = onOpenZineIssue,
-                            onOpenImageGeneration = {
-                                openImageGeneration(
-                                    splitDraft(composer.input.value).first,
-                                    composer.pending.value.filter { it.isImage },
-                                )
-                            },
                             imageToolNotice = imageToolNotice,
                             onDismissImageToolNotice = { imageToolNotice = null },
                             zineStore = zineStore,
@@ -2062,88 +1747,124 @@ fun ChatScreen(
                             medicationSaving = medicationCapture.saving,
                             onMedicationCheckIn = { medicationCapture.launch() },
                             medicationNotice = medicationNotice,
+                            onOpenMedicationReward = capturedRewardDay?.let { day -> { onOpenMedicationReward(day) } },
                             onDismissMedicationNotice = { medicationNotice = null },
                             attachError = attachError,
                             onAttachError = { attachError = it },
-                            speechError = speechError,
-                            onDismissSpeechError = { speechError = null },
+                            speechError = voiceInput.error,
+                            onDismissSpeechError = voiceInput.dismissError,
                             stickerStore = stickerStore,
-                            onPickCamera = ::pickCamera,
-                            onPickImage = {
-                                imagePicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            onPickFile = ::pickFile,
+                            onPickCamera = pickers.camera,
+                            onPickImage = pickers.image,
+                            onPickFile = pickers.file,
+                            onPickOriginal = pickers.original,
                             onPickSticker = ::pickSticker,
-                            onOpenCharacterStudio = onOpenCharacterStudio,
-                            exportHint = exportHint,
-                            onExportMarkdown = if (vm.currentConversationId != null) {
-                                {
-                                    exportHint = null
-                                    exportMarkdownLauncher.launch(exportFileName("md"))
-                                }
-                            } else null,
-                            onExportText = if (vm.currentConversationId != null) {
-                                {
-                                    exportHint = null
-                                    exportTextLauncher.launch(exportFileName("txt"))
-                                }
-                            } else null,
-                            onExportJson = if (vm.currentConversationId != null) {
-                                {
-                                    exportHint = null
-                                    exportJsonLauncher.launch(exportFileName("json"))
-                                }
-                            } else null,
+                            onCreateSticker = {
+                                panel = InputPanelState.NONE
+                                pickers.sticker()
+                            },
+                            exportHint = exports.hint,
+                            onExportMarkdown = exports.markdown,
+                            onExportText = exports.text,
+                            onExportJson = exports.json,
                             httpClient = httpClient,
                             fetchingWebUrlState = fetchingWebUrlState,
                             chatSuggestions = chatSuggestions,
+                            stickyNotes = vm.stickyNotes,
+                            pendingNoteProposals = noteProposals,
+                            noteDeleteUndoBatch = vm.noteDeleteUndoBatch,
+                            onConfirmStickyNoteProposals = { selected ->
+                                noteProposalsDialogOpen = false
+                                vm.confirmStickyNoteProposals(selected)
+                            },
+                            onReviewStickyNoteProposals = { noteProposalsDialogOpen = true },
+                            onDismissAllStickyNoteProposals = {
+                                noteProposalsDialogOpen = false
+                                vm.dismissAllStickyNoteProposals()
+                            },
+                            onUndoNoteDeleteBatch = vm::undoStickyNoteDeleteBatch,
+                            onDismissNoteDeleteUndo = vm::dismissStickyNoteDeleteUndo,
                             voiceChatOpen = voiceChatOpen,
-                            showActiveVoiceCallBar = voiceChatEverOpened || appContainer.isVoiceCallSessionInitialized,
+                            showActiveVoiceCallBar = isVoiceCallLive(),
                             onReviewChatSuggestions = { reviewingChatSuggestions = true },
                             onDismissReviewChatSuggestions = { reviewingChatSuggestions = false },
-                            onOpenPendingAttachment = { spec ->
-                                viewingImage = composer.pending.value.filter { it.isImage } to spec
+                            onOpenPendingAttachment = { spec, position ->
+                                if (position == null) viewingFile = spec to true
+                                else viewingImage = ChatImagePreview(
+                                    composer.pending.value.filter { it.isImage }, position, fromDraft = true,
+                                )
                             },
                             onCancelEdit = ::cancelEdit,
                             onRequestVoiceChat = ::requestVoiceChat,
-                            voice = voice,
-                            hasMicrophonePermission = hasMicrophonePermission,
-                            onVoiceHoldStart = {
-                                val activeVoice = voice
-                                if (activeVoice != null) {
-                                    voiceBase = splitDraft(composer.input.value).first
-                                    val wasListening = activeVoice.state.listening
-                                    activeVoice.start()
-                                    if (!wasListening && activeVoice.state.listening) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                }
-                            },
-                            onVoiceHoldEnd = {
-                                sendAfterVoice = true
-                                voice?.stop()
-                            },
-                            onVoiceHoldCancel = {
-                                sendAfterVoice = false
-                                voice?.cancel()
-                            },
-                            voiceSendSignal = voiceSendSignal,
+                            voice = voiceInput.voice,
+                            hasMicrophonePermission = voiceInput.hasMicrophonePermission,
+                            onVoiceHoldStart = voiceInput.onHoldStart,
+                            onVoiceHoldEnd = voiceInput.onHoldEnd,
+                            onVoiceHoldCancel = voiceInput.onHoldCancel,
+                            voiceSendSignal = voiceInput.sendSignal,
                             offlineAsrManager = offlineAsrManager,
-                            offlineVoiceRecording = recording != null,
-                            offlineVoiceTranscribing = offlineTranscribing,
-                            onToggleOfflineVoice = ::toggleOfflineVoice,
+                            offlineControl = voiceInput.offlineControl,
+                            onManageModels = onManageModels,
+                            onOpenSettingsAssistant = { initialPrompt ->
+                                dismissInput()
+                                dismissBookmark()
+                                sidebar.dismiss()
+                                pendingPanel = null
+                                panel = InputPanelState.NONE
+                                onOpenSettingsAssistant(initialPrompt)
+                            },
+                            onTroubleshootError = onTroubleshootError,
+                            onOpenGatewayKeys = onOpenGatewayKeys, onOpenNetworkRouting = onOpenNetworkRouting,
+                            hasConnectivityRollback = hasConnectivityRollback,
+                            onRollbackConnectivity = onRollbackConnectivity,
+                            onSlashSettingActiveChange = { active ->
+                                if (slashSettingActive != active) slashSettingActive = active
+                            },
                             onSend = ::onSendPressed,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .layout { measurable, constraints ->
+                                    val belowHeader = (constraints.maxHeight - topBarHeight).coerceAtLeast(0)
+                                    // Landscape IMEs can leave less than one button below the header.
+                                    val maxHeight = if (compactComposer.value) constraints.maxHeight else belowHeader
+                                    val child = measurable.measure(constraints.copy(minHeight = 0, maxHeight = maxHeight))
+                                    layout(child.width, child.height) { child.placeRelative(0, 0) }
+                                }
                                 .onSizeChanged { composerInset.contentHeightPx = it.height },
                         )
                     }
 
+                    val bookmarkSafeMarginPx = with(density) { 8.dp.roundToPx() }
+                    MessagePaperBookmarkOverlay(
+                        request = activeBookmark,
+                        onDismiss = { dismissBookmark() },
+                        topSafeY = { topBarHeight + bookmarkSafeMarginPx },
+                        bottomSafeY = {
+                            val hostHeight = hostHeightPxHolder[0].takeIf { it > 0 } ?: screenHeightPx
+                            val bottomInset = with(density) {
+                                effectiveBottomInsetPx(bottomTabInset, imeSuppressed, navBarInsets, imeInsets)
+                            }
+                            (hostHeight - composerInset.contentHeightPx - bottomInset - bookmarkSafeMarginPx)
+                                .coerceAtLeast(topBarHeight + bookmarkSafeMarginPx + 1)
+                        },
+                        hostOrigin = { hostOriginHolder.origin },
+                        fabBoundsInRoot = {
+                            when {
+                                backToBottomVisible && backToBottomCoords[0]?.isAttached == true ->
+                                    fabBoundsHolder.rectInRoot.takeUnless { it.isEmpty }
+                                !detached && !replacingMessages && conversationId != null && messageCount > 0 &&
+                                    readingResumeCoords[0]?.isAttached == true ->
+                                    readingResumeBoundsHolder.rectInRoot.takeUnless { it.isEmpty }
+                                else -> null
+                            }
+                        },
+                        immediateDismiss = immediateBookmarkDismiss,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
                     /*
-                     * 消息索引（§34）—— **盖在最上面**：索引开着的时候输入栏、回到底部、
-                     * 面板统统按不动，用户就是在找路。点遮罩即收。
+                     * 消息索引（§34）—— 盖在输入栏与纸片书签之上：索引开着的时候输入栏、
+                     * 回到底部、面板统统按不动，用户就是在找路。点遮罩即收。
                      */
                     MessageIndexOverlay(
                         state = messageIndex,
@@ -2158,12 +1879,29 @@ fun ChatScreen(
                         },
                         branchTree = vm.branchTree,
                         onRequestBranchTree = vm::refreshBranchTree,
+                        canSwitchBranch = !vm.isStreaming && !vm.switching,
                         onSwitchBranch = { targetId ->
                             detached = true
                             vm.switchToBranch(targetId)
                         },
                         onRenameBranch = vm::renameBranch,
                         modifier = Modifier.fillMaxSize(),
+                    )
+
+                    StickyNoteBoardOverlay(
+                        visible = sidebar.visible,
+                        notes = vm.stickyNotes,
+                        filter = sidebar.filter,
+                        crossedNotes = sidebar.crossed,
+                        onRestoreDeleted = vm::restoreStickyNote,
+                        onDismiss = sidebar::dismiss,
+                        onSwipeDismiss = { sidebar.swipeAway(android.os.SystemClock.elapsedRealtime()) },
+                        onInteract = sidebar::interact,
+                        onToggleDone = vm::toggleStickyNoteDone,
+                        onOpenManage = { focusNoteId -> openStickyNotesManage(focusNoteId = focusNoteId, openNew = false) },
+                        onAddNote = { openStickyNotesManage(focusNoteId = null, openNew = true) },
+                        modifier = Modifier.fillMaxSize().padding(viewportPadding),
+                        handleBack = false,
                     )
                 }
             }
@@ -2177,11 +1915,13 @@ fun ChatScreen(
             // 首次发图创建会话时，草稿对象随新 ID 一起迁移，保持当前面板与滚动位置。
             key(imageDraft) {
                 MediaPanel(
+                    locateWatermark = locateStudioWatermark,
+                    onWatermarkLocated = onStudioWatermarkLocated,
                     draft = imageDraft,
                     conversationId = composerKey.ifEmpty { null },
                     conversationTitle = conversationTitles[composerKey] ?: vm.conversationTitle(),
                     conversationTitles = conversationTitles,
-                    canGenerateRequest = vm.canGenerateImage,
+                    canGenerateRequest = vm.canGenerateImage && !vm.switching,
                     submitting = vm.isSubmittingImage,
                     onGenerateRequest = { payload, onSubmitted ->
                         if (vm.currentConversationId.orEmpty() != composerKey) {
@@ -2192,6 +1932,7 @@ fun ChatScreen(
                             imageDraft.submissionError = null
                             vm.generateImage(
                                 prompt = payload.prompt,
+                                effectivePrompt = payload.effectivePrompt,
                                 references = payload.references,
                                 options = payload.options,
                                 anchorImage = payload.anchorImage,
@@ -2205,6 +1946,35 @@ fun ChatScreen(
                                 onSubmissionError = { imageDraft.submissionError = it },
                             )
                         }
+                    },
+                    onRetryRequest = { record, onSubmitted, onError ->
+                        val norm = record.normalized()
+                        if (vm.currentConversationId.orEmpty() != composerKey) {
+                            val msg = Res.get(R.string.image_chat_source_changed)
+                            imageDraft.submissionError = msg
+                            onError(msg)
+                        } else if (norm.referenceImages.any { it.path in deletedHistoryImagePaths } || norm.anchorImage?.path in deletedHistoryImagePaths) {
+                            val msg = Res.get(R.string.imagegen_reference_missing)
+                            imageDraft.submissionError = msg
+                            onError(msg)
+                        } else {
+                            imageDraft.submissionError = null
+                            vm.retryImageGenerationInPlace(
+                                record = norm,
+                                onSubmitted = onSubmitted,
+                                onSubmissionError = {
+                                    imageDraft.submissionError = it
+                                    onError(it)
+                                },
+                            )
+                        }
+                    },
+                    onContinueVariant = vm::continueFromStudioImage,
+                    isChatVersion = { record -> vm.messages.any { it.id == record.resultMessageId } },
+                    jumpToMessageId = vm.studioJump?.takeIf { it.conversationId == composerKey }?.messageId,
+                    onJumpHandled = { id ->
+                        vm.studioJump?.takeIf { it.conversationId == composerKey && it.messageId == id }
+                            ?.let(vm::finishStudioJump)
                     },
                     onHistoryImagesDeleted = { paths ->
                         deletedHistoryImagePaths.addAll(paths)
@@ -2283,6 +2053,7 @@ fun ChatScreen(
     rewriteModelTarget?.let { target ->
         ModelRewriteSheet(
             originalModelId = target.model,
+            originalProfileId = remember(target.id) { appContainer.branchLabelStore.replyProfile(target.id) },
             modelGroups = vm.modelGroups,
             activeProfileId = vm.activeProfileId,
             activeModelId = vm.settings.model.id,
@@ -2293,8 +2064,6 @@ fun ChatScreen(
             onDismiss = { rewriteModelTarget = null },
         )
     }
-
-    // ── AI 回复编辑：只有这一处需要区分「保存」与「保存并发送」────
 
     referenceTarget?.let { source ->
         val title = if (source.kind == "memory") {
@@ -2369,32 +2138,66 @@ fun ChatScreen(
         )
     }
 
-    aiEditTarget?.let { target ->
-        AiEditDialog(
-            value = aiEditText,
-            onValueChange = { aiEditText = it },
-            onDismiss = { aiEditTarget = null },
-            onSave = { text ->
-                vm.editMessage(target, text, resend = false) {
-                    if (aiEditTarget?.id == target.id && aiEditText == text) aiEditTarget = null
-                }
+    if (noteProposalsDialogOpen && noteProposals.isNotEmpty() && !voiceChatOpen) {
+        StickyNoteProposalsDialog(
+            proposals = noteProposals,
+            notes = vm.stickyNotes,
+            onDismiss = { noteProposalsDialogOpen = false },
+            onConfirm = { selected ->
+                noteProposalsDialogOpen = false
+                vm.confirmStickyNoteProposals(selected)
             },
-            onSaveAndSend = { text ->
-                requestResend(target, text, target.attachments) {
-                    if (aiEditTarget?.id == target.id && aiEditText == text) aiEditTarget = null
-                }
+            onDismissOne = vm::dismissStickyNoteProposal,
+            onDismissAll = {
+                noteProposalsDialogOpen = false
+                vm.dismissAllStickyNoteProposals()
             },
         )
     }
 
-
-
     // ── 图片放大查看 ──────────────────────────────────────
 
-    viewingImage?.let { (all, one) ->
+    viewingFile?.let { preview ->
+        val (file, fromDraft) = preview
+        TextAttachmentPreview(
+            file, onDismiss = { viewingFile = null },
+            onAddToDraft = if (fromDraft || !composer.loaded || composer.importingOriginal) null else { original ->
+                scope.launch {
+                    val problem = vm.originalFileError(composer.pending.value + original)
+                    val copy = try {
+                        if (problem == null) original.copyForChatDraft(context) else null
+                    } catch (error: com.simplechat.app.data.AppTextException) {
+                        if (viewingFile === preview) {
+                            viewingFile = null
+                            attachError = error.userMessage()
+                        }
+                        return@launch
+                    }
+                    if (viewingFile !== preview) {
+                        if (copy?.isOriginal == true) vm.flushComposer(composer, listOf(copy))
+                        return@launch
+                    }
+                    viewingFile = null
+                    if (copy == null) attachError = problem ?: Res.get(R.string.chat_original_unreadable)
+                    else composer.pending.value = composer.pending.value + copy
+                }
+            },
+        )
+    }
+    viewingImage?.let { preview ->
         AttachmentViewerDialog(
-            images = all,
-            initial = one,
+            images = preview.images,
+            initial = preview.images[preview.index],
+            initialIndex = preview.index,
+            onAddToDraft = if (preview.fromDraft || !composer.loaded || composer.importingImages) null else { image ->
+                scope.launch {
+                    val copy = image.copyForChatDraft(context)
+                    if (viewingImage !== preview) return@launch
+                    viewingImage = null
+                    if (copy == null) attachError = Res.get(R.string.imagegen_source_missing)
+                    else composer.pending.value = composer.pending.value + copy
+                }
+            },
             onDismiss = { viewingImage = null },
             originalFor = { att -> findImageRecord(att)?.comparisonOriginal() },
             isFavoriteFor = { att -> findImageRecord(att)?.favorite == true },
@@ -2434,6 +2237,7 @@ fun ChatScreen(
                     sourceRecord = rec,
                     baseImage = img,
                     editPrompt = submission.prompt,
+                    userPrompt = submission.userPrompt,
                     extraReferences = listOfNotNull(submission.annotatedAttachment),
                     options = rec?.options,
                 )
@@ -2468,7 +2272,7 @@ fun ChatScreen(
 
     chatVaultTarget?.let { (img, hint) ->
         SaveToVaultDialog(
-            initialKind = VaultCardKind.STYLE,
+            initialKind = VaultCardKind.CHARACTER,
             defaultName = hint.take(10),
             onDismiss = { chatVaultTarget = null },
             onConfirm = { kind, name, note ->
@@ -2549,542 +2353,6 @@ fun ChatScreen(
     }
 }
 
-/**
- * 底部输入区独立子组合：将 `composer.input` / `typedDraft` / `selectedSticker` / `draftWebUrls` /
- * `vm.contextStats` / `zineState` / `offlineAsrState` 的读取全部下沉到本作用域与内层 [ChatInputBarSection]，
- * 使击键打字与上下文估算刷新完全不触发顶层 [ChatScreen] 和 [MessageList] 重组。
- */
-@Composable
-private fun ChatComposerArea(
-    vm: ChatViewModel,
-    composer: ChatViewModel.Composer,
-    editId: String?,
-    draftScope: CoroutineScope,
-    scope: CoroutineScope,
-    panel: InputPanelState,
-    onPanelChange: (InputPanelState) -> Unit,
-    onOpenPanel: (InputPanelState) -> Unit,
-    onOpenVoiceChat: () -> Unit,
-    onMediaPanelOpenChange: (Boolean) -> Unit,
-    onOpenZineIssue: (String) -> Unit,
-    onOpenImageGeneration: () -> Unit,
-    imageToolNotice: String?,
-    onDismissImageToolNotice: () -> Unit,
-    zineStore: com.simplechat.app.zine.ZineStore,
-    memoryCheckIn: MemoryCheckInLaunch?,
-    onMemoryCheckInDismissed: () -> Unit,
-    medicationSaving: Boolean,
-    onMedicationCheckIn: () -> Unit,
-    medicationNotice: String?,
-    onDismissMedicationNotice: () -> Unit,
-    attachError: String?,
-    onAttachError: (String?) -> Unit,
-    speechError: String?,
-    onDismissSpeechError: () -> Unit,
-    stickerStore: com.simplechat.app.data.SettingsStore,
-    onPickCamera: () -> Unit,
-    onPickImage: () -> Unit,
-    onPickFile: () -> Unit,
-    onPickSticker: (AlieSticker) -> Unit,
-    onOpenCharacterStudio: (() -> Unit)? = null,
-    exportHint: String?,
-    onExportMarkdown: (() -> Unit)?,
-    onExportText: (() -> Unit)?,
-    onExportJson: (() -> Unit)?,
-    httpClient: okhttp3.OkHttpClient,
-    fetchingWebUrlState: MutableState<String?>,
-    chatSuggestions: List<VoiceMemoryExtractor.Candidate>,
-    voiceChatOpen: Boolean,
-    showActiveVoiceCallBar: Boolean,
-    onReviewChatSuggestions: () -> Unit,
-    onDismissReviewChatSuggestions: () -> Unit,
-    onOpenPendingAttachment: (Attachment) -> Unit,
-    onCancelEdit: () -> Unit,
-    onRequestVoiceChat: () -> Unit,
-    voice: VoiceInputController?,
-    hasMicrophonePermission: Boolean,
-    onVoiceHoldStart: () -> Unit,
-    onVoiceHoldEnd: () -> Unit,
-    onVoiceHoldCancel: () -> Unit,
-    voiceSendSignal: Int,
-    offlineAsrManager: com.simplechat.app.media.offline.OfflineAsrModelManager,
-    offlineVoiceRecording: Boolean,
-    offlineVoiceTranscribing: Boolean,
-    onToggleOfflineVoice: () -> Unit,
-    onSend: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val zineState by zineStore.flow.collectAsStateWithLifecycle()
-    val bannerMotion = rememberMotionEnabled()
-
-    Column(modifier = modifier) {
-        if (showActiveVoiceCallBar) {
-            ActiveVoiceCallBar(
-                onOpenCall = onOpenVoiceChat,
-            )
-        }
-        ActiveImageGenBar(
-            onOpenRecord = { record ->
-                if (record.sourceConversationId.isNotBlank() &&
-                    record.sourceConversationId != vm.currentConversationId
-                ) {
-                    vm.openConversation(record.sourceConversationId)
-                }
-                if (record.managedReply) {
-                    onMediaPanelOpenChange(true)
-                }
-            },
-        )
-        imageToolNotice?.let { msg ->
-            BannerBar(message = msg, onDismiss = onDismissImageToolNotice)
-        }
-
-        // 周日晚待拆封手账周刊信封横幅（不打断对话流，点击直接拆封）
-        zineState.pendingBannerIssue?.let { pendingZine ->
-            ZineArrivalBanner(
-                issue = pendingZine,
-                onOpen = { onOpenZineIssue(pendingZine.id) },
-                onDismiss = { zineStore.dismissArrivalBanner(pendingZine.id) },
-            )
-        }
-
-        // 主动记忆轻触达问候条（点「聊聊这个」一键预填话题并开始新对话）
-        memoryCheckIn?.let { checkIn ->
-            MemoryCheckInBanner(
-                checkIn = checkIn,
-                onReply = {
-                    val prompt = if (checkIn.topic.isNotBlank()) {
-                        context.getString(R.string.memory_checkin_reply_prefill_topic, checkIn.topic)
-                    } else {
-                        context.getString(R.string.memory_checkin_reply_prefill)
-                    }
-                    vm.insertSharedContentIntoNewChat(prompt, emptyList())
-                    onMemoryCheckInDismissed()
-                },
-                onDismiss = onMemoryCheckInDismissed,
-            )
-        }
-
-        vm.medication?.takeIf { MedicationNudge.showBanner(it) }?.let { status ->
-            MedicationBanner(
-                status = status,
-                saving = medicationSaving,
-                onCheckIn = onMedicationCheckIn,
-            )
-        }
-
-        medicationNotice?.let { message ->
-            BannerBar(message = message, onDismiss = onDismissMedicationNotice)
-        }
-
-        vm.banner?.let { message ->
-            BannerBar(message = message, onDismiss = { vm.dismissBanner() })
-        }
-
-        attachError?.let { message ->
-            BannerBar(message = message, onDismiss = { onAttachError(null) })
-        }
-
-        speechError?.let { message ->
-            BannerBar(message = message, onDismiss = onDismissSpeechError)
-        }
-
-        // ── 面板零：附件与设置 ────────────────────────────────
-        // 与下面三个面板**同一个容器**（浮在输入栏上方的卡片），
-        // 不是 Material 的 ModalBottomSheet —— 那个满宽、自带蒙版，
-        // 摆在应用里和输入栏对不齐，是另一套语言。
-        InputPanel(
-            visible = panel == InputPanelState.ATTACH,
-            modifier = Modifier.padding(bottom = 10.dp),
-        ) {
-            AttachmentPanelContent(
-                onCapture = {
-                    // 先收面板再拉起相机，否则拍完回来它还挂着
-                    onPanelChange(InputPanelState.NONE)
-                    onPickCamera()
-                },
-                onPickImage = {
-                    // 先收面板再拉起系统选择器，否则选完回来它还挂着
-                    onPanelChange(InputPanelState.NONE)
-                    onPickImage()
-                },
-                onPickFile = {
-                    onPanelChange(InputPanelState.NONE)
-                    onPickFile()
-                },
-                onOpenSettings = { onOpenPanel(InputPanelState.SETTINGS) },
-                onGenerateImage = onOpenImageGeneration,
-            )
-            StickerPreference(vm.assistantStickersEnabled) { enabled ->
-                scope.launch { stickerStore.setAssistantStickersEnabled(enabled) }
-            }
-        }
-        InputPanel(
-            visible = panel == InputPanelState.STICKERS,
-            modifier = Modifier.padding(bottom = 10.dp),
-        ) {
-            val recentStickers by remember(stickerStore) {
-                stickerStore.flow.map { it.recentStickerIds }.distinctUntilChanged()
-            }.collectAsStateWithLifecycle(
-                initialValue = remember(stickerStore) { stickerStore.currentOrDefault().recentStickerIds },
-            )
-            val (typed, selectedSticker) = splitDraft(composer.input.value)
-            StickerPicker(
-                recent = recentStickers,
-                assistantEnabled = vm.assistantStickersEnabled,
-                onAssistantChange = { enabled -> scope.launch { stickerStore.setAssistantStickersEnabled(enabled) } },
-                canPick = composer.loaded && !vm.isStreaming,
-                hasDraft = typed.isNotBlank() ||
-                    selectedSticker != null ||
-                    composer.pending.value.isNotEmpty() ||
-                    composer.editing.value != null,
-                onPick = onPickSticker,
-                onOpenCharacterStudio = onOpenCharacterStudio?.let { open ->
-                    {
-                        onPanelChange(InputPanelState.NONE)
-                        open()
-                    }
-                },
-            )
-        }
-
-        // ── 面板一：思考档位 + 模型 ─────────────────────
-        InputPanel(
-            visible = panel == InputPanelState.THINKING,
-            modifier = Modifier.padding(bottom = 10.dp),
-        ) {
-            ThinkingPanelContent(
-                settings = vm.settings,
-                onSettingsChange = { vm.updateSettings(it) },
-                models = vm.models,
-                modelGroups = vm.modelGroups,
-                activeProfileId = vm.activeProfileId,
-                onSelectModel = vm::selectModel,
-                modelSelectionEnabled = vm.canSelectModel,
-                onToggleModelThinking = vm::setCurrentModelThinking,
-                offThinkingAsLow = vm.offThinkingAsLow,
-                conversationModelLocked = vm.conversationModelLocked,
-                canLockConversationModel = vm.currentConversationId != null,
-                onToggleConversationModelLock = vm::toggleConversationModelLock,
-                onRefreshModels = { vm.refreshModels() },
-                refreshing = vm.refreshingModels,
-                hint = vm.modelHint,
-            )
-        }
-
-        // ── 面板二：统计 + 上下文压缩 ───────────────────
-        InputPanel(
-            visible = panel == InputPanelState.STATS,
-            modifier = Modifier.padding(bottom = 10.dp),
-        ) {
-            ContextPanelContent(
-                stats = vm.contextStats,
-                compaction = vm.compaction,
-                compacting = vm.compacting,
-                compactPreview = vm.compactPreview,
-                onCompact = { vm.compactContext() },
-                onCancelCompact = { vm.cancelCompaction() },
-                onClearCompaction = { vm.clearCompaction() },
-                onUpdateSummary = { vm.updateCompactionSummary(it) },
-                model = vm.settings.model,
-                conversationCapOverride = vm.conversationContextCapOverride,
-                effectiveCapTokens = vm.effectiveContextCapTokens,
-                onConversationCapChange = vm::setConversationContextCap,
-                conversationCompactionModeOverride = vm.conversationCompactionModeOverride,
-                effectiveCompactionMode = vm.effectiveCompactionMode,
-                onConversationCompactionModeChange = vm::setConversationCompactionMode,
-                onEditModelWindow = vm::setCurrentModelWindowOverride,
-            )
-        }
-
-        // ── 面板三：对话设置 ────────────────────────────
-        InputPanel(
-            visible = panel == InputPanelState.SETTINGS,
-            modifier = Modifier.padding(bottom = 10.dp),
-        ) {
-            ConversationSettingsPanelContent(
-                settings = vm.settings,
-                contextCap = vm.effectiveContextCapTokens,
-                onSettingsChange = { vm.updateSettings(it) },
-                presets = vm.presets,
-                conversationId = vm.currentConversationId,
-                title = vm.conversationTitle(),
-                /*
-                 * 「新对话」也**可以**起名 —— 名字先当待用标题记下（§35），
-                 * 建会话时一并落库，AI 起名那条路不再覆盖它。
-                 */
-                onTitleChange = { vm.renameCurrentConversation(it) },
-                onExportMarkdown = onExportMarkdown,
-                onExportText = onExportText,
-                onExportJson = onExportJson,
-                exportHint = exportHint,
-                memoryPaused = vm.currentConversationMemoryPaused,
-                onToggleMemoryPaused = vm::toggleCurrentConversationMemoryPaused,
-            )
-        }
-
-        WebPageFetchBannerSection(
-            vm = vm,
-            composer = composer,
-            editId = editId,
-            draftScope = draftScope,
-            httpClient = httpClient,
-            fetchingWebUrlState = fetchingWebUrlState,
-            onAttachError = onAttachError,
-            bannerMotion = bannerMotion,
-        )
-
-        var lastChatSuggestions by remember(vm.currentConversationId) { mutableStateOf(chatSuggestions) }
-        LaunchedEffect(chatSuggestions) {
-            if (chatSuggestions.isNotEmpty()) lastChatSuggestions = chatSuggestions
-        }
-        AnimatedVisibility(
-            visible = chatSuggestions.isNotEmpty() && !vm.isStreaming && !voiceChatOpen,
-            enter = if (bannerMotion) {
-                fadeIn(tween(180)) + expandVertically(tween(200, easing = MotionEasing))
-            } else {
-                EnterTransition.None
-            },
-            exit = if (bannerMotion) {
-                fadeOut(tween(140)) + shrinkVertically(tween(180, easing = MotionEasing))
-            } else {
-                ExitTransition.None
-            },
-        ) {
-            val visibleSuggestions = chatSuggestions.ifEmpty { lastChatSuggestions }
-            if (visibleSuggestions.isEmpty()) return@AnimatedVisibility
-            PendingMemorySuggestionBar(
-                candidates = visibleSuggestions,
-                onSaveAll = {
-                    onDismissReviewChatSuggestions()
-                    vm.savePendingMemorySuggestions(visibleSuggestions)
-                },
-                onReview = onReviewChatSuggestions,
-                onDismiss = {
-                    onDismissReviewChatSuggestions()
-                    vm.dismissAllPendingMemorySuggestions()
-                },
-            )
-        }
-
-        ChatInputBarSection(
-            vm = vm,
-            composer = composer,
-            panel = panel,
-            onPanelChange = onPanelChange,
-            onOpenPanel = onOpenPanel,
-            onOpenPendingAttachment = onOpenPendingAttachment,
-            onCancelEdit = onCancelEdit,
-            onRequestVoiceChat = onRequestVoiceChat,
-            voice = voice,
-            hasMicrophonePermission = hasMicrophonePermission,
-            onVoiceHoldStart = onVoiceHoldStart,
-            onVoiceHoldEnd = onVoiceHoldEnd,
-            onVoiceHoldCancel = onVoiceHoldCancel,
-            voiceSendSignal = voiceSendSignal,
-            offlineAsrManager = offlineAsrManager,
-            offlineVoiceRecording = offlineVoiceRecording,
-            offlineVoiceTranscribing = offlineVoiceTranscribing,
-            onToggleOfflineVoice = onToggleOfflineVoice,
-            onSend = onSend,
-        )
-
-        Spacer(Modifier.size(8.dp))
-    }
-}
-
-/**
- * 网页链接抓取横幅独立作用域：通过 `snapshotFlow` + `"://"` 快速前置判断 + 120ms 防抖提取链接，
- * 普通打字全程零重组、零正则扫描。
- */
-@Composable
-private fun WebPageFetchBannerSection(
-    vm: ChatViewModel,
-    composer: ChatViewModel.Composer,
-    editId: String?,
-    draftScope: CoroutineScope,
-    httpClient: okhttp3.OkHttpClient,
-    fetchingWebUrlState: MutableState<String?>,
-    onAttachError: (String?) -> Unit,
-    bannerMotion: Boolean,
-) {
-    var dismissedFetchUrls by remember(draftScope) { mutableStateOf(emptySet<String>()) }
-    var fetchingWebUrl by fetchingWebUrlState
-    var draftWebUrls by remember(draftScope) { mutableStateOf<List<String>>(emptyList()) }
-
-    LaunchedEffect(draftScope, composer) {
-        snapshotFlow { splitDraft(composer.input.value).first }.collectLatest { text ->
-            if (!text.contains("://")) {
-                draftWebUrls = emptyList()
-            } else {
-                delay(120L)
-                draftWebUrls = com.simplechat.app.data.WebPageExtractor.extractUrls(text)
-            }
-        }
-    }
-
-    val fetchingUrlInDraft = shouldKeepFetchingWebUrl(fetchingWebUrl, draftWebUrls)
-    val activeFetchBannerUrl = remember(fetchingWebUrl, draftWebUrls, dismissedFetchUrls) {
-        activeWebFetchBannerUrl(fetchingWebUrl, draftWebUrls, dismissedFetchUrls)
-    }
-
-    LaunchedEffect(draftScope, fetchingWebUrl, fetchingUrlInDraft) {
-        val url = fetchingWebUrl ?: return@LaunchedEffect
-        if (!fetchingUrlInDraft) {
-            fetchingWebUrl = null
-            return@LaunchedEffect
-        }
-        val result = com.simplechat.app.data.WebPageExtractor.fetchAsAttachment(httpClient, url)
-        if (fetchingWebUrl != url) return@LaunchedEffect
-        fetchingWebUrl = null
-        if (vm.currentConversationId.orEmpty() != composer.key ||
-            composer.editing.value?.id != editId ||
-            url !in com.simplechat.app.data.WebPageExtractor.extractUrls(composer.input.value)
-        ) return@LaunchedEffect
-        result.onSuccess { attachment ->
-            composer.pending.value = composer.pending.value + attachment
-            dismissedFetchUrls = dismissedFetchUrls + url
-        }.onFailure { onAttachError(it.userMessage()) }
-    }
-
-    var lastFetchBannerUrl by remember(draftScope) { mutableStateOf(activeFetchBannerUrl) }
-    LaunchedEffect(activeFetchBannerUrl) {
-        if (activeFetchBannerUrl != null) lastFetchBannerUrl = activeFetchBannerUrl
-    }
-    AnimatedVisibility(
-        visible = activeFetchBannerUrl != null && !vm.isStreaming,
-        enter = if (bannerMotion) {
-            fadeIn(tween(180)) + expandVertically(tween(200, easing = MotionEasing))
-        } else {
-            EnterTransition.None
-        },
-        exit = if (bannerMotion) {
-            fadeOut(tween(140)) + shrinkVertically(tween(180, easing = MotionEasing))
-        } else {
-            ExitTransition.None
-        },
-    ) {
-        val bannerUrl = activeFetchBannerUrl ?: lastFetchBannerUrl ?: return@AnimatedVisibility
-        WebPageFetchBanner(
-            url = bannerUrl,
-            fetching = fetchingWebUrl == bannerUrl,
-            onFetch = {
-                if (fetchingWebUrl == null && !vm.isSubmittingChatInput && composer.loaded) {
-                    fetchingWebUrl = bannerUrl
-                    onAttachError(null)
-                }
-            },
-            onDismiss = {
-                if (fetchingWebUrl == bannerUrl) fetchingWebUrl = null
-                dismissedFetchUrls = dismissedFetchUrls + bannerUrl
-            },
-        )
-    }
-}
-
-/**
- * 击键热路径隔离作用域：仅负责待发附件 / 贴纸与 [InputBar]。
- * 逐字输入时不会触发上方横幅与五个 [InputPanel] 重组。
- */
-@Composable
-private fun ChatInputBarSection(
-    vm: ChatViewModel,
-    composer: ChatViewModel.Composer,
-    panel: InputPanelState,
-    onPanelChange: (InputPanelState) -> Unit,
-    onOpenPanel: (InputPanelState) -> Unit,
-    onOpenPendingAttachment: (Attachment) -> Unit,
-    onCancelEdit: () -> Unit,
-    onRequestVoiceChat: () -> Unit,
-    voice: VoiceInputController?,
-    hasMicrophonePermission: Boolean,
-    onVoiceHoldStart: () -> Unit,
-    onVoiceHoldEnd: () -> Unit,
-    onVoiceHoldCancel: () -> Unit,
-    voiceSendSignal: Int,
-    offlineAsrManager: com.simplechat.app.media.offline.OfflineAsrModelManager,
-    offlineVoiceRecording: Boolean,
-    offlineVoiceTranscribing: Boolean,
-    onToggleOfflineVoice: () -> Unit,
-    onSend: () -> Unit,
-) {
-    val offlineAsrState by offlineAsrManager.state.collectAsStateWithLifecycle()
-    val offlineAsrPrefs by offlineAsrManager.preferences.collectAsStateWithLifecycle()
-
-    val rawInput = composer.input.value
-    val pending = composer.pending.value
-    val editingMessage = composer.editing.value
-    val (typedDraft, selectedSticker) = remember(rawInput) { splitDraft(rawInput) }
-
-    // 待发送附件排在输入栏**上面**：先看到"我挂了什么"，再看到输入框
-    PendingAttachmentsRow(
-        attachments = pending,
-        onRemove = { spec -> composer.pending.value = composer.pending.value - spec },
-        onOpen = onOpenPendingAttachment,
-    )
-
-    selectedSticker?.let { sticker ->
-        PendingSticker(
-            sticker = sticker,
-            onRemove = { composer.input.value = splitDraft(composer.input.value).first },
-        )
-    }
-    InputBar(
-        text = typedDraft,
-        onTextChange = { nextText ->
-            val (_, currentSticker) = splitDraft(composer.input.value)
-            composer.input.value = withDraftSticker(nextText, currentSticker)
-            if (panel != InputPanelState.NONE) onPanelChange(InputPanelState.NONE)
-        },
-        editingLabel = if (editingMessage != null) stringResource(R.string.msg_edit_input) else null,
-        onCancelEdit = onCancelEdit,
-        // 面板展开时输入栏投影淡出，两块合看成一体
-        panelExpanded = panel != InputPanelState.NONE,
-        contextStats = vm.contextStats,
-        compacting = vm.compacting,
-        statsPanelOpen = panel == InputPanelState.STATS,
-        onOpenStatsPanel = { onOpenPanel(InputPanelState.STATS) },
-        /*
-         * 麦克风进入专用语音聊天页，原系统长按识别保持关闭。
-         */
-        showVoice = true,
-        voiceListening = false,
-        onToggleVoice = onRequestVoiceChat,
-        holdToTalkEnabled = VoiceInputEnabled && voice?.state?.available == true && hasMicrophonePermission,
-        onVoiceHoldStart = onVoiceHoldStart,
-        onVoiceHoldEnd = onVoiceHoldEnd,
-        onVoiceHoldCancel = onVoiceHoldCancel,
-        sendSignal = voiceSendSignal,
-        reasoningLevel = vm.settings.reasoningLevel,
-        supportsThinking = vm.settings.model.supportsThinking,
-        offThinkingAsLow = vm.offThinkingAsLow,
-        showWebSearch = vm.supportsWebSearch,
-        onToggleWebSearch = { vm.toggleWebSearch() },
-        webSearchEnabled = vm.supportsWebSearch && vm.webSearch,
-        showMcpTools = vm.mcpAvailableToolCount > 0,
-        mcpToolsEnabled = vm.mcpToolsEnabled,
-        onToggleMcpTools = { vm.toggleMcpTools() },
-        showOfflineVoice = offlineAsrState is com.simplechat.app.media.offline.OfflineAsrModelState.Ready && offlineAsrPrefs.enabled,
-        offlineVoiceRecording = offlineVoiceRecording,
-        offlineVoiceTranscribing = offlineVoiceTranscribing,
-        onToggleOfflineVoice = onToggleOfflineVoice,
-        thinkingPanelOpen = panel == InputPanelState.THINKING,
-        onOpenThinkingPanel = { onOpenPanel(InputPanelState.THINKING) },
-        streaming = vm.isStreaming,
-        onSend = onSend,
-        onStop = { vm.stop() },
-        // ⊕ 真的能用了：展开与其它面板同一个容器（浮在输入栏上方的卡片）
-        canAttach = true,
-        onAttachClick = { onOpenPanel(InputPanelState.ATTACH) },
-        attachPanelOpen = panel == InputPanelState.ATTACH,
-        pendingCount = pending.size + if (selectedSticker == null) 0 else 1,
-        stickerPanelOpen = panel == InputPanelState.STICKERS,
-        onOpenStickers = { onOpenPanel(InputPanelState.STICKERS) },
-        onTextFieldFocused = { onPanelChange(InputPanelState.NONE) },
-    )
-}
-
 @Stable
 private class ComposerInsetState {
     /** 输入区自身内容高度（不含底栏 / 导航栏 / 输入法留白）。 */
@@ -3114,650 +2382,9 @@ private fun rememberComposerPadding(
     }
 }
 
-@Composable
-private fun memoryCategoryDisplayLabel(category: String): String = when (category) {
-    "preference" -> stringResource(R.string.memory_category_preference)
-    "profile" -> stringResource(R.string.memory_category_profile)
-    "goal" -> stringResource(R.string.memory_category_goal)
-    "agreement" -> stringResource(R.string.memory_category_agreement)
-    else -> ""
-}
-
-private val MemoryBadgeShape = SketchShape(8.dp to 8.dp, 10.dp to 10.dp, 8.dp to 8.dp, 9.dp to 9.dp)
-private val SuggestBarShape = SketchShape(14.dp to 14.dp, 16.dp to 16.dp, 13.dp to 13.dp, 15.dp to 15.dp)
-
-/** 混合确认模式下，回复结束后非阻塞浮现的轻量记忆建议条。 */
-@Composable
-private fun PendingMemorySuggestionBar(
-    candidates: List<VoiceMemoryExtractor.Candidate>,
-    onSaveAll: () -> Unit,
-    onReview: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val memoryPurple = if (LocalIsDarkTheme.current) CrayonGrapeDark else CrayonGrapeLight
-    val first = candidates.first()
-    val badge = stringResource(
-        if (first.existingId != null) R.string.memory_suggest_badge_update else R.string.memory_suggest_badge_new,
-    )
-    val preview = if (first.topic.isNotBlank()) {
-        "[$badge] ${first.topic}: ${first.content}"
-    } else {
-        "[$badge] ${first.content}"
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(SuggestBarShape)
-            .background(colors.card, SuggestBarShape)
-            .crayonBorder(SuggestBarShape, color = memoryPurple.copy(alpha = 0.45f), width = 1.4.dp, seed = 43)
-            .clickable(onClick = onReview)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .background(memoryPurple.copy(alpha = 0.14f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = AppIcons.Brain,
-                    contentDescription = null,
-                    tint = memoryPurple,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = stringResource(R.string.memory_suggest_bar_title, candidates.size),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = preview,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SuggestBarChip(
-                text = stringResource(R.string.memory_suggest_bar_dismiss),
-                highlighted = false,
-                accent = memoryPurple,
-                seed = 81,
-                onClick = onDismiss,
-            )
-            if (candidates.size == 1) {
-                SuggestBarChip(
-                    text = stringResource(R.string.memory_suggest_bar_review),
-                    highlighted = false,
-                    accent = memoryPurple,
-                    seed = 83,
-                    onClick = onReview,
-                )
-                SuggestBarChip(
-                    text = stringResource(R.string.memory_suggest_bar_save),
-                    highlighted = true,
-                    accent = memoryPurple,
-                    seed = 85,
-                    onClick = onSaveAll,
-                )
-            } else {
-                SuggestBarChip(
-                    text = stringResource(R.string.memory_suggest_bar_save_all),
-                    highlighted = false,
-                    accent = memoryPurple,
-                    seed = 83,
-                    onClick = onSaveAll,
-                )
-                SuggestBarChip(
-                    text = stringResource(R.string.memory_suggest_bar_review),
-                    highlighted = true,
-                    accent = memoryPurple,
-                    seed = 85,
-                    onClick = onReview,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SuggestBarChip(
-    text: String,
-    highlighted: Boolean,
-    accent: Color,
-    seed: Int,
-    onClick: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val bg = if (highlighted) accent else colors.fieldBackground
-    val border = if (highlighted) accent else colors.outline.copy(alpha = 0.6f)
-    val ink = if (highlighted) Color.White else MaterialTheme.colorScheme.onSurface
-    Box(
-        modifier = Modifier
-            .crayonPressable(
-                shape = MemoryBadgeShape,
-                background = bg,
-                onClick = onClick,
-                shadow = false,
-                borderWidth = 1.1.dp,
-                borderColor = border,
-                seed = seed,
-            )
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 12.sp,
-                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = ink,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-/** 记忆变动详情弹窗：展示实时可撤销状态、分类、话题变更、新旧对比、提醒时间与原话依据。 */
-@Composable
-private fun MemoryMutationDetailDialog(
-    mutation: MemoryMutation,
-    liveState: MemoryMutationLiveState,
-    notificationsEnabled: Boolean,
-    onUndo: () -> Unit,
-    onOpenMemory: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val memoryPurple = if (LocalIsDarkTheme.current) CrayonGrapeDark else CrayonGrapeLight
-    val liveCanUndo = liveState == MemoryMutationLiveState.ACTIVE
-    val title = when (mutation.action) {
-        "updated" -> stringResource(R.string.memory_mutation_title_updated)
-        "deleted" -> stringResource(R.string.memory_mutation_title_deleted)
-        else -> stringResource(R.string.memory_mutation_title_saved)
-    }
-    val accent = when {
-        !liveCanUndo -> colors.processText
-        mutation.action == "deleted" -> colors.dangerText
-        else -> memoryPurple
-    }
-    val statusNote = when (liveState) {
-        MemoryMutationLiveState.ACTIVE -> null
-        MemoryMutationLiveState.UNDONE -> stringResource(R.string.memory_mutation_status_undone)
-        MemoryMutationLiveState.SUPERSEDED -> stringResource(R.string.memory_mutation_status_superseded)
-    }
-    val catLabel = memoryCategoryDisplayLabel(mutation.category)
-    val topicChangeLine = if (
-        mutation.action == "updated" &&
-        mutation.previousTopic.isNotBlank() &&
-        mutation.topic.isNotBlank() &&
-        mutation.previousTopic != mutation.topic
-    ) {
-        stringResource(R.string.memory_mutation_topic_change, mutation.previousTopic, mutation.topic)
-    } else null
-    val reminderLine = when {
-        mutation.previousRemindAt == null && mutation.remindAt != null ->
-            stringResource(R.string.memory_mutation_remind_set, MemoryReminderTime.formatDateTime(mutation.remindAt))
-        mutation.previousRemindAt != null && mutation.remindAt != null && mutation.previousRemindAt != mutation.remindAt ->
-            stringResource(
-                R.string.memory_mutation_remind_change,
-                MemoryReminderTime.formatDateTime(mutation.previousRemindAt),
-                MemoryReminderTime.formatDateTime(mutation.remindAt),
-            )
-        mutation.previousRemindAt != null && mutation.remindAt == null ->
-            stringResource(R.string.memory_mutation_remind_cleared, MemoryReminderTime.formatDateTime(mutation.previousRemindAt))
-        mutation.remindAt != null ->
-            stringResource(R.string.memory_mutation_remind_set, MemoryReminderTime.formatDateTime(mutation.remindAt))
-        else -> null
-    }
-
-    JournalDialog(onDismissRequest = onDismiss) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(accent.copy(alpha = 0.14f), SketchShapes.Small),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = AppIcons.Brain,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (statusNote != null) {
-                    Text(
-                        text = statusNote,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = colors.processText,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.size(10.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 360.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (catLabel.isNotBlank() || topicChangeLine != null || mutation.topic.isNotBlank()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (catLabel.isNotBlank()) {
-                        Text(
-                            text = catLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = memoryPurple,
-                            modifier = Modifier
-                                .background(memoryPurple.copy(alpha = 0.13f), MemoryBadgeShape)
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
-                    }
-                    if (topicChangeLine != null) {
-                        Text(
-                            text = topicChangeLine,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else if (mutation.topic.isNotBlank()) {
-                        Text(
-                            text = mutation.topic,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            if (mutation.content.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.fieldBackground, SoftShape)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = mutation.content,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-
-            if (mutation.action == "updated" && mutation.previousContent.isNotBlank() && mutation.previousContent != mutation.content) {
-                Text(
-                    text = stringResource(R.string.memory_mutation_previous, mutation.previousContent),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.processText,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.fieldBackground.copy(alpha = 0.6f), SoftShape)
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                )
-            }
-
-            if (reminderLine != null) {
-                Text(
-                    text = "⏰ $reminderLine",
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-
-            if (mutation.remindAt != null && mutation.action != "deleted" && !notificationsEnabled) {
-                Text(
-                    text = stringResource(R.string.memory_mutation_remind_no_perm),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.warningText,
-                )
-            }
-
-            if (mutation.evidence.isNotBlank()) {
-                Text(
-                    text = stringResource(R.string.memory_suggest_evidence, mutation.evidence),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.processText,
-                )
-            }
-        }
-
-        Spacer(Modifier.size(14.dp))
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            JournalDialogAction(
-                text = stringResource(R.string.action_close),
-                onClick = onDismiss,
-            )
-            JournalDialogAction(
-                text = stringResource(R.string.memory_mutation_open_library),
-                onClick = onOpenMemory,
-            )
-            if (liveCanUndo) {
-                JournalDialogAction(
-                    text = stringResource(R.string.memory_mutation_undo),
-                    primary = mutation.action != "saved",
-                    destructive = mutation.action == "saved",
-                    onClick = onUndo,
-                )
-            }
-        }
-    }
-}
-
-/** 统一的待确认记忆建议弹窗（供文本混合确认与实时语音通话共用）：可滚动、带新增/更新标签、新旧对比与原话依据。 */
-@Composable
-private fun MemorySuggestionsDialog(
-    title: String,
-    hint: String,
-    candidates: List<VoiceMemoryExtractor.Candidate>,
-    onDismiss: () -> Unit,
-    onSave: (List<VoiceMemoryExtractor.Candidate>) -> Unit,
-    onDismissAll: (() -> Unit)? = null,
-    onDismissOne: ((VoiceMemoryExtractor.Candidate) -> Unit)? = null,
-) {
-    val colors = LocalChatColors.current
-    val memoryPurple = if (LocalIsDarkTheme.current) CrayonGrapeDark else CrayonGrapeLight
-    val unchecked = remember { mutableStateMapOf<VoiceMemoryExtractor.Candidate, Boolean>() }
-    val selectedCandidates = candidates.filter { unchecked[it] != true }
-    val selectedCount = selectedCandidates.size
-    JournalDialog(onDismissRequest = onDismiss) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.size(6.dp))
-        Text(
-            text = hint,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.processText,
-        )
-        Spacer(Modifier.size(10.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 360.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            candidates.forEach { item ->
-                val isChecked = unchecked[item] != true
-                val isUpdate = item.existingId != null
-                val badgeText = stringResource(
-                    if (isUpdate) R.string.memory_suggest_badge_update else R.string.memory_suggest_badge_new,
-                )
-                val badgeAccent = if (isUpdate) colors.warningText else memoryPurple
-                val catLabel = memoryCategoryDisplayLabel(item.category)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(SoftShape)
-                        .background(colors.fieldBackground, SoftShape)
-                        .clickable {
-                            if (isChecked) unchecked[item] = true else unchecked.remove(item)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isChecked) AppIcons.CircleCheck else AppIcons.Circle,
-                        contentDescription = null,
-                        tint = if (isChecked) MaterialTheme.colorScheme.primary else colors.placeholder,
-                        modifier = Modifier.padding(top = 2.dp).size(18.dp),
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
-                                color = badgeAccent,
-                                modifier = Modifier
-                                    .background(badgeAccent.copy(alpha = 0.14f), MemoryBadgeShape)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                            )
-                            if (catLabel.isNotBlank()) {
-                                Text(
-                                    text = catLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), MemoryBadgeShape)
-                                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                                )
-                            }
-                            if (item.topic.isNotBlank()) {
-                                Text(
-                                    text = item.topic,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Text(
-                            text = item.content,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        if (item.previousContent.isNotBlank() && item.previousContent != item.content) {
-                            Text(
-                                text = stringResource(R.string.memory_mutation_previous, item.previousContent),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.processText,
-                            )
-                        }
-                        val reminder = item.remindAt?.let {
-                            stringResource(R.string.memory_mutation_remind_set, MemoryReminderTime.formatDateTime(it))
-                        } ?: if (item.clearReminder) stringResource(R.string.memory_suggest_clear_reminder) else null
-                        if (reminder != null) {
-                            Text(reminder, style = MaterialTheme.typography.bodySmall, color = colors.processText)
-                        }
-                        if (item.evidence.isNotBlank()) {
-                            Text(
-                                text = stringResource(R.string.memory_suggest_evidence, item.evidence),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.placeholder,
-                            )
-                        }
-                    }
-                    if (onDismissOne != null) {
-                        IconCircleButton(
-                            icon = AppIcons.Close,
-                            contentDescription = stringResource(R.string.memory_suggest_bar_dismiss),
-                            onClick = { onDismissOne(item) },
-                            size = 24.dp,
-                            iconSize = 13.dp,
-                            background = Color.Transparent,
-                            tint = colors.placeholder,
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.size(14.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (onDismissAll != null) {
-                JournalDialogAction(
-                    text = stringResource(R.string.memory_suggest_bar_dismiss),
-                    onClick = onDismissAll,
-                )
-            }
-            JournalDialogAction(
-                text = stringResource(R.string.action_cancel),
-                onClick = onDismiss,
-            )
-            JournalDialogAction(
-                text = stringResource(R.string.memory_voice_suggest_save, selectedCount),
-                primary = true,
-                enabled = selectedCount > 0,
-                onClick = { onSave(selectedCandidates) },
-            )
-        }
-    }
-}
-
 /** 复制到系统剪贴板。用平台 API 而不是 Compose 的剪贴板封装 —— 后者近年改过两轮签名。 */
-private fun copyToClipboard(context: android.content.Context, text: String) {
+internal fun copyToClipboard(context: android.content.Context, text: String) {
     val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
         as? android.content.ClipboardManager ?: return
     manager.setPrimaryClip(android.content.ClipData.newPlainText("message", text))
-}
-
-/** demo `.toast` 的 `border-radius: 14px 16px 13px 17px`。 */
-private val ToastShape = SketchShape(14.dp to 14.dp, 16.dp to 16.dp, 13.dp to 13.dp, 17.dp to 17.dp)
-
-/**
- * 输入栏上方的提示条（demo `.toast`）：墨色底、纸色字、居中、宽度随内容。
- * 与 demo 的一闪而过不同，这里是错误 / 提醒，所以留一个 ✕ 由用户手动关掉。
- */
-@Composable
-private fun BannerBar(message: String, onDismiss: () -> Unit) {
-    val ink = MaterialTheme.colorScheme.onSurface
-    val paper = LocalChatColors.current.card
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .background(ink, ToastShape)
-                .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                color = paper,
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .padding(vertical = 4.dp),
-            )
-            Spacer(Modifier.size(4.dp))
-            IconCircleButton(
-                icon = AppIcons.Close,
-                contentDescription = stringResource(R.string.chat_banner_close),
-                onClick = onDismiss,
-                size = 26.dp,
-                iconSize = 14.dp,
-                background = androidx.compose.ui.graphics.Color.Transparent,
-                tint = paper.copy(alpha = 0.75f),
-            )
-        }
-    }
-}
-
-/** 主动记忆轻触达通知点进聊天页后的轻量问候条。 */
-@Composable
-private fun MemoryCheckInBanner(
-    checkIn: MemoryCheckInLaunch,
-    onReply: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .background(colors.capsuleSelected, ToastShape)
-            .border(1.3.dp, MaterialTheme.colorScheme.primary, ToastShape)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = AppIcons.TabMemory,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            if (checkIn.topic.isNotBlank()) {
-                Text(
-                    text = checkIn.topic,
-                    style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.primary),
-                    maxLines = 1,
-                )
-            }
-            Text(
-                text = checkIn.greeting.ifBlank { checkIn.content },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
-                .clickable(onClick = onReply)
-                .padding(horizontal = 9.dp, vertical = 5.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.memory_checkin_reply_btn),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimary,
-            )
-        }
-        IconCircleButton(
-            icon = AppIcons.Close,
-            contentDescription = stringResource(R.string.chat_banner_close),
-            onClick = onDismiss,
-            size = 24.dp,
-            iconSize = 13.dp,
-            background = Color.Transparent,
-            tint = colors.processText,
-        )
-    }
-}
-
-internal fun appendOfflineTranscript(draft: String, spoken: String): String {
-    val sticker = attachedDraftSticker(draft)
-    val text = sticker?.let { draft.removeSuffix(it.token).removeSuffix("\n") } ?: draft
-    return withDraftSticker(listOf(text.trimEnd(), spoken).filter { it.isNotBlank() }.joinToString(" "), sticker)
 }

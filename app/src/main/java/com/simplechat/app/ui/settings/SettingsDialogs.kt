@@ -1,11 +1,14 @@
 package com.simplechat.app.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,8 +16,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,12 +31,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -41,16 +52,48 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
+import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenuCheck
+import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.primary
+
+/** 显示密钥（Lucide: eye），与 AppIcons.EyeOff 成对使用。 */
+internal val EyeOpenIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "EyeOpen",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(2.062f, 12.348f)
+            arcToRelative(1f, 1f, 0f, false, true, 0f, -0.696f)
+            arcToRelative(10.75f, 10.75f, 0f, false, true, 19.876f, 0f)
+            arcToRelative(1f, 1f, 0f, false, true, 0f, 0.696f)
+            arcToRelative(10.75f, 10.75f, 0f, false, true, -19.876f, 0f)
+            close()
+            moveTo(9f, 12f)
+            arcToRelative(3f, 3f, 0f, true, true, 6f, 0f)
+            arcToRelative(3f, 3f, 0f, true, true, -6f, 0f)
+            close()
+        }
+    }.build()
+}
 
 @Composable
 internal fun <T> ChoiceDialog(
     title: String,
     options: List<Pair<T, String>>,
     selected: T?,
+    searchable: Boolean = false,
     onDismiss: () -> Unit,
     onSelect: (T) -> Unit,
 ) {
@@ -63,12 +106,52 @@ internal fun <T> ChoiceDialog(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(bottom = 12.dp).semantics { heading() },
             )
+            var query by remember { mutableStateOf("") }
+            if (searchable) {
+                FieldBox {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            decorationBox = { inner ->
+                                Box {
+                                    if (query.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.sw_search_model),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.placeholder,
+                                        )
+                                    }
+                                    inner()
+                                }
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.size(10.dp))
+            }
             Column(
                 Modifier
                     .selectableGroup()
                     .verticalScroll(rememberScrollState()),
             ) {
-                options.forEach { (item, label) ->
+                options.filter { it.second.contains(query.trim(), true) || it.first.toString().contains(query.trim(), true) }.forEach { (item, label) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -102,6 +185,7 @@ internal fun <T> ChoiceDialog(
  * - [confirmText] 默认「保存」；只改草稿、还要再统一保存的场景传「确定」，
  *   免得用户以为点完就生效了。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TextInputDialog(
     title: String,
@@ -115,10 +199,15 @@ internal fun TextInputDialog(
     description: String? = null,
     saving: Boolean = false,
     error: String? = null,
+    validate: (String) -> String? = { null },
+    presets: List<Pair<String, String>> = emptyList(),
+    presetsTitle: String? = null,
 ) {
     val colors = LocalChatColors.current
     var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    var revealSecret by remember { mutableStateOf(false) }
     val value = field.text
+    val validation = validate(value)
     val focus = remember { FocusRequester() }
 
     JournalDialog(
@@ -151,44 +240,99 @@ internal fun TextInputDialog(
             Spacer(Modifier.size(14.dp))
 
             FieldBox {
-                BasicTextField(
-                    value = field,
-                    onValueChange = { field = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focus),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    readOnly = saving,
-                    singleLine = !secret && !multiline,
-                    minLines = if (multiline) 3 else 1,
-                    maxLines = if (multiline) 5 else Int.MAX_VALUE,
-                    visualTransformation = if (secret) {
-                        PasswordVisualTransformation()
-                    } else {
-                        VisualTransformation.None
-                    },
-                    decorationBox = { inner ->
-                        Box {
-                            if (value.isEmpty()) {
-                                Text(
-                                    text = placeholder,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BasicTextField(
+                        value = field,
+                        onValueChange = { field = it },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(focus),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        readOnly = saving,
+                        singleLine = !secret && !multiline,
+                        minLines = if (multiline) 3 else 1,
+                        maxLines = if (multiline) 5 else Int.MAX_VALUE,
+                        visualTransformation = if (secret && !revealSecret) {
+                            PasswordVisualTransformation()
+                        } else {
+                            VisualTransformation.None
+                        },
+                        decorationBox = { inner ->
+                            Box {
+                                if (value.isEmpty()) {
+                                    Text(
+                                        text = placeholder,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                inner()
                             }
-                            inner()
+                        },
+                    )
+                    if (secret) {
+                        val toggleDesc = stringResource(
+                            if (revealSecret) R.string.a11y_hide_secret else R.string.a11y_show_secret,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .semantics { contentDescription = toggleDesc }
+                                .clickable(enabled = !saving, role = Role.Button) {
+                                    revealSecret = !revealSecret
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (revealSecret) AppIcons.EyeOff else EyeOpenIcon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
-                    },
-                )
+                    }
+                }
             }
 
-            if (error != null) {
+            if (presets.isNotEmpty()) {
+                Spacer(Modifier.size(12.dp))
+                if (!presetsTitle.isNullOrBlank()) {
+                    Text(
+                        text = presetsTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.size(6.dp))
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    presets.forEach { (presetLabel, presetValue) ->
+                        CapsuleButton(
+                            text = presetLabel,
+                            selected = value.trim().equals(presetValue, ignoreCase = true),
+                            enabled = !saving,
+                            onClick = { field = TextFieldValue(presetValue, TextRange(presetValue.length)) },
+                        )
+                    }
+                }
+            }
+
+            val shownError = validation ?: error
+            if (shownError != null) {
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    text = error,
+                    text = shownError,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.danger,
                 )
@@ -205,7 +349,7 @@ internal fun TextInputDialog(
                     text = confirmText ?: stringResource(R.string.action_save),
                     primary = true,
                     onClick = { onConfirm(value) },
-                    enabled = !saving,
+                    enabled = !saving && validation == null,
                 )
             }
         }

@@ -2,12 +2,15 @@ package com.simplechat.app.data
 
 import android.content.Context
 import android.util.Base64
+import com.simplechat.app.R
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
- * 图片字节的**落盘存储**。
+ * 图片与原件的**落盘存储**。
  *
  * ### 为什么要有它
  *
@@ -23,9 +26,8 @@ import java.util.UUID
  *
  * ### 约定
  *
- * - 只有 [Attachment.Kind.IMAGE] 落盘；文本附件本来就小，继续内联。
- * - 文件内容是**原始图片字节**（不是 base64），显示/发送时才编码。
- * - 备份导出时按需读回 base64 内联，所以备份格式与文件布局**都没有变**。
+ * - 图片和音视频、PDF 原件按原始字节落盘，文本附件继续内联。
+ * - JSON 备份按需读回 base64，流式归档直接复制文件。
  * - 文件缺失（用户清了数据目录）不抛异常：调用方按"原件缺失"处理。
  */
 object AttachmentFiles {
@@ -37,7 +39,7 @@ object AttachmentFiles {
     private const val Chunk = 64 * 1024
 
     /**
-     * 存一份图片字节，返回可以塞进 [Attachment.path] 的文件名。
+     * 存一份附件字节，返回可以塞进 [Attachment.path] 的文件名。
      *
      * 用 UUID 命名而不是原始文件名：同一张图可能被多条消息引用，
      * 也可能有重名文件；UUID 让"文件名"变成纯标识，不承担语义。
@@ -49,6 +51,37 @@ object AttachmentFiles {
         File(dir, name).outputStream().use { out -> out.write(bytes) }
         name
     }.getOrNull()
+
+    internal suspend fun saveStream(
+        context: Context,
+        input: java.io.InputStream,
+        mime: String,
+        maxBytes: Int? = null,
+    ): String {
+        val dir = dirOf(context)
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create the attachment directory")
+        val target = File(dir, UUID.randomUUID().toString() + extensionOf(mime))
+        try {
+            val task = currentCoroutineContext()
+            target.outputStream().use { output ->
+                val buffer = ByteArray(Chunk)
+                var copied = 0L
+                while (true) {
+                    task.ensureActive()
+                    val count = input.read(buffer)
+                    if (count == -1) break
+                    copied += count
+                    if (maxBytes != null && copied > maxBytes) throw AppTextException(R.string.err_archive_damaged)
+                    output.write(buffer, 0, count)
+                }
+                if (maxBytes != null && copied == 0L) throw AppTextException(R.string.err_archive_damaged)
+            }
+        } catch (e: Throwable) {
+            target.delete()
+            throw e
+        }
+        return target.name
+    }
 
     /** 读回落盘的字节；文件不在返回 null。 */
     fun read(context: Context, name: String?): ByteArray? {
@@ -88,7 +121,10 @@ object AttachmentFiles {
     fun materialize(context: Context, attachment: Attachment): Attachment {
         if (!attachment.isStored) return attachment
         val bytes = read(context, attachment.path) ?: return attachment
-        return attachment.copy(data = Base64.encodeToString(bytes, Base64.NO_WRAP), path = null)
+        return attachment.copy(
+            data = Base64.encodeToString(bytes, Base64.NO_WRAP), path = null,
+            byteCount = if (attachment.isOriginal) bytes.size else attachment.byteCount,
+        )
     }
 
     /** 批量版本，见 [materialize]。 */
@@ -114,7 +150,7 @@ object AttachmentFiles {
             java.nio.file.Files.isRegularFile(it.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
         }.mapTo(HashSet()) { it.name }
 
-    private fun dirOf(context: Context): File = File(context.filesDir, Dir)
+    internal fun dirOf(context: Context): File = File(context.filesDir, Dir)
 
     private fun storedFile(context: Context, name: String?, chatOwned: Boolean = false): File? {
         if (name.isNullOrBlank()) return null
@@ -131,11 +167,11 @@ object AttachmentFiles {
         }
     }
 
-    /** MIME → 扩展名。认不出就不带后缀（内容靠 MIME 字段说明，不靠文件名）。 */
-    private fun extensionOf(mime: String): String = when (mime.lowercase()) {
+    /** 文件扩展名只由 MIME 决定，不使用上传或归档中的文件名。 */
+    private fun extensionOf(mime: String): String = when (val type = mime.lowercase()) {
         "image/png" -> ".png"
         "image/webp" -> ".webp"
         "image/gif" -> ".gif"
-        else -> ".jpg"
+        else -> OriginalFileImport.extensionForMime(type)?.let { ".$it" } ?: ".jpg"
     }
 }

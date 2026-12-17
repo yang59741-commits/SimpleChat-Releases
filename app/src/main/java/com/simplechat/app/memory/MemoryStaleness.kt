@@ -15,7 +15,7 @@ internal object MemoryStaleness {
 
     fun isStaleGoal(entry: MemoryEntry, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (entry.pinned) return false
-        if (entry.category != "goal") return false
+        if (entry.category != "goal" || MemoryTiering.isProfile(entry.category, entry.topic, entry.content)) return false
         if (nowMs - entry.updatedAt < STALE_GOAL_MS) return false
         // 已排期到未来的主动提醒不算过时
         val remindAt = entry.remindAt
@@ -30,7 +30,7 @@ internal object MemoryStaleness {
         ((nowMs - entry.updatedAt).coerceAtLeast(0L) / DAY_MS).toInt()
 
     fun nextRefreshDelay(entries: List<MemoryEntry>, nowMs: Long): Long = entries.asSequence()
-        .filter { it.category == "goal" && !it.pinned }
+        .filter { it.category == "goal" && !it.pinned && !MemoryTiering.isProfile(it.category, it.topic, it.content) }
         .map { entry ->
             if (isStaleGoal(entry, nowMs)) {
                 DAY_MS - (nowMs - entry.updatedAt) % DAY_MS
@@ -42,15 +42,19 @@ internal object MemoryStaleness {
         }.minOrNull() ?: Long.MAX_VALUE
 
     fun removeReviewed(state: MemoryState, reviewed: List<MemoryEntry>, nowMs: Long): Pair<MemoryState, Int> {
-        val expected = reviewed.toSet()
-        val remaining = state.entries.filterNot { !it.pinned && it in expected && isStaleGoal(it, nowMs) }
-        return state.copy(entries = remaining) to (state.entries.size - remaining.size)
+        val expected = reviewed.mapTo(HashSet()) { it.contentIdentity() }
+        val remaining = state.entries.filterNot { !it.pinned && it.contentIdentity() in expected && isStaleGoal(it, nowMs) }
+        val remainingIds = remaining.mapTo(HashSet()) { it.id }
+        val archived = state.entries.filterNot { it.id in remainingIds }
+        return state.copy(entries = remaining, archivedGoals = (state.archivedGoals + archived).distinctBy { it.id }) to archived.size
     }
 
     fun keepReviewed(state: MemoryState, reviewed: MemoryEntry, nowMs: Long): Pair<MemoryState, Boolean> {
-        if (reviewed !in state.entries || !isStaleGoal(reviewed, nowMs)) return state to false
+        val targetIdentity = reviewed.contentIdentity()
+        val live = state.entries.firstOrNull { it.contentIdentity() == targetIdentity } ?: return state to false
+        if (!isStaleGoal(live, nowMs)) return state to false
         return state.copy(entries = state.entries.map {
-            if (it == reviewed) it.copy(updatedAt = nowMs) else it
+            if (it.id == live.id) it.copy(updatedAt = nowMs) else it
         }) to true
     }
 }

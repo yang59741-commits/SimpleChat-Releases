@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.1.0-public/Fu-chat-1.1.0-public.apk) · [v1.1.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.1.0-public)
+[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.3.0-public/Fu-chat-1.3.0-public.apk) · [v1.3.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.3.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -36,9 +36,10 @@ Good for:
 ## Features
 
 - **Crayon-journal UI & deep 120Hz performance tuning**: Hand-drawn crayon borders, paper grain textures, and light/dark themes built natively in Jetpack Compose, tuned end to end for high-refresh screens — zero-lag IME transitions, instant tab switching with preserved state, uncompressed `mmap` TTF font loading, Startup DEX optimization, and tiered bitmap/AST caches.
-- **Character Studio (Art Style & Avatar Workshop)**: Includes built-in crayon-journal master style prompts and per-category prompts. Supply a reference image and generate with your own image model in one tap — or upload your own images directly — for **day/night main avatars**, **6 opening splash expressions**, **history drawer avatars**, and **chat character stickers**.
-- **Weekly Zine & Badge Customization**: Automatically or manually binds each week's chat topics, new memories, daily check-in stamps, and voice highlights into a time-capsule zine with 2x long-poster export and one-tap privacy redaction. Ships with crisp vector journal placeholder badges and built-in stamp style prompts in Zine settings so you can upload or generate custom seasonal and full-week attendance badges with your own image model.
-- **General Daily Check-In & Reward Cards**: Name any daily habit or task (hydration, exercise, reading, early sleep, etc.), set a reminder schedule and optional chat link, check in with a photo, track streaks and milestones in the calendar, and optionally reveal daily weather-aware reward wallpapers drawn by your own image model.
+- **Switch characters in one step.** Preview a local image in More → Character Studio and apply it to the avatar, splash, drawer and built-in stickers. Restore individual images at any time. Your custom stickers stay in the library.
+- **Create a sticker in chat.** Tell a tool-capable model what you would like to see, even indirectly. When it suggests a new sticker, review the prompt and confirm before the app sends anything to your image provider. The result appears in the same reply and in your custom sticker collection. Built-in stickers guide the style. Character references guide identity only.
+- **Weekly Zine & Badge Customization**: Automatically or manually binds each week's chat topics, new memories, daily check-in stamps, and voice highlights into a time-capsule zine with 2x long-poster export and one-tap privacy redaction. Ships with illustrated journal badges and built-in stamp style prompts in Zine settings so you can upload or generate custom seasonal and full-week attendance badges with your own image model.
+- **Daily goals.** After finishing or skipping the Check-in tour, choose water, exercise or reading, or enter your own goal. Pick your own time. If you skip setup, check-in opens at 09:00 with reminders off. Change the time, reminders or chat behavior later under Daily Goal. Existing entries are preserved.
 - **Multi-Provider BYOK (Zero Bundled Keys)**: Save and switch freely among multiple OpenAI-compatible endpoints plus DeepSeek and OpenCode Go presets; the official DeepSeek endpoint also supports the **Anthropic-compatible extended channel** (smart web search, link reading, and inline `[ⁿ]` citations). Balance monitoring and the local Token Ledger use only user-provided read-only credentials or pure on-device accounting.
 - **MCP Tool Support**: Connect custom Streamable HTTP Model Context Protocol (MCP) servers and call external tools directly inside chat.
 - **Proactive Memory & Hybrid Cross-Chat Search**: Local long-term memory with hybrid confirmation, auto-save, or read-only modes, gentle reminder check-ins, and stale-goal review; FTS4 full-text search combined with optional semantic vector retrieval lets the model look up past conversations.
@@ -85,7 +86,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 1. Install and launch **Fu chat**.
 2. Open **Settings → API**, choose or add a provider, enter your own API key, and tap **Test connection**.
-3. Return to chat and start talking. To personalize day/night avatars, the 6 splash expressions, drawer avatars, or stickers, configure your image model key under **Settings → Models & keys → Image generation**, then open **Settings → Character Studio** to generate or upload your own images.
+3. Return to chat. To use a local picture, open More → Character Studio. For AI drawing, configure an image generation service in Models & keys first.
 
 ## Configuration
 
@@ -158,7 +159,7 @@ app/src/main/java/com/simplechat/app/
 ├─ net/           OpenAI / Anthropic dual-channel transport, SSE parser, web search, model catalog
 ├─ system/        background keep-alive, Live Updates notifications, external share / text-selection intake
 ├─ update/        verified GitHub `-public` release checker and installer
-├─ zine/          Weekly Zine, vector placeholder badges, badge customization studio, and 2x poster export
+├─ zine/          Weekly Zine, seasonal badges, badge customization studio, and 2x poster export
 └─ ui/
    ├─ chat/       chat screen, message list, input bar, character stickers, streaming timeline
    ├─ history/    history drawer and fullscreen hybrid search

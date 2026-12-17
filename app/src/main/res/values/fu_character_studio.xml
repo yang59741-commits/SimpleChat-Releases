@@ -7,7 +7,21 @@
     <string name="fu_studio_entry_with_hint">角色形象与画风工坊（含开屏与侧边栏）</string>
     <string name="fu_studio_entry_count">已定制 %1$d 项</string>
     <string name="fu_studio_entry_default">未定制</string>
-    <string name="fu_studio_intro">上传一张想要的人物参考图，结合当前蜡笔手账画风提示词与你自己配置的生图模型，一键绘制或本地上传应用到主头像、开屏动画、侧边历史栏与聊天贴纸。</string>
+    <string name="fu_studio_intro">用已有参考图或从相册选一张，预览后即可一键换角色，无需配置生图模型。也可以在下方分别编辑每个位置。</string>
+    <string name="character_switch_preview">一键换角色 · 效果预览</string>
+    <string name="character_switch_current">正在使用的统一形象</string>
+    <string name="character_switch_scope">聊天头像、侧边栏、开屏和内置贴纸将共用同一张居中裁剪的图。应用时不联网、不收费，保留名称和原有素材。聊天生成角色表情时，此图会作为参考发给生图服务。</string>
+    <string name="character_switch_hint">更换或清除上方参考图不会改变当前形象。恢复分项显示后，即可看到各位置单独保存的素材。</string>
+    <string name="character_switch_apply">一键应用上图</string>
+    <string name="character_switch_restore">恢复分项显示</string>
+    <string name="character_switch_applied">已应用统一形象</string>
+    <string name="character_switch_restored">已恢复各位置的原有形象</string>
+    <string name="character_switch_edit_day">这里编辑日间头像。当前使用统一形象，可在角色工坊恢复分项显示。</string>
+    <string name="character_switch_failed">未能更换角色，请稍后重试</string>
+    <string name="character_batch_title">绘制「%1$s」共 %2$d 张？</string>
+    <string name="character_batch_slots">将逐张调用你配置的生图服务，可能按张收费。绘制成功的图片会替换对应位置的原图。</string>
+    <string name="character_batch_stickers">将逐张调用你配置的生图服务，可能按张收费。绘制成功的贴纸会加入贴纸库。</string>
+    <string name="character_batch_confirm">开始绘制</string>
 
     <!-- ── 人物参考图卡片 ───────────────────────────────────── -->
     <string name="fu_studio_ref_section">人物参考图</string>
@@ -52,9 +66,9 @@
     <string name="fu_studio_cat_drawer">侧边栏</string>
     <string name="fu_studio_cat_sticker">聊天贴纸</string>
 
-    <string name="fu_studio_cat_avatar_desc">聊天顶栏、角色名片、语音通话与开屏压轴主角共用主头像；配置夜间头像后，22:00–06:00 会自动切换为夜间陪伴版。</string>
-    <string name="fu_studio_cat_splash_desc">冷启动开屏动画依次弹出的 6 枚表情圆章。未配置的槽位会自动显示温暖的手账蜡笔装饰徽记。</string>
-    <string name="fu_studio_cat_drawer_desc">侧边历史记录栏的 6 枚主题小头像，自动为不同会话轮换展示且同屏去重；未配置时自动展示柔和的手账色块圆章。</string>
+    <string name="fu_studio_cat_avatar_desc">聊天顶栏、角色名片与语音通话共用主头像。夜间头像在 22:00–06:00 显示。未自定义时使用内置日夜头像。</string>
+    <string name="fu_studio_cat_splash_desc">可为开屏动画分别设置 6 种表情。未配置时使用内置主题。</string>
+    <string name="fu_studio_cat_drawer_desc">最多可为历史会话设置 6 张轮换头像。未配置时使用自定义主头像或轮换显示内置头像。</string>
     <string name="fu_studio_cat_sticker_desc">8 种日常高频聊天表情贴纸。绘制或上传后直接落盘进「我的角色贴纸库」，聊天表情面板与助手回发表情立刻可用。</string>
 
     <string name="fu_studio_prompt_preview_label">本类提示词示例</string>
@@ -66,9 +80,9 @@
     <string name="fu_studio_ai_draw">AI 绘制并应用</string>
     <string name="fu_studio_ai_draw_sticker">AI 绘制并入库</string>
     <string name="fu_studio_upload">本地上传</string>
-    <string name="fu_studio_clear_slot">恢复占位</string>
+    <string name="fu_studio_clear_slot">恢复默认</string>
     <string name="fu_studio_status_applied">已应用</string>
-    <string name="fu_studio_status_placeholder">默认占位</string>
+    <string name="fu_studio_status_placeholder">未自定义</string>
     <string name="fu_studio_status_in_library">已入贴纸库</string>
     <string name="fu_studio_status_not_added">待添加</string>
 
@@ -83,7 +97,7 @@
     <string name="fu_studio_cancelled">已取消绘制</string>
     <string name="fu_studio_slot_applied">已应用「%1$s」</string>
     <string name="fu_studio_sticker_added">已将「%1$s」加入聊天贴纸库</string>
-    <string name="fu_studio_slot_cleared">已恢复「%1$s」为默认占位</string>
+    <string name="fu_studio_slot_cleared">已恢复「%1$s」的默认显示</string>
     <string name="fu_studio_batch_done">批量绘制完成：成功 %1$d/%2$d</string>
     <string name="fu_studio_batch_partial">批量绘制结束：成功 %1$d/%2$d，失败 %3$d 项</string>
     <string name="fu_studio_draw_failed">绘制「%1$s」失败：%2$s</string>
@@ -132,9 +146,9 @@
 
     <!-- ── 全部重置 ─────────────────────────────────────────── -->
     <string name="fu_studio_reset_all">重置全部自定义角色素材</string>
-    <string name="fu_studio_reset_all_hint">清空参考图、主头像、开屏 6 表情、侧边栏 6 形象并恢复默认画风提示词（不影响已入库的聊天贴纸）。</string>
+    <string name="fu_studio_reset_all_hint">清除统一形象、参考图、主头像、开屏和侧边栏形象并恢复默认画风。已入库的聊天贴纸会保留。</string>
     <string name="fu_studio_reset_confirm_title">重置全部角色素材？</string>
-    <string name="fu_studio_reset_confirm_body">将清除你上传或绘制的人物参考图、日/夜主头像、开屏 6 表情和侧边栏 6 形象，并恢复默认画风提示词。已保存的聊天贴纸会保留在贴纸库中。</string>
+    <string name="fu_studio_reset_confirm_body">将清除统一形象、参考图、日夜头像、开屏 6 表情和侧边栏 6 形象，并恢复默认画风提示词。已保存的贴纸会保留。若只想撤销一键换角色，请选择「恢复分项显示」。</string>
     <string name="fu_studio_reset_confirm_action">确认重置</string>
     <string name="fu_studio_reset_done">已重置全部角色素材</string>
 

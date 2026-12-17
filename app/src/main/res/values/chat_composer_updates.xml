@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="attachment_source_truncated">导入时已截取部分正文。这里显示此附件保留的全部文字。</string>
+    <string name="webpage_attached_preview">已附正文 · 点击预览</string>
+    <string name="thinking_unavailable_short">思考不可用</string>
+    <string name="chat_error_details">错误详情</string>
+</resources>

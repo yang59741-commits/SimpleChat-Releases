@@ -120,6 +120,7 @@ internal fun computeDraftOverlay(
     editingMessage: UiMessage?,
     outgoingMessages: List<UiMessage>,
     family: TokenizerFamily,
+    originalUserImages: Boolean = false,
 ): DraftTokenOverlay {
     val draftTextRaw = draftTextCounts.estimate(family)
     val draftAttachmentRaw = draftAttachmentImageCount.coerceAtLeast(0) * ImageTokenUpperBound +
@@ -136,8 +137,11 @@ internal fun computeDraftOverlay(
     val isTrailingUser = outgoingMessages.lastOrNull()
         ?.takeIf { it.role == MessageRole.USER }
         ?.id == existing.id
-    val existingAttachmentRaw = existing.historyAttachmentTokensFor(family) +
-        if (isTrailingUser) existing.directImageAttachmentTokens() else 0
+    val existingAttachmentRaw = when {
+        !isTrailingUser -> existing.historyAttachmentTokensFor(family)
+        originalUserImages -> existing.originalInputTokensFor(family)
+        else -> existing.attachmentTokensFor(family)
+    }
 
     return DraftTokenOverlay(
         textDeltaRaw = draftTextRaw - existingTextRaw,

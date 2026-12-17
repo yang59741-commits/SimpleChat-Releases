@@ -1,9 +1,15 @@
 package com.simplechat.app.data.archive
 
+import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.BackupConversation
 import com.simplechat.app.data.BackupFile
 import com.simplechat.app.data.BackupMessage
+import com.simplechat.app.data.import.ExternalBackup
+import java.io.ByteArrayOutputStream
+import java.util.Base64
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -78,6 +84,38 @@ class ChatArchiveTest {
     }
 
     @Test
+    fun streamedOriginalsPreserveBytesAndOrderWithoutEmbeddingBase64InConversation() = runBlocking {
+        val samples = listOf(
+            Triple("audio/mpeg", "clip.mp3", "ID3\u0004\u0000\u0001"),
+            Triple("video/mp4", "clip.mp4", "\u0000\u0000\u0000\u0018ftypisom"),
+            Triple("application/pdf", "brief.pdf", "%PDF-1.4\n%%EOF"),
+        )
+        val originals = samples.map { (mime, name, body) ->
+            Attachment(Attachment.Kind.ORIGINAL, name, mime, Base64.getEncoder().encodeToString(body.toByteArray()))
+        }
+        val notes = Attachment(Attachment.Kind.TEXT, "notes.txt", data = "visible")
+        val input = listOf(originals[0], notes, originals[1], originals[2])
+        val backup = sampleBackup()
+        val chat = backup.conversations.single()
+        val message = chat.messages.single().copy(attachments = input)
+        val output = ByteArrayOutputStream()
+        StreamingChatArchive.write(
+            backup, 1, output,
+            load = { chat.copy(messages = listOf(message)) }, markdown = { null },
+            image = { Base64.getDecoder().decode(it.data).inputStream() }, extras = emptyList(), progress = {},
+        )
+        val bytes = output.toByteArray()
+        val entries = entriesOf(bytes)
+        val json = entries.getValue("conversations/1.json").decodeToString()
+        originals.forEachIndexed { index, attachment ->
+            assertArrayEquals(samples[index].third.toByteArray(), entries.getValue("attachments/${index + 1}.bin"))
+            assertTrue(attachment.data !in json)
+        }
+        val restored = ExternalBackup.parse(bytes).file.conversations.single().messages.single().attachments
+        assertEquals(input.map { if (it.isOriginal) it.copy(byteCount = Base64.getDecoder().decode(it.data).size) else it }, restored)
+    }
+
+    @Test
     fun `Markdown 文稿进 markdown 目录`() {
         val bytes = ChatArchive.write(
             sampleBackup(),
@@ -94,18 +132,18 @@ class ChatArchiveTest {
         assertNull(ChatArchive.readBackupJson { if (it == ChatArchive.MANIFEST) foreign else null })
     }
 
-    @Test
-    fun `缺少 backup_json 时返回 null 而不是抛异常`() {
+    @Test(expected = com.simplechat.app.data.AppTextException::class)
+    fun `缺少 backup_json 时报告归档损坏`() {
         val entries = entriesOf(ChatArchive.write(sampleBackup(), emptyList())).toMutableMap()
         entries.remove(ChatArchive.BACKUP)
-        assertNull(ChatArchive.readBackupJson { entries[it] })
+        ChatArchive.readBackupJson { entries[it] }
     }
 
-    @Test
-    fun `损坏的 backup_json 返回 null`() {
+    @Test(expected = com.simplechat.app.data.AppTextException::class)
+    fun `损坏的 backup_json 报告归档损坏`() {
         val entries = entriesOf(ChatArchive.write(sampleBackup(), emptyList())).toMutableMap()
         entries[ChatArchive.BACKUP] = "{oops".toByteArray()
-        assertNull(ChatArchive.readBackupJson { entries[it] })
+        ChatArchive.readBackupJson { entries[it] }
     }
 
     // ── 文稿文件名 ────────────────────────────────────────

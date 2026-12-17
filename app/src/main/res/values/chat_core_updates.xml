@@ -1,0 +1,18 @@
+<resources>
+    <string name="bg_open_tasks">查看任务</string>
+    <string name="bg_failed_title">后台任务未完成</string>
+    <string name="bg_failed_hint">%1$s · 点按查看并重试</string>
+    <string name="reasoning_level_low">低</string>
+    <string name="reasoning_level_medium">中</string>
+    <string name="models_fetch_partial">%1$d 个连接成功，%2$d 个失败\n%3$s</string>
+    <string name="chat_resume_instruction">请从上条回复中断处接着写，避免重复已经写出的正文。</string>
+    <string name="chat_key_rotated">已切换到备用密钥，正在继续请求</string>
+    <string name="chat_recover_keys">管理密钥</string>
+    <string name="chat_recover_reset">重置冷却并重试</string>
+    <string name="chat_recover_compact">压缩上下文</string>
+    <string name="chat_recover_route">切换系统代理并重试</string>
+    <string name="chat_network_settings">网络路由</string>
+    <string name="chat_mcp_running">正在调用 MCP · %1$s</string>
+    <string name="share_item_error">附件 %1$d：%2$s</string>
+    <string name="share_item_progress">正在读取第 %1$d / %2$d 个附件</string>
+</resources>

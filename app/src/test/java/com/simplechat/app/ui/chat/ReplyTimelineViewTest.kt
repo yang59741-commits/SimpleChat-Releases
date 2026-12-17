@@ -155,7 +155,7 @@ class ReplyTimelineViewTest {
     @Test
     fun `preamble sticker filtering preserves code indentation and unrelated whitespace`() {
         val code = "    rows[[1]]\n    rows[[2]]  \n"
-        val cases = listOf(code to code, "$code\n开始查询 [[sticker:custom_hug]]" to "$code\n开始查询")
+        val cases = listOf(code to code, "$code\n开始查询 [[sticker:alie_hug]]" to "$code\n开始查询")
         for ((input, expected) in cases) {
             for (streaming in listOf(false, true)) {
                 val view = buildTimelineView(listOf(text(input), searchUse()), streaming)

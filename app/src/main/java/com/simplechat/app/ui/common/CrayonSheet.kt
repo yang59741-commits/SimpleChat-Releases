@@ -1,6 +1,24 @@
 package com.simplechat.app.ui.common
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
@@ -20,6 +38,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.simplechat.app.ui.guide.LocalGuideReady
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +49,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,50 +68,126 @@ private val SheetShape = SketchShape(26.dp to 26.dp, 30.dp to 30.dp, 24.dp to 24
 @Composable
 fun CrayonSheet(
     onDismiss: () -> Unit,
+    dismissEnabled: Boolean = true,
+    confirmDismiss: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalChatColors.current
+    JournalSheetWindow(onDismiss = onDismiss, dismissEnabled = dismissEnabled, confirmDismiss = confirmDismiss) { handle, _ ->
+        Column(
+            modifier = Modifier
+                .widthIn(max = Space.ContentMaxWidth)
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 11.dp, bottom = 12.dp)
+                .hardShadow(SheetShape, cacheMask = false)
+                .background(colors.card, SheetShape)
+                .clickable(interactionSource = null, indication = null, onClick = {})
+                .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
+        ) {
+            SheetHandle(handle.align(Alignment.CenterHorizontally))
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun SheetHandle(modifier: Modifier = Modifier) {
+    Box(modifier.width(96.dp).height(32.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(40.dp).height(4.dp).background(LocalChatColors.current.outline, RoundedCornerShape(3.dp)))
+    }
+}
+
+@Composable
+internal fun ApplyDialogSystemBars(dark: Boolean = LocalIsDarkTheme.current) {
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+        }
+    }
+}
+
+/** Keep the dialog mounted until a back, scrim or handle dismissal finishes animating. */
+@Composable
+internal fun JournalSheetWindow(
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    scrim: Color = Color.Transparent,
+    dismissEnabled: Boolean = true,
+    confirmDismiss: Boolean = false,
+    content: @Composable (handle: Modifier, dismiss: () -> Unit) -> Unit,
+) {
+    val mounted = remember { MutableTransitionState(false) }
+    var closing by remember { mutableStateOf(false) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        if (!closing) mounted.targetState = true
+    }
+    val dismiss = {
+        if (dismissEnabled) {
+            if (confirmDismiss) {
+                dragOffset = 0f
+                onDismiss()
+            } else {
+                closing = true
+                mounted.targetState = false
+            }
+        }
+    }
+    LaunchedEffect(closing, mounted.isIdle) {
+        if (closing && mounted.isIdle && !mounted.currentState) {
+            latestDismiss()
+            // A draft guard can keep the sheet open behind its confirmation.
+            closing = false
+            dragOffset = 0f
+            mounted.targetState = true
+        }
+    }
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        var shown by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            // 等 Dialog 窗口完成首帧 attach 再启动入场动画，避免与窗口创建/测量撞车掉帧
-            withFrameNanos { }
-            shown = true
-        }
+        ApplyDialogSystemBars()
+        val density = LocalDensity.current
+        val handle = Modifier.draggable(
+            state = rememberDraggableState { delta -> dragOffset = (dragOffset + delta).coerceAtLeast(0f) },
+            orientation = Orientation.Vertical,
+            enabled = dismissEnabled && !closing,
+            onDragStopped = { velocity ->
+                if (dragOffset > with(density) { 64.dp.toPx() } ||
+                    (dragOffset > 0f && velocity > with(density) { 700.dp.toPx() })
+                ) dismiss()
+                else animate(dragOffset, 0f, animationSpec = tween(150)) { value, _ -> dragOffset = value }
+            },
+        )
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(interactionSource = null, indication = null, onClick = onDismiss)
-                .navigationBarsPadding()
-                .imePadding(),
+            modifier = modifier.fillMaxSize().background(scrim)
+                .clickable(interactionSource = null, indication = null, onClick = dismiss)
+                .navigationBarsPadding().imePadding(),
             contentAlignment = Alignment.BottomCenter,
         ) {
             AnimatedVisibility(
-                visible = shown,
-                enter = slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(200)),
+                visibleState = mounted,
+                enter = slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(180)),
+                exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150)),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 8.dp, end = 8.dp + 3.dp, bottom = 8.dp + 4.dp)
-                        .hardShadow(SheetShape, cacheMask = false)
-                        .background(colors.card, SheetShape)
-                        // 吃掉卡片内的点击，免得点到空白处也关掉
-                        .clickable(interactionSource = null, indication = null, onClick = {})
-                        .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 16.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(bottom = 10.dp)
-                            .width(40.dp)
-                            .height(4.dp)
-                            .background(colors.outline, RoundedCornerShape(3.dp)),
-                    )
-                    content()
+                Box(Modifier.graphicsLayer { translationY = dragOffset }) {
+                    CompositionLocalProvider(
+                        LocalGuideReady provides (LocalGuideReady.current && mounted.isIdle && mounted.currentState && !closing),
+                    ) {
+                        content(handle, dismiss)
+                    }
                 }
             }
         }
@@ -142,6 +239,7 @@ fun SheetButton(
             color = fg,
             textAlign = TextAlign.Center,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

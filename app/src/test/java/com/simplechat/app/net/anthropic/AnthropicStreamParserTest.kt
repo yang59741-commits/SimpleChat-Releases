@@ -67,7 +67,7 @@ class AnthropicStreamParserTest {
     @Test
     fun `流中错误帧必须报出来`() {
         val result = events("""data: {"type":"error","error":{"type":"overloaded_error","message":"等待生成超时"}}""")
-        assertEquals(listOf(StreamEvent.Error("等待生成超时")), result)
+        assertEquals(listOf(StreamEvent.Error("等待生成超时", code = 529, retryable = true)), result)
     }
 
     // ── 内容块 ────────────────────────────────────────────

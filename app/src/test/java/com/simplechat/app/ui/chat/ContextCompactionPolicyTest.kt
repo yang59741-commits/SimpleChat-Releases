@@ -302,7 +302,10 @@ class ContextCompactionPolicyTest {
         val messages = listOf(
             msg("u1", MessageRole.USER, "oldest turn " + "X".repeat(800)),
             msg("a1", MessageRole.ASSISTANT, "middle turn", listOf(Attachment(Attachment.Kind.TEXT, "big.txt", data = hugeDoc))),
-            msg("u2", MessageRole.USER, "newest turn", listOf(Attachment(Attachment.Kind.IMAGE, "img.jpg", "image/jpeg", "AAAA"))),
+            msg("u2", MessageRole.USER, "newest turn", listOf(
+                Attachment(Attachment.Kind.IMAGE, "img.jpg", "image/jpeg", "AAAA"),
+                Attachment(Attachment.Kind.ORIGINAL, "slides.pdf", "application/pdf", "JVBERi0xLjc="),
+            )),
         )
 
         // First verify per-file attachment head+tail clipping without total cap
@@ -326,6 +329,8 @@ class ContextCompactionPolicyTest {
         assertTrue(unCapped.contains("附件《big.txt》过长"))
         assertFalse(unCapped.contains("A".repeat(500)))
         assertTrue(unCapped.contains("NEWEST TURN[含图]"))
+        assertTrue(unCapped.contains("slides.pdf"))
+        assertFalse(unCapped.contains("JVBERi0xLjc="))
 
     }
 
@@ -471,12 +476,16 @@ class ContextCompactionPolicyTest {
         val later = msg("later", MessageRole.ASSISTANT, "fits alone")
         fun batch(summary: String?, messages: List<UiMessage>, cap: Int) =
             ContextCompactionPolicy.nextCompactionBatch(summary, messages, "old:", "new:", "U:", "A:", "", maxTotalChars = cap)
-        assertNull(batch("summary", listOf(huge, later), 400))
+        val folded = requireNotNull(batch("summary", listOf(huge, later), 400))
+        assertEquals(1, folded.messageCount)
+        assertTrue(folded.transcript.contains("head") && folded.transcript.contains("tail"))
+        assertTrue(folded.transcript.length <= 400)
+        assertFalse(folded.transcript.contains(later.content))
         assertNull(batch("S".repeat(400), listOf(later), 400))
         val exact = requireNotNull(batch(null, listOf(huge), huge.content.length + 4))
         assertEquals(1, exact.messageCount)
         assertEquals("U:" + huge.content + "\n\n", exact.transcript)
-        assertNull(batch(null, listOf(huge), exact.transcript.length - 1))
+        assertEquals(1, requireNotNull(batch(null, listOf(huge), exact.transcript.length - 1)).messageCount)
     }
 
     // ── P1-4: Hard-trim final budget check ────────────────

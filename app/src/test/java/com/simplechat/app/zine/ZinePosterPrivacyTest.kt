@@ -10,6 +10,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ZinePosterPrivacyTest {
+    @Test fun stampsAndPhotosFitTheirSectionAndTallPostersKeepTheFooter() {
+        val stripBottom = 24 + 38 + 132
+        val stampBottom = stripBottom + 16 + 104
+        assertFalse(stampBottom + 16 > ZinePosterRenderer.stampSectionHeight(false))
+        assertFalse(stampBottom + 18 + 178 + 16 > ZinePosterRenderer.stampSectionHeight(true))
+        assertEquals(2f, ZinePosterRenderer.outputScale(2400f, 2f), 0f)
+        assertEquals(12_000f, 9000f * ZinePosterRenderer.outputScale(9000f, 2f), .01f)
+    }
+
     private val detail = "private fixture"
     private val issue = ZineIssue(
         id = "2026-W49", vol = 3, monthGroup = detail, weekStartIso = "2026-11-30",

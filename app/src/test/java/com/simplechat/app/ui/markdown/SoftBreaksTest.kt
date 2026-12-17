@@ -14,6 +14,11 @@ class SoftBreaksTest {
 
     private fun normalize(input: String) = normalizeSoftBreaks(input)
 
+    @Test fun adjacentListItemsStayTight() {
+        val list = "- apple\n- pear\n\n1. red\n2. blue"
+        assertEquals(list, normalize(list))
+    }
+
     // ── 主用例：模型用单换行分段 ─────────────────────────────
 
     @Test

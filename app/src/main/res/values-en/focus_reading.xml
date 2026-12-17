@@ -1,0 +1,25 @@
+<resources>
+    <string name="focus_reading_title">Reader</string>
+    <string name="focus_clip_title">Clip to journal</string>
+    <string name="focus_remember">Remember this</string>
+    <string name="focus_options">Reading settings</string>
+    <string name="focus_system">System</string>
+    <string name="focus_kai">Kai</string>
+    <string name="focus_spacing">Spacing %1$s</string>
+    <string name="focus_clip_hint">Press and hold to select a passage, or leave unselected to clip the full text. Clips stay in your local journal, separate from memory.</string>
+    <string name="focus_entire">Full text %1$d / %2$d</string>
+    <string name="focus_selection">Selection %1$d / %2$d</string>
+    <string name="focus_use_all">Use full text</string>
+    <string name="focus_note">Note (optional)</string>
+    <string-array name="focus_colors">
+        <item>Yellow</item>
+        <item>Pink</item>
+        <item>Blue</item>
+        <item>Green</item>
+    </string-array>
+    <string-array name="focus_papers">
+        <item>Default paper</item>
+        <item>Sepia</item>
+        <item>Mint</item>
+    </string-array>
+</resources>

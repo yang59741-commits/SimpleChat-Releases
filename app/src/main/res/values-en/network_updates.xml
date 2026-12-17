@@ -1,0 +1,17 @@
+<resources>
+    <string name="net_update_ready">Update available</string>
+    <string name="net_tools_finished">Tool calls for this turn are complete. Their results are available above.</string>
+    <string name="net_context_limit">The model’s context is full. Compact this chat or shorten your input.</string>
+    <string name="net_image_limit">The model cannot read this image. Choose a vision model or remove the image.</string>
+    <string name="net_search_route">Web search</string>
+    <string name="net_diagnostics">Current network</string>
+    <string name="net_diagnostics_detail">Physical network %1$s · VPN %2$s · Validated %3$s</string>
+    <string name="net_test_route">Test chat gateway connection</string>
+    <string name="net_test_response">Connected · HTTP %1$d</string>
+    <string name="net_all_direct">Use direct connections for all services</string>
+    <string name="net_all_system">Use the system route for all services</string>
+    <string name="net_yes">yes</string><string name="net_no">no</string>
+    <string name="net_cooldown_duration">All gateway keys are cooling down. Retry in about %1$s, or reset them in key management.</string>
+    <string name="net_tool_count_limit">This turn requested too many search tools.</string>
+    <string name="net_tool_data_limit">The search arguments are too long. Shorten the question and try again.</string>
+</resources>

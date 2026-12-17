@@ -1,42 +1,22 @@
 package com.simplechat.app.memory
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,46 +38,23 @@ import com.simplechat.app.zine.ZineCompiler
 import com.simplechat.app.zine.ZineDraftSnapshot
 import com.simplechat.app.zine.ZineShelfContent
 import java.io.IOException
-import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.App
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.LocalTabTourRequested
+import com.simplechat.app.ui.guide.PageGuide
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.TourLink
+import com.simplechat.app.ui.guide.TourReplayButton
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.AppTextIOException
 import com.simplechat.app.data.userMessage
@@ -109,34 +66,17 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
-import com.simplechat.app.ui.common.FieldThickness
-import com.simplechat.app.ui.common.IconCircleButton
-import com.simplechat.app.ui.common.JournalDialog
-import com.simplechat.app.ui.common.JournalDialogAction
-import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.TopBarCircleButton
-import com.simplechat.app.ui.common.crayonBorder
-import com.simplechat.app.ui.common.crayonPressable
-import com.simplechat.app.ui.common.jitterContours
 import com.simplechat.app.ui.common.paper
-import com.simplechat.app.ui.common.toJitteredPath
-import com.simplechat.app.ui.settings.FieldBox
-import com.simplechat.app.ui.settings.RowDivider
-import com.simplechat.app.ui.settings.SettingsActionRow
-import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsFootnote
 import com.simplechat.app.ui.settings.SettingsSectionLabel
-import com.simplechat.app.ui.settings.SettingsSwitchRow
 import com.simplechat.app.ui.settings.SettingsTopBar
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.SimpleChatTheme
-import java.text.DateFormat
-import java.util.Date
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -144,15 +84,11 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-
-private val ChipShape = SketchShape(11.dp to 11.dp, 13.dp to 13.dp, 10.dp to 10.dp, 12.dp to 12.dp)
-private val SearchBoxShape = SketchShape(14.dp to 14.dp, 16.dp to 16.dp, 13.dp to 13.dp, 15.dp to 15.dp)
-private val MemoryCardTopShape = SketchShape(18.dp to 22.dp, 22.dp to 16.dp, 0.dp to 0.dp, 0.dp to 0.dp)
-private val MemoryCardBottomShape = SketchShape(0.dp to 0.dp, 0.dp to 0.dp, 16.dp to 24.dp, 24.dp to 18.dp)
 
 private enum class MemorySegment { LIBRARY, ZINE }
 
@@ -163,15 +99,31 @@ fun MemoryScreen(
     onOpenZineIssue: (issueId: String) -> Unit = {},
     onOpenZineGenerate: () -> Unit = {},
     onOpenZineSettings: () -> Unit = {},
+    focusMemoryId: String? = null,
+    focusMemoryToken: Int = 0,
+    scrollToTopRequested: Boolean = false,
+    onScrolledToTop: () -> Unit = {},
+    onFocusMemoryConsumed: () -> Unit = {},
+    draftText: String? = null,
+    onDraftConsumed: () -> Unit = {},
+    openShelf: Boolean = false,
+    onShelfShown: () -> Unit = {},
+    onOpenSample: () -> Unit = {},
+    onPreviewDraft: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val colors = LocalChatColors.current
     val container = remember { (context.applicationContext as App).container }
     val store = container.memoryStore
+    val engine = container.memoryEngine
+    val warehouseStore: MemoryWarehouseStore? = container.memoryWarehouseStore
     val zineStore = container.zineStore
     val scope = rememberCoroutineScope()
 
     var segment by rememberSaveable { mutableStateOf(MemorySegment.LIBRARY) }
+    LaunchedEffect(scrollToTopRequested) {
+        if (scrollToTopRequested) segment = MemorySegment.LIBRARY
+    }
     val zineState by zineStore.flow.collectAsStateWithLifecycle()
 
     var readError by remember { mutableStateOf(false) }
@@ -183,8 +135,37 @@ fun MemoryScreen(
     val cachedMemoryState = remember(store) { store.cachedStateOrNull() }
     val state by flow.collectAsState(initial = cachedMemoryState ?: MemoryState())
 
+    var warehouseReadError by remember { mutableStateOf(false) }
+    var warehouseReady by remember(warehouseStore) { mutableStateOf(warehouseStore == null) }
+    var warehouseReadAttempt by remember { mutableIntStateOf(0) }
+    val warehouseFlow = remember(warehouseStore, warehouseReadAttempt) {
+        warehouseStore?.flow
+            ?.onEach { warehouseReady = true }
+            ?.catch { warehouseReadError = true }
+            ?: flowOf(MemoryWarehouseState())
+    }
+    val cachedWarehouseState = remember(warehouseStore) { warehouseStore?.cachedStateOrNull() }
+    val rawWarehouseState by warehouseFlow.collectAsState(initial = cachedWarehouseState ?: MemoryWarehouseState())
+    val warehouseState = remember(rawWarehouseState, state.entries, state.archivedGoals, warehouseStore) {
+        if (warehouseStore == null) {
+            MemoryWarehouseState(
+                entries = state.archivedGoals.map { goal ->
+                    WarehouseEntry(
+                        entry = goal,
+                        archivedAt = goal.updatedAt,
+                        reason = WarehouseReason.STALE_GOAL_ARCHIVED,
+                    )
+                },
+            )
+        } else {
+            val activeIds = state.entries.mapTo(HashSet(state.entries.size)) { it.id }
+            MemoryWarehouseStore.deduplicateAgainstActive(rawWarehouseState, activeIds)
+        }
+    }
+
     var busy by remember { mutableStateOf(false) }
     var consolidating by remember { mutableStateOf(false) }
+    var compressingWarehouse by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticePositive by remember { mutableStateOf(false) }
     val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -197,24 +178,70 @@ fun MemoryScreen(
     var original by remember { mutableStateOf<MemoryEntry?>(null) }
     var deleting by remember { mutableStateOf<MemoryEntry?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var managing by remember { mutableStateOf(false) }
+    var batchStartId by remember { mutableStateOf<String?>(null) }
     var goalsToDelete by remember { mutableStateOf<List<MemoryEntry>>(emptyList()) }
     var consolidationPlan by remember { mutableStateOf<MemoryConsolidation.Plan?>(null) }
 
+    var editingWarehouseEntry by remember { mutableStateOf<WarehouseEntry?>(null) }
+    var deletingWarehouseEntry by remember { mutableStateOf<WarehouseEntry?>(null) }
+    var editingCluster by remember { mutableStateOf<CompressedCluster?>(null) }
+    var deletingCluster by remember { mutableStateOf<CompressedCluster?>(null) }
+    var deletingSnapshot by remember { mutableStateOf<Pair<CompressedCluster, MemoryEntry>?>(null) }
+    var undoHistoryOpen by remember { mutableStateOf(false) }
+
     var searchQuery by remember { mutableStateOf("") }
     var filterKey by remember { mutableStateOf("all") }
+    var warehouseSubFilter by remember { mutableStateOf("all") }
+    var preferenceOpen by rememberSaveable { mutableStateOf(false) }
+    var semanticScores by remember { mutableStateOf(emptyMap<String, Float>()) }
+    LaunchedEffect(searchQuery, state.entries, state.enabled) {
+        semanticScores = emptyMap()
+        if (searchQuery.trim().length >= 2 && state.enabled && state.entries.isNotEmpty()) {
+            delay(350)
+            semanticScores = container.semanticIndexer.scoreMemoriesForOverflow(state.entries, searchQuery.trim(), useExistingIndexOnly = true)
+        }
+    }
+    val inlineErrorDialogOpen = editing || managing || editingWarehouseEntry != null || editingCluster != null
+    LaunchedEffect(notice, inlineErrorDialogOpen) {
+        if (!inlineErrorDialogOpen && notice != null) {
+            android.widget.Toast.makeText(context, notice, android.widget.Toast.LENGTH_LONG).show()
+            notice = null
+        }
+    }
+    var highlightedMemoryId by remember { mutableStateOf<String?>(null) }
+    var expandedFocusClusterId by remember { mutableStateOf<String?>(null) }
+
+    val memoryNotFoundText = stringResource(R.string.zine_memory_not_found)
+    LaunchedEffect(focusMemoryId, focusMemoryToken) {
+        if (focusMemoryId != null) {
+            segment = MemorySegment.LIBRARY
+            searchQuery = ""
+            filterKey = "all"
+            warehouseSubFilter = "all"
+            expandedFocusClusterId = null
+        }
+    }
+    LaunchedEffect(highlightedMemoryId) {
+        if (highlightedMemoryId != null) {
+            delay(3500)
+            highlightedMemoryId = null
+        }
+    }
 
     val failedText = stringResource(R.string.memory_op_failed)
     val needKeyText = stringResource(R.string.memory_consolidate_need_key)
     val consolidateFailedText = stringResource(R.string.memory_consolidate_failed)
     val consolidateEmptyText = stringResource(R.string.memory_consolidate_empty)
     val consolidateDoneText = stringResource(R.string.memory_consolidate_done)
-    val consolidateUndoneText = stringResource(R.string.memory_consolidate_undone)
     val consolidateConflictText = stringResource(R.string.memory_consolidate_conflict)
     val changedGoalText = stringResource(R.string.memory_stale_changed)
     val staleKeptText = stringResource(R.string.memory_stale_kept_notice)
+    val movedToWarehouseText = stringResource(R.string.memory_moved_to_warehouse)
+    val warehouseCompressUndoneText = stringResource(R.string.memory_warehouse_compress_undone)
 
     fun execute(reindex: Boolean = true, action: suspend () -> Unit) {
-        if (busy || consolidating) return
+        if (busy || consolidating || compressingWarehouse) return
         busy = true
         notice = null
         noticePositive = false
@@ -233,7 +260,7 @@ fun MemoryScreen(
     }
 
     fun runConsolidation(currentEntries: List<MemoryEntry>) {
-        if (busy || consolidating || !state.enabled || currentEntries.size < 2) return
+        if (busy || consolidating || compressingWarehouse || !state.enabled || currentEntries.size < 2) return
         consolidating = true
         notice = null
         noticePositive = false
@@ -275,14 +302,113 @@ fun MemoryScreen(
         }
     }
 
+    fun runWarehouseCompression() {
+        if (busy || consolidating || compressingWarehouse || !state.enabled || warehouseStore == null) return
+        if (warehouseState.entries.size < MemoryTiering.MIN_CLUSTER_SIZE) {
+            notice = context.getString(R.string.memory_warehouse_compress_insufficient)
+            noticePositive = false
+            return
+        }
+        compressingWarehouse = true
+        notice = null
+        noticePositive = false
+        scope.launch {
+            try {
+                val stored = container.settingsStore.flow.first()
+                val result = engine.compressWarehouseNow(
+                    stored = stored,
+                    manual = true,
+                    chatApi = container.chatApi,
+                    openCodeSessionId = container.openCodeSessionId,
+                )
+                when (result.status) {
+                    "compressed" -> {
+                        notice = context.getString(
+                            R.string.memory_warehouse_compress_done,
+                            result.entriesCompressed,
+                            result.clustersCreated,
+                        )
+                        noticePositive = true
+                    }
+                    "empty" -> {
+                        notice = context.getString(R.string.memory_warehouse_compress_empty)
+                        noticePositive = true
+                    }
+                    "insufficient" -> notice = context.getString(R.string.memory_warehouse_compress_insufficient)
+                    "no_credentials" -> notice = context.getString(R.string.memory_warehouse_compress_need_key)
+                    "disabled" -> notice = context.getString(R.string.memory_warehouse_compress_disabled)
+                    "busy" -> notice = context.getString(R.string.memory_warehouse_compress_busy)
+                    "full" -> notice = context.getString(R.string.memory_warehouse_full)
+                    else -> notice = context.getString(R.string.memory_warehouse_compress_failed)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                notice = context.getString(R.string.memory_warehouse_compress_failed)
+            } finally {
+                compressingWarehouse = false
+            }
+        }
+    }
+
+    fun promoteFromWarehouse(entryId: String) {
+        execute(reindex = true) {
+            val result = store.promoteFromWarehouse(entryId)
+            when (result.status) {
+                "promoted" -> {
+                    notice = if (result.evictedEntry != null) {
+                        context.getString(R.string.memory_warehouse_promoted_evicted)
+                    } else {
+                        context.getString(R.string.memory_warehouse_promoted)
+                    }
+                    noticePositive = true
+                }
+                "already_active" -> {
+                    notice = context.getString(R.string.memory_warehouse_already_active)
+                    noticePositive = true
+                }
+                "full" -> {
+                    notice = context.getString(R.string.memory_warehouse_promote_full, MemoryRules.MAX_ENTRIES)
+                    noticePositive = false
+                }
+                "duplicate" -> {
+                    notice = context.getString(R.string.memory_warehouse_promote_duplicate)
+                    noticePositive = false
+                }
+                else -> {
+                    notice = context.getString(R.string.memory_warehouse_not_found)
+                    noticePositive = false
+                }
+            }
+        }
+    }
+
     val entries = remember(state.entries) {
         state.entries.sortedWith(compareByDescending<MemoryEntry> { it.pinned }.thenByDescending { it.updatedAt })
     }
+    val undoHistory = remember(state) { state.effectiveUndoHistory }
+    val warehouseEntries = remember(warehouseState.entries) {
+        warehouseState.entries.sortedWith(
+            compareByDescending<WarehouseEntry> { it.archivedAt }.thenByDescending { it.entry.updatedAt },
+        )
+    }
+    val warehouseClusters = remember(warehouseState.clusters) {
+        warehouseState.clusters.sortedWith(
+            compareByDescending<CompressedCluster> { it.compressedAt }.thenBy { it.id },
+        )
+    }
+    val warehouseTotalCount = warehouseState.totalEntryCount
+    val hasWarehouseItems = warehouseEntries.isNotEmpty() || warehouseClusters.isNotEmpty()
+
     var reviewedAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    var canNotify by remember { mutableStateOf(MemoryReminderScheduler.canNotify(context)) }
+    var canExact by remember { mutableStateOf(com.simplechat.app.medication.MedicationReminder.canScheduleExact(context)) }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(entries, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
+                canNotify = MemoryReminderScheduler.canNotify(context)
+                canExact = com.simplechat.app.medication.MedicationReminder.canScheduleExact(context)
                 reviewedAt = System.currentTimeMillis()
                 delay(MemoryStaleness.nextRefreshDelay(entries, reviewedAt))
             }
@@ -297,45 +423,145 @@ fun MemoryScreen(
             filterKey = "all"
         }
     }
-    val filteredEntries = remember(entries, searchQuery, filterKey, staleGoalIds) {
+    fun lexical(entry: MemoryEntry, q: String) = listOf(entry.topic, entry.content, entry.evidence).any { it.contains(q, ignoreCase = true) }
+    fun lexicalCluster(cluster: CompressedCluster, q: String) =
+        cluster.topic.contains(q, ignoreCase = true) ||
+            cluster.summary.contains(q, ignoreCase = true) ||
+            cluster.keywords.any { it.contains(q, ignoreCase = true) } ||
+            cluster.rawSnapshots.any { lexical(it, q) }
+    fun matchesTopFilter(
+        entry: MemoryEntry,
+        filter: String,
+        staleIds: Set<String>,
+        warehouseReason: String? = null,
+    ): Boolean = when (filter) {
+        "all" -> true
+        "pinned" -> entry.pinned
+        "stale" -> if (warehouseReason != null) warehouseReason == WarehouseReason.STALE_GOAL_ARCHIVED else entry.id in staleIds
+        "pending" -> MemoryReminderTime.isPendingReminder(entry)
+        "voice" -> entry.origin == MemoryOrigin.VOICE
+        "manual" -> entry.origin == MemoryOrigin.MANUAL || (entry.origin.isBlank() && entry.sourceConversationId.isBlank())
+        "chat" -> entry.origin in setOf(MemoryOrigin.MODEL_CHAT, MemoryOrigin.MODEL_SUGGEST) ||
+            (entry.origin.isBlank() && entry.sourceConversationId.isNotBlank())
+        else -> entry.category == filter
+    }
+
+    val filteredEntries = remember(entries, searchQuery, filterKey, staleGoalIds, semanticScores) {
         val q = searchQuery.trim()
         entries.filter { entry ->
-            val matchFilter = when (filterKey) {
-                "all" -> true
-                "pinned" -> entry.pinned
-                "stale" -> entry.id in staleGoalIds
-                else -> entry.category == filterKey
-            }
-            val matchQuery = q.isEmpty() ||
-                entry.topic.contains(q, ignoreCase = true) ||
-                entry.content.contains(q, ignoreCase = true)
+            val matchFilter = matchesTopFilter(entry, filterKey, staleGoalIds)
+            val matchQuery = q.isEmpty() || lexical(entry, q) || entry.id in semanticScores
+            matchFilter && matchQuery
+        }.sortedByDescending { if (lexical(it, q)) Float.MAX_VALUE else semanticScores[it.id] ?: 0f }
+    }
+    val baseFilteredWarehouseEntries = remember(warehouseEntries, searchQuery, filterKey) {
+        val q = searchQuery.trim()
+        warehouseEntries.filter { item ->
+            val matchFilter = matchesTopFilter(item.entry, filterKey, emptySet(), item.reason)
+            val matchQuery = q.isEmpty() || lexical(item.entry, q)
             matchFilter && matchQuery
         }
+    }
+    val baseFilteredWarehouseClusters = remember(warehouseClusters, searchQuery, filterKey) {
+        val q = searchQuery.trim()
+        warehouseClusters.filter { cluster ->
+            val matchFilter = when (filterKey) {
+                "all" -> true
+                "preference", "profile", "goal", "agreement" ->
+                    cluster.category == filterKey || cluster.rawSnapshots.any { it.category == filterKey }
+                else -> cluster.rawSnapshots.any { raw ->
+                    matchesTopFilter(
+                        entry = raw,
+                        filter = filterKey,
+                        staleIds = emptySet(),
+                        warehouseReason = cluster.snapshotReasons[raw.id] ?: WarehouseReason.STALE_UNREFERENCED,
+                    )
+                }
+            }
+            val matchQuery = q.isEmpty() || lexicalCluster(cluster, q)
+            matchFilter && matchQuery
+        }
+    }
+    val showWarehouseSubFilters = baseFilteredWarehouseEntries.isNotEmpty() && baseFilteredWarehouseClusters.isNotEmpty()
+    LaunchedEffect(showWarehouseSubFilters) {
+        if (!showWarehouseSubFilters && warehouseSubFilter != "all") {
+            warehouseSubFilter = "all"
+        }
+    }
+    val filteredWarehouseEntries = remember(baseFilteredWarehouseEntries, showWarehouseSubFilters, warehouseSubFilter) {
+        if (showWarehouseSubFilters && warehouseSubFilter == "clusters") emptyList() else baseFilteredWarehouseEntries
+    }
+    val filteredWarehouseClusters = remember(baseFilteredWarehouseClusters, showWarehouseSubFilters, warehouseSubFilter) {
+        if (showWarehouseSubFilters && warehouseSubFilter == "uncompressed") emptyList() else baseFilteredWarehouseClusters
     }
     val visibleStaleGoals = remember(filteredEntries, staleGoalIds) { filteredEntries.filter { it.id in staleGoalIds } }
     val staleDaysById = remember(staleGoals, reviewedAt) {
         staleGoals.associate { it.id to MemoryStaleness.staleDays(it, reviewedAt) }
     }
     val hasPinned = remember(entries) { entries.any { it.pinned } }
-    val full = entries.size >= MemoryRules.MAX_ENTRIES
-    val writable = ready && !readError && !busy && !consolidating
+    val atCapacity = entries.size >= MemoryRules.MAX_ENTRIES
+    val hardFull = remember(entries, state.globalTurnCounter) {
+        atCapacity && MemoryTiering.selectEvictionVictim(entries, state.globalTurnCounter) == null
+    }
+    val writable = ready && !readError && !busy && !consolidating && !compressingWarehouse
+    val warehouseWritable = writable && warehouseStore != null && warehouseReady && !warehouseReadError
 
+    var draft by remember { mutableStateOf("") }
     fun edit(entry: MemoryEntry?) {
+        draft = ""
         original = entry
         notice = null
         noticePositive = false
         editing = true
     }
 
+    LaunchedEffect(openShelf) {
+        if (openShelf) {
+            segment = MemorySegment.ZINE
+            onShelfShown()
+        }
+    }
+    LaunchedEffect(draftText, writable, readError) {
+        if (draftText == null) return@LaunchedEffect
+        segment = MemorySegment.LIBRARY
+        if (writable) {
+            edit(null)
+            draft = draftText
+            onDraftConsumed()
+        } else if (readError) onDraftConsumed()
+    }
+
+    var replayTour by rememberSaveable { mutableStateOf(false) }
+    PageGuide(
+        TourChapter.LIBRARY,
+        ready = (LocalTabTourRequested.current || replayTour) && segment == MemorySegment.LIBRARY &&
+            ready && !readError && !busy && !editing && !managing && !openShelf &&
+            draftText == null && focusMemoryId == null && !scrollToTopRequested,
+        replay = replayTour,
+    ) { link ->
+        replayTour = false
+        if (link == TourLink.ZINE) {
+            segment = MemorySegment.ZINE
+            onOpenZineSettings()
+        }
+    }
     MemoryJournalFrame(
         modifier = modifier,
+        onReplayTour = { replayTour = true },
         segment = segment,
         onSegmentChange = { segment = it },
-        memoryCount = entries.size,
+        memoryCount = entries.size + warehouseTotalCount,
+        canManage = entries.isNotEmpty(),
         zineCount = zineState.issues.size,
-        canAdd = writable && !full,
+        canAdd = writable && !hardFull,
         onAdd = { edit(null) },
-        canClear = writable && (entries.isNotEmpty() || state.undoOperations.isNotEmpty()),
+        canClear = writable && (entries.isNotEmpty() || undoHistory.isNotEmpty() || state.undoOperations.isNotEmpty() ||
+            warehouseTotalCount > 0 || warehouseState.compressionUndo != null || state.archivedGoals.isNotEmpty()),
+        onManage = {
+            notice = null
+            batchStartId = null
+            managing = true
+        },
         onClear = {
             notice = null
             confirmClear = true
@@ -406,33 +632,168 @@ fun MemoryScreen(
                     }
                 }
             }
+            LaunchedEffect(medState, rewardState) {
+                withContext(Dispatchers.IO) {
+                    runCatching { zineStore.syncMedication(medState, rewardState) }
+                }
+            }
             ZineShelfContent(
                 zineState = zineState,
                 draftProgress = draftProgress,
                 memoryCount = entries.size,
+                medReminderEnabled = medState.enabled,
                 onOpenIssue = onOpenZineIssue,
                 onOpenGenerate = onOpenZineGenerate,
+                onOpenSample = onOpenSample,
+                onPreviewDraft = onPreviewDraft,
             )
         },
         libraryContent = {
             val listState = rememberLazyListState()
+            val activeInnerListState = rememberLazyListState()
+            LaunchedEffect(scrollToTopRequested) {
+                if (scrollToTopRequested) {
+                    listState.scrollToItem(0)
+                    // 内层列表可能仍在屏幕外，等它布局时再回到首项。
+                    activeInnerListState.requestScrollToItem(0)
+                    onScrolledToTop()
+                }
+            }
             val filtering = searchQuery.isNotBlank() || filterKey != "all"
+            val showFilterBar = entries.isNotEmpty() || hasWarehouseItems
             val canConsolidate = writable && state.enabled && entries.size >= 2
+            val showCompressWarehouse = warehouseStore != null &&
+                warehouseEntries.size >= MemoryTiering.MIN_CLUSTER_SIZE
+            val canCompressWarehouse = warehouseWritable && state.enabled && showCompressWarehouse
+            val showWarehouseUndo = warehouseStore != null && warehouseState.compressionUndo != null
+
+            val showLastError = !readError && state.lastError.isNotBlank()
+            val showStaleBanner = visibleStaleGoals.isNotEmpty()
+            val showActiveSection = ready || entries.isNotEmpty()
+            val showActiveFootnote = hardFull || atCapacity
+            val showWarehouseSection = warehouseReady || warehouseReadError || hasWarehouseItems
+
+            val prefixCount = 1 + // preference
+                (if (readError) 1 else 0) +
+                (if (consolidating) 1 else 0) +
+                (if (showLastError) 1 else 0) +
+                (if (showStaleBanner) 1 else 0) +
+                (if (showFilterBar) 1 else 0)
+
+            val activeBodyItems = when {
+                filteredEntries.isEmpty() -> 1
+                filteredEntries.size > ACTIVE_FADE_THRESHOLD -> 1
+                else -> filteredEntries.size
+            }
+            val activeSectionCount = if (showActiveSection) 1 + activeBodyItems else 0
+            val warehouseHeaderIndex = prefixCount + activeSectionCount + (if (showActiveFootnote) 1 else 0)
+
+            LaunchedEffect(
+                focusMemoryId,
+                focusMemoryToken,
+                ready,
+                warehouseReady,
+                warehouseReadError,
+                filtering,
+                warehouseSubFilter,
+                filteredEntries,
+                filteredWarehouseEntries,
+                filteredWarehouseClusters,
+            ) {
+                val targetId = focusMemoryId ?: return@LaunchedEffect
+                if (filtering || warehouseSubFilter != "all") return@LaunchedEffect
+                if (!ready && entries.isEmpty()) return@LaunchedEffect
+                val idxActive = filteredEntries.indexOfFirst { it.id == targetId }
+                if (idxActive >= 0) {
+                    withFrameNanos { }
+                    if (filteredEntries.size > ACTIVE_FADE_THRESHOLD) {
+                        listState.animateScrollToItem(index = prefixCount + 1, scrollOffset = -24)
+                        activeInnerListState.animateScrollToItem(index = idxActive, scrollOffset = -48)
+                    } else {
+                        listState.animateScrollToItem(index = prefixCount + 1 + idxActive, scrollOffset = -48)
+                    }
+                    highlightedMemoryId = targetId
+                    onFocusMemoryConsumed()
+                    return@LaunchedEffect
+                }
+                val idxWarehouseEntry = filteredWarehouseEntries.indexOfFirst { it.entry.id == targetId }
+                if (idxWarehouseEntry >= 0 && showWarehouseSection && !warehouseReadError) {
+                    withFrameNanos { }
+                    val beforeEntries = 1 +
+                        (if (compressingWarehouse) 1 else 0) +
+                        (if (showWarehouseSubFilters) 1 else 0) +
+                        (if (filteredWarehouseClusters.isNotEmpty()) 1 else 0)
+                    listState.animateScrollToItem(
+                        index = warehouseHeaderIndex + beforeEntries + idxWarehouseEntry,
+                        scrollOffset = -48,
+                    )
+                    highlightedMemoryId = targetId
+                    onFocusMemoryConsumed()
+                    return@LaunchedEffect
+                }
+                val idxCluster = filteredWarehouseClusters.indexOfFirst { cluster ->
+                    cluster.rawSnapshots.any { it.id == targetId }
+                }
+                if (idxCluster >= 0 && showWarehouseSection && !warehouseReadError) {
+                    expandedFocusClusterId = filteredWarehouseClusters[idxCluster].id
+                    withFrameNanos { }
+                    val entriesBlock = if (filteredWarehouseEntries.isNotEmpty()) {
+                        1 + filteredWarehouseEntries.size
+                    } else 0
+                    val beforeClusters = 1 +
+                        (if (compressingWarehouse) 1 else 0) +
+                        (if (showWarehouseSubFilters) 1 else 0) +
+                        entriesBlock +
+                        1
+                    listState.animateScrollToItem(
+                        index = warehouseHeaderIndex + beforeClusters + idxCluster,
+                        scrollOffset = -48,
+                    )
+                    highlightedMemoryId = targetId
+                    onFocusMemoryConsumed()
+                    return@LaunchedEffect
+                }
+                if (ready && (warehouseReady || warehouseReadError)) {
+                    notice = memoryNotFoundText
+                    noticePositive = false
+                    onFocusMemoryConsumed()
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 19.dp, end = 19.dp, bottom = 20.dp),
+                contentPadding = PaddingValues(start = 19.dp, end = 19.dp, bottom = 24.dp),
             ) {
                 item(key = "preference", contentType = "preference") {
                     Column(Modifier.fillMaxWidth()) {
-                        MemoryPreference(
+                        Text(stringResource(if (!state.enabled) R.string.memory_injection_off else if (MemorySelection.wouldOverflow(entries))
+                            R.string.memory_injection_over else R.string.memory_injection_all),
+                            modifier = Modifier.fillMaxWidth().guideAnchor(GuideTarget.MemoryPreference)
+                                .clickable { preferenceOpen = !preferenceOpen }.padding(vertical = 12.dp),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        if (preferenceOpen) MemoryPreference(
                             state = state,
                             enabled = writable,
                             onEnabledChange = { enabled -> execute(reindex = false) { store.setEnabled(enabled) } },
                             onWriteModeChange = { mode -> execute(reindex = false) { store.setWriteMode(mode) } },
                             onRemindersEnabledChange = { enabled -> execute(reindex = false) { store.setRemindersEnabled(enabled) } },
                             onBackgroundReminderCloudChange = { enabled -> execute(reindex = false) { store.setBackgroundReminderCloud(enabled) } },
+                            onAutoExtractChange = { enabled -> execute(reindex = false) { store.setAutoExtractSuggestions(enabled) } },
                         )
+                        if (state.enabled && state.remindersEnabled && !canNotify) {
+                            Text(stringResource(R.string.memory_reminder_access), Modifier.clickable {
+                                val action = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                context.startActivity(action)
+                            }.padding(vertical = 6.dp), color = colors.warningText)
+                        }
+                        if (state.enabled && state.remindersEnabled && !canExact && Build.VERSION.SDK_INT >= 31) {
+                            Text(stringResource(R.string.memory_exact_access), Modifier.clickable {
+                                val action = android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                    android.net.Uri.parse("package:${context.packageName}"))
+                                if (action.resolveActivity(context.packageManager) != null) context.startActivity(action)
+                            }.padding(vertical = 6.dp), color = colors.warningText)
+                        }
                     }
                 }
                 if (readError) {
@@ -453,14 +814,7 @@ fun MemoryScreen(
                         SettingsFootnote(stringResource(R.string.memory_consolidate_running), color = MaterialTheme.colorScheme.primary)
                     }
                 }
-                if (!editing) {
-                    notice?.let { msg ->
-                        item(key = "notice", contentType = "footnote") {
-                            SettingsFootnote(msg, color = if (noticePositive) MaterialTheme.colorScheme.primary else colors.dangerText)
-                        }
-                    }
-                }
-                if (!readError && state.lastError.isNotBlank()) {
+                if (showLastError) {
                     item(key = "last_error", contentType = "error") {
                         Column(Modifier.fillMaxWidth()) {
                             SettingsSectionLabel(stringResource(R.string.memory_last_error))
@@ -473,25 +827,7 @@ fun MemoryScreen(
                         }
                     }
                 }
-                if (state.consolidationUndoEntries != null) {
-                    item(key = "undo_banner", contentType = "banner") {
-                        Column(Modifier.fillMaxWidth()) {
-                            ConsolidationUndoBanner(
-                                enabled = writable,
-                                onUndo = {
-                                    execute {
-                                        val restored = store.undoConsolidation()
-                                        if (restored) {
-                                            notice = consolidateUndoneText
-                                            noticePositive = true
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-                if (visibleStaleGoals.isNotEmpty()) {
+                if (showStaleBanner) {
                     item(key = "stale_banner", contentType = "banner") {
                         Column(Modifier.fillMaxWidth()) {
                             StaleGoalsBannerCard(
@@ -508,7 +844,7 @@ fun MemoryScreen(
                         }
                     }
                 }
-                if (entries.isNotEmpty()) {
+                if (showFilterBar) {
                     item(key = "filter_bar", contentType = "filter") {
                         Column(Modifier.fillMaxWidth()) {
                             MemoryFilterBar(
@@ -522,13 +858,17 @@ fun MemoryScreen(
                         }
                     }
                 }
-                if (ready || entries.isNotEmpty()) {
+                if (showActiveSection) {
                     memoryListItems(
                         totalCount = entries.size,
                         entries = filteredEntries,
+                        highlightedMemoryId = highlightedMemoryId,
                         staleDays = staleDaysById,
                         filtering = filtering,
                         enabled = writable,
+                        consolidating = consolidating,
+                        onLongPress = { batchStartId = it.id; managing = true },
+                        semanticIds = if (searchQuery.isBlank()) emptySet() else filteredEntries.filterNot { lexical(it, searchQuery.trim()) }.mapTo(mutableSetOf()) { it.id },
                         canConsolidate = canConsolidate,
                         onConsolidate = { runConsolidation(state.entries) },
                         onEdit = ::edit,
@@ -546,12 +886,112 @@ fun MemoryScreen(
                                 noticePositive = kept
                             }
                         },
+                        onArchiveToWarehouse = if (warehouseStore != null) { entry ->
+                            execute(reindex = true) {
+                                val moved = store.demoteToWarehouse(entry.id)
+                                if (moved) {
+                                    notice = movedToWarehouseText
+                                    noticePositive = true
+                                }
+                            }
+                        } else null,
+                        activeInnerListState = activeInnerListState,
+                        undoHistoryCount = undoHistory.size,
+                        onOpenUndoHistory = {
+                            notice = null
+                            undoHistoryOpen = true
+                        },
                     )
                 }
-                if (full) {
+                if (hardFull) {
                     item(key = "memory_full", contentType = "footnote") {
-                        SettingsFootnote(stringResource(R.string.memory_full, MemoryRules.MAX_ENTRIES), color = colors.warningText)
+                        SettingsFootnote(
+                            stringResource(R.string.memory_active_hard_full, MemoryRules.MAX_ENTRIES),
+                            color = colors.warningText,
+                        )
                     }
+                } else if (atCapacity && warehouseStore != null) {
+                    item(key = "memory_capacity_hint", contentType = "footnote") {
+                        SettingsFootnote(
+                            stringResource(R.string.memory_active_capacity_hint, MemoryRules.MAX_ENTRIES),
+                            color = colors.processText,
+                        )
+                    }
+                } else if (atCapacity) {
+                    item(key = "memory_full", contentType = "footnote") {
+                        SettingsFootnote(
+                            stringResource(R.string.memory_full, MemoryRules.MAX_ENTRIES),
+                            color = colors.warningText,
+                        )
+                    }
+                }
+                if (showWarehouseSection) {
+                    warehouseListItems(
+                        totalWarehouseCount = warehouseTotalCount,
+                        entries = filteredWarehouseEntries,
+                        clusters = filteredWarehouseClusters,
+                        hasWarehouseItems = hasWarehouseItems,
+                        showSubFilters = showWarehouseSubFilters,
+                        subFilter = warehouseSubFilter,
+                        onSelectSubFilter = { warehouseSubFilter = it },
+                        highlightedMemoryId = highlightedMemoryId,
+                        expandedClusterId = expandedFocusClusterId,
+                        readError = warehouseReadError,
+                        onRetryRead = {
+                            warehouseReady = false
+                            warehouseReadError = false
+                            warehouseReadAttempt++
+                        },
+                        enabled = writable,
+                        warehouseWritable = warehouseWritable,
+                        showCompressAction = showCompressWarehouse,
+                        canCompress = canCompressWarehouse,
+                        compressing = compressingWarehouse,
+                        showUndoCompression = showWarehouseUndo,
+                        onUndoCompression = {
+                            execute(reindex = false) {
+                                val restored = store.undoWarehouseCompression()
+                                if (restored) {
+                                    notice = warehouseCompressUndoneText
+                                    noticePositive = true
+                                }
+                            }
+                        },
+                        onCompress = ::runWarehouseCompression,
+                        onPromote = ::promoteFromWarehouse,
+                        onEditEntry = { item ->
+                            notice = null
+                            editingWarehouseEntry = item
+                        },
+                        onDeleteEntry = { item ->
+                            notice = null
+                            deletingWarehouseEntry = item
+                        },
+                        onOpenSource = onOpenSource,
+                        onUnwrapCluster = { cluster ->
+                            val ws = warehouseStore ?: return@warehouseListItems
+                            val count = cluster.rawSnapshots.size
+                            execute(reindex = false) {
+                                val unwrapped = ws.unwrapCluster(cluster.id)
+                                if (unwrapped) {
+                                    notice = context.getString(R.string.memory_cluster_unwrapped, count)
+                                    noticePositive = true
+                                }
+                            }
+                        },
+                        onEditCluster = { cluster ->
+                            notice = null
+                            editingCluster = cluster
+                        },
+                        onDeleteCluster = { cluster ->
+                            notice = null
+                            deletingCluster = cluster
+                        },
+                        onDeleteSnapshot = { cluster, raw ->
+                            notice = null
+                            deletingSnapshot = cluster to raw
+                        },
+                    )
                 }
             }
         },
@@ -562,9 +1002,12 @@ fun MemoryScreen(
     if (editing) {
         MemoryEditorDialog(
             original = original,
+            draft = draft,
             entries = entries,
             busy = busy,
-            error = notice,
+            error = notice ?: if (draft.length > MemoryRules.MAX_LENGTH) {
+                stringResource(R.string.journal_memory_limit, MemoryRules.MAX_LENGTH)
+            } else null,
             onDismiss = {
                 editing = false
                 notice = null
@@ -607,10 +1050,10 @@ fun MemoryScreen(
             originalCount = entries.size,
             busy = busy,
             onDismiss = { consolidationPlan = null },
-            onApply = {
+            onApply = { selectedPlan ->
                 consolidationPlan = null
                 execute {
-                    val applied = store.applyConsolidation(plan)
+                    val applied = store.applyConsolidation(selectedPlan)
                     notice = if (applied) consolidateDoneText else consolidateConflictText
                     noticePositive = applied
                 }
@@ -632,6 +1075,28 @@ fun MemoryScreen(
         )
     }
 
+    if (managing) {
+        MemoryBatchDialog(
+            entries = entries,
+            initialId = batchStartId,
+            busy = busy,
+            error = notice,
+            onDismiss = { managing = false },
+            onDelete = { ids ->
+                execute {
+                    store.deleteSelected(ids)
+                    managing = false
+                }
+            },
+            onCategory = { ids, category ->
+                execute {
+                    store.setCategory(ids, category)
+                    managing = false
+                }
+            },
+        )
+    }
+
     if (confirmClear) {
         AppConfirmDialog(
             title = stringResource(R.string.memory_clear_title),
@@ -641,7 +1106,7 @@ fun MemoryScreen(
             onDismiss = { confirmClear = false },
             onConfirm = {
                 confirmClear = false
-                execute { store.clear() }
+                execute { store.clear(includeWarehouse = true) }
             },
         )
     }
@@ -669,253 +1134,160 @@ fun MemoryScreen(
             },
         )
     }
-}
 
-@Composable
-private fun ConsolidationUndoBanner(
-    enabled: Boolean,
-    onUndo: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    Spacer(Modifier.size(10.dp))
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .crayonPressable(
-                shape = SearchBoxShape,
-                background = colors.card,
-                onClick = onUndo,
-                enabled = enabled,
-                shadow = false,
-                borderWidth = 1.2.dp,
-                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                seed = 65,
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = AppIcons.Refresh,
-            contentDescription = null,
-            tint = if (enabled) MaterialTheme.colorScheme.primary else colors.placeholder,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = stringResource(R.string.memory_consolidate_undo),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-            color = if (enabled) MaterialTheme.colorScheme.primary else colors.placeholder,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(
-            imageVector = AppIcons.ChevronRight,
-            contentDescription = null,
-            tint = if (enabled) MaterialTheme.colorScheme.primary else colors.placeholder,
-            modifier = Modifier.size(15.dp),
-        )
-    }
-}
-
-@Composable
-private fun StaleGoalsBannerCard(
-    count: Int,
-    reviewing: Boolean,
-    showReview: Boolean,
-    enabled: Boolean,
-    onReview: () -> Unit,
-    onArchiveAll: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    Spacer(Modifier.size(10.dp))
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.warning.copy(alpha = 0.10f), SearchBoxShape)
-            .crayonBorder(SearchBoxShape, color = colors.warning.copy(alpha = 0.55f), seed = 67)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = AppIcons.Info,
-                contentDescription = null,
-                tint = colors.warningText,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = stringResource(R.string.memory_stale_banner_title, count),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.warningText,
-            )
-        }
-        Text(
-            text = stringResource(R.string.memory_stale_banner_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (showReview) Text(
-                text = stringResource(if (reviewing) R.string.memory_category_all else R.string.memory_stale_action_review),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                color = colors.warningText,
-                modifier = Modifier
-                    .crayonPressable(
-                        shape = ChipShape,
-                        background = colors.card,
-                        onClick = onReview,
-                        enabled = enabled,
-                        shadow = false,
-                        borderWidth = 1.dp,
-                        borderColor = colors.warning.copy(alpha = 0.55f),
-                        seed = 69,
+    editingWarehouseEntry?.let { target ->
+        MemoryEditorDialog(
+            original = target.entry,
+            draft = "",
+            entries = warehouseEntries.map { it.entry },
+            busy = busy,
+            error = notice,
+            titleOverride = stringResource(R.string.memory_warehouse_edit),
+            warehouseEntry = true,
+            onDismiss = {
+                editingWarehouseEntry = null
+                notice = null
+            },
+            onSave = { content, topic, category, remindAt ->
+                val ws = warehouseStore ?: return@MemoryEditorDialog
+                execute(reindex = false) {
+                    ws.updateEntry(
+                        target.entry.copy(
+                            content = content,
+                            topic = topic,
+                            category = category,
+                            remindAt = remindAt,
+                            updatedAt = System.currentTimeMillis(),
+                        ),
                     )
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                maxLines = 1,
-                softWrap = false,
-            )
-            Text(
-                text = stringResource(R.string.memory_stale_action_archive_all),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .crayonPressable(
-                        shape = ChipShape,
-                        background = colors.warning.copy(alpha = 0.16f),
-                        onClick = onArchiveAll,
-                        enabled = enabled,
-                        shadow = false,
-                        borderWidth = 1.dp,
-                        borderColor = colors.warning.copy(alpha = 0.55f),
-                        seed = 71,
-                    )
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MemoryFilterBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    selectedFilter: String,
-    onSelectFilter: (String) -> Unit,
-    hasPinned: Boolean,
-    hasStaleGoals: Boolean = false,
-) {
-    val colors = LocalChatColors.current
-    var filterMenuOpen by remember { mutableStateOf(false) }
-    val filters = buildList {
-        add("all" to stringResource(R.string.memory_category_all))
-        if (hasPinned || selectedFilter == "pinned") add("pinned" to stringResource(R.string.memory_category_pinned))
-        if (hasStaleGoals || selectedFilter == "stale") add("stale" to stringResource(R.string.memory_category_stale))
-        add("preference" to stringResource(R.string.memory_category_preference))
-        add("profile" to stringResource(R.string.memory_category_profile))
-        add("goal" to stringResource(R.string.memory_category_goal))
-        add("agreement" to stringResource(R.string.memory_category_agreement))
-    }
-    val selectedLabel = filters.firstOrNull { it.first == selectedFilter }?.second
-        ?: stringResource(R.string.memory_category_all)
-    val filteringCategory = selectedFilter != "all"
-
-    Spacer(Modifier.size(10.dp))
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 42.dp)
-            .background(colors.fieldBackground, SearchBoxShape)
-            .crayonBorder(SearchBoxShape, seed = 23)
-            .padding(start = 12.dp, end = 6.dp, top = FieldThickness - 5.dp, bottom = FieldThickness - 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(AppIcons.Search, contentDescription = null, tint = colors.placeholder, modifier = Modifier.size(16.dp))
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.memory_search_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.placeholder,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                modifier = Modifier.fillMaxWidth(),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                singleLine = true,
-            )
-        }
-        if (query.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable { onQueryChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(AppIcons.Close, contentDescription = stringResource(R.string.action_clear), tint = colors.placeholder, modifier = Modifier.size(14.dp))
-            }
-        }
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .height(16.dp)
-                .background(colors.outline.copy(alpha = 0.6f)),
+                    editingWarehouseEntry = null
+                }
+            },
         )
-        Box {
-            Row(
-                modifier = Modifier
-                    .clip(ChipShape)
-                    .background(if (filteringCategory) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
-                    .clickable(role = Role.DropdownList) { filterMenuOpen = true }
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = selectedLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (filteringCategory) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-                    color = if (filteringCategory) MaterialTheme.colorScheme.primary else colors.processText,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Icon(
-                    imageVector = AppIcons.ChevronDown,
-                    contentDescription = stringResource(R.string.memory_category_filter),
-                    tint = if (filteringCategory) MaterialTheme.colorScheme.primary else colors.placeholder,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-            AppMenu(
-                expanded = filterMenuOpen,
-                onDismissRequest = { filterMenuOpen = false },
-                alignEnd = true,
-            ) {
-                filters.forEach { (key, label) ->
-                    AppMenuItem(
-                        label = label,
-                        selected = selectedFilter == key,
-                    ) {
-                        filterMenuOpen = false
-                        onSelectFilter(key)
+    }
+
+    deletingWarehouseEntry?.let { target ->
+        AppConfirmDialog(
+            title = stringResource(R.string.memory_warehouse_delete_title),
+            message = stringResource(R.string.memory_warehouse_delete_body),
+            confirmText = stringResource(R.string.action_delete),
+            destructive = true,
+            onDismiss = { deletingWarehouseEntry = null },
+            onConfirm = {
+                val ws = warehouseStore ?: return@AppConfirmDialog
+                deletingWarehouseEntry = null
+                execute(reindex = false) {
+                    val deleted = ws.deleteEntry(target.entry.id)
+                    if (deleted) {
+                        notice = context.getString(R.string.memory_warehouse_deleted)
+                        noticePositive = true
                     }
                 }
-            }
-        }
+            },
+        )
+    }
+
+    editingCluster?.let { cluster ->
+        EditClusterSummaryDialog(
+            cluster = cluster,
+            busy = busy,
+            error = notice,
+            onDismiss = {
+                editingCluster = null
+                notice = null
+            },
+            onSave = { topic, summary ->
+                val ws = warehouseStore ?: return@EditClusterSummaryDialog
+                execute(reindex = false) {
+                    val updated = ws.editClusterSummary(cluster.id, topic, summary)
+                    editingCluster = null
+                    if (updated) {
+                        notice = context.getString(R.string.memory_cluster_summary_saved)
+                        noticePositive = true
+                    }
+                }
+            },
+        )
+    }
+
+    deletingCluster?.let { cluster ->
+        DeleteClusterConfirmDialog(
+            cluster = cluster,
+            busy = busy,
+            onDismiss = { deletingCluster = null },
+            onUnwrapInstead = {
+                val ws = warehouseStore ?: return@DeleteClusterConfirmDialog
+                val count = cluster.rawSnapshots.size
+                deletingCluster = null
+                execute(reindex = false) {
+                    val unwrapped = ws.unwrapCluster(cluster.id)
+                    if (unwrapped) {
+                        notice = context.getString(R.string.memory_cluster_unwrapped, count)
+                        noticePositive = true
+                    }
+                }
+            },
+            onConfirmDelete = {
+                val ws = warehouseStore ?: return@DeleteClusterConfirmDialog
+                val count = cluster.rawSnapshots.size
+                deletingCluster = null
+                execute(reindex = false) {
+                    val deleted = ws.deleteCluster(cluster.id)
+                    if (deleted) {
+                        notice = context.getString(R.string.memory_cluster_deleted, count)
+                        noticePositive = true
+                    }
+                }
+            },
+        )
+    }
+
+    deletingSnapshot?.let { (cluster, raw) ->
+        AppConfirmDialog(
+            title = stringResource(R.string.memory_cluster_delete_one_title),
+            message = stringResource(
+                if (cluster.rawSnapshots.size == 2 && warehouseEntries.size < MemoryTiering.MAX_WAREHOUSE_ENTRIES) {
+                    R.string.memory_cluster_delete_one_unwrap_body
+                } else {
+                    R.string.memory_cluster_delete_one_body
+                },
+            ),
+            confirmText = stringResource(R.string.action_delete),
+            destructive = true,
+            onDismiss = { deletingSnapshot = null },
+            onConfirm = {
+                val ws = warehouseStore ?: return@AppConfirmDialog
+                deletingSnapshot = null
+                execute(reindex = false) {
+                    val deleted = ws.deleteRawSnapshot(cluster.id, raw.id)
+                    if (deleted) {
+                        notice = context.getString(R.string.memory_cluster_snapshot_deleted)
+                        noticePositive = true
+                    }
+                }
+            },
+        )
+    }
+
+    if (undoHistoryOpen) {
+        MemoryUndoHistoryDialog(
+            history = undoHistory,
+            busy = busy,
+            onDismiss = { undoHistoryOpen = false },
+            onUndo = { snapshot ->
+                execute(reindex = true) {
+                    undoHistoryOpen = false
+                    val restored = store.undoHistorySnapshot(snapshot.id)
+                    if (restored) {
+                        notice = context.getString(R.string.memory_undo_history_done)
+                        noticePositive = true
+                    } else {
+                        notice = context.getString(R.string.memory_undo_history_unavailable)
+                        noticePositive = false
+                    }
+                }
+            },
+        )
     }
 }
 
@@ -925,12 +1297,15 @@ private fun MemoryJournalFrame(
     segment: MemorySegment,
     onSegmentChange: (MemorySegment) -> Unit,
     memoryCount: Int,
+    canManage: Boolean,
     zineCount: Int,
     canAdd: Boolean,
     onAdd: () -> Unit,
     canClear: Boolean,
+    onManage: () -> Unit,
     onClear: () -> Unit,
     onOpenZineSettings: () -> Unit,
+    onReplayTour: (() -> Unit)? = null,
     zineContent: @Composable () -> Unit,
     libraryContent: @Composable () -> Unit,
 ) {
@@ -950,31 +1325,33 @@ private fun MemoryJournalFrame(
                         onClick = onOpenZineSettings,
                     )
                 } else {
+                    if (onReplayTour != null) TourReplayButton(onReplayTour)
+                    TopBarCircleButton(
+                        icon = AppIcons.Add,
+                        modifier = Modifier.guideAnchor(GuideTarget.MemoryAdd),
+                        contentDescription = stringResource(R.string.memory_add),
+                        onClick = onAdd,
+                        enabled = canAdd,
+                    )
                     Box {
                         TopBarCircleButton(
-                            icon = AppIcons.Add,
+                            icon = AppIcons.More,
                             contentDescription = stringResource(R.string.memory_actions),
-                            onClick = {
-                                if (canClear) {
-                                    menuOpen = true
-                                } else if (canAdd) {
-                                    onAdd()
-                                }
-                            },
-                            enabled = canAdd || canClear,
+                            onClick = { menuOpen = true },
+                            enabled = canClear,
                         )
                         AppMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            if (canAdd) {
+                            if (canManage) {
                                 AppMenuItem(
-                                    label = stringResource(R.string.memory_add),
-                                    icon = AppIcons.Add,
+                                    label = stringResource(R.string.memory_manage_selected),
+                                    icon = AppIcons.Edit,
                                 ) {
                                     menuOpen = false
-                                    onAdd()
+                                    onManage()
                                 }
                             }
                             if (canClear) {
-                                if (canAdd) AppMenuDivider()
+                                if (canManage) AppMenuDivider()
                                 AppMenuItem(
                                     label = stringResource(R.string.memory_clear_all),
                                     icon = AppIcons.Trash,
@@ -993,7 +1370,8 @@ private fun MemoryJournalFrame(
             modifier = Modifier
                 .widthIn(max = Space.ContentMaxWidth)
                 .fillMaxWidth()
-                .padding(horizontal = 19.dp, vertical = 4.dp),
+                .padding(horizontal = 19.dp, vertical = 4.dp)
+                .guideAnchor(GuideTarget.MemorySegments),
         ) {
             SegmentedSwitch(
                 options = listOf(MemorySegment.LIBRARY, MemorySegment.ZINE),
@@ -1025,1142 +1403,6 @@ private fun MemoryJournalFrame(
     }
 }
 
-@Composable
-private fun MemoryPreference(
-    state: MemoryState,
-    enabled: Boolean,
-    onEnabledChange: (Boolean) -> Unit,
-    onWriteModeChange: (String) -> Unit,
-    onRemindersEnabledChange: (Boolean) -> Unit,
-    onBackgroundReminderCloudChange: (Boolean) -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val activeWriteMode = state.writeMode.takeIf { it in MemoryWriteMode.ALL } ?: MemoryWriteMode.HYBRID
-    SettingsSectionLabel(
-        text = stringResource(R.string.memory_group_auto),
-        help = stringResource(R.string.memory_intro),
-    )
-    SettingsCard {
-        SettingsSwitchRow(
-            icon = AppIcons.TabMemory,
-            label = stringResource(R.string.memory_auto),
-            hint = stringResource(R.string.memory_auto_hint),
-            checked = state.enabled,
-            enabled = enabled,
-            onCheckedChange = onEnabledChange,
-        )
-        if (state.enabled) {
-            RowDivider(inset = 16.dp)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.memory_mode_label),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (enabled) MaterialTheme.colorScheme.onSurface else colors.placeholder,
-                )
-                val modes = listOf(
-                    MemoryWriteMode.HYBRID to stringResource(R.string.memory_mode_hybrid),
-                    MemoryWriteMode.AUTO to stringResource(R.string.memory_mode_auto),
-                    MemoryWriteMode.READ_ONLY to stringResource(R.string.memory_mode_read_only),
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    modes.forEachIndexed { idx, (mode, label) ->
-                        val selected = activeWriteMode == mode
-                        Box(
-                            modifier = Modifier
-                                .crayonPressable(
-                                    shape = ChipShape,
-                                    background = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else colors.fieldBackground,
-                                    onClick = { if (mode != activeWriteMode) onWriteModeChange(mode) },
-                                    enabled = enabled,
-                                    shadow = false,
-                                    borderWidth = if (selected) 1.4.dp else 1.dp,
-                                    borderColor = if (selected) MaterialTheme.colorScheme.primary else colors.crayonLine.copy(alpha = 0.45f),
-                                    seed = 49 + idx,
-                                )
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                ),
-                                color = when {
-                                    !enabled -> colors.placeholder
-                                    selected -> MaterialTheme.colorScheme.primary
-                                    else -> colors.processText
-                                },
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = stringResource(
-                        when (activeWriteMode) {
-                            MemoryWriteMode.AUTO -> R.string.memory_mode_auto_hint
-                            MemoryWriteMode.READ_ONLY -> R.string.memory_mode_read_only_hint
-                            else -> R.string.memory_mode_hybrid_hint
-                        },
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            RowDivider(inset = 16.dp)
-            SettingsSwitchRow(
-                icon = AppIcons.Bell,
-                label = stringResource(R.string.memory_reminders_toggle),
-                hint = stringResource(R.string.memory_reminders_toggle_hint),
-                checked = state.remindersEnabled,
-                enabled = enabled,
-                onCheckedChange = onRemindersEnabledChange,
-            )
-            if (state.remindersEnabled) {
-                RowDivider()
-                SettingsSwitchRow(
-                    icon = AppIcons.CloudChat,
-                    label = stringResource(R.string.memory_reminder_cloud_toggle),
-                    hint = stringResource(R.string.memory_reminder_cloud_toggle_hint),
-                    checked = state.backgroundReminderCloud,
-                    enabled = enabled,
-                    onCheckedChange = onBackgroundReminderCloudChange,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MemoryErrorCard(message: String, action: String, enabled: Boolean = true, onAction: () -> Unit) {
-    val colors = LocalChatColors.current
-    SettingsCard {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(AppIcons.Info, contentDescription = null, tint = colors.dangerText, modifier = Modifier.size(20.dp))
-            Text(message, color = colors.dangerText, style = MaterialTheme.typography.bodyMedium)
-        }
-        RowDivider(inset = 16.dp)
-        SettingsActionRow(action, hint = null, onClick = onAction, enabled = enabled)
-    }
-}
-
-private fun LazyListScope.memoryListItems(
-    totalCount: Int,
-    entries: List<MemoryEntry>,
-    filtering: Boolean,
-    enabled: Boolean,
-    canConsolidate: Boolean,
-    onConsolidate: () -> Unit,
-    onEdit: (MemoryEntry) -> Unit,
-    onTogglePin: (MemoryEntry) -> Unit,
-    onOpenSource: (conversationId: String, messageId: String?) -> Unit,
-    onDelete: (MemoryEntry) -> Unit,
-    staleDays: Map<String, Int> = emptyMap(),
-    onArchiveStaleGoal: (MemoryEntry) -> Unit = {},
-    onKeepStaleGoal: (MemoryEntry) -> Unit = {},
-) {
-    item(key = "memory_list_header", contentType = "memory_list_header") {
-        val colors = LocalChatColors.current
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Box(Modifier.weight(1f)) {
-                SettingsSectionLabel(stringResource(R.string.memory_saved_count, totalCount, MemoryRules.MAX_ENTRIES))
-            }
-            if (totalCount >= 2) {
-                Row(
-                    modifier = Modifier
-                        .padding(top = 12.dp)
-                        .crayonPressable(
-                            shape = ChipShape,
-                            background = colors.card,
-                            onClick = onConsolidate,
-                            enabled = canConsolidate,
-                            shadow = false,
-                            borderWidth = 1.1.dp,
-                            borderColor = colors.crayonLine.copy(alpha = 0.5f),
-                            seed = 59,
-                        )
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = AppIcons.NotePen,
-                        contentDescription = null,
-                        tint = if (canConsolidate) MaterialTheme.colorScheme.primary else colors.placeholder,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.memory_consolidate),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                        color = if (canConsolidate) MaterialTheme.colorScheme.onSurface else colors.placeholder,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-        }
-    }
-    when {
-        entries.isEmpty() -> {
-            item(key = "memory_list_empty", contentType = "memory_list_empty") {
-                SettingsCard {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 25.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            AppIcons.TabMemory, contentDescription = null, modifier = Modifier.size(36.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(if (filtering) R.string.memory_search_empty else R.string.memory_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
-        }
-        entries.size == 1 -> {
-            val entry = entries[0]
-            item(key = entry.id, contentType = "memory_row_single") {
-                SettingsCard {
-                    MemoryRow(
-                        entry = entry,
-                        staleDays = staleDays[entry.id],
-                        enabled = enabled,
-                        onEdit = { onEdit(entry) },
-                        onTogglePin = { onTogglePin(entry) },
-                        onOpenSource = {
-                            if (entry.sourceConversationId.isNotBlank()) {
-                                onOpenSource(entry.sourceConversationId, entry.sourceMessageId.takeIf { it.isNotBlank() })
-                            }
-                        },
-                        onDelete = { onDelete(entry) },
-                        onArchiveStaleGoal = { onArchiveStaleGoal(entry) },
-                        onKeepStaleGoal = { onKeepStaleGoal(entry) },
-                    )
-                }
-            }
-        }
-        else -> {
-            val lastIndex = entries.lastIndex
-            itemsIndexed(
-                items = entries,
-                key = { _, entry -> entry.id },
-                contentType = { _, _ -> "memory_row" },
-            ) { index, entry ->
-                MemoryGroupedCardItem(
-                    isFirst = index == 0,
-                    isLast = index == lastIndex,
-                ) {
-                    if (index > 0) RowDivider(inset = 16.dp)
-                    MemoryRow(
-                        entry = entry,
-                        staleDays = staleDays[entry.id],
-                        enabled = enabled,
-                        onEdit = { onEdit(entry) },
-                        onTogglePin = { onTogglePin(entry) },
-                        onOpenSource = {
-                            if (entry.sourceConversationId.isNotBlank()) {
-                                onOpenSource(entry.sourceConversationId, entry.sourceMessageId.takeIf { it.isNotBlank() })
-                            }
-                        },
-                        onDelete = { onDelete(entry) },
-                        onArchiveStaleGoal = { onArchiveStaleGoal(entry) },
-                        onKeepStaleGoal = { onKeepStaleGoal(entry) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 将原本整张 `SettingsCard` 按条目切片渲染进 `LazyColumn`：
- * 顶项画上圆角与上边、中间项画左右边与右侧硬影、末项画下圆角与下影，视觉等价且支持按需虚拟化。
- */
-@Composable
-private fun MemoryGroupedCardItem(
-    isFirst: Boolean,
-    isLast: Boolean,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val sliceShape: Shape = when {
-        isFirst -> MemoryCardTopShape
-        isLast -> MemoryCardBottomShape
-        else -> RectangleShape
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .memoryCardSliceChrome(
-                isFirst = isFirst,
-                isLast = isLast,
-                sliceShape = sliceShape,
-                shadowColor = colors.hardShadow,
-                borderColor = colors.crayonLine.copy(alpha = 0.50f),
-            )
-            .clip(sliceShape)
-            .background(colors.card),
-        content = content,
-    )
-}
-
-private fun Modifier.memoryCardSliceChrome(
-    isFirst: Boolean,
-    isLast: Boolean,
-    sliceShape: Shape,
-    shadowColor: Color,
-    borderColor: Color,
-): Modifier = drawWithCache {
-    val dx = 3.dp.toPx()
-    val dy = 4.dp.toPx()
-    val strokeWidth = 1.35.dp.toPx()
-    val inset = strokeWidth / 2f + 0.5.dp.toPx()
-    val left = inset
-    val right = (size.width - inset).coerceAtLeast(inset)
-    val ltr = layoutDirection == LayoutDirection.Ltr
-    val shadowOutline = if (isFirst || isLast) sliceShape.createOutline(size, layoutDirection, this) else null
-
-    val borderSource = Path().apply {
-        if (right > left && size.height > 0f) {
-            when {
-                isFirst -> {
-                    val availW = (right - left) / 2f
-                    val availH = (size.height - inset).coerceAtLeast(0f)
-                    val tlx = min((if (ltr) 18.dp else 22.dp).toPx(), availW)
-                    val tly = min((if (ltr) 22.dp else 16.dp).toPx(), availH)
-                    val trx = min((if (ltr) 22.dp else 18.dp).toPx(), availW)
-                    val tryR = min((if (ltr) 16.dp else 22.dp).toPx(), availH)
-                    moveTo(left, size.height)
-                    lineTo(left, inset + tly)
-                    if (tlx > 0f && tly > 0f) {
-                        arcTo(Rect(left, inset, left + 2f * tlx, inset + 2f * tly), 180f, 90f, false)
-                    } else {
-                        lineTo(left, inset)
-                    }
-                    lineTo(right - trx, inset)
-                    if (trx > 0f && tryR > 0f) {
-                        arcTo(Rect(right - 2f * trx, inset, right, inset + 2f * tryR), 270f, 90f, false)
-                    } else {
-                        lineTo(right, inset)
-                    }
-                    lineTo(right, size.height)
-                }
-                isLast -> {
-                    val bottom = (size.height - inset).coerceAtLeast(0f)
-                    val availW = (right - left) / 2f
-                    val blx = min((if (ltr) 24.dp else 16.dp).toPx(), availW)
-                    val bly = min((if (ltr) 18.dp else 24.dp).toPx(), bottom)
-                    val brx = min((if (ltr) 16.dp else 24.dp).toPx(), availW)
-                    val bry = min((if (ltr) 24.dp else 18.dp).toPx(), bottom)
-                    moveTo(left, 0f)
-                    lineTo(left, bottom - bly)
-                    if (blx > 0f && bly > 0f) {
-                        arcTo(Rect(left, bottom - 2f * bly, left + 2f * blx, bottom), 180f, -90f, false)
-                    } else {
-                        lineTo(left, bottom)
-                    }
-                    lineTo(right - brx, bottom)
-                    if (brx > 0f && bry > 0f) {
-                        arcTo(Rect(right - 2f * brx, bottom - 2f * bry, right, bottom), 90f, -90f, false)
-                    } else {
-                        lineTo(right, bottom)
-                    }
-                    lineTo(right, 0f)
-                }
-                else -> {
-                    moveTo(left, 0f)
-                    lineTo(left, size.height)
-                    moveTo(right, 0f)
-                    lineTo(right, size.height)
-                }
-            }
-        }
-    }
-    val jitteredBorder = jitterContours(
-        source = borderSource,
-        step = 3.dp.toPx(),
-        amplitude = 1.1.dp.toPx(),
-        frequency = 1f / 22.dp.toPx(),
-        seed = 7,
-        pinEnds = true,
-    ).toJitteredPath()
-    val borderStroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt, join = StrokeJoin.Round)
-
-    onDrawWithContent {
-        when {
-            isFirst -> {
-                if (shadowOutline != null) {
-                    clipRect(left = 0f, top = 0f, right = size.width + dx, bottom = size.height) {
-                        translate(dx, dy) { drawOutline(shadowOutline, shadowColor) }
-                    }
-                }
-            }
-            isLast -> {
-                drawRect(shadowColor, topLeft = Offset(size.width, 0f), size = Size(dx, dy))
-                if (shadowOutline != null) {
-                    translate(dx, dy) { drawOutline(shadowOutline, shadowColor) }
-                }
-            }
-            else -> {
-                drawRect(shadowColor, topLeft = Offset(size.width, 0f), size = Size(dx, size.height))
-            }
-        }
-        drawContent()
-        drawPath(jitteredBorder, color = borderColor, style = borderStroke)
-    }
-}
-
-@Composable
-private fun categoryLabel(category: String): String = when (category) {
-    "preference" -> stringResource(R.string.memory_category_preference)
-    "profile" -> stringResource(R.string.memory_category_profile)
-    "goal" -> stringResource(R.string.memory_category_goal)
-    "agreement" -> stringResource(R.string.memory_category_agreement)
-    else -> ""
-}
-
-@Composable
-private fun originLabel(origin: String): String = when (origin) {
-    MemoryOrigin.MODEL_CHAT -> stringResource(R.string.memory_origin_model_chat)
-    MemoryOrigin.MODEL_SUGGEST -> stringResource(R.string.memory_origin_model_suggest)
-    MemoryOrigin.VOICE -> stringResource(R.string.memory_origin_voice)
-    MemoryOrigin.MANUAL -> stringResource(R.string.memory_origin_manual)
-    else -> ""
-}
-
-/** 一条记忆：话题/分类标签 + 正文（最多三行）+ 更新时间/来源跳转；整行点开编辑，右侧置顶与删除。 */
-@Composable
-private fun MemoryRow(
-    entry: MemoryEntry,
-    staleDays: Int? = null,
-    enabled: Boolean,
-    onEdit: () -> Unit,
-    onTogglePin: () -> Unit,
-    onOpenSource: () -> Unit,
-    onDelete: () -> Unit,
-    onArchiveStaleGoal: () -> Unit = {},
-    onKeepStaleGoal: () -> Unit = {},
-) {
-    val colors = LocalChatColors.current
-    val updated = remember(entry.updatedAt) {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.updatedAt))
-    }
-    val catLabel = categoryLabel(entry.category)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onEdit)
-            .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (entry.topic.isNotBlank() || catLabel.isNotBlank() || entry.pinned) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (entry.pinned) {
-                        Icon(
-                            imageVector = AppIcons.Pin,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                    if (entry.topic.isNotBlank()) {
-                        Text(
-                            text = entry.topic,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                    if (catLabel.isNotBlank()) {
-                        Text(
-                            text = catLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), ChipShape)
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-            }
-            Text(
-                text = entry.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.memory_updated_at, updated),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                val originText = originLabel(entry.origin)
-                if (originText.isNotBlank()) {
-                    Text(
-                        text = originText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = colors.processText,
-                        modifier = Modifier
-                            .background(colors.fieldBackground, ChipShape)
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                entry.remindAt?.let { targetMs ->
-                    val pending = MemoryReminderTime.isPendingReminder(entry)
-                    val label = MemoryReminderTime.formatLabel(targetMs)
-                    Text(
-                        text = if (pending) {
-                            stringResource(R.string.memory_remind_badge, label)
-                        } else {
-                            stringResource(R.string.memory_reminded_badge, label)
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = if (pending) MaterialTheme.colorScheme.primary else colors.processText,
-                        modifier = Modifier
-                            .background(
-                                if (pending) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else colors.fieldBackground,
-                                ChipShape,
-                            )
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                if (staleDays != null) {
-                    Text(
-                        text = stringResource(R.string.memory_stale_badge, staleDays),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = colors.warningText,
-                        modifier = Modifier
-                            .background(colors.warning.copy(alpha = 0.16f), ChipShape)
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                if (entry.sourceConversationId.isNotBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .clip(ChipShape)
-                            .clickable(enabled = enabled, onClick = onOpenSource)
-                            .padding(horizontal = 2.dp, vertical = 1.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.memory_open_source),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Icon(
-                            imageVector = AppIcons.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
-                }
-            }
-            if (staleDays != null) {
-                FlowRow(
-                    modifier = Modifier.padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.memory_stale_action_archive),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = colors.warningText,
-                        modifier = Modifier
-                            .crayonPressable(
-                                shape = ChipShape,
-                                background = colors.warning.copy(alpha = 0.14f),
-                                onClick = onArchiveStaleGoal,
-                                enabled = enabled,
-                                shadow = false,
-                                borderWidth = 1.dp,
-                                borderColor = colors.warning.copy(alpha = 0.55f),
-                                seed = 73,
-                            )
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Text(
-                        text = stringResource(R.string.memory_stale_action_keep),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .crayonPressable(
-                                shape = ChipShape,
-                                background = colors.fieldBackground,
-                                onClick = onKeepStaleGoal,
-                                enabled = enabled,
-                                shadow = false,
-                                borderWidth = 1.dp,
-                                borderColor = colors.crayonLine.copy(alpha = 0.45f),
-                                seed = 75,
-                            )
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-        }
-        IconCircleButton(
-            icon = if (entry.pinned) AppIcons.Pin else AppIcons.PinOff,
-            contentDescription = stringResource(if (entry.pinned) R.string.memory_unpin_action else R.string.memory_pin_action),
-            onClick = onTogglePin,
-            modifier = Modifier.minimumInteractiveComponentSize(),
-            size = 32.dp,
-            iconSize = 15.dp,
-            enabled = enabled,
-            tint = when {
-                !enabled -> colors.placeholder
-                entry.pinned -> MaterialTheme.colorScheme.primary
-                else -> colors.processText
-            },
-        )
-        IconCircleButton(
-            icon = AppIcons.Trash,
-            contentDescription = stringResource(R.string.memory_delete_action),
-            onClick = onDelete,
-            modifier = Modifier.minimumInteractiveComponentSize(),
-            size = 32.dp,
-            iconSize = 15.dp,
-            enabled = enabled,
-            tint = if (enabled) colors.processText else colors.placeholder,
-        )
-    }
-}
-
-/**
- * 新增 / 编辑一条记忆（含话题、分类、正文）。
- *
- * 置顶由列表外侧操作；底部不放取消 / 保存按钮，点击窗外或返回时若有改动再弹小窗询问是否保存。
- */
-@Composable
-private fun MemoryEditorDialog(
-    original: MemoryEntry?,
-    entries: List<MemoryEntry>,
-    busy: Boolean,
-    error: String?,
-    onDismiss: () -> Unit,
-    onSave: (content: String, topic: String, category: String, remindAt: Long?) -> Unit,
-) {
-    val context = LocalContext.current
-    val colors = LocalChatColors.current
-    val initialContent = original?.content.orEmpty()
-    var field by remember { mutableStateOf(TextFieldValue(initialContent, TextRange(initialContent.length))) }
-    var topic by remember { mutableStateOf(original?.topic.orEmpty()) }
-    var category by remember { mutableStateOf(original?.category.orEmpty()) }
-    var remindAt by remember { mutableStateOf(original?.remindAt) }
-    var confirmExit by remember { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
-
-    val text = field.text
-    val trimmed = text.trim()
-    val trimmedTopic = topic.trim()
-    val duplicate = trimmed.isNotEmpty() && entries.any {
-        it.id != original?.id && MemoryRules.key(it.content) == MemoryRules.key(trimmed)
-    }
-    val changed = if (original == null) {
-        trimmed.isNotEmpty() || trimmedTopic.isNotEmpty() || category.isNotEmpty() || remindAt != null
-    } else {
-        trimmed != original.content || trimmedTopic != original.topic || category != original.category || remindAt != original.remindAt
-    }
-    val canSave = !busy && trimmed.isNotEmpty() && !duplicate && changed
-
-    fun requestClose() {
-        if (busy) return
-        if (!changed) {
-            onDismiss()
-        } else {
-            confirmExit = true
-        }
-    }
-
-    JournalDialog(
-        onDismissRequest = ::requestClose,
-        properties = DialogProperties(decorFitsSystemWindows = false),
-    ) {
-        LaunchedEffect(original == null) {
-            if (original == null) {
-                withFrameNanos { }
-                runCatching { focus.requestFocus() }
-            }
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 520.dp)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            Text(
-                text = stringResource(if (original == null) R.string.memory_add else R.string.memory_edit),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.size(12.dp))
-
-            Text(
-                text = stringResource(R.string.memory_topic_label),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.size(4.dp))
-            FieldBox {
-                BasicTextField(
-                    value = topic,
-                    onValueChange = { next -> topic = next.take(MemoryRules.MAX_TOPIC_LENGTH) },
-                    enabled = !busy,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    decorationBox = { inner ->
-                        Box {
-                            if (topic.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.memory_topic_hint),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            inner()
-                        }
-                    },
-                )
-            }
-
-            Spacer(Modifier.size(10.dp))
-
-            Text(
-                text = stringResource(R.string.memory_category_label),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.size(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                listOf("preference", "profile", "goal", "agreement").forEachIndexed { idx, cat ->
-                    val selected = category == cat
-                    Box(
-                        modifier = Modifier
-                            .crayonPressable(
-                                shape = ChipShape,
-                                background = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else colors.fieldBackground,
-                                onClick = { category = if (selected) "" else cat },
-                                shadow = false,
-                                borderWidth = if (selected) 1.4.dp else 1.dp,
-                                borderColor = if (selected) MaterialTheme.colorScheme.primary else colors.crayonLine.copy(alpha = 0.4f),
-                                seed = 41 + idx,
-                            )
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            text = categoryLabel(cat),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            ),
-                            color = if (selected) MaterialTheme.colorScheme.primary else colors.processText,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.size(10.dp))
-
-            FieldBox {
-                BasicTextField(
-                    value = field,
-                    onValueChange = { next ->
-                        field = if (next.text.length <= MemoryRules.MAX_LENGTH) {
-                            next
-                        } else {
-                            val cut = next.text.take(MemoryRules.MAX_LENGTH)
-                            TextFieldValue(cut, TextRange(cut.length))
-                        }
-                    },
-                    enabled = !busy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 96.dp, max = 200.dp)
-                        .focusRequester(focus),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    decorationBox = { inner ->
-                        Box {
-                            if (text.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.memory_field_hint),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            inner()
-                        }
-                    },
-                )
-            }
-
-            Spacer(Modifier.size(6.dp))
-
-            Text(
-                text = if (duplicate) {
-                    stringResource(R.string.memory_duplicate)
-                } else {
-                    stringResource(R.string.memory_char_count, text.length, MemoryRules.MAX_LENGTH)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (duplicate) colors.dangerText else MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            val savedEvidence = original?.evidence.orEmpty()
-            if (savedEvidence.isNotBlank()) {
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = stringResource(R.string.memory_suggest_evidence, savedEvidence),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.processText,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.fieldBackground, ChipShape)
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                )
-            }
-
-            // ── 带时间感的主动轻触达（可选提醒时刻）──────────────
-            Spacer(Modifier.size(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.memory_remind_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                remindAt?.let { ms ->
-                    Text(
-                        text = MemoryReminderTime.formatLabel(ms),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            Spacer(Modifier.size(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                fun atNineIn(days: Long): Long {
-                    val zone = ZoneId.systemDefault()
-                    return LocalDate.now(zone).plusDays(days).atTime(LocalTime.of(9, 0)).atZone(zone).toInstant().toEpochMilli()
-                }
-                fun openCustomPicker() {
-                    val zone = ZoneId.systemDefault()
-                    val base = remindAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }
-                        ?: LocalDateTime.now(zone).plusDays(1).withHour(9).withMinute(0)
-                    DatePickerDialog(
-                        context,
-                        { _, year, month, dayOfMonth ->
-                            TimePickerDialog(
-                                context,
-                                { _, hour, minute ->
-                                    remindAt = LocalDateTime.of(year, month + 1, dayOfMonth, hour, minute)
-                                        .atZone(zone).toInstant().toEpochMilli()
-                                },
-                                base.hour,
-                                base.minute,
-                                true,
-                            ).show()
-                        },
-                        base.year,
-                        base.monthValue - 1,
-                        base.dayOfMonth,
-                    ).show()
-                }
-
-                listOf(
-                    stringResource(R.string.memory_remind_tomorrow) to { remindAt = atNineIn(1) },
-                    stringResource(R.string.memory_remind_3days) to { remindAt = atNineIn(3) },
-                    stringResource(R.string.memory_remind_pick) to { openCustomPicker() },
-                ).forEachIndexed { idx, (label, action) ->
-                    Box(
-                        modifier = Modifier
-                            .crayonPressable(
-                                shape = ChipShape,
-                                background = colors.fieldBackground,
-                                onClick = action,
-                                enabled = !busy,
-                                shadow = false,
-                                borderWidth = 1.dp,
-                                borderColor = colors.crayonLine.copy(alpha = 0.4f),
-                                seed = 61 + idx,
-                            )
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.processText,
-                        )
-                    }
-                }
-                if (remindAt != null) {
-                    Box(
-                        modifier = Modifier
-                            .crayonPressable(
-                                shape = ChipShape,
-                                background = colors.fieldBackground,
-                                onClick = { remindAt = null },
-                                enabled = !busy,
-                                shadow = false,
-                                borderWidth = 1.dp,
-                                borderColor = colors.dangerText.copy(alpha = 0.4f),
-                                seed = 68,
-                            )
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_clear),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.dangerText,
-                        )
-                    }
-                }
-            }
-
-            if (error != null) {
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    text = error,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.dangerText,
-                )
-            }
-        }
-    }
-
-    if (confirmExit) {
-        JournalDialog(
-            onDismissRequest = { if (!busy) confirmExit = false },
-            properties = DialogProperties(decorFitsSystemWindows = false),
-        ) {
-            Text(
-                text = stringResource(
-                    when {
-                        !canSave -> R.string.memory_cannot_save_title
-                        original == null -> R.string.memory_save_new_title
-                        else -> R.string.memory_save_edit_title
-                    },
-                ),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (!canSave) {
-                Text(
-                    text = stringResource(if (duplicate) R.string.memory_duplicate else R.string.memory_content_empty_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                JournalDialogAction(
-                    text = stringResource(R.string.memory_discard),
-                    enabled = !busy,
-                    onClick = {
-                        confirmExit = false
-                        onDismiss()
-                    },
-                )
-                if (canSave) {
-                    JournalDialogAction(
-                        text = stringResource(R.string.action_save),
-                        primary = true,
-                        enabled = !busy,
-                        onClick = {
-                            confirmExit = false
-                            onSave(trimmed, trimmedTopic, category, remindAt)
-                        },
-                    )
-                } else {
-                    JournalDialogAction(
-                        text = stringResource(R.string.memory_continue_edit),
-                        primary = true,
-                        enabled = !busy,
-                        onClick = { confirmExit = false },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MemoryConsolidationDialog(
-    plan: MemoryConsolidation.Plan,
-    originalCount: Int,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onApply: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    JournalDialog(onDismissRequest = { if (!busy) onDismiss() }) {
-        Text(
-            text = stringResource(R.string.memory_consolidate_title),
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.size(6.dp))
-        Text(
-            text = stringResource(R.string.memory_consolidate_summary, plan.resultingEntries.size, originalCount),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.processText,
-        )
-        Spacer(Modifier.size(10.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 340.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            plan.changes.forEach { change ->
-                val badge = when (change.kind) {
-                    MemoryConsolidation.Kind.MERGE -> stringResource(R.string.memory_consolidate_merge)
-                    MemoryConsolidation.Kind.REFINE -> stringResource(R.string.memory_consolidate_refine)
-                    MemoryConsolidation.Kind.DROP -> stringResource(R.string.memory_consolidate_drop)
-                }
-                val accent = if (change.kind == MemoryConsolidation.Kind.DROP) colors.dangerText else MaterialTheme.colorScheme.primary
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.fieldBackground, ChipShape)
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = accent,
-                            modifier = Modifier
-                                .background(accent.copy(alpha = 0.14f), ChipShape)
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                        Text(
-                            text = change.topic,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    change.beforeSummaries.forEach { prev ->
-                        Text(
-                            text = "- $prev",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.processText,
-                        )
-                    }
-                    if (change.afterContent.isNotBlank()) {
-                        Text(
-                            text = "→ ${change.afterContent}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    if (change.reason.isNotBlank()) {
-                        Text(
-                            text = change.reason,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.size(14.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            JournalDialogAction(stringResource(R.string.action_cancel), onDismiss, enabled = !busy)
-            JournalDialogAction(
-                stringResource(R.string.memory_consolidate_apply),
-                onApply,
-                primary = true,
-                enabled = !busy,
-            )
-        }
-    }
-}
-
 @Preview(name = "Memory · day", locale = "zh", widthDp = 386, heightDp = 720)
 @Preview(name = "Memory · night", locale = "zh", widthDp = 386, heightDp = 720, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Composable
@@ -2174,10 +1416,12 @@ private fun MemoryJournalPreview() {
             segment = MemorySegment.LIBRARY,
             onSegmentChange = {},
             memoryCount = 1,
+            canManage = true,
             zineCount = 0,
             canAdd = true,
             onAdd = {},
             canClear = true,
+            onManage = {},
             onClear = {},
             onOpenZineSettings = {},
             zineContent = {},

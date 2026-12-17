@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stats_summary_tokens">Summary · about %1$s tokens</string>
+    <string name="stats_summary_ratio">Summary · about %1$s tokens (%2$.1f%% of the original text and attachments)</string>
+    <string name="stats_compacted_growth">Compaction added about %1$s tokens</string>
+</resources>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_assistant_title">Settings Assistant</string>
+    <string name="settings_assistant_subtitle">Isolated session · Not saved to chat history or memory</string>
+    <string name="settings_assistant_entry_pill">Ask AI</string>
+    <string name="settings_assistant_search_placeholder">Search settings, or ask the assistant…</string>
+    <string name="settings_assistant_search_empty">No matching settings found — try asking the assistant</string>
+    <string name="settings_assistant_search_ask_btn">Ask assistant: \"%1$s\"</string>
+    <string name="settings_assistant_input_placeholder">Ask about settings or request a safe config proposal…</string>
+    <string name="settings_assistant_input_offline_placeholder">No API key configured yet — use offline search &amp; health check above…</string>
+    <string name="settings_assistant_clear">Clear</string>
+    <string name="settings_assistant_close">Close</string>
+    <string name="settings_assistant_stop">Stop</string>
+    <string name="settings_assistant_send">Send</string>
+
+    <string name="settings_assistant_slash_title">/setting · Open Settings Assistant</string>
+    <string name="settings_assistant_slash_hint">Isolated sheet for settings Q&amp;A and confirmed proposals — keeps chat clean</string>
+    <string name="settings_assistant_banner_troubleshoot">Troubleshoot</string>
+    <string name="settings_assistant_banner_rollback">Undo last change</string>
+    <string name="settings_assistant_rollback_done">Reverted last settings change</string>
+
+    <string name="settings_assistant_health_title">Offline Config Health</string>
+    <string name="settings_assistant_health_all_good">Core connection and settings look healthy</string>
+    <string name="settings_assistant_offline_notice">Offline mode: search settings, inspect issues, and jump to pages without an API key. Add a key to enable AI diagnosis &amp; proposals.</string>
+    <string name="settings_assistant_credential_warn">Possible API key or token detected. Never paste secrets in chat — open the settings page below to enter them securely.</string>
+    <string name="settings_assistant_fallback_badge">Text fallback mode</string>
+
+    <string name="settings_assistant_quick_1">Why isn\'t temperature or thinking taking effect?</string>
+    <string name="settings_assistant_quick_2">Set up a budget-friendly daily mode with web search</string>
+    <string name="settings_assistant_quick_3">Check my current model, context, and memory setup</string>
+    <string name="settings_assistant_quick_4">Make text slightly larger and auto-collapse thinking</string>
+
+    <string name="settings_proposal_title">Settings Change Proposal</string>
+    <string name="settings_proposal_security_note">API keys, gateways, and destructive actions are never writable by AI. Changes apply only after you confirm.</string>
+    <string name="settings_proposal_scope_global">Global</string>
+    <string name="settings_proposal_scope_conversation">This chat</string>
+    <string name="settings_proposal_scope_ephemeral">This turn</string>
+    <string name="settings_proposal_risk_l1">Reversible</string>
+    <string name="settings_proposal_risk_l2">Impact / Cost</string>
+    <string name="settings_proposal_apply">Apply (%1$d)</string>
+    <string name="settings_proposal_cancel">Cancel</string>
+    <string name="settings_proposal_applied">Applied</string>
+    <string name="settings_proposal_undone">Undone</string>
+    <string name="settings_proposal_dismissed">Cancelled</string>
+    <string name="settings_proposal_undo">Undo changes</string>
+    <string name="settings_proposal_rejected_title">Blocked high-risk or invalid items (manual edit only)</string>
+    <string name="settings_nav_go_prefix">Open: %1$s</string>
+</resources>

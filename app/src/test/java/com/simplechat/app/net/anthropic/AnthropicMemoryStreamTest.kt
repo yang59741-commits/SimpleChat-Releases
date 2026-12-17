@@ -247,19 +247,21 @@ class AnthropicMemoryStreamTest {
     @Test fun `tool loops terminate and a response error prevents side effects`() = runBlocking {
         val tools = Tools()
         var turns = 0
-        val events = AnthropicMemoryStream(tools) { next, receive -> flow {
+        val events = AnthropicMemoryStream(tools, terminalText = { "tools finished" }) { next, receive -> flow {
             turns++
             val wire = Json.parseToJsonElement(next.toWireJson(ChatApi.defaultJson())).jsonObject
             if (turns == com.simplechat.app.net.SearchChatStream.MAX_TOOL_TURNS + 1) {
-                assertEquals("none", wire.getValue("tool_choice").jsonObject.getValue("type").jsonPrimitive.content)
-                assertTrue(wire.getValue("tools").jsonArray.isNotEmpty())
+                assertFalse("tool_choice" in wire)
+                assertFalse("tools" in wire)
             } else assertFalse("tool_choice" in wire)
             toolFrames().forEach { receive("data: $it") }
             emit(StreamEvent.Done)
         } }.stream(request).toList()
         assertEquals(com.simplechat.app.net.SearchChatStream.MAX_TOOL_TURNS + 1, turns)
         assertEquals(com.simplechat.app.net.SearchChatStream.MAX_TOOL_TURNS, tools.writes)
-        assertTrue(events.any { it is StreamEvent.Error })
+        assertEquals("tools finished", events.filterIsInstance<StreamEvent.Content>().last().text)
+        assertEquals(StreamEvent.Done, events.last())
+        assertTrue(events.none { it is StreamEvent.Error })
         val failedTools = Tools()
         AnthropicMemoryStream(failedTools) { _, receive -> flow {
             toolFrames().forEach { receive("data: $it") }

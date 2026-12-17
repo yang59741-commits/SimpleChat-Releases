@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sent_context_empty">发送后可在这里查看本次打开应用期间的上下文明细。</string>
+    <string name="sent_context_open">查看上次请求 · %1$d 条消息 · %2$d 张图</string>
+    <string name="sent_context_title">上次请求的上下文</string>
+    <string name="sent_context_counts">%1$d 条消息 · 直接发送 %2$d 张图 · %3$d 份识图文字</string>
+    <string name="sent_context_trimmed">为适应上下文上限，开头 %1$d 条历史消息未发送。</string>
+    <string name="sent_context_hint">按请求顺序显示节选。连续消息可能合并，省略系统提示、思考和工具记录。仅在内存中保留近期请求。</string>
+    <string name="sent_context_summary">随请求发送的压缩摘要</string>
+    <string name="sent_context_limit">这次请求较长，以下展示最近 %1$d 条消息。</string>
+    <string name="sent_context_role">%1$d · %2$s</string>
+    <string name="sent_context_image">图片 · %1$s</string>
+</resources>

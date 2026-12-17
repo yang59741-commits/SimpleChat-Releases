@@ -1,5 +1,14 @@
 package com.simplechat.app.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.animation.core.snap
+import com.simplechat.app.medication.LocalMedicationPrivacy
+import com.simplechat.app.ui.common.rememberMotionEnabled
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import android.view.View
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
@@ -21,13 +30,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,11 +52,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -62,6 +74,7 @@ import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.theme.LocalChatColors
 
 /**
@@ -99,7 +112,7 @@ internal class ImeSuppressedState {
 internal val LocalImeSuppressed = staticCompositionLocalOf { ImeSuppressedState() }
 
 /**
- * 页面标签。底部标签栏显示四个：聊天、记忆、每日事宜、更多。
+ * 页面标签（design/REDESIGN.md「导航」）。底部标签栏只显示四个：聊天、记忆、打卡、更多。
  *
  * [CHAT] 与 [IMAGE] 是**同一个对话页**的两种状态：生图就是对话页里的生图面板，
  * 切过去不重建对话页，输入框里的草稿、滚动位置都还在。见 [page]。
@@ -202,6 +215,7 @@ internal fun RootTabBar(
     selected: RootTab,
     onSelect: (RootTab) -> Unit,
     modifier: Modifier = Modifier,
+    moreHasNotice: Boolean = false,
 ) {
     Box(
         modifier = modifier
@@ -225,60 +239,72 @@ internal fun RootTabBar(
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 生图不占底部标签位：入口在对话页右上角菜单里
+            // 画室从头像菜单进入，底部保留四个标签
             VisibleRootTabs.forEach { tab ->
-                TabButton(tab = tab, selected = tab == selected, onClick = { onSelect(tab) })
+                TabButton(tab, selected = tab == selected, hasNotice = tab == RootTab.MORE && moreHasNotice) { onSelect(tab) }
             }
         }
     }
 }
 
 @Composable
-private fun TabButton(tab: RootTab, selected: Boolean, onClick: () -> Unit) {
+private fun TabButton(tab: RootTab, selected: Boolean, hasNotice: Boolean, onClick: () -> Unit) {
     val colors = LocalChatColors.current
     val tint by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onBackground else colors.inactiveTab,
+        targetValue = if (selected) colors.sayText else colors.inactiveTab,
         animationSpec = tween(MotionDurationMs, easing = MotionEasing),
         label = "tabTint",
     )
+    val memoryTarget = LocalMemoryTarget.current
     val mark = animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(MotionDurationMs, easing = MotionEasing),
+        animationSpec = if (rememberMotionEnabled()) tween(MotionDurationMs, easing = MotionEasing) else snap(),
         label = "tabMark",
     )
     Column(
         modifier = Modifier
             .size(width = 58.dp, height = 48.dp)
+            .then(when (tab) {
+                RootTab.CHAT -> Modifier.guideAnchor(GuideTarget.Chat)
+                RootTab.MEMORY -> Modifier.guideAnchor(GuideTarget.Memory)
+                RootTab.MEDICATION -> Modifier.guideAnchor(GuideTarget.CheckIn)
+                RootTab.MORE -> Modifier.guideAnchor(GuideTarget.Settings)
+                else -> Modifier
+            })
             .clip(RoundedCornerShape(14.dp))
-            .selectable(
-                selected = selected,
-                onClick = onClick,
-                role = Role.Tab,
-                interactionSource = null,
-                indication = ripple(),
-            ),
+            .semantics { this.selected = selected }
+            .crayonPressable(RoundedCornerShape(14.dp), Color.Transparent, onClick,
+                shadow = false, borderWidth = 0.dp, role = Role.Tab),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = tab.icon(),
-            contentDescription = stringResource(tab.labelRes),
-            tint = tint,
-            modifier = Modifier.size(26.dp),
-        )
-        Spacer(Modifier.height(5.dp))
-        // 选中标记：一道主题色的短蜡笔线，从中间往两边画出来
         Box(
-            modifier = Modifier
-                .width(22.dp)
-                .height(4.dp)
-                .graphicsLayer {
-                    val m = mark.value
-                    scaleX = m
-                    alpha = m
-                }
-                .clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.primary),
-        )
+            if (tab == RootTab.MEMORY && memoryTarget != null) {
+                Modifier.onGloballyPositioned { memoryTarget.center = it.boundsInRoot().center }
+            } else Modifier,
+        ) {
+            val daily = tab == RootTab.MEDICATION && LocalMedicationPrivacy.current
+            Icon(
+                imageVector = if (daily) AppIcons.CircleCheck else tab.icon(),
+                contentDescription = stringResource(if (daily) R.string.daily_checkin_title else tab.labelRes),
+                tint = tint,
+                modifier = Modifier.size(26.dp),
+            )
+            if (hasNotice) {
+                Spacer(Modifier.align(Alignment.TopEnd).size(7.dp)
+                    .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape))
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        // 两笔略微错开的蜡笔线，从左到右露出，切换时不挪动图标。
+        val ink = MaterialTheme.colorScheme.primary
+        Canvas(Modifier.width(24.dp).height(5.dp)) {
+            clipRect(right = size.width * mark.value) {
+                val w = size.width
+                val h = size.height
+                drawLine(ink, Offset(.06f * w, .65f * h), Offset(.94f * w, .32f * h), h * .58f, StrokeCap.Round)
+                drawLine(ink.copy(alpha = .62f), Offset(.17f * w, .33f * h), Offset(.87f * w, .74f * h), h * .33f, StrokeCap.Round)
+            }
+        }
     }
 }

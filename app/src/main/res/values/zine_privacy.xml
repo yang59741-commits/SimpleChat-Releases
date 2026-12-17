@@ -1,0 +1,11 @@
+<resources>
+    <string name="zine_checkin_schedule">周日打卡后</string>
+    <string name="zine_checkin_auto">每周按「%1$s」自动把聊天、记忆、打卡印章和语音片段装订成册，也可以现在先整理一期。</string>
+    <string name="zine_checkin_manual">可以随时把本周的聊天、记忆、打卡印章和语音片段装订成册。</string>
+    <string name="zine_checkin_pending">待打卡盖章</string>
+    <string name="zine_checkin_today">今日待盖章 · 打卡就能盖上爪印</string>
+    <string name="zine_checkin_wait">周日打卡后再出刊</string>
+    <string name="zine_checkin_wait_desc">开启提醒时，等周日打卡后再装订。若未打卡，将在打卡时段结束后出刊。</string>
+    <string name="zine_checkin_fallback">未开打卡提醒时的送达时间</string>
+    <string name="zine_checkin_art">轻点有插画的日期可查看奖励卡</string>
+</resources>

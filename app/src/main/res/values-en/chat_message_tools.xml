@@ -1,0 +1,8 @@
+<resources>
+    <string name="custom_sticker_empty">Your handmade stickers will appear here. Choose a picture to make your first one.</string>
+    <string name="chat_start_plan">Help me plan my day</string>
+    <string name="chat_start_reflect">Help me reflect on something</string>
+    <string name="chat_edit_version_hint">Save adds a reply version. Save and send continues the conversation from that version.</string>
+    <string name="chat_select_plain">Plain text</string>
+    <string name="chat_select_source">Markdown source</string>
+</resources>

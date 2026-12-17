@@ -14,6 +14,7 @@ import com.simplechat.app.data.Res
 import com.simplechat.app.data.userMessage
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 enum class ShareOrigin {
@@ -218,7 +219,8 @@ object ExternalShare {
      * 在外部 URI 临时读权限仍有效期间立刻解码并规范化所有附件。
      * 单个文件坏掉或超限时记录提示，不阻断同批其他文件或正文。
      */
-    suspend fun prepare(context: Context, request: IncomingShareRequest, canRead: (Uri) -> Boolean): PreparedExternalShare =
+    suspend fun prepare(context: Context, request: IncomingShareRequest, canRead: (Uri) -> Boolean,
+                        onProgress: suspend (Int, Int) -> Unit = { _, _ -> }): PreparedExternalShare =
         withContext(Dispatchers.IO) {
             val attachments = mutableListOf<Attachment>()
             val notes = mutableListOf<String>()
@@ -233,11 +235,13 @@ object ExternalShare {
                 context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PROVIDERS)
                     .providers.orEmpty().flatMap { it.authority.orEmpty().split(';') }.toSet()
             }
-            for (stream in request.streams) {
+            for ((index, stream) in request.streams.withIndex()) {
+                coroutineContext.ensureActive()
+                onProgress(index + 1, request.streams.size)
                 val uri = Uri.parse(stream.uriString)
                 if (!isExternalContent(uri.scheme, uri.authority, ownAuthorities) || !canRead(uri)) {
                     failed++
-                    notes += Res.get(R.string.share_stream_denied)
+                    notes += Res.get(R.string.share_item_error, index + 1, Res.get(R.string.share_stream_denied))
                     continue
                 }
                 val resolvedMime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
@@ -245,20 +249,23 @@ object ExternalShare {
                 val isImageHint = resolvedMime?.startsWith("image/", ignoreCase = true) == true
                 if (isImageHint) {
                     val imgResult = AttachmentImport.image(context, uri)
+                    coroutineContext.ensureActive()
                     if (imgResult.isSuccess) {
                         attachments += imgResult.getOrThrow()
                     } else {
                         val docFallback = AttachmentImport.document(context, uri)
+                        coroutineContext.ensureActive()
                         docFallback.onSuccess { imported ->
                             attachments += imported.attachments
                             imported.note?.let(notes::add)
                         }.onFailure { err ->
                             failed++
-                            notes += err.userMessage()
+                            notes += Res.get(R.string.share_item_error, index + 1, err.userMessage())
                         }
                     }
                 } else {
                     val docResult = AttachmentImport.document(context, uri)
+                    coroutineContext.ensureActive()
                     if (docResult.isSuccess) {
                         val imported = docResult.getOrThrow()
                         attachments += imported.attachments
@@ -266,11 +273,12 @@ object ExternalShare {
                     } else {
                         // 某些 App 把图片以 */* 分享过来：文档解析失败时兜底按图片试一次。
                         val imgFallback = AttachmentImport.image(context, uri)
+                        coroutineContext.ensureActive()
                         imgFallback.onSuccess { attachments += it }
                             .onFailure {
                                 failed++
-                                notes += docResult.exceptionOrNull()?.userMessage()
-                                    ?: Res.get(R.string.attach_read_failed)
+                                notes += Res.get(R.string.share_item_error, index + 1, docResult.exceptionOrNull()?.userMessage()
+                                    ?: Res.get(R.string.attach_read_failed))
                             }
                     }
                 }

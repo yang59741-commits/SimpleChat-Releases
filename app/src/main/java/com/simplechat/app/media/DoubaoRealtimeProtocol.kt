@@ -294,6 +294,8 @@ internal class DoubaoRealtimeReducer {
         private set
     var isPaused: Boolean = false
         private set
+    var isMicMuted: Boolean = false
+        private set
     var isEnding: Boolean = false
         private set
     var isClosedCleanly: Boolean = false
@@ -345,6 +347,7 @@ internal class DoubaoRealtimeReducer {
     }
 
     fun onLocalPause(): List<RealtimeAction> {
+        isMicMuted = true
         isPaused = true
         val actions = mutableListOf<RealtimeAction>()
         interruptInto(actions)
@@ -354,7 +357,12 @@ internal class DoubaoRealtimeReducer {
     }
 
     fun onLocalResume() {
+        isMicMuted = false
         isPaused = false
+    }
+
+    fun onLocalMute() {
+        isMicMuted = true
     }
 
     fun onLocalInterrupt(): List<RealtimeAction> {

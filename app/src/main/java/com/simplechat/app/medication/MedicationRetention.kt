@@ -25,7 +25,11 @@ object MedicationRetention {
     /** 每年清理往年前几个月（1..9 月，保留 10..12 月作为最近 3 个月缓冲）。 */
     const val ANNUAL_CLEANUP_LAST_MONTH = 9
 
-    fun isDefaultPillPlaceholder(photo: String?): Boolean = photo == DEFAULT_PILL_PLACEHOLDER
+    const val TEXT_ONLY = "self-reported"
+    const val TEXT_STREAK = "self-reported-streak"
+
+    fun isDefaultPillPlaceholder(photo: String?): Boolean =
+        photo == DEFAULT_PILL_PLACEHOLDER || photo == TEXT_ONLY || photo == TEXT_STREAK
 
     /**
      * 找出需要把实拍图替换为默认打卡徽章的日期（按日期升序）。

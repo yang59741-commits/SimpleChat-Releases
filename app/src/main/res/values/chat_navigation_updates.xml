@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_index_branches">目录与分支</string>
+    <string name="chat_message_options">消息菜单</string>
+    <string name="chat_more_references">展开其余 %1$d 项引用和记忆变动</string>
+    <string name="chat_collapse_reasoning">收起思考</string>
+    <string name="chat_more_pages">+%1$d</string>
+</resources>
