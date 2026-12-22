@@ -394,15 +394,8 @@ fun MessageIndexOverlay(
      * 用 `derivedStateOf` 包住：`firstVisibleItemIndex` 滚一下就变，直接算会让整个
      * 面板每帧重组（§34.5）。
      */
-    val currentId by remember(entries, listState) {
-        derivedStateOf {
-            val top = listState.firstVisibleItemIndex
-            var id = ""
-            for (entry in entries) {
-                if (entry.index <= top) id = entry.id else break
-            }
-            id
-        }
+    val currentIndex by remember(entries, listState) {
+        derivedStateOf { entries.indexAtOrBefore(listState.firstVisibleItemIndex) }
     }
 
     LaunchedEffect(state.isOpen, activeTab) {
@@ -498,9 +491,9 @@ fun MessageIndexOverlay(
                                     .padding(Space.Inline),
                             )
                         } else {
-                            LaunchedEffect(currentId, entries) {
-                                val index = entries.indexOfFirst { it.id == currentId }
-                                if (index >= 0) indexListState.scrollToItem(index)
+                            val currentId = entries.getOrNull(currentIndex)?.id
+                            LaunchedEffect(currentIndex, entries) {
+                                if (currentIndex >= 0) indexListState.scrollToItem(currentIndex)
                             }
                             LazyColumn(
                                 state = indexListState,

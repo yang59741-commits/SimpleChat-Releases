@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class QuickSetupProfileTest {
@@ -50,6 +51,14 @@ class QuickSetupProfileTest {
             assertEquals(first.activeProfile, second.providerProfiles.first())
             assertEquals("second", second.apiKey)
             assertEquals(8192, second.activeProfile?.fetchedContextWindows?.get("two"))
+            assertNull(second.auxiliaryConnection())
+            store.setAuxiliaryModel(first.activeProfileId, "one")
+            val selected = store.flow.first()
+            assertEquals(second.activeProfileId, selected.activeProfileId)
+            assertEquals("two", selected.modelId)
+            assertEquals("first", selected.auxiliaryConnection()?.apiKey)
+            store.setAuxiliaryModel("", "")
+            assertEquals(second, store.flow.first())
         } finally {
             scope.cancel()
             app.deleteSharedPreferences(name)

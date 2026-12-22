@@ -18,6 +18,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +64,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -814,11 +817,10 @@ fun AssistantCardSheet(
                 )
             }
             if (openStudio != null) {
-                Spacer(Modifier.height(12.dp))
-                SheetButton(
-                    text = stringResource(R.string.fu_studio_entry_with_hint),
+                Spacer(Modifier.height(6.dp))
+                DashedDivider()
+                CharacterStudioNavRow(
                     enabled = !saving,
-                    modifier = Modifier.fillMaxWidth(),
                     onClick = { requestExit(CardDestination.Studio) },
                 )
             }
@@ -1019,18 +1021,17 @@ fun AssistantProfileSheet(
             )
         }
         if (openStudio != null) {
-            Spacer(Modifier.height(12.dp))
-            SheetButton(
-                text = stringResource(R.string.fu_studio_entry_with_hint),
+            Spacer(Modifier.height(10.dp))
+            DashedDivider()
+            CharacterStudioNavRow(
                 enabled = !saving && !decoding,
-                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     onDismiss()
                     openStudio()
                 },
             )
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SheetButton(stringResource(R.string.action_cancel), onClick = { if (!saving) onDismiss() },
                 modifier = Modifier.weight(1f), enabled = !saving)
@@ -1042,5 +1043,37 @@ fun AssistantProfileSheet(
                 onClick = { saveProfile() },
             )
         }
+    }
+}
+
+@Composable
+private fun CharacterStudioNavRow(enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = AppIcons.Palette,
+            contentDescription = null,
+            tint = if (enabled) MaterialTheme.colorScheme.primary else colors.placeholder,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = stringResource(R.string.fu_studio_section),
+            style = MaterialTheme.typography.titleSmall,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else colors.placeholder,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = AppIcons.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }

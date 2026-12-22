@@ -291,27 +291,52 @@ data class TokenUsageRow(
     val createdAt: Long,
 )
 
+// 从根沿当前分支向下，旧库同父多条 active 时选最先插入的一条。
+// 不在遍历途中按日期、排除标记或状态截断，避免漏掉合格的后代。
+private const val ZINE_PATH = """
+    WITH RECURSIVE currentPath(conversationId, id) AS (
+        SELECT DISTINCT conversationId, '' FROM messages WHERE createdAt BETWEEN :since AND :until
+        UNION
+        SELECT p.conversationId, child.id FROM currentPath AS p
+        JOIN messages AS child ON child.rowid = (
+            SELECT m.rowid FROM messages AS m
+            WHERE m.conversationId = p.conversationId AND m.parentId = p.id AND m.active = 1
+            ORDER BY m.rowid LIMIT 1
+        )
+    )
+"""
+
+private const val ZINE_VISIBLE_MESSAGES = """
+    FROM currentPath AS p JOIN messages AS m ON m.id = p.id AND m.conversationId = p.conversationId
+    WHERE m.excluded = 0 AND m.status IN ('DONE', 'STOPPED') AND m.createdAt BETWEEN :since AND :until
+"""
+
 @Dao
 interface MessageDao {
 
-    /** 与 MessageTree 相同：从根向下，旧库同父多条 active 时选最先插入的一条。时间和正文过滤放在遍历之后。 */
     @Query("""
-        WITH RECURSIVE currentPath(conversationId, id) AS (
-            SELECT DISTINCT conversationId, '' FROM messages WHERE createdAt BETWEEN :since AND :until
-            UNION
-            SELECT p.conversationId, child.id FROM currentPath AS p
-            JOIN messages AS child ON child.rowid = (
-                SELECT m.rowid FROM messages AS m
-                WHERE m.conversationId = p.conversationId AND m.parentId = p.id AND m.active = 1
-                ORDER BY m.rowid LIMIT 1
-            )
-        )
+        $ZINE_PATH
         SELECT m.id, m.conversationId, m.role, substr(m.content, 1, 600) AS content, m.model, m.createdAt
-        FROM currentPath AS p JOIN messages AS m ON m.id = p.id AND m.conversationId = p.conversationId
-        WHERE m.excluded = 0 AND m.status IN ('DONE', 'STOPPED') AND m.createdAt BETWEEN :since AND :until
+        $ZINE_VISIBLE_MESSAGES
         ORDER BY m.createdAt, m.rowid
     """)
     suspend fun zineMessagesBetween(since: Long, until: Long): List<ZineMessageRow>
+
+    @Query("""
+        $ZINE_PATH
+        SELECT EXISTS(SELECT 1 $ZINE_VISIBLE_MESSAGES AND m.role = 'user' COLLATE NOCASE)
+    """)
+    suspend fun hasZineUserMessageBetween(since: Long, until: Long): Boolean
+
+    /** 书架草稿只统计聊天日和轮次，保留行标识与顺序，不读取或缓存正文。 */
+    @Query("""
+        $ZINE_PATH
+        SELECT m.id, m.conversationId, m.role, '' AS content, m.model, m.createdAt
+        $ZINE_VISIBLE_MESSAGES
+        AND (m.role = 'user' COLLATE NOCASE OR m.model = :voiceModel)
+        ORDER BY m.createdAt, m.rowid
+    """)
+    suspend fun zineDraftMessagesBetween(since: Long, until: Long, voiceModel: String): List<ZineMessageRow>
 
     @Query("""
         SELECT id, parentId, active, excluded, status, role,
@@ -387,6 +412,16 @@ interface MessageDao {
         ORDER BY createdAt DESC
     """)
     suspend fun tokenUsageRowsSince(sinceEpochMs: Long): List<TokenUsageRow>
+
+    @Query("""
+        SELECT id, conversationId, role, model,
+               tokens_in AS tokensIn, tokens_out AS tokensOut,
+               length(content) AS contentLen, createdAt
+        FROM messages
+        WHERE status IN ('DONE', 'STOPPED') AND createdAt BETWEEN :sinceEpochMs AND :untilEpochMs
+        ORDER BY createdAt DESC
+    """)
+    suspend fun tokenUsageRowsBetween(sinceEpochMs: Long, untilEpochMs: Long): List<TokenUsageRow>
 
     @Query("""
         SELECT id FROM messages

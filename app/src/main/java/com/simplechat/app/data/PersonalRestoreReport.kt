@@ -7,7 +7,7 @@ import com.simplechat.app.zine.ZineState
 internal fun BackupFile.personalSections(): List<Int> = buildList {
     if (memory != null) {
         add(R.string.backup_section_memory)
-        if (memory.warehouseEntries.isNotEmpty() || memory.compressedClusters.isNotEmpty()) {
+        if (memory.warehouseEntries.isNotEmpty() || memory.pendingWarehouseEntries.isNotEmpty() || memory.compressedClusters.isNotEmpty()) {
             add(R.string.backup_section_warehouse)
         }
     }
@@ -34,7 +34,7 @@ internal fun BackupFile.personalSections(): List<Int> = buildList {
 /** 和 addedRecords 按相同单位计数，设置、附件及可选用量单独报告。 */
 internal fun BackupFile.personalRecordCount(): Int {
     var count = stickyNotes?.notes.orEmpty().size
-    memory?.let { count += it.entries.size + it.warehouseEntries.size + it.compressedClusters.sumOf { c -> c.rawSnapshots.size } }
+    memory?.let { count += it.entries.size + it.warehouseEntries.size + it.pendingWarehouseEntries.size + it.compressedClusters.size }
     medication?.let { count += it.checkIns.size + it.reward.images.size }
     zine?.let {
         count += it.issues.size + it.clippedPolaroids.size + it.pendingCovers.size +
@@ -51,7 +51,7 @@ internal fun ZineState.excerptIds(): Set<String> = buildSet {
 /** 恢复结果，拼进导入对账那句话里。 */
 data class PersonalRestoreReport(
     val memoriesAdded: Int = 0,
-    /** 记忆已满（含公共记忆仓库上限）而没放进去的条数。 */
+    /** 活跃区已满且不能转入仓库的条数。 */
     val memoriesOverLimit: Int = 0,
     /** 本机记忆读取或写入失败。 */
     val memoryFailed: Boolean = false,

@@ -62,9 +62,13 @@ internal fun ZineEditorialDialog(issue: ZineIssue, original: ZineIssue, store: Z
 
     JournalDialog(onDismissRequest = { if (!saving) onDismiss() }) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(title, { title = it }, enabled = !saving, label = { Text(stringResource(R.string.zr_title)) })
-            OutlinedTextField(epigraph, { epigraph = it }, enabled = !saving, label = { Text(stringResource(R.string.zr_epigraph)) })
-            OutlinedTextField(letter, { letter = it }, enabled = !saving, label = { Text(stringResource(R.string.zr_letter)) })
+            // 修改其他字段时，不允许用折叠后的占位文本覆盖归档原文。
+            OutlinedTextField(title, { title = it }, enabled = !saving && issue.title == original.title,
+                label = { Text(stringResource(R.string.zr_title)) })
+            OutlinedTextField(epigraph, { epigraph = it }, enabled = !saving && issue.epigraph == original.epigraph,
+                label = { Text(stringResource(R.string.zr_epigraph)) })
+            OutlinedTextField(letter, { letter = it }, enabled = !saving && issue.letter.paragraphs == original.letter.paragraphs,
+                label = { Text(stringResource(R.string.zr_letter)) })
             if (failed) Text(stringResource(R.string.journal_edit_failed), color = MaterialTheme.colorScheme.error)
             SheetButton(text = stringResource(R.string.action_save), enabled = !saving && title.isNotBlank(), onClick = ::save)
         }

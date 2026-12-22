@@ -3,20 +3,24 @@ package com.simplechat.app.memory
 import android.util.Log
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.SplashBirthday
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.MemoryMutation
 import com.simplechat.app.net.MemoryTools
 import com.simplechat.app.net.ModelInfo
-import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.data.auxiliaryConnection
+import com.simplechat.app.data.auxiliaryModel
 import com.simplechat.app.net.requestPlainText
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Collections
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class MemoryContext(
     val text: String = "",
@@ -26,6 +30,8 @@ data class MemoryContext(
     val snapshotEntries: List<MemoryEntry> = emptyList(),
     val totalCount: Int = 0,
     val semanticScores: Map<String, Float> = emptyMap(),
+    /** Settings-backed facts are separate from editable entries and their citation IDs. */
+    val systemMemory: String = "",
 )
 
 class MemoryEngine(
@@ -43,11 +49,12 @@ class MemoryEngine(
         contextWithSources(query, conversationId = conversationId).text
 
     /** 供端到端实时语音通话使用的纯口语记忆摘要：不含编号标签或工具调用指示。 */
-    suspend fun voiceContext(conversationId: String = ""): String {
+    suspend fun voiceContext(conversationId: String = "", birthday: SplashBirthday? = null): String {
         return try {
             val state = memoryStore.read()
             if (state.enabled && (conversationId.isBlank() || conversationId !in state.pausedConversationIds)) {
-                MemorySelection.voiceContext(state.entries)
+                listOf(birthdayContext(birthday), MemorySelection.voiceContext(state.entries))
+                    .filter(String::isNotBlank).joinToString("\n\n")
             } else ""
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -55,6 +62,9 @@ class MemoryEngine(
             ""
         }
     }
+
+    private fun birthdayContext(birthday: SplashBirthday?): String =
+        birthdayMemory(birthday, Instant.ofEpochMilli(nowMs()).atZone(ZoneId.systemDefault()).toLocalDate())
 
     suspend fun toolsForTurn(
         conversationId: String,
@@ -112,6 +122,7 @@ class MemoryEngine(
             onStatus = onStatus,
             onSuggestion = onSuggestion,
             remindersEnabled = state.remindersEnabled,
+            nowMs = nowMs,
             readOnly = readOnly,
             readWarehouse = memoryStore.warehouseStore?.let { { memoryStore.readWarehouse() } },
             restore = { id ->
@@ -133,6 +144,7 @@ class MemoryEngine(
         query: String,
         aliasOf: ((MemoryEntry) -> String)? = null,
         conversationId: String = "",
+        birthday: SplashBirthday? = null,
     ): MemoryContext {
         return try {
             var state = memoryStore.read()
@@ -150,8 +162,8 @@ class MemoryEngine(
                 if (!state.enabled || conversationId in state.pausedConversationIds) return MemoryContext()
                 scores
             } else emptyMap()
-            MemorySelection.contextWithSources(state.entries, query, aliasOf = aliasOf, semanticScores = semanticScores)
-                .copy(semanticScores = semanticScores)
+            MemorySelection.contextForTurn(state.entries, query, aliasOf, semanticScores)
+                .copy(semanticScores = semanticScores, systemMemory = birthdayContext(birthday))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -233,16 +245,7 @@ class MemoryEngine(
             if (changed) semanticIndexerProvider?.invoke()?.request()
         }
 
-    suspend fun undoCompression(): Boolean = memoryStore.undoWarehouseCompression()
-
-    suspend fun undoHistorySnapshot(snapshotId: String): Boolean =
-        memoryStore.undoHistorySnapshot(snapshotId).also { changed ->
-            if (changed) semanticIndexerProvider?.invoke()?.request()
-        }
-
-    /**
-     * 触发公共记忆仓库的可逆遗忘压缩（默认手动模式忽略 6h 失败退避，最小阈值 2 条；自动模式需 >= 24 条且满足 6h 退避）。
-     */
+    /** 手动压缩可以提前执行。所有压缩只处理已入库简记和摘要。 */
     suspend fun compressWarehouseNow(
         stored: StoredSettings,
         model: ModelInfo? = null,
@@ -251,21 +254,20 @@ class MemoryEngine(
         openCodeSessionId: String? = null,
         conversationId: String = "",
     ): CompressionResult {
-        val providerKind = ProviderKind.entries.firstOrNull { it.name == stored.providerId } ?: ProviderKind.DEEPSEEK
-        val hasCredentials = stored.hasKey || providerKind == ProviderKind.OPENCODE_GO
+        val connection = stored.auxiliaryConnection()
         val now = nowMs()
-        if (!hasCredentials) {
+        if (connection == null) {
             if (!manual) {
                 runCatching { memoryStore.warehouseStore?.recordCompressionFailure(now) }
             }
             return CompressionResult("no_credentials")
         }
         val api = chatApi ?: chatApiProvider?.invoke() ?: return CompressionResult("failed", errorMessage = "ChatApi unavailable")
-        val resolvedModel = model ?: MemoryWarehouseCompression.selectFlashModel(stored)
+        val resolvedModel = model ?: connection.auxiliaryModel()
         val sessionId = openCodeSessionId ?: openCodeSessionIdProvider?.invoke().orEmpty()
         return compressWarehouseWith(manual = manual, nowMs = now, conversationId = conversationId) { systemPrompt, userPrompt ->
             api.requestPlainText(
-                stored = stored,
+                stored = connection,
                 model = resolvedModel,
                 openCodeSessionId = sessionId,
                 systemPrompt = systemPrompt,
@@ -322,15 +324,13 @@ class MemoryEngine(
         } catch (error: Exception) {
             return CompressionResult("failed", errorMessage = error.message)
         }
-        val minRequired = if (manual) MemoryTiering.MIN_CLUSTER_SIZE else MemoryTiering.WAREHOUSE_COMPRESS_THRESHOLD_M
-        if (warehouse.entries.size < minRequired) {
+        if (warehouse.entries.size + warehouse.clusters.size < MemoryTiering.MIN_CLUSTER_SIZE) {
             return CompressionResult("insufficient")
         }
-        if (warehouse.clusters.size >= MemoryTiering.MAX_COMPRESSED_CLUSTERS) return CompressionResult("full")
         if (!manual && !MemoryTiering.canAutoCompress(warehouse, nowMs)) {
             return CompressionResult("skipped_backoff")
         }
-        val batch = MemoryWarehouseCompression.selectBatch(warehouse.entries)
+        val batch = MemoryWarehouseCompression.selectBatch(warehouse)
         val rawResponse = try {
             requestText(MemoryWarehouseCompression.SYSTEM_PROMPT, MemoryWarehouseCompression.buildPrompt(batch))
         } catch (cancelled: CancellationException) {
@@ -352,22 +352,16 @@ class MemoryEngine(
             return CompressionResult("failed")
         }
         val applied = try {
-            memoryStore.withLockedState { current ->
-                if (!allowed(current)) return@withLockedState null
-                if (plan.isEmpty) {
-                    ws.recordEmptyCompression(nowMs)
-                    true
-                } else {
-                    ws.applyCompressionPlan(plan, nowMs = nowMs)
-                }
+            memoryStore.restore { current ->
+                if (!allowed(current)) return@restore current to null
+                if (!ws.applyCompressionPlan(plan, nowMs = nowMs)) return@restore current to false
+                val removed = plan.replaced.mapTo(HashSet()) { it.id }
+                current.dropCompressedHistory(removed) to true
             } ?: return CompressionResult("disabled")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             runCatching { ws.recordCompressionFailure(nowMs) }
-            if (error is AppTextException && error.text.resId == R.string.memory_warehouse_full) {
-                return CompressionResult("full")
-            }
             return CompressionResult("failed", errorMessage = error.message)
         }
         if (plan.isEmpty) return CompressionResult("empty")
@@ -375,7 +369,7 @@ class MemoryEngine(
             CompressionResult(
                 status = "compressed",
                 clustersCreated = plan.clusters.size,
-                entriesCompressed = plan.replacedEntries.size,
+                entriesCompressed = plan.replaced.size,
             )
         } else {
             CompressionResult("failed")
@@ -421,6 +415,8 @@ internal object MemorySelection {
     private val CORE_CATEGORIES = setOf("profile", "preference")
     private const val CORE_RESERVE = 8
     private val whitespace = Regex("\\s+")
+    private val words = Regex("[\\p{L}\\p{N}]+")
+    private val hanRuns = Regex("[\\p{IsHan}]+")
 
     private val STABLE_ORDER = compareByDescending<MemoryEntry> { it.pinned }
         .thenBy { it.createdAt.takeIf { ts -> ts > 0L } ?: Long.MAX_VALUE }
@@ -439,9 +435,10 @@ internal object MemorySelection {
 
     internal fun terms(value: String): Set<String> {
         val text = value.lowercase(Locale.ROOT)
-        val result = Regex("[\\p{L}\\p{N}]+").findAll(text).map { it.value }.toMutableSet()
-        Regex("[\\p{IsHan}]+").findAll(text).forEach { run ->
-            run.value.windowed(2).forEach { result.add(it) }
+        val result = words.findAll(text).mapTo(linkedSetOf()) { it.value }
+        hanRuns.findAll(text).forEach { run ->
+            val han = run.value
+            for (i in 0 until han.lastIndex) result.add(han.substring(i, i + 2))
         }
         result.removeAll(STOP_TERMS)
         return result
@@ -472,7 +469,7 @@ internal object MemorySelection {
             if (MemoryReminderTime.isPendingReminder(entry)) {
                 entry.remindAt?.let { add("提醒：${MemoryReminderTime.formatDateTime(it, zone)}") }
             }
-            if (MemoryStaleness.isStaleGoal(entry, nowMs)) add("[超过30天未更新]")
+            if (MemoryStaleness.isStaleGoal(entry, nowMs)) add("[超过${MemoryStaleness.STALE_GOAL_DAYS}天未更新]")
             if (entry.updatedAt >= MIN_DISPLAY_EPOCH_MS) add("更新：${formatDate(entry.updatedAt, zone)}")
             val source = entry.sourceConversationId.trim().take(120)
             if (source.isNotEmpty()) add("来源会话：$source")
@@ -564,19 +561,34 @@ internal object MemorySelection {
         if (rest.isEmpty()) return ""
         val tail = "。以上条目未展开；若任务可能依赖用户的偏好、身份、所在地、饮食、技术栈等背景而上面没有相关条目，先用 read_memories 读取完整记忆再作答，不要凭空猜测。\n"
         val head = "另有 ${rest.size} 条记忆未展开，主题："
-        val labels = rest.sortedByDescending { it.updatedAt }.map { entry ->
-            entry.topic.trim().replace(whitespace, " ").ifEmpty { entry.content.trim().replace(whitespace, " ").take(10) }.take(16)
-        }
         var text = head
         var shown = 0
-        for (label in labels) {
+        for (entry in rest.sortedByDescending { it.updatedAt }) {
+            val label = entry.topic.trim().replace(whitespace, " ").ifEmpty {
+                entry.content.trim().replace(whitespace, " ").take(10)
+            }.take(16)
             val next = text + (if (shown == 0) "" else "、") + label
             if (next.length + 1 + tail.length > room) break
             text = next
             shown++
         }
         if (shown == 0) return ""
-        return text + (if (shown < labels.size) "等" else "") + tail
+        return text + (if (shown < rest.size) "等" else "") + tail
+    }
+
+    /** 语义检索后可能已重新读取记忆。仅把最新快照的分词和排序移到后台，别名仍在调用方按原顺序分配。 */
+    suspend fun contextForTurn(
+        entries: List<MemoryEntry>,
+        query: String,
+        aliasOf: ((MemoryEntry) -> String)?,
+        semanticScores: Map<String, Float>,
+    ): MemoryContext {
+        val zone = ZoneId.systemDefault()
+        val nowMs = System.currentTimeMillis()
+        val ordered = if (wouldOverflow(entries)) {
+            withContext(Dispatchers.Default) { rank(entries, query, semanticScores) }
+        } else entries.sortedWith(STABLE_ORDER)
+        return renderContext(entries, ordered, aliasOf, zone, nowMs)
     }
 
     fun contextWithSources(
@@ -586,12 +598,20 @@ internal object MemorySelection {
         zone: ZoneId = ZoneId.systemDefault(),
         semanticScores: Map<String, Float> = emptyMap(),
         nowMs: Long = System.currentTimeMillis(),
+    ): MemoryContext = renderContext(entries, orderForContext(entries, query, semanticScores), aliasOf, zone, nowMs)
+
+    private fun renderContext(
+        entries: List<MemoryEntry>,
+        ordered: List<MemoryEntry>,
+        aliasOf: ((MemoryEntry) -> String)?,
+        zone: ZoneId,
+        nowMs: Long,
     ): MemoryContext {
         if (entries.isEmpty()) return MemoryContext()
         val selected = mutableListOf<MemoryEntry>()
         val aliases = linkedMapOf<String, String>()
         val body = StringBuilder(CONTEXT_HEADER)
-        for (entry in orderForContext(entries, query, semanticScores)) {
+        for (entry in ordered) {
             val citationId = aliasOf?.invoke(entry) ?: entry.id
             val line = contextLine(entry, citationId, zone, nowMs)
             if (body.length + line.length > BUDGET - INDEX_RESERVE) continue

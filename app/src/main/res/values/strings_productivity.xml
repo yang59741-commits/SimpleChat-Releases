@@ -107,7 +107,7 @@
 
     <!-- 4.5 记忆库时效自洁（过时目标复查） -->
     <string name="memory_category_stale">可能过时</string>
-    <string name="memory_stale_banner_title">%1$d 条目标已至少 30 天未更新</string>
+    <string name="memory_stale_banner_title">%1$d 条目标已至少 90 天未更新</string>
     <string name="memory_stale_banner_hint">查看这些目标，保留仍在推进的条目，或删除已完成的目标。</string>
     <string name="memory_stale_action_review">只看这些</string>
     <string name="memory_stale_action_archive_all">删除这些目标</string>
@@ -119,5 +119,5 @@
     <string name="memory_stale_archived_all_notice">已删除 %1$d 条目标</string>
     <string name="memory_stale_changed">目标已发生变化，请重新查看。</string>
     <string name="memory_stale_delete_one_body">将从记忆库永久删除「%1$s」。</string>
-    <string name="memory_stale_kept_notice">已标记仍在推进，30 天后再次复查</string>
+    <string name="memory_stale_kept_notice">已标记仍在推进，90 天后再次复查</string>
 </resources>

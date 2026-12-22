@@ -4,7 +4,6 @@ import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.OriginalFileImport
-import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ChatUploads
 import com.simplechat.app.net.ModelInfo
@@ -75,7 +74,7 @@ class ChatOriginalFilesTest {
             return item.copy(data = register(file, file.length()), byteCount = file.length().toInt())
         }
 
-        val mixed = listOf(audio, note, video, pdf)
+        val mixed = listOf(pdf, note, photo, pdf.copy(name = "second.pdf"))
         val uploads = ChatUploads()
         val prepared = mixed.map { if (it.isOriginal) uploads.registered(it) else it }
         api.streamChat(gateway, "fixture", ModelInfo("fixture"), compatible(prepared), false, uploads = uploads).toList()
@@ -86,31 +85,24 @@ class ChatOriginalFilesTest {
         assertEquals(4, sent.size)
         assertEquals(sent[1], sent[0])
         assertEquals(sent[3], sent[2])
-        assertTrue(sent[0].contains(video.data))
+        assertTrue(sent[0].contains(pdf.data))
         assertTrue(sent[2].contains(pdf.data))
     }
 
     @Test fun mixedContentPreservesBinaryOrderAndNeverPastesBytesIntoText() {
-        val files = listOf(audio, photo, note, video, pdf)
+        val files = listOf(photo, note, pdf)
         val parts = compatible(files).single().content.jsonArray.map { it.jsonObject }
-        assertEquals(listOf("text", "input_audio", "image_url", "video_url", "file"), parts.map { it.value("type") })
+        assertEquals(listOf("text", "image_url", "file"), parts.map { it.value("type") })
         assertTrue(parts.first().value("text").contains(note.data))
         files.filter { it.isBinary }.forEach { assertFalse(parts.first().value("text").contains(it.data)) }
-        val sound = parts[1].getValue("input_audio").jsonObject
-        assertEquals("mp3", sound.value("format"))
-        assertEquals(audio.data, sound.value("data"))
-        assertEquals("data:image/png;base64," + photo.data, parts[2].getValue("image_url").jsonObject.value("url"))
-        assertEquals("data:video/mp4;base64," + video.data, parts[3].getValue("video_url").jsonObject.value("url"))
-        val doc = parts[4].getValue("file").jsonObject
+        assertEquals("data:image/png;base64," + photo.data, parts[1].getValue("image_url").jsonObject.value("url"))
+        val doc = parts[2].getValue("file").jsonObject
         assertEquals(pdf.name, doc.value("filename"))
         assertEquals("data:application/pdf;base64," + pdf.data, doc.value("file_data"))
     }
 
     @Test fun filesAloneDoNotRequireInventedTextOrClaimASpecificTokenCost() {
-        for ((mime, format) in listOf("audio/wav" to "wav", "audio/mp4" to "m4a", "audio/ogg" to "ogg")) {
-            val part = compatible(listOf(audio.copy(mime = mime))).single().content.jsonArray.single().jsonObject
-            assertEquals(format, part.getValue("input_audio").jsonObject.value("format"))
-        }
+        assertEquals("file", compatible(listOf(pdf)).single().content.jsonArray.single().jsonObject.value("type"))
         val large = pdf.copy(data = "QUJD".repeat(40_000))
         assertEquals(0, user(listOf(large)).historyAttachmentTokens)
         assertEquals(ImageTokenUpperBound, user(listOf(large, photo)).originalInputTokensFor(family))
@@ -128,17 +120,33 @@ class ChatOriginalFilesTest {
     }
 
     @Test fun rejectKnownIncompatibleFormatsAndCombinedSizeBeforeSending() {
-        fun error(item: Attachment, style: ApiStyle, url: String = gateway) =
-            originalFileProblem(listOf(item), style, url)
-        assertNull(error(pdf, ApiStyle.ANTHROPIC))
-        assertNull(originalFileProblem(listOf(audio, video, pdf), ApiStyle.OPENAI, gateway))
-        assertEquals(R.string.chat_original_pdf_only, error(audio, ApiStyle.ANTHROPIC))
-        assertEquals(R.string.chat_original_video_gateway, error(video, ApiStyle.OPENAI, "https://api.openai.com/v1"))
-        assertEquals(R.string.chat_original_endpoint_unsupported, error(video, ApiStyle.OPENAI, "https://api.deepseek.com"))
-        assertEquals(R.string.chat_original_deepseek_pdf, error(pdf, ApiStyle.ANTHROPIC, "https://api.deepseek.com/anthropic"))
-        assertEquals(R.string.chat_original_unsupported, error(pdf.copy(mime = "text/html"), ApiStyle.OPENAI))
+        assertNull(originalFileProblem(listOf(pdf, photo, pdf.copy(name = "second.pdf")), gateway))
+        for (file in listOf(audio, video, pdf.copy(mime = "text/html"))) {
+            for (url in listOf(gateway, "https://api.openai.com/v1", "https://api.deepseek.com")) {
+                assertEquals(R.string.chat_original_unsupported, originalFileProblem(listOf(file), url))
+            }
+            assertThrows(IllegalArgumentException::class.java) { compatible(listOf(file)) }
+            assertThrows(IllegalArgumentException::class.java) { claude(listOf(file)) }
+        }
+        assertEquals(R.string.chat_original_deepseek_pdf, originalFileProblem(listOf(pdf), "https://api.deepseek.com/anthropic"))
         val stored = pdf.copy(data = "", path = "pdf", byteCount = OriginalFileImport.MAX_BYTES)
-        assertEquals(R.string.chat_original_too_large, originalFileProblem(listOf(stored, audio), ApiStyle.OPENAI, gateway))
+        assertEquals(R.string.chat_original_too_large, originalFileProblem(listOf(stored, pdf), gateway))
+    }
+
+    @Test fun legacyMediaStaysLocalOnHistoryAndCannotBeResentByRetry() {
+        for (file in listOf(audio, video)) {
+            val old = user(listOf(file, photo))
+            val history = runBlocking {
+                old.prepareOriginalFiles("next", read = { error("must not open old media") }, historyNote = { "old $it" })
+            }
+            assertEquals(listOf(photo), history.attachments)
+            assertFalse(file.data in history.content)
+            assertEquals(file, old.attachments.first())
+            val failure = assertThrows(AppTextException::class.java) {
+                runBlocking { old.prepareOriginalFiles("u", read = { error("must reject before reading media") }) }
+            }
+            assertEquals(R.string.chat_original_unsupported, failure.text.resId)
+        }
     }
 
     @Test fun retryRestoresOnlyTheChosenTurnWhileFollowupsAndContinuationUseNames() = runBlocking {
@@ -161,7 +169,7 @@ class ChatOriginalFilesTest {
     }
 
     @Test fun missingOriginalStopsRequestInsteadOfSilentlySendingOnlyThePrompt() {
-        val stored = audio.copy(data = "", path = "missing.mp3")
+        val stored = pdf.copy(data = "", path = "missing.pdf")
         val failure = assertThrows(AppTextException::class.java) {
             runBlocking {
                 user(listOf(stored)).prepareOriginalFiles("u", read = { it })

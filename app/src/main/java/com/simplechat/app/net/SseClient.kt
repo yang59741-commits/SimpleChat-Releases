@@ -4,10 +4,6 @@ import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -66,6 +62,8 @@ class SseClient(
         uploads: ChatUploads? = null,
         failureSink: ((GatewayKeyPool.StreamAttemptFailure) -> Unit)? = null,
         requireTerminalEvent: Boolean = false,
+        progress: ChatStreamProgress? = null,
+        poolControlsRetry: Boolean = false,
     ): Flow<StreamEvent> = flow {
         val payload = json.encodeToString(ChatRequestDto.serializer(), request)
         val originals = uploads?.takeUnless { it.isEmpty }
@@ -88,21 +86,19 @@ class SseClient(
         while (true) {
             attempt++
             val parser = SseLineParser(json)
-            var cancellationWatcher: kotlinx.coroutines.Job? = null
+            val connection = ChatStreamAttempt(progress, poolControlsRetry)
             try {
-                val call = NetworkRouting.client(client, "chat").withChatRedirectPolicy(httpRequest, protectAll = hasUploads).newCall(httpRequest)
-                cancellationWatcher = CoroutineScope(currentCoroutineContext()).launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
-                    try { awaitCancellation() } finally { call.cancel() }
-                }
-                call.execute().use { response ->
-                    val source = response.body?.source()
-                    if (!response.isSuccessful || source == null) {
+                val transport = NetworkRouting.client(client, "chat").withChatRedirectPolicy(httpRequest, protectAll = hasUploads)
+                connection.start(transport, httpRequest).execute().use { response ->
+                    connection.headers(response.code)
+                    val source = response.body.source()
+                    if (!response.isSuccessful) {
                         val raw = response.chatErrorBody(hasUploads)
                         // 已知状态码 → 一句人话；否则用服务端自己给的文案；再否则带状态码兜底
                         val serverMessage = parser.parseErrorMessage(raw)
                         val retryAfterMs = GatewayKeyPool.parseRetryAfterMs(response.header("Retry-After"))
                         runCatching {
-                            android.util.Log.w(ChatStreamLogTag, if (hasUploads) "HTTP ${response.code}" else "HTTP ${response.code}: $raw")
+                            android.util.Log.w(ChatStreamLogTag, "HTTP ${response.code}")
                         }
                         val errorEvent = StreamEvent.Error(
                             message = if (hasUploads) uploadErrorText(response.code, serverMessage)
@@ -142,7 +138,14 @@ class SseClient(
                             is SseLineParser.Result.Events -> {
                                 result.events.forEach {
                                     if (it is StreamEvent.Content && it.text.isNotBlank()) receivedText = true
-                                    if (it is StreamEvent.ToolCallDelta || it is StreamEvent.Error) pendingTool = true
+                                    if (it is StreamEvent.ToolCallDelta) pendingTool = true
+                                    connection.onEvent(it)
+                                    // Gateways commonly close immediately after an error, without [DONE].
+                                    if (it is StreamEvent.Error) {
+                                        emit(parser.requestCacheUsage)
+                                        emit(it)
+                                        return@use
+                                    }
                                     emit(it)
                                     emittedAny = true
                                 }
@@ -174,8 +177,9 @@ class SseClient(
                 // 用户主动取消造成的 IOException 不应报告为错误
                 if (!currentCoroutineContext().isActive) return@flow
                 if (e is UploadReadFailure) throw AppTextException(R.string.chat_original_unreadable)
-                emit(parser.requestCacheUsage)
-                if (!emittedAny && e !is CrossOriginRedirect && attempt < StreamMaxAttempts) {
+                val canRetry = !emittedAny && connection.canRetry(e)
+                if (!poolControlsRetry && canRetry && attempt < StreamMaxAttempts) {
+                    emit(parser.requestCacheUsage)
                     // 一个字都还没发出去 → 重发是安全的（不会出现两份内容）
                     runCatching { android.util.Log.w(ChatStreamLogTag, "stream reset before any event; retrying", e) }
                     delay(StreamRetryDelayMs)
@@ -183,11 +187,21 @@ class SseClient(
                 }
                 // 原始异常进日志（排查要用），界面拿到的是"连接被中断、请重试"这类人话
                 runCatching { android.util.Log.w(ChatStreamLogTag, "stream interrupted", e) }
-                val message = runCatching { e.networkText() }.getOrElse { e.message ?: "network error" }
-                emit(StreamEvent.Error(message, retryable = e !is CrossOriginRedirect))
+                val message = connection.errorText(e) { error ->
+                    runCatching { error.networkText() }.getOrElse { error.message ?: "network error" }
+                }
+                val error = StreamEvent.Error(message, retryable = e !is CrossOriginRedirect)
+                if (poolControlsRetry && canRetry && failureSink != null) {
+                    failureSink(GatewayKeyPool.StreamAttemptFailure(
+                        error, requestCacheUsage = parser.requestCacheUsage, retryableDisconnect = true,
+                    ))
+                } else {
+                    emit(parser.requestCacheUsage)
+                    emit(error)
+                }
                 return@flow
             } finally {
-                cancellationWatcher?.cancel()
+                connection.stop()
             }
         }
     }.flowOn(Dispatchers.IO)
@@ -197,7 +211,7 @@ class SseClient(
     }
 }
 
-/** 流式客户端的日志 tag：原始异常与服务端报文都记在这里，界面上只给人话。 */
+/** 只记录状态码和网络异常，避免把服务端报文里的用户数据写入日志。 */
 internal const val ChatStreamLogTag = "SimpleChat/Stream"
 
 /** 断流重试次数上限（含首次请求）。 */

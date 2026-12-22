@@ -5,8 +5,8 @@
     <string name="chat_images_more">+%1$d 张</string>
     <string name="chat_images_collapse">收起图片</string>
     <string name="chat_image_add_to_draft">加入输入框</string>
-    <string name="chat_original_pick">原文件直传</string>
-    <string name="chat_original_hint">可多选音频、视频和 PDF，每条合计最多 %1$d MiB。实际限制取决于模型和服务端，点发送后才上传。</string>
+    <string name="chat_original_pick">PDF 原件直传</string>
+    <string name="chat_original_hint">可多选，每条合计最多 %1$d MiB。读 Word、Excel 或 PPT 请点上方「文件」，在本机提取文字和表格。</string>
     <string name="chat_original_audio">音频</string>
     <string name="chat_original_video">视频</string>
     <string name="chat_original_file">原文件</string>

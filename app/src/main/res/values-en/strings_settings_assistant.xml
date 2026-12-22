@@ -7,7 +7,7 @@
     <string name="settings_assistant_search_empty">No matching settings found — try asking the assistant</string>
     <string name="settings_assistant_search_ask_btn">Ask assistant: \"%1$s\"</string>
     <string name="settings_assistant_input_placeholder">Ask about settings or request a safe config proposal…</string>
-    <string name="settings_assistant_input_offline_placeholder">No API key configured yet — use offline search &amp; health check above…</string>
+    <string name="settings_assistant_input_offline_placeholder">Helper model unavailable. Search and diagnostics work offline.</string>
     <string name="settings_assistant_clear">Clear</string>
     <string name="settings_assistant_close">Close</string>
     <string name="settings_assistant_stop">Stop</string>
@@ -21,7 +21,7 @@
 
     <string name="settings_assistant_health_title">Offline Config Health</string>
     <string name="settings_assistant_health_all_good">Core connection and settings look healthy</string>
-    <string name="settings_assistant_offline_notice">Offline mode: search settings, inspect issues, and jump to pages without an API key. Add a key to enable AI diagnosis &amp; proposals.</string>
+    <string name="settings_assistant_offline_notice">Search and check settings offline. Configure a helper model for advice and proposed changes.</string>
     <string name="settings_assistant_credential_warn">Possible API key or token detected. Never paste secrets in chat — open the settings page below to enter them securely.</string>
     <string name="settings_assistant_fallback_badge">Text fallback mode</string>
 

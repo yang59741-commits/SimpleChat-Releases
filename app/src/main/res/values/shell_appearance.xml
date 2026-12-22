@@ -68,7 +68,7 @@
     <string name="birthday_select">请选择</string>
     <string name="birthday_saved">已保存 · %1$s</string>
     <string name="birthday_save">保存生日</string>
-    <string name="birthday_local">历法和月日只保存在本机，无需填写出生年份。</string>
+    <string name="birthday_local">无需填写出生年份。开启记忆后，文字聊天和语音通话会把生日的历法、月日及对应的公历日期发给所用模型。暂停记忆的对话不会发送。</string>
     <string name="birthday_leap">2 月 29 日的祝福只在闰年当天出现。</string>
     <string name="birthday_error">未能更改生日，请重试。</string>
     <string name="birthday_seasons">四季生日预览</string>
@@ -82,5 +82,5 @@
     <string name="birthday_priority">生日当天从桌面冷启动时会看到专属祝福。遇上节日，优先过生日。</string>
     <string name="birthday_clear">清除生日</string>
     <string name="birthday_clear_title">清除已保存的生日（%1$s）？</string>
-    <string name="birthday_clear_note">之后按季节和节日显示开屏，开关保持不变。</string>
+    <string name="birthday_clear_note">清除后，系统记忆不再添加这个生日。之前的聊天记录会保留。开屏恢复为季节和节日问候，开关保持不变。</string>
 </resources>

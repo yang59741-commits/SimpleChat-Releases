@@ -300,6 +300,8 @@ data class UiMessage(
     val mcpToolStatus: String? = null,
     /** 消息创建时间戳（毫秒），用于判断 24 小时朗读有效期；测试构造默认 0L。 */
     val createdAt: Long = 0L,
+    /** Network state of the active request, not part of the saved message. */
+    val streamStage: com.simplechat.app.net.ChatStreamStage? = null,
 ) {
     val streaming: Boolean get() = status == MessageStatus.STREAMING
 

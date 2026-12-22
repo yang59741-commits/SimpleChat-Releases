@@ -48,9 +48,10 @@ import com.simplechat.app.ui.theme.LocalChatColors
 // 图片页码不含文件，删除和打开待发附件则必须保留原始位置，包括内容完全相同的图片。
 internal class ChatAttachmentSlots(attachments: List<Attachment>) {
     val images = attachments.withIndex().filter { it.value.isImage }
-    val files = attachments.withIndex().filterNot {
-        it.value.isImage || VisionDescriptions.isPairedDescription(it.value, images.size)
+    val shelf = attachments.withIndex().filterNot {
+        VisionDescriptions.isPairedDescription(it.value, images.size)
     }
+    val files = shelf.filterNot { it.value.isImage }
     val visible = minOf(3, images.size)
     val remaining = images.size - visible
 }

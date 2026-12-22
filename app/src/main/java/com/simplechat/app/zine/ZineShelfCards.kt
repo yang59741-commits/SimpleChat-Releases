@@ -29,10 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -50,6 +54,18 @@ import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import java.util.Locale
+
+// 滚动时只保留布局引用，点击时再读取当前窗口坐标。
+internal class ZineIssueAnchor {
+    private var coordinates: LayoutCoordinates? = null
+    val modifier = Modifier.onGloballyPositioned { coordinates = it }
+
+    fun open(id: String, onOpenIssueAt: ((String, Rect) -> Unit)?, fallback: () -> Unit) {
+        val bounds = coordinates?.takeIf { it.isAttached }?.boundsInWindow()
+        if (onOpenIssueAt != null && bounds != null && !bounds.isEmpty) onOpenIssueAt(id, bounds)
+        else fallback()
+    }
+}
 
 internal const val MAX_FOOTPRINT_PAWS = 10
 
@@ -78,6 +94,7 @@ internal fun ChronicleHeroCard(
     issues: List<ZineIssue>,
     onOpenIssue: (String) -> Unit,
     onGenerateNow: () -> Unit,
+    onOpenIssueAt: ((String, Rect) -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
     val isDark = LocalIsDarkTheme.current
@@ -186,7 +203,10 @@ internal fun ChronicleHeroCard(
                         .clip(RoundedCornerShape(8.dp))
                         .then(
                             if (issue != null) {
-                                Modifier.clickable(role = Role.Button, onClick = { onOpenIssue(issue.id) })
+                                val anchor = remember { ZineIssueAnchor() }
+                                anchor.modifier.clickable(role = Role.Button) {
+                                    anchor.open(issue.id, onOpenIssueAt) { onOpenIssue(issue.id) }
+                                }
                             } else {
                                 Modifier
                             },
@@ -263,8 +283,10 @@ internal fun ZineIssueCard(
     issue: ZineIssue,
     isLatest: Boolean,
     onClick: () -> Unit,
+    onOpenIssueAt: ((String, Rect) -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
+    val anchor = remember { ZineIssueAnchor() }
     val magazineState = rememberZineImageState(issue.magazineCoverFile, maxEdge = 360)
     val needFallbackThumb = !issue.magazineCoverIsFull || issue.magazineCoverFile == null || magazineState is LoadedImage.Missing
     val thumbState = rememberZineImageState(if (needFallbackThumb) issue.coverFile else null, maxEdge = 360)
@@ -286,7 +308,7 @@ internal fun ZineIssueCard(
             .zinePressable(
                 shape = ZineCardShape,
                 background = colors.card,
-                onClick = onClick,
+                onClick = { anchor.open(issue.id, onOpenIssueAt, onClick) },
                 borderWidth = 1.dp,
             )
             .padding(11.dp),
@@ -294,7 +316,7 @@ internal fun ZineIssueCard(
     ) {
         // Mini cover thumbnail
         Box(
-            modifier = Modifier
+            modifier = anchor.modifier
                 .width(88.dp)
                 .height(104.dp)
                 .clip(RoundedCornerShape(11.dp))

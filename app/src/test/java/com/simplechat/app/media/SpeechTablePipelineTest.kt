@@ -2,7 +2,8 @@ package com.simplechat.app.media
 
 import com.simplechat.app.data.ProviderProfile
 import com.simplechat.app.data.StoredSettings
-import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.data.auxiliaryConnection
+import com.simplechat.app.data.auxiliaryModel
 import com.simplechat.app.ui.chat.SpeechBlock
 import com.simplechat.app.ui.chat.planSpeechBlocks
 import java.util.concurrent.atomic.AtomicInteger
@@ -158,11 +159,11 @@ class SpeechTablePipelineTest {
     }
 
     @Test
-    fun `selectFlashModel prefers flash tier and falls back to active model`() {
-        val deepseek = StoredSettings(providerId = "DEEPSEEK", modelId = "deepseek-v4-pro")
+    fun `table helper uses official Flash unless another model is selected`() {
+        val deepseek = StoredSettings(providerId = "DEEPSEEK", modelId = "deepseek-v4-pro", apiKey = "test")
         assertEquals(
             "deepseek-flash",
-            FlashSpeechTableSummarizer.selectFlashModel(deepseek, ProviderKind.DEEPSEEK)?.id,
+            deepseek.auxiliaryConnection()?.auxiliaryModel()?.id,
         )
 
         val customNoFlash = StoredSettings(
@@ -181,10 +182,10 @@ class SpeechTablePipelineTest {
                 ),
             ),
         )
-        assertEquals(
-            "custom-main",
-            FlashSpeechTableSummarizer.selectFlashModel(customNoFlash, ProviderKind.CUSTOM)?.id,
-        )
+        assertNull(customNoFlash.auxiliaryConnection())
+        val selected = customNoFlash.copy(auxiliaryProfileId = "p1", auxiliaryModelId = "custom-pro")
+        assertEquals("custom-pro", selected.auxiliaryConnection()?.auxiliaryModel()?.id)
+        assertEquals("custom-main", selected.modelId)
     }
 
     @Test

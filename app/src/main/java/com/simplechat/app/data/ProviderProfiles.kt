@@ -38,6 +38,7 @@ data class GatewayCredentials(
     val profileId: String,
     val keys: List<GatewayKeyEntry>,
     val strategy: GatewayKeyStrategy = GatewayKeyStrategy.PRIORITY_FAILOVER,
+    val retryFirstKeyOnly: Boolean = false,
 ) {
     val activeKeys: List<GatewayKeyEntry>
         get() = keys.filter { it.enabled && it.key.isNotBlank() }
@@ -47,7 +48,7 @@ data class GatewayCredentials(
             ?: keys.firstOrNull { it.key.isNotBlank() }?.key.orEmpty()
 
     companion object {
-        fun single(apiKey: String, profileId: String = ""): GatewayCredentials {
+        fun single(apiKey: String, profileId: String = "", baseUrl: String = ""): GatewayCredentials {
             val trimmed = apiKey.trim()
             return GatewayCredentials(
                 profileId = profileId,
@@ -57,10 +58,15 @@ data class GatewayCredentials(
                     listOf(GatewayKeyEntry(id = ProviderProfile.LEGACY_KEY_ID, key = trimmed))
                 },
                 strategy = GatewayKeyStrategy.PRIORITY_FAILOVER,
+                retryFirstKeyOnly = isMaomaoChatConnection("", baseUrl),
             )
         }
     }
 }
+
+// 聊天重试和等待动画共用此判断。中转地址不改变模型思考默认值或封面服务的连接选择。
+internal fun isMaomaoChatConnection(name: String, baseUrl: String): Boolean =
+    ProviderProfile.isMaomaoProfile(name, baseUrl)
 
 @Serializable
 enum class ModelVisibilityMode {
@@ -116,6 +122,8 @@ data class ProviderProfile(
     val pinnedModelIds: List<String> = emptyList(),
     /** 该服务商是否出现在聊天模型选择器中。 */
     val showInModelPicker: Boolean = true,
+    /** 本机手动指定的 DeepSeek 余额分组，只存分组标识。 */
+    val deepSeekBalanceGroup: String? = null,
 ) {
     val kind: ProviderKind
         get() = runCatching { ProviderKind.valueOf(providerId) }.getOrDefault(ProviderKind.CUSTOM)
@@ -137,7 +145,9 @@ data class ProviderProfile(
 
     val hasActiveKey: Boolean get() = activeKeys.isNotEmpty()
 
-    fun credentials(): GatewayCredentials = GatewayCredentials(id, effectiveKeys, keyStrategy)
+    fun credentials(): GatewayCredentials = GatewayCredentials(
+        id, effectiveKeys, keyStrategy, retryFirstKeyOnly = isMaomaoChatConnection(name, effectiveBaseUrl),
+    )
 
     val effectiveOffThinkingAsLow: Boolean
         get() = offThinkingAsLow ?: isMaomaoProfile(name = name, baseUrl = effectiveBaseUrl)
@@ -534,6 +544,19 @@ internal data class ProviderProfiles(
 
     fun updateActive(transform: (ProviderProfile) -> ProviderProfile): ProviderProfiles =
         updateProfile(activeId, transform)
+
+    /** 分组跟随查询余额的官方主密钥，切换模型或编辑备用密钥不影响分组。 */
+    fun clearChangedBalanceGroups(previous: ProviderProfiles): ProviderProfiles {
+        if (profiles.none { it.deepSeekBalanceGroup != null }) return this
+        val before = previous.profiles.associateBy { it.id }
+        return copy(profiles = profiles.map { profile ->
+            val old = before[profile.id]
+            if (profile.deepSeekBalanceGroup == null || old === profile) return@map profile
+            if (old?.hasOfficialDeepSeekKey() == true && profile.hasOfficialDeepSeekKey() &&
+                old.primaryApiKey.trim() == profile.primaryApiKey.trim()
+            ) profile else profile.copy(deepSeekBalanceGroup = null)
+        })
+    }
 
     fun updateProfile(id: String, transform: (ProviderProfile) -> ProviderProfile): ProviderProfiles {
         require(profiles.any { it.id == id }) { "Unknown provider profile" }

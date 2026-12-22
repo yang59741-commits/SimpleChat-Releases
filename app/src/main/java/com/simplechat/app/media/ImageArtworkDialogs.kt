@@ -53,7 +53,8 @@ import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.rememberAssistantProfile
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.zine.ZineCompiler
-import com.simplechat.app.zine.rememberCoverLocked
+import com.simplechat.app.zine.ZineFinalizedException
+import com.simplechat.app.zine.rememberIssueFinalized
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -243,7 +244,9 @@ internal fun ClipToZineDialog(
     val zine by container.zineStore.flow.collectAsStateWithLifecycle()
     val today = LocalDate.now()
     val weekId = remember(today) { ZineCompiler.weekWindow(today).id }
-    val coverLocked = rememberCoverLocked(zine.issues.firstOrNull { it.id == weekId })
+    val issue = zine.issues.firstOrNull { it.id == weekId }
+    val finalized = rememberIssueFinalized(issue)
+    val coverLocked = finalized || issue?.coverLockedByUser == true
     var asCover by rememberSaveable(weekId, coverLocked) { mutableStateOf(false) }
     val requestCover = asCover && !coverLocked
     var working by remember { mutableStateOf(false) }
@@ -255,6 +258,11 @@ internal fun ClipToZineDialog(
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.zine_clip_title), style = MaterialTheme.typography.titleMedium)
+            if (finalized && !working) {
+                Text(stringResource(R.string.zine_issue_finalized))
+                SheetButton(stringResource(R.string.action_ok), onDismiss, Modifier.fillMaxWidth())
+                return@Column
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -307,12 +315,7 @@ internal fun ClipToZineDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = stringResource(when {
-                        !coverLocked -> R.string.zine_clip_as_cover
-                        zine.issues.any { it.id == weekId && it.coverLockedByUser && it.coverLockAt > System.currentTimeMillis() } ->
-                            R.string.zine_cover_manual_hint
-                        else -> R.string.zine_cover_lock_hint
-                    }),
+                    text = stringResource(if (coverLocked) R.string.zine_cover_manual_hint else R.string.zine_clip_as_cover),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -355,6 +358,8 @@ internal fun ClipToZineDialog(
                                 ))
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
+                            } catch (_: ZineFinalizedException) {
+                                errorText = context.getString(R.string.zine_issue_finalized)
                             } catch (error: Exception) {
                                 errorText = error.userMessage()
                             } finally {

@@ -23,6 +23,7 @@ import com.simplechat.app.data.LocaleHelper
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.db.AppDatabase
+import com.simplechat.app.media.hasSpeechOutput
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.SseClient
@@ -61,6 +62,7 @@ class App : Application() {
         container = AppContainer(this)
         // 立刻触发 SettingsStore 后台 IO 预热，赶在 MainActivity 首帧组合前备好内存快照。
         container.settingsStore
+        appScope.launch { container.speechNotes.watchExpiry() }
         com.simplechat.app.system.LiveUpdates.ensureChannels(this)
         // 初始化后台任务协调器，让应用级生图与流式任务随时可驱动实时更新通知。
         container.backgroundTasks
@@ -265,6 +267,7 @@ class AppContainer(private val app: Application) {
     }
     val mediaConfigStore by lazy { com.simplechat.app.media.MediaConfigStore(app, settingsStore) }
     val speechCache by lazy { com.simplechat.app.media.CloudSpeechCache.default(app) }
+    internal val speechNotes by lazy { com.simplechat.app.media.SpeechNoteStore.create(app) }
     val speechTableSummaryCache by lazy {
         com.simplechat.app.media.SpeechTableSummaryCache.default(app) { id ->
             database.messageDao().findExistingId(id) != null
@@ -284,7 +287,10 @@ class AppContainer(private val app: Application) {
     }
     internal val speechCondenser by lazy {
         com.simplechat.app.media.SilentSpeechCondenser.fromChatApi(
-            mediaConfigStore = mediaConfigStore,
+            isSilentCondenseEnabled = {
+                val config = mediaConfigStore.flow.first()
+                config.ttsSilentCondense && config.hasSpeechOutput
+            },
             chatApi = chatApi,
             openCodeSessionId = openCodeSessionId,
             cache = speechCondenseCache,
@@ -367,6 +373,8 @@ class AppContainer(private val app: Application) {
             scope = imageTaskScope,
             mediaApi = mediaApi,
             stickyNoteStore = stickyNoteStore,
+            balanceSnapshots = balanceSnapshots,
+            tokenLedgerStore = tokenLedgerStore,
             onImageGenerated = { model, refCount, costFen ->
                 tokenLedgerStore.appendImage(
                     com.simplechat.app.balance.ImageUsageEntry(

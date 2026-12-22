@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.3.1-public/Fu-chat-1.3.1-public.apk) · [v1.3.1-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.3.1-public)
+[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.4.0-public/Fu-chat-1.4.0-public.apk) · [v1.4.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.4.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -86,7 +86,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 1. Install and launch **Fu chat**.
 2. Open **Settings → API**, choose or add a provider, enter your own API key, and tap **Test connection**.
-3. Return to chat. To use a local picture, open More → Character Studio. For AI drawing, configure an image generation service in Models & keys first.
+3. Return to chat. To use a local picture, open More → Character Studio. For AI drawing, configure an image service in Multimodal and extension services → Image generation first.
 
 ## Configuration
 
@@ -99,6 +99,20 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 | Model | Chat model (supports model list fetching & manual capability overrides) | `deepseek-flash` | yes |
 | API Key | Server key, stored encrypted locally via Android Keystore | empty | yes |
 
+### Helper model
+
+Chat and helper tasks default to DeepSeek Flash at `https://api.deepseek.com`. Choose another saved connection under **Settings → Models & services → Helper model**. This controls titles, search summaries, context compaction, memory processing, speech summaries, settings help and journal writing. Switching the chat model does not route those tasks to another provider. Dedicated compaction and journal models take precedence.
+
+If the helper connection is unavailable, tasks run locally where possible or pause. Image generation, vision, voice and embeddings have separate settings. Paid backup cover generation requires an explicit opt-in.
+
+### Upgrading to 1.4.0-public
+
+- Upload custom images locally in Character Studio or the weekly badge editor. AI drawing requires a reference and an image service. The app asks before sending the prompt and reference. Batches make one request per image.
+- Set a time, reminders and chat integration for your daily goal. Reward images require at least one character or style reference. Weekly covers can use drawing references from Check-in Rewards or Character Studio.
+- Browse memory by category, history or archive. Original texts from old compressed groups are retained as individual entries. New compression keeps only summaries and keywords and cannot be undone. Export a backup first if you need the original text.
+- Preview an issue by flipping through its pages. Issues become final 24 hours after first binding. Weeks without voice sessions can show costs or activity and completed notes.
+- Tap a music note to resume speech. Photos and documents share an attachment shelf. Direct file uploads on supported providers accept PDFs only. Existing audio and video remain available locally and in backups. JSON exports stream one conversation at a time.
+
 ### Building releases
 
 Release signing reads `keystore.properties` (never committed):
@@ -110,7 +124,7 @@ keyAlias=...
 keyPassword=...
 ```
 
-When the file is missing, `assembleRelease` falls back to the debug signing config (not an unsigned APK) so a fresh clone can validate the release flow end to end.
+Without that file, Gradle uses the local debug signing key. For an in-place update, run `gradlew :app:signingReport` and check the release certificate against GitHub release `v1.3.1-public`. Its SHA-256 fingerprint is `3be8a7df0b949cb258de2c2fe4021ee093e5bf5ebfef13f5a54aff2ac3e2df11`. Keep `com.simplechat.app.publicedition`, increment the version code and verify the resulting APK with `apksigner verify --print-certs`.
 
 ## Development
 

@@ -2,6 +2,7 @@ package com.simplechat.app.zine
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.simplechat.app.notes.StickyNoteRules
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -18,6 +19,16 @@ internal fun ZineStickyBoard.completedForReading(): ZineStickyBoard {
         assistantComment = if (activeCount > 0 || completed.size != notes.size) "" else assistantComment,
     )
 }
+
+// 快照已有最近完成顺序，稳定排序只把锁定的便签提到前面。
+internal fun ZineStickyBoard.highlights(): List<ZineStickyNoteItem> = notes.asSequence()
+    .filter { it.done }
+    .sortedByDescending { it.locked }
+    .map { it.copy(content = StickyNoteRules.normalizeContent(ZineCompiler.sanitizeDisplayText(it.content))) }
+    .filter { it.content.isNotEmpty() }
+    .distinctBy { it.content }
+    .take(3)
+    .toList()
 
 internal fun visibleClipboards(top: Int, count: Int): IntRange = top until minOf(count, top + 4)
 

@@ -11,7 +11,13 @@
     <string name="net_all_direct">所有服务直连</string>
     <string name="net_all_system">所有服务跟随系统</string>
     <string name="net_yes">有</string><string name="net_no">无</string>
-    <string name="net_cooldown_duration">该网关所有密钥均在冷却，约 %1$s 后可重试。可在密钥管理中重置。</string>
+    <string name="net_cooldown_duration">本机已暂停使用该网关的所有密钥，本次未发出请求。约 %1$s 后可重试。重置本机冷却不会解除站点限流。</string>
     <string name="net_tool_count_limit">本轮搜索工具调用数量超过上限。</string>
     <string name="net_tool_data_limit">搜索工具参数过长，请缩短问题后重试。</string>
+    <string name="net_chat_connecting">正在连接</string>
+    <string name="net_chat_waiting">等待服务器响应</string>
+    <string name="net_chat_receiving">接收回复</string>
+    <string name="net_chat_first_timeout">等待回复超时，服务器一直没有返回有效内容。请稍后重试或更换线路。</string>
+    <string name="net_chat_elapsed">%1$s · %2$.1f 秒</string>
+    <string name="net_chat_stream_code">流内错误 %1$d</string>
 </resources>

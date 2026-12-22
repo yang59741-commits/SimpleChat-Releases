@@ -67,6 +67,9 @@ class TokenLedgerStore(context: Context) {
         }
     }
 
+    suspend fun readBetween(sinceEpochMs: Long, untilEpochMs: Long): List<TokenLedgerEntry> =
+        readSince(sinceEpochMs).filter { it.createdAt <= untilEpochMs }
+
     suspend fun readImagesSince(sinceEpochMs: Long): List<ImageUsageEntry> = withContext(ioDispatcher) {
         synchronized(lock) {
             if (!imageFile.isFile) return@synchronized emptyList()
@@ -79,6 +82,9 @@ class TokenLedgerStore(context: Context) {
             }.getOrDefault(emptyList())
         }
     }
+
+    suspend fun readImagesBetween(sinceEpochMs: Long, untilEpochMs: Long): List<ImageUsageEntry> =
+        readImagesSince(sinceEpochMs).filter { it.createdAt <= untilEpochMs }
 
     internal suspend fun restore(tokens: List<TokenLedgerEntry>, images: List<ImageUsageEntry>): Int = withContext(ioDispatcher) {
         synchronized(lock) {

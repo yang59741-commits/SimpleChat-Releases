@@ -52,6 +52,23 @@ class MarkdownWarmCandidatesTest {
     }
 
     @Test
+    fun `visible row lookup visits only the surrounding replies and handles stale anchors`() {
+        val visited = mutableListOf<Int>()
+        val messages = object : AbstractList<UiMessage>() {
+            override val size = 1_000
+            override fun get(index: Int): UiMessage {
+                visited.add(index)
+                return assistant("a$index")
+            }
+        }
+        val selected = markdownWarmCandidatesAt(messages, 800)
+        assertEquals(listOf("a800", "a801", "a799"), selected.take(3).map { it.id })
+        assertEquals(10, selected.size)
+        assertEquals(10, visited.size)
+        assertEquals(markdownTailCandidates(messages), markdownWarmCandidatesAt(messages, messages.size))
+    }
+
+    @Test
     fun `falls back to tail candidates when target is null or absent`() {
         val messages = (1..20).map { assistant("a$it") }
 

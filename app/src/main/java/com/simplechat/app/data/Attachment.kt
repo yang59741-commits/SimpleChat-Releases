@@ -11,7 +11,7 @@ import kotlinx.serialization.json.Json
  *   官方要求的 data URL；本地存的是**已压过的副本**（见 `ImageImport`）。
  * - [Kind.TEXT]：纯文本文件（md / txt 等）。`data` 就是文件原文。
  *
- * - [Kind.ORIGINAL]：原始音频、视频和 PDF，保留原始字节与 MIME，不能拼进正文。
+ * - [Kind.ORIGINAL]：直传 PDF 和旧消息中的音视频附件，保留原始字节与 MIME，不能拼进正文。
  *
  * ### 图片和文件的字节存储
  *

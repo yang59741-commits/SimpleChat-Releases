@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.net.ModelInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +8,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReplyReasoningClockTest {
+    @Test fun maomaoShowsThinkingEvenBeforeTheModelReturnsAnyReasoning() {
+        val enabled = ConversationSettings(
+            model = ModelInfo("gpt-6.3-astro", supportsThinking = true),
+            reasoningLevel = ReasoningLevel.LOW,
+        )
+        val relay = "https://relay.example.test/sec/v1"
+        val direct = "https://monetwl.com/v1"
+        val other = "https://relay.example.test/v1"
+        assertTrue(enabled.showThinkingWhilePending("", direct))
+        assertFalse(enabled.showThinkingWhilePending("中转", relay))
+        assertTrue(enabled.showThinkingWhilePending("猫猫站", other))
+        assertTrue(enabled.copy(model = enabled.model.copy(id = "custom-alias")).showThinkingWhilePending("", direct))
+        assertFalse(enabled.showThinkingWhilePending("", other))
+        assertFalse(enabled.copy(reasoningLevel = ReasoningLevel.OFF).showThinkingWhilePending("猫猫站", relay))
+        assertFalse(enabled.copy(model = ModelInfo("basic")).showThinkingWhilePending("猫猫站", direct))
+    }
+
     @Test fun preambleAndRepeatedSearchEventsExcludeTheirWaitFromTheTotal() {
         val clock = ReplyReasoningClock()
         assertNull(clock.duration(500))

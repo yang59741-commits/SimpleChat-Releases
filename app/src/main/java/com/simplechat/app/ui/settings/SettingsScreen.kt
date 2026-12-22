@@ -46,6 +46,10 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.guide.PageGuide
 import com.simplechat.app.ui.guide.TourReplayButton
 import com.simplechat.app.balance.DeepSeekCurrencyMode
+import com.simplechat.app.balance.deepSeekBalanceOptions
+import com.simplechat.app.data.auxiliaryConnection
+import com.simplechat.app.data.auxiliaryModel
+import com.simplechat.app.net.requestPlainText
 import com.simplechat.app.data.AppLanguage
 import com.simplechat.app.data.ImportFailure
 import com.simplechat.app.data.ImportMode
@@ -61,6 +65,7 @@ import com.simplechat.app.net.headersFor
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.settings.catalog.AppSettingRoute
 import com.simplechat.app.settings.catalog.SettingsAssistantContext
+import com.simplechat.app.settings.catalog.SettingsCatalogRegistry
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.SpeechVoice
 import com.simplechat.app.ui.chat.loadSpeechVoices
@@ -223,6 +228,7 @@ fun SettingsScreen(
         )
     }
     var apiOpenedFromBalance by rememberSaveable { mutableStateOf(false) }
+    var servicesOpenedFromStudio by rememberSaveable { mutableStateOf(false) }
     var importServiceConfig by rememberSaveable { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -255,6 +261,7 @@ fun SettingsScreen(
             it.name == targetName && it != SettingsPage.MEMORY
         }
         if (targetPage != null) {
+            servicesOpenedFromStudio = false
             apiOpenedFromBalance = false
             page = if (pendingHighlightKey in contextKeys) SettingsPage.CONTEXT else targetPage
         }
@@ -324,17 +331,8 @@ fun SettingsScreen(
      */
     var speechVoices by remember { mutableStateOf<List<SpeechVoice>?>(null) }
     val speaker = if (page == SettingsPage.VOICE) rememberSpeechOutput(stored.ttsVoiceName) else null
-    /** 朗读相关的报错（引擎缺失 / 合成失败），显示在音色页的说明位置。 */
-    var speechError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(speaker?.error) {
-        speaker?.error?.let {
-            speechError = it
-            speaker.consumeError()
-        }
-    }
     LaunchedEffect(page) {
         if (page == SettingsPage.VOICE && speechVoices == null) {
-            speechError = null
             /*
              * 加超时兜底：个别设备的 TTS 引擎初始化回调可能**永远不来**
              * （引擎被禁用 / 服务被冻结）。不设限的话这一页会永远停在「正在读取…」，
@@ -359,11 +357,16 @@ fun SettingsScreen(
     fun leavePage() {
         page = when {
             page.depth >= 2 -> SettingsPage.API
+            page == SettingsPage.SERVICES && servicesOpenedFromStudio -> {
+                servicesOpenedFromStudio = false
+                SettingsPage.CHARACTER_STUDIO
+            }
             page == SettingsPage.API && apiOpenedFromBalance -> {
                 apiOpenedFromBalance = false
                 SettingsPage.BALANCE
             }
             else -> {
+                servicesOpenedFromStudio = false
                 apiOpenedFromBalance = false
                 SettingsPage.ROOT
             }
@@ -396,12 +399,12 @@ fun SettingsScreen(
             exportBusy = true
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    val text = repository.exportBackup()
-                    context.contentResolver.openOutputStream(uri)?.use {
-                        it.write(text.toByteArray())
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        repository.exportBackup(out) { p -> importProgress.value = p }
                     } ?: error(Res.get(R.string.error_write_failed))
                 }
             }
+            importProgress.value = null
             exportBusy = false
             dataError = outcome.isFailure
             dataMessage = outcome.fold(
@@ -523,23 +526,16 @@ fun SettingsScreen(
 
     fun startSummaryBackfill() {
         if (summaryBackfillBusy) return
-        val providerKind = runCatching { com.simplechat.app.net.ProviderKind.valueOf(stored.providerId) }
-            .getOrDefault(com.simplechat.app.net.ProviderKind.DEEPSEEK)
-        if (!stored.hasKey && providerKind != com.simplechat.app.net.ProviderKind.OPENCODE_GO) {
-            summaryBackfillStatus = Res.get(R.string.memory_consolidate_need_key)
+        val connection = stored.auxiliaryConnection()
+        if (connection == null) {
+            summaryBackfillStatus = Res.get(R.string.auxiliary_unavailable)
             return
         }
         summaryBackfillBusy = true
         summaryBackfillStatus = null
         SummaryBackfillWork.scope.launch {
             try {
-                val activeProfile = stored.activeProfile
-                val catalog = activeProfile?.pickerModels(alwaysIncludeId = stored.modelId)
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: com.simplechat.app.net.ModelCatalog.knownModels(providerKind)
-                val model = catalog.firstOrNull { it.id.contains("flash", ignoreCase = true) }
-                    ?: catalog.firstOrNull { it.id == stored.modelId }
-                    ?: com.simplechat.app.net.ModelCatalog.find(providerKind, stored.modelId)
+                val model = connection.auxiliaryModel()
                 val candidates = repository.staleSummaryCandidates("", 50)
                 val eligible = candidates.mapNotNull { id ->
                     val material = repository.summaryMaterial(id) ?: return@mapNotNull null
@@ -556,27 +552,16 @@ fun SettingsScreen(
                 eligible.forEachIndexed { index, (id, material, existing) ->
                     summaryBackfillStatus = Res.get(R.string.settings_summaries_backfill_running, index + 1, eligible.size)
                     val prompt = com.simplechat.app.data.ConversationSummaries.material(material.first, existing?.summary, material.second)
-                    val collected = StringBuilder()
-                    runCatching {
-                        container.chatApi.streamChat(
-                            baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl },
-                            apiKey = stored.apiKey,
-                            model = model,
-                            messages = listOf(
-                                com.simplechat.app.net.OutMessageDto("system", com.simplechat.app.net.MessageContent.text(com.simplechat.app.data.ConversationSummaries.SYSTEM_PROMPT)),
-                                com.simplechat.app.net.OutMessageDto("user", com.simplechat.app.net.MessageContent.text(prompt)),
-                            ),
-                            thinkingEnabled = false,
-                            offReasoningEffort = stored.offReasoningEffort,
-                            maxTokens = 400,
-                            temperature = 0.2,
-                            extraHeaders = providerKind.headersFor(container.openCodeSessionId),
-                            credentials = stored.activeCredentials(),
-                        ).collect { event ->
-                            if (event is com.simplechat.app.net.StreamEvent.Content) collected.append(event.text)
-                        }
-                    }.onFailure { if (it is CancellationException) throw it }
-                    val parsed = com.simplechat.app.data.ConversationSummaries.parse(collected.toString())
+                    val summary = container.chatApi.requestPlainText(
+                        stored = connection,
+                        model = model,
+                        systemPrompt = com.simplechat.app.data.ConversationSummaries.SYSTEM_PROMPT,
+                        userPrompt = prompt,
+                        maxTokens = 400,
+                        temperature = 0.2,
+                        openCodeSessionId = container.openCodeSessionId,
+                    )
+                    val parsed = summary?.let { com.simplechat.app.data.ConversationSummaries.parse(it) }
                     if (parsed != null) {
                         repository.saveConversationSummary(
                             com.simplechat.app.db.ConversationSummaryEntity(
@@ -807,6 +792,9 @@ fun SettingsScreen(
                                 onContextCapChange = {
                                     scope.launch { store.setContextCap(it) }
                                 },
+                                onAuxiliaryModelChange = { profileId, modelId ->
+                                    scope.launch { store.setAuxiliaryModel(profileId, modelId) }
+                                },
                                 onCompactModelChange = { profileId, modelId ->
                                     scope.launch { store.setCompactModel(profileId, modelId) }
                                 },
@@ -891,6 +879,10 @@ fun SettingsScreen(
                                 },
                                 database = container.database,
                                 tokenLedgerStore = container.tokenLedgerStore,
+                                deepSeekBalanceOptions = remember(stored) { stored.deepSeekBalanceOptions() },
+                                onDeepSeekBalanceShared = { currentId, otherId, shared ->
+                                    editConnection { store.setDeepSeekBalanceShared(currentId, otherId, shared) }
+                                },
                             )
 
                             SettingsPage.API -> ApiPage(
@@ -937,7 +929,7 @@ fun SettingsScreen(
 
                             SettingsPage.SERVICES -> ServicesPage(
                                 onOpenVoice = { page = SettingsPage.VOICE },
-                                onLeave = { page = SettingsPage.ROOT },
+                                onLeave = ::leavePage,
                                 openImport = importServiceConfig,
                                 onImportOpened = { importServiceConfig = false },
                             )
@@ -967,7 +959,11 @@ fun SettingsScreen(
                             )
 
                             SettingsPage.CHARACTER_STUDIO -> com.simplechat.app.ui.common.CharacterStudioScreen(
-                                onOpenImageModelSettings = { page = SettingsPage.SERVICES },
+                                onOpenImageModelSettings = {
+                                    servicesOpenedFromStudio = true
+                                    highlight = SettingsCatalogRegistry.Keys.MEDIA_IMAGE_MODEL
+                                    page = SettingsPage.SERVICES
+                                },
                                 onPreviewSplash = { previewCharacter = true },
                             )
                             SettingsPage.BIRTHDAY -> BirthdaySettingsPage(
@@ -983,23 +979,9 @@ fun SettingsScreen(
                             SettingsPage.VOICE -> VoicePage(
                                 selectedName = stored.ttsVoiceName,
                                 voices = speechVoices,
-                                previewing = speaker?.previewing == true,
-                                playbackControls = {
-                                    if (speaker != null && speaker.previewing) {
-                                        com.simplechat.app.ui.chat.SpeechPlaybackBar(
-                                            loading = false, paused = speaker.paused,
-                                            onTogglePause = speaker::togglePause, onStop = speaker::stop,
-                                        )
-                                    }
-                                },
-                                error = speechError,
+                                speaker = speaker,
                                 onSelect = { voice ->
                                     scope.launch { store.setTtsVoice(voice?.name.orEmpty(), voice?.label.orEmpty()) }
-                                    // 选完顺手念一句：省得用户"选了但不知道变了没有"
-                                    speaker?.preview(Res.get(R.string.tts_voice_preview_text), voice?.name.orEmpty())
-                                },
-                                onPreview = { voice ->
-                                    speaker?.preview(Res.get(R.string.tts_voice_preview_text), voice?.name.orEmpty())
                                 },
                                 offlineAsrManager = container.offlineAsrModelManager,
                                 onOfflineModelDeleted = { container.offlineSenseVoice.release() },
@@ -1025,6 +1007,7 @@ fun SettingsScreen(
         ready = slide.currentState == page && !slide.isRunning &&
             requestedPageName == null && pendingHighlightKey == null && highlight == null &&
             dialog == null && birthdayPreview == null && !previewCharacter && !importServiceConfig &&
+            (page != SettingsPage.SERVICES || !servicesOpenedFromStudio || replayPageTour) &&
             importPercent == null && !importReading && !exportBusy,
         replay = replayPageTour,
     ) { link ->

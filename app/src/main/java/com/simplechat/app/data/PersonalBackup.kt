@@ -30,7 +30,7 @@ import com.simplechat.app.memory.MemoryWarehouseStore
 import com.simplechat.app.memory.MemoryWriteMode
 import com.simplechat.app.memory.WarehouseEntry
 import com.simplechat.app.memory.WarehouseReason
-import com.simplechat.app.memory.withRemainingSnapshots
+import com.simplechat.app.memory.legacyEntries
 import com.simplechat.app.media.BackupVisualVault
 import com.simplechat.app.media.ImageGeneration
 import com.simplechat.app.media.ImageHistoryStore
@@ -74,6 +74,10 @@ data class BackupMemory(
     val globalTurnCounter: Long = 0L,
     val warehouseEntries: List<WarehouseEntry> = emptyList(),
     val compressedClusters: List<CompressedCluster> = emptyList(),
+    /** 未标版本的旧备份中，warehouseEntries 是未提炼的原文。 */
+    val warehouseVersion: Int = 1,
+    val pendingWarehouseEntries: List<WarehouseEntry> = emptyList(),
+    val compressionPending: Boolean = false,
 )
 
 @Serializable
@@ -197,8 +201,11 @@ internal object PersonalArchive {
         backgroundReminderCloud = state.backgroundReminderCloud,
         pausedConversationIds = state.pausedConversationIds,
         globalTurnCounter = state.globalTurnCounter,
-        warehouseEntries = warehouse.entries,
+        warehouseVersion = 2,
+        warehouseEntries = warehouse.entries.map { it.copy(entry = it.entry.copy(evidence = "")) },
+        pendingWarehouseEntries = warehouse.pending,
         compressedClusters = warehouse.clusters,
+        compressionPending = warehouse.compressionPending,
     )
 
     fun stickyNotesOf(
@@ -248,6 +255,13 @@ internal object PersonalArchive {
             ).filter(::isSafeName).distinct()
             .map { REWARD_DIR + it to it }
         return photos + rewards
+    }
+
+    fun zineOf(state: ZineState, includeUsage: Boolean = false): BackupZine {
+        val issues = if (includeUsage) state.issues else state.issues.map {
+            if (it.weeklyCost == null) it else it.copy(weeklyCost = null)
+        }
+        return BackupZine(state.settings, issues, state.clippedPolaroids, state.pendingCovers, state.pendingExcerpts)
     }
 
     fun zineEntries(zine: BackupZine): List<Pair<String, String>> {
@@ -377,10 +391,9 @@ internal object PersonalArchive {
         val state: MemoryWarehouseState,
         val addedEntries: Int,
         val addedClusters: Int,
-        val addedSnapshotCount: Int,
-        val overLimit: Int,
+        val addedPending: Int,
     ) {
-        val totalAdded: Int get() = addedEntries + addedSnapshotCount
+        val totalAdded: Int get() = addedEntries + addedPending + addedClusters
     }
 
     private val whitespaceRegex = Regex("[\\s\\p{Z}]+")
@@ -406,7 +419,7 @@ internal object PersonalArchive {
     }
 
     /**
-     * `ImportMode.RENAME` 为冲突会话和消息分配了新 id；同步重映射导入记忆（活跃层、公共记忆仓库、压缩簇快照）的来源引用，
+     * `ImportMode.RENAME` 为冲突会话和消息分配了新 id；同步重映射导入记忆（活跃层、仓库简记及待提炼项）的来源引用，
      * 避免恢复后的记忆继续指向本机旧会话或悬空消息 id。
      */
     fun remapMemorySources(
@@ -425,6 +438,9 @@ internal object PersonalArchive {
             compressedClusters = memory.compressedClusters.map { cluster ->
                 cluster.copy(rawSnapshots = cluster.rawSnapshots.map { remapEntrySource(it, conversationIdMap, messageIdMap) })
             },
+            pendingWarehouseEntries = memory.pendingWarehouseEntries.map { item ->
+                item.copy(entry = remapEntrySource(item.entry, conversationIdMap, messageIdMap))
+            },
         )
     }
 
@@ -440,12 +456,12 @@ internal object PersonalArchive {
         )
     }
 
-    private fun sanitizeMemoryEntry(entry: MemoryEntry): Pair<MemoryEntry, String>? {
+    private fun sanitizeMemoryEntry(entry: MemoryEntry, warehouse: Boolean = false): Pair<MemoryEntry, String>? {
         if (entry.id.isBlank()) return null
         val content = runCatching { MemoryRules.clean(entry.content) }.getOrNull() ?: return null
         val key = MemoryRules.key(content)
         val topic = MemoryRules.cleanTopic(entry.topic)
-        val category = entry.category.takeIf { it in MemoryRules.CATEGORIES }.orEmpty()
+        val category = entry.category.takeIf { it in MemoryRules.CATEGORIES || (warehouse && it == "daily") }.orEmpty()
         return entry.copy(
             content = content,
             topic = topic,
@@ -469,9 +485,13 @@ internal object PersonalArchive {
         localWarehouse: MemoryWarehouseState = MemoryWarehouseState(),
     ): MemoryMerge {
         val existing = local.entries + local.archivedGoals + localWarehouse.entries.map { it.entry } +
-            localWarehouse.clusters.flatMap { it.rawSnapshots }
+            localWarehouse.pending.map { it.entry }
         val ids = existing.mapTo(HashSet()) { it.id }
         val keys = existing.mapTo(HashSet()) { MemoryRules.key(it.content) }
+        localWarehouse.clusters.forEach {
+            ids += it.id
+            keys += MemoryRules.key(it.summary)
+        }
         val candidates = mutableListOf<MemoryEntry>()
         val mergedTurnCounter = maxOf(local.globalTurnCounter, incoming.globalTurnCounter.coerceAtLeast(0L))
         for (entry in incoming.entries) {
@@ -493,7 +513,7 @@ internal object PersonalArchive {
                 reason = WarehouseReason.CAPACITY_EVICTED,
             )
         }
-        val restoreSettings = existing.isEmpty()
+        val restoreSettings = existing.isEmpty() && localWarehouse.clusters.isEmpty()
         val validWriteMode = incoming.writeMode.takeIf {
             it == MemoryWriteMode.HYBRID || it == MemoryWriteMode.AUTO || it == MemoryWriteMode.READ_ONLY
         } ?: MemoryWriteMode.HYBRID
@@ -513,11 +533,18 @@ internal object PersonalArchive {
         )
     }
 
-    /**
-     * 合并公共记忆仓库与可逆遗忘压缩簇（含活跃层溢出的条目）：
-     * - 未压缩仓库条目按 id 与内容键对（活跃层 + 本机仓库 + 全部原始快照）去重，上限 [MemoryTiering.MAX_WAREHOUSE_ENTRIES]（400）；
-     * - 压缩簇按 cluster.id 去重，过滤已存在于活跃层或仓库的快照；仅剩 1 条快照时自动拆回未压缩条目，0 条丢弃；上限 [MemoryTiering.MAX_COMPRESSED_CLUSTERS]（200）。
-     */
+    private fun cleanWarehouseKeywords(keywords: List<String>): List<String> =
+        keywords.asSequence()
+            .map { it.trim().replace(whitespaceRegex, " ") }
+            .filter {
+                it.isNotEmpty() && it.length <= MemoryWarehouseCompression.MAX_KEYWORD_LENGTH &&
+                    !MemoryRules.containsCredential(it)
+            }
+            .distinct()
+            .take(MemoryWarehouseCompression.MAX_KEYWORDS)
+            .toList()
+
+    /** 保留本机记录。旧版未压缩原文和活跃区溢出项由入仓流程统一提炼。 */
     fun mergeWarehouse(
         local: MemoryWarehouseState,
         mergedActive: List<MemoryEntry>,
@@ -529,121 +556,70 @@ internal object PersonalArchive {
         val base = MemoryWarehouseStore.deduplicateAgainstActive(local, activeIds)
         val occupiedIds = HashSet<String>(activeIds)
         val occupiedKeys = mergedActive.mapTo(HashSet(mergedActive.size)) { MemoryRules.key(it.content) }
-        base.entries.forEach { item ->
+        for (item in base.entries + base.pending) {
             occupiedIds += item.entry.id
             occupiedKeys += MemoryRules.key(item.entry.content)
         }
-        base.clusters.forEach { cluster ->
-            cluster.rawSnapshots.forEach { snap ->
-                occupiedIds += snap.id
-                occupiedKeys += MemoryRules.key(snap.content)
-            }
+        base.clusters.forEach {
+            occupiedIds += it.id
+            occupiedKeys += MemoryRules.key(it.summary)
         }
 
         val addedEntries = mutableListOf<WarehouseEntry>()
-        var overLimit = 0
-        for (raw in overflowEntries + incoming.warehouseEntries) {
-            val (sanitized, key) = sanitizeMemoryEntry(raw.entry) ?: continue
-            if (sanitized.id in occupiedIds || key in occupiedKeys) continue
-            if (base.entries.size + addedEntries.size >= MemoryTiering.MAX_WAREHOUSE_ENTRIES) {
-                overLimit++
-                continue
-            }
-            addedEntries += raw.copy(
-                entry = sanitized,
-                archivedAt = raw.archivedAt.takeIf { it > 0L } ?: nowMs,
+        val addedPending = mutableListOf<WarehouseEntry>()
+        fun add(raw: WarehouseEntry, refined: Boolean) {
+            val (entry, key) = sanitizeMemoryEntry(raw.entry, warehouse = true) ?: return
+            if (entry.id in occupiedIds || key in occupiedKeys) return
+            occupiedIds += entry.id
+            occupiedKeys += key
+            val target = if (refined) addedEntries else addedPending
+            target += raw.copy(
+                entry = if (refined) entry.copy(evidence = "") else entry,
+                // 无效时间不能借导入重新开启七天恢复期。
+                archivedAt = raw.archivedAt.takeIf { it in 1L..nowMs } ?: 0L,
                 archivedAtTurn = raw.archivedAtTurn.coerceAtLeast(0L),
                 reason = raw.reason.ifBlank { WarehouseReason.STALE_UNREFERENCED },
+                keywords = cleanWarehouseKeywords(raw.keywords),
             )
-            occupiedIds += sanitized.id
-            occupiedKeys += key
         }
+        incoming.warehouseEntries.forEach { add(it, refined = incoming.warehouseVersion >= 2) }
+        incoming.pendingWarehouseEntries.forEach { add(it, refined = false) }
+        overflowEntries.forEach { add(it, refined = false) }
 
-        val existingClusterIds = base.clusters.mapTo(HashSet(base.clusters.size)) { it.id }
         val addedClusters = mutableListOf<CompressedCluster>()
-        var addedSnapshotCount = 0
-
         for (cluster in incoming.compressedClusters) {
-            if (cluster.id.isBlank() || cluster.id in existingClusterIds) continue
-            val clusterLocalIds = HashSet<String>()
-            val clusterLocalKeys = HashSet<String>()
-            val keptSnapshots = mutableListOf<MemoryEntry>()
-            for (snap in cluster.rawSnapshots) {
-                val (sanitized, key) = sanitizeMemoryEntry(snap) ?: continue
-                if (sanitized.id in occupiedIds || key in occupiedKeys) continue
-                if (!clusterLocalIds.add(sanitized.id) || !clusterLocalKeys.add(key)) continue
-                keptSnapshots += sanitized
-                if (keptSnapshots.size >= MemoryTiering.MAX_RAW_SNAPSHOTS_PER_CLUSTER) break
-            }
-            if (keptSnapshots.isEmpty()) continue
-            if (keptSnapshots.size == 1 && base.entries.size + addedEntries.size < MemoryTiering.MAX_WAREHOUSE_ENTRIES) {
-                val survivor = keptSnapshots.single()
-                val key = MemoryRules.key(survivor.content)
-                addedEntries += WarehouseEntry(
-                    entry = survivor,
-                    archivedAt = cluster.compressedAt.takeIf { it > 0L } ?: nowMs,
-                    archivedAtTurn = cluster.compressedAtTurn.coerceAtLeast(0L),
-                    reason = cluster.snapshotReasons[survivor.id]?.ifBlank { null }
-                        ?: WarehouseReason.STALE_UNREFERENCED,
-                )
-                occupiedIds += survivor.id
-                occupiedKeys += key
-                continue
-            }
-            val retained = if (keptSnapshots.size == cluster.rawSnapshots.size) cluster
-                else cluster.withRemainingSnapshots(keptSnapshots)
-            val cleanedSummary = retained.summary.trim().replace(whitespaceRegex, " ")
-            val cleanedTopic = MemoryRules.cleanTopic(retained.topic)
-            if (cleanedSummary.isBlank() ||
-                cleanedSummary.length > MemoryWarehouseCompression.MAX_SUMMARY_LENGTH ||
-                MemoryRules.containsCredential(cleanedSummary) ||
-                MemoryRules.containsCredential(cleanedTopic)
-            ) {
-                continue
-            }
-            if (base.clusters.size + addedClusters.size >= MemoryTiering.MAX_COMPRESSED_CLUSTERS) {
-                overLimit += keptSnapshots.size
-                continue
-            }
-            val keptIds = keptSnapshots.mapTo(HashSet(keptSnapshots.size)) { it.id }
-            val cleanedCategory = retained.category.takeIf { it in MemoryRules.CATEGORIES }.orEmpty()
-            val cleanedKeywords = retained.keywords
-                .map { it.trim().replace(whitespaceRegex, " ") }
-                .filter {
-                    it.isNotEmpty() &&
-                        it.length <= MemoryWarehouseCompression.MAX_KEYWORD_LENGTH &&
-                        !MemoryRules.containsCredential(it)
-                }
-                .distinct()
-                .take(MemoryWarehouseCompression.MAX_KEYWORDS)
-            addedClusters += retained.copy(
-                topic = cleanedTopic,
-                category = cleanedCategory,
-                summary = cleanedSummary,
-                keywords = cleanedKeywords,
+            // 已合并过的旧压缩组不能再次拆开，否则会把先前跳过的过时快照重新导入。
+            if (cluster.id.isBlank() || cluster.id in occupiedIds) continue
+            cluster.legacyEntries().forEach { add(it, refined = true) }
+            val summary = cluster.summary.trim().replace(whitespaceRegex, " ")
+            val topic = MemoryRules.cleanTopic(cluster.topic)
+            if (summary.isBlank() || summary.length > MemoryWarehouseCompression.MAX_SUMMARY_LENGTH ||
+                MemoryRules.containsCredential(summary) || MemoryRules.containsCredential(topic)
+            ) continue
+            if (!occupiedKeys.add(MemoryRules.key(summary))) continue
+            occupiedIds += cluster.id
+            addedClusters += cluster.copy(
+                rawSnapshots = emptyList(),
+                snapshotReasons = emptyMap(),
+                topic = topic,
+                category = cluster.category.takeIf { it in MemoryRules.CATEGORIES || it == "daily" }.orEmpty(),
+                summary = summary,
+                keywords = cleanWarehouseKeywords(cluster.keywords),
                 compressedAt = cluster.compressedAt.takeIf { it > 0L } ?: nowMs,
                 compressedAtTurn = cluster.compressedAtTurn.coerceAtLeast(0L),
-                rawSnapshots = keptSnapshots,
-                snapshotReasons = cluster.snapshotReasons.filterKeys { it in keptIds },
                 recallCount = cluster.recallCount.coerceAtLeast(0),
             )
-            existingClusterIds += cluster.id
-            keptSnapshots.forEach { snap ->
-                occupiedIds += snap.id
-                occupiedKeys += MemoryRules.key(snap.content)
-            }
-            addedSnapshotCount += keptSnapshots.size
         }
-
         return WarehouseMerge(
             state = base.copy(
                 entries = base.entries + addedEntries,
+                pending = base.pending + addedPending,
                 clusters = base.clusters + addedClusters,
+                compressionPending = base.compressionPending || (incoming.compressionPending && addedEntries.isNotEmpty()),
             ),
             addedEntries = addedEntries.size,
             addedClusters = addedClusters.size,
-            addedSnapshotCount = addedSnapshotCount,
-            overLimit = overLimit,
+            addedPending = addedPending.size,
         )
     }
 
@@ -874,10 +850,10 @@ class PersonalBackup(
         return if (unused) null else PersonalArchive.medicationOf(state, rewardState)
     }
 
-    fun zineSnapshot(): BackupZine? {
+    fun zineSnapshot(includeUsage: Boolean = false): BackupZine? {
         val state = zine?.readOrThrow() ?: return null
         if (state.issues.isEmpty() && state.settings == ZineSettings() && state.clippedPolaroids.isEmpty() && state.pendingCovers.isEmpty() && state.pendingExcerpts.isEmpty()) return null
-        return BackupZine(state.settings, state.issues, state.clippedPolaroids, state.pendingCovers, state.pendingExcerpts)
+        return PersonalArchive.zineOf(state, includeUsage)
     }
 
     /** 归档里要附带的照片文件（本机已经不存在的跳过 —— 恢复时会按"照片缺失"如实报告）。 */
@@ -969,7 +945,7 @@ class PersonalBackup(
                     report.copy(
                         memoriesAdded = merge.added,
                         warehouseMemoriesAdded = restoredWarehouse?.totalAdded ?: 0,
-                        memoriesOverLimit = merge.overLimit + (restoredWarehouse?.overLimit ?: merge.overflowToWarehouse.size),
+                        memoriesOverLimit = merge.overLimit + if (restoredWarehouse == null) merge.overflowToWarehouse.size else 0,
                     )
                 } catch (e: CancellationException) {
                     throw e

@@ -1,13 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="zine_cover_model_title">Magazine covers for the monthly shelf</string>
+    <string name="zine_cover_model_subtitle">Magazine covers are billed per draw.</string>
+    <string name="zine_cover_save_both">Saving enables Monetwl first and Doubao as a paid fallback.</string>
+    <string name="zine_cover_save_monetwl">Only Monetwl will be used.</string>
+    <string name="zine_cover_save_seedream">Only Doubao will be used, billed per draw.</string>
+    <string name="zine_cover_save_monetwl_pending">Monetwl will be used. Adding an Ark account will enable Doubao as a paid fallback.</string>
+    <string name="zine_cover_save_seedream_pending">Doubao is selected. Add an Ark account to draw covers, billed per draw.</string>
+    <string name="zine_cover_save_off">No cover provider will be available after saving.</string>
+    <string name="zine_cover_channel_monetwl">Monetwl</string>
+    <string name="zine_cover_status_configured">Configured</string>
+    <string name="zine_cover_status_unsaved">Unsaved</string>
+    <string name="zine_cover_status_unconfigured">Not set</string>
+    <string name="zine_cover_status_primary">Primary</string>
+    <string name="zine_cover_status_removing">Will remove</string>
+    <string name="zine_cover_status_fix_needed">Needs update</string>
+    <string name="zine_cover_status_ready">Ready</string>
+    <string name="zine_cover_status_fallback">Fallback</string>
+    <string name="zine_cover_status_current">Active</string>
+    <string name="zine_cover_status_unsupported">Unsupported</string>
+    <string name="zine_cover_action_remove">Remove</string>
+    <string name="zine_cover_action_undo">Undo</string>
+    <string name="zine_cover_action_collapse">Hide</string>
+    <string name="zine_cover_removing_notice">The saved Monetwl image key will be removed when you save.</string>
+    <string name="zine_cover_models_section">Cover model</string>
+    <string name="zine_cover_models_fetch_prompt">Enter a key and tap Fetch models to choose a cover model.</string>
+    <string name="zine_cover_seedream_sub">Uses Ark account in %1$s → %2$s</string>
     <string name="zine_cover_model_original">Off</string>
     <string name="zine_cover_model_monetwl">Monetwl · %1$s</string>
-    <string name="zine_cover_model_hint">Magazine covers are billed separately per use. Turn on “Auto-draw cover illustration” to draw them with each issue. Scheduled draws also require “Allow cloud services for scheduled issues”.\n\nMonetwl receives the original illustration, layout reference, issue number, dates, title, epigraph, topic names and mood tags. The app filters check-in terms and obvious sensitive identifiers, and excludes check-in photos, the postmark location and direct topic quotes.\n\nModel lookup and drawing use the connection below and the chat network settings. The image key is encrypted on this device.</string>
+    <string name="zine_cover_model_hint">Magazine covers are billed separately per use. Turn on “Auto-draw cover illustration” to draw them with each issue. Scheduled draws also require “Allow cloud services for scheduled issues”.\n\n%1$s\n\nMonetwl model lookup and drawing use the selected chat connection and network settings. The image key is encrypted on this device.</string>
+    <string name="zine_cover_model_both">Monetwl · %1$s → Doubao Seedream 5.5</string>
+    <string name="zine_cover_model_seedream">Doubao Seedream 5.5</string>
+    <string name="zine_cover_seedream_hint">Uses the existing Doubao account in Settings → %1$s → %2$s. To use Doubao alone, leave Monetwl unconfigured or remove its saved key, select Doubao and save.</string>
+    <string name="zine_cover_seedream_missing">Doubao requires an official Volcengine Ark image account.</string>
+    <string name="zine_cover_privacy">Magazine drawing is off by default. Only enabled providers are used. When both are enabled, the app tries Monetwl first and can fall back to Doubao Seedream 5.5.\n\nEach provider contacted receives the same filtered material, including the original illustration, layout reference, issue number, dates, title, epigraph, topic names and mood tags. The app filters check-in terms and obvious sensitive identifiers, and excludes check-in photos, the postmark location and direct topic quotes.</string>
     <string name="zine_cover_route_title">Monetwl chat connection</string>
     <string name="zine_cover_route_add">In API settings, add an HTTPS connection with “猫猫” or “Monetwl” in its name.</string>
     <string name="zine_magazine_route_missing">The Monetwl connection is unavailable or its address changed. Select a connection again in the weekly journal settings.</string>
-    <string name="zine_cover_model_remove">Remove the local magazine key and stop creating new covers</string>
+    <string name="zine_cover_model_remove">Remove the saved Monetwl image key</string>
     <string name="zine_cover_model_key">Monetwl image API key</string>
     <string name="zine_cover_model_keep">Leave blank to keep the saved key</string>
     <string name="zine_cover_model_invalid">Enter an image key starting with sk-. An mqb_ balance token cannot generate images.</string>
@@ -19,9 +49,7 @@
     <string name="zine_magazine_add">Add a magazine cover · %1$d available</string>
     <string name="zine_magazine_busy">Drawing magazine covers · %1$d in progress</string>
     <string name="zine_magazine_choose">Add a magazine cover</string>
-    <string name="zine_magazine_notice">Choose an issue. Each magazine cover is billed separately. The original cover and pages stay unchanged.\n\nMonetwl receives the original illustration, layout reference, issue number, dates, title, epigraph, topic names and mood tags. The app filters check-in terms and obvious sensitive identifiers, and excludes check-in photos, the postmark location and direct topic quotes.</string>
-    <string name="zine_magazine_preview">View covers</string>
-    <string name="zine_magazine_pager">Cover %1$d / %2$d</string>
+    <string name="zine_magazine_notice">Choose an issue. Each magazine cover is billed separately. The original cover and pages stay unchanged.\n\n%1$s</string>
     <string name="zine_magazine_issue">VOL.%1$02d · %2$s</string>
     <string name="zine_magazine_confirm_artwork">This older issue has no record of the image source. Check the image below and continue only if it is an illustration.</string>
     <string name="zine_magazine_confirm">Draw one</string>
@@ -29,6 +57,6 @@
     <string name="zine_magazine_failed">Could not draw the magazine cover. Please try again later.</string>
     <string name="zine_magazine_redraw">Redraw cover</string>
     <string name="zine_magazine_redraw_confirm">Redraw</string>
-    <string name="zine_magazine_redraw_notice">Redrawing uses a new layout and incurs a separate charge. Only the shelf cover changes. The original stays intact.\n\nMonetwl receives the original illustration, layout reference, issue number, dates, title, epigraph, topic names and mood tags. The app filters check-in terms and obvious sensitive identifiers, and excludes check-in photos, the postmark location and direct topic quotes.</string>
+    <string name="zine_magazine_redraw_notice">Redrawing uses a new layout and incurs a separate charge. Only the shelf cover changes. The original stays intact.\n\n%1$s</string>
     <string name="zine_magazine_redrawn">Magazine cover updated</string>
 </resources>

@@ -15,7 +15,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** 聊天原件入口，不走文档提取、PDF 渲染或音视频转码。 */
+/** 新选原件仅接受 PDF。旧音视频仍需在本地存储和备份恢复时识别。 */
 internal object OriginalFileImport {
     const val MAX_BYTES = 128 * 1024 * 1024
     const val MAX_INLINE_BYTES = 16 * 1024 * 1024
@@ -76,27 +76,22 @@ internal object OriginalFileImport {
         mimeProblem: (String) -> Int? = { null },
         open: () -> InputStream?,
     ): Attachment {
+        val name = displayName.substringAfterLast('/').substringAfterLast('\\').filterNot(Char::isISOControl).trim()
+        val mime = "application/pdf"
+        val hint = declaredMime.substringBefore(';').trim().lowercase()
+        val extension = name.substringAfterLast('.', "").lowercase()
+        val isPdf = when (extension) {
+            "pdf" -> hint.isEmpty() || hint == "application/octet-stream" || hint == "*/*" || hint == mime
+            "" -> hint == mime
+            else -> false
+        }
+        if (!isPdf) throw AppTextException(R.string.chat_original_unsupported)
+        mimeProblem(mime)?.let { throw AppTextException(it) }
         val used = selected.filter { it.isOriginal }.sumOf {
             (it.byteCount.takeIf { count -> count > 0 } ?: it.sizeBytes.coerceAtLeast(0)).toLong()
         }
         val available = MAX_BYTES - used
         if (available <= 0 || declaredSize > available) throw AppTextException(R.string.chat_original_too_large)
-        val name = displayName.substringAfterLast('/').substringAfterLast('\\').filterNot(Char::isISOControl).trim()
-        val hint = when (val type = declaredMime.substringBefore(';').trim().lowercase()) {
-            "audio/x-wav", "audio/wave" -> "audio/wav"
-            "audio/mp3" -> "audio/mpeg"
-            "audio/x-m4a" -> "audio/mp4"
-            "audio/x-aac" -> "audio/aac"
-            "application/ogg" -> "audio/ogg"
-            "audio/x-flac" -> "audio/flac"
-            else -> type
-        }
-        val extension = name.substringAfterLast('.', "").lowercase()
-        // 录音机也可能把纯音频 MP4 保存为 .mp4，容器名本身无法区分音轨与视频。
-        val mime = if (extension == "mp4" && hint == "audio/mp4") hint
-            else formats[extension] ?: hint.takeIf(::supportedMime)
-                ?: throw AppTextException(R.string.chat_original_unsupported)
-        mimeProblem(mime)?.let { throw AppTextException(it) }
         currentCoroutineContext().ensureActive()
         if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
             throw IOException("Cannot create draft directory")

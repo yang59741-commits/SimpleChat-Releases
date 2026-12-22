@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="memory_profile_protected">Your profile and persona stay active unless you move them to the warehouse yourself.</string>
     <!-- Active memory capacity and >30 overflow cues -->
     <string name="memory_active_count">Active %1$d/%2$d</string>
     <string name="memory_active_capacity_hint">At %1$d active entries, adding a memory moves a low-activity entry to the warehouse. New entries are protected for 10 turns.</string>
@@ -9,6 +8,15 @@
     <string name="memory_active_scroll_more_cue">Scroll to view more</string>
 
     <!-- 3-step undo history -->
+    <string name="memory_settings_title">Memory settings</string>
+    <string name="memory_timeline_archive">Archive</string>
+    <string name="memory_timeline_archive_n">Arch %1$d</string>
+    <string name="memory_timeline_delete">Del</string>
+    <string name="memory_timeline_delete_n">Del %1$d</string>
+    <string name="memory_timeline_consolidate">Tidy</string>
+    <string name="memory_timeline_empty_short">No history</string>
+    <string name="memory_timeline_confirm_one">Undo this action?</string>
+    <string name="memory_timeline_confirm">Undo these %1$d actions?</string>
     <string name="memory_undo_history_btn">History</string>
     <string name="memory_undo_history_btn_count">History (%1$d)</string>
     <string name="memory_undo_history_title">Undo history</string>
@@ -24,17 +32,26 @@
 
     <!-- Active manual archive -->
     <string name="memory_move_to_warehouse">Move to warehouse</string>
-    <string name="memory_moved_to_warehouse">Moved to warehouse</string>
+    <string name="memory_moved_to_warehouse">Moved to the warehouse for processing</string>
     <string name="memory_warehouse_pending_reminder">This memory has a pending reminder. Clear the reminder before moving it to the warehouse.</string>
 
     <!-- Bottom public warehouse section -->
-    <string name="memory_warehouse_section_header">Public warehouse (%1$d)</string>
-    <string name="memory_warehouse_section_entries">Uncompressed (%1$d)</string>
-    <string name="memory_warehouse_section_clusters">Compressed clusters (%1$d)</string>
-    <string name="memory_warehouse_clusters_help">Related cold memories are summarized into compact clusters while keeping every original record lossless underneath. Expand anytime to restore individual entries or unwrap the cluster.</string>
-    <string name="memory_warehouse_subfilter_uncompressed">Uncompressed</string>
-    <string name="memory_warehouse_subfilter_clusters">Clusters</string>
-    <string name="memory_warehouse_empty_short">No cold memories in warehouse yet</string>
+    <string name="memory_warehouse_section_header">Warehouse · %1$d items · %2$d chars</string>
+    <string name="memory_category_daily">Daily life</string>
+    <string name="memory_category_daily_filter">Daily life (warehouse)</string>
+    <string name="memory_warehouse_help">Archived memories go to the helper model (DeepSeek Flash directly by default) for processing. Pending memories and uncompressed notes can return to active memory for 7 days after archiving. There is no item limit. Above 100,000 characters, compression runs when idle with a target of 80,000. Only summaries and keywords remain after compression.</string>
+    <string name="memory_warehouse_pending">Memories awaiting processing: %1$d. Check the helper model connection in Settings.</string>
+    <string name="memory_warehouse_pending_title">Pending memory %1$d</string>
+    <string name="memory_warehouse_cancel_archive">Return to active</string>
+    <string name="memory_warehouse_expired">The 7-day window to restore this memory has ended.</string>
+    <string name="memory_warehouse_compress_title">Compress warehouse memories?</string>
+    <string name="memory_warehouse_compress_body">A batch of notes and existing summaries will go to the model to produce new summaries and keywords. Notes less than 7 days old may be included. The new summaries permanently replace the selected items. You cannot undo this or restore them to active memory.</string>
+    <string name="memory_warehouse_section_entries">Notes (%1$d)</string>
+    <string name="memory_warehouse_section_clusters">Summaries (%1$d)</string>
+    <string name="memory_warehouse_clusters_help">Compression keeps only the summary and keywords. You can search, edit or delete the summary. The original notes cannot be restored.</string>
+    <string name="memory_warehouse_subfilter_uncompressed">Notes</string>
+    <string name="memory_warehouse_subfilter_clusters">Summaries</string>
+    <string name="memory_warehouse_empty_short">No memories in the warehouse yet</string>
     <string name="memory_warehouse_search_empty">No matching warehouse entries</string>
     <string name="memory_warehouse_read_error">Couldn\'t read the memory warehouse. Please retry.</string>
     <string name="memory_warehouse_archived_at">Archived %1$s</string>
@@ -45,57 +62,41 @@
     <string name="memory_warehouse_reason_goal">Archived goal</string>
     <string name="memory_warehouse_reason_manual">Archived</string>
 
-    <!-- Warehouse compression and single-step undo -->
     <string name="memory_warehouse_compress">Compress</string>
-    <string name="memory_warehouse_compress_undo_short">Undo</string>
-    <string name="memory_warehouse_compressing">Grouping related cold memories into reversible clusters…</string>
-    <string name="memory_warehouse_compress_done">Compressed %1$d entries into %2$d clusters</string>
-    <string name="memory_warehouse_compress_empty">No related entries to group right now</string>
-    <string name="memory_warehouse_compress_insufficient">Need at least 2 uncompressed entries to compress</string>
-    <string name="memory_warehouse_compress_need_key">Set an API key in Settings before compressing</string>
-    <string name="memory_warehouse_compress_disabled">Long-term memory is turned off</string>
+    <string name="memory_warehouse_compressing">Combining notes and summaries…</string>
+    <string name="memory_warehouse_compress_done">Compressed %1$d items into %2$d summaries</string>
+    <string name="memory_warehouse_compress_empty">No memories to combine this time</string>
+    <string name="memory_warehouse_compress_insufficient">At least 2 notes or summaries are needed for compression</string>
+    <string name="memory_warehouse_compress_need_key">Set up a model connection in Settings first</string>
+    <string name="memory_warehouse_compress_disabled">Turn on long-term memory to compress warehouse memories</string>
     <string name="memory_warehouse_compress_busy">Compression is already running</string>
-    <string name="memory_warehouse_full">Public memory warehouse is full. Compress or remove some entries first.</string>
-    <string name="memory_warehouse_compress_failed">Compression failed. Warehouse entries were kept unchanged.</string>
-    <string name="memory_warehouse_compress_undone">Compression undone; entries restored</string>
+    <string name="memory_warehouse_compress_failed">Compression did not finish. Try again later.</string>
 
     <!-- Uncompressed warehouse entry actions and promote results -->
     <string name="memory_warehouse_promote">Restore to active</string>
     <string name="memory_warehouse_promoted">Restored to active memory</string>
-    <string name="memory_warehouse_promoted_evicted">Restored to active memory (1 coldest entry moved to warehouse)</string>
+    <string name="memory_warehouse_promoted_evicted">Restored to active memory. One memory moved to the warehouse.</string>
     <string name="memory_warehouse_already_active">Already in active memory</string>
     <string name="memory_warehouse_promote_full">All %1$d active entries are protected. Manually archive an entry first.</string>
     <string name="memory_warehouse_promote_duplicate">An active memory with the same content already exists</string>
     <string name="memory_warehouse_not_found">Warehouse entry no longer exists</string>
-    <string name="memory_warehouse_edit">Edit warehouse memory</string>
-    <string name="memory_warehouse_delete_title">Delete warehouse memory?</string>
-    <string name="memory_warehouse_delete_body">This permanently deletes the archived entry.</string>
+    <string name="memory_warehouse_edit">Edit note</string>
+    <string name="memory_warehouse_delete_title">Delete this warehouse memory?</string>
+    <string name="memory_warehouse_delete_body">This permanently deletes the memory.</string>
     <string name="memory_warehouse_deleted">Warehouse memory deleted</string>
 
-    <!-- Reversible forgetting cluster card and dialogs -->
-    <string name="memory_cluster_snapshot_count">%1$d original records</string>
     <string name="memory_cluster_compressed_at">Compressed %1$s</string>
-    <string name="memory_cluster_expand">Show originals</string>
-    <string name="memory_cluster_collapse">Collapse</string>
-    <string name="memory_cluster_restore_one">Restore</string>
-    <string name="memory_cluster_delete_one">Delete</string>
-    <string name="memory_cluster_delete_one_title">Delete original record?</string>
-    <string name="memory_cluster_delete_one_body">This permanently removes this original record from the cluster.</string>
-    <string name="memory_cluster_delete_one_unwrap_body">Only 1 record will remain, so it will automatically unwrap back to the uncompressed list.</string>
-    <string name="memory_cluster_snapshot_deleted">Original record deleted</string>
-    <string name="memory_cluster_unwrap">Unwrap</string>
-    <string name="memory_cluster_unwrapped">Unwrapped %1$d records to uncompressed entries</string>
+    <string name="memory_cluster_expand">Show keywords</string>
+    <string name="memory_cluster_collapse">Hide keywords</string>
     <string name="memory_cluster_edit_summary">Edit summary</string>
-    <string name="memory_cluster_edit_title">Edit cluster summary</string>
+    <string name="memory_cluster_edit_title">Edit summary</string>
     <string name="memory_cluster_summary_label">Summary</string>
-    <string name="memory_cluster_summary_hint">Concise summary for recall</string>
-    <string name="memory_cluster_edit_lossless_note">Only updates the summary. All %1$d original records underneath stay intact.</string>
+    <string name="memory_cluster_summary_hint">Keep the facts and context you will need later</string>
     <string name="memory_cluster_summary_saved">Summary updated</string>
-    <string name="memory_cluster_delete">Delete cluster</string>
-    <string name="memory_cluster_delete_title">Delete compressed cluster?</string>
-    <string name="memory_cluster_delete_body">This will also permanently delete its %1$d original records. To keep them, unwrap to uncompressed entries instead.</string>
-    <string name="memory_cluster_delete_unwrap_alt">Unwrap only</string>
-    <string name="memory_cluster_deleted">Deleted cluster and %1$d original records</string>
+    <string name="memory_cluster_delete">Delete summary</string>
+    <string name="memory_cluster_delete_title">Delete this summary?</string>
+    <string name="memory_cluster_delete_body">This permanently deletes “%1$s” and its keywords.</string>
+    <string name="memory_cluster_deleted">Summary deleted</string>
 
     <!-- In-chat restored memory receipt -->
     <string name="memory_mutation_title_restored">Restored memory</string>

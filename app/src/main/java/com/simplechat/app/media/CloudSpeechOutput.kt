@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.simplechat.app.App
+import com.simplechat.app.BuildConfig
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.AppTextIOException
@@ -20,6 +21,12 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+
+/** 供调试器检查流式分段。正式包的续播直接使用内部游标。 */
+internal fun visibleSpeechPosition(
+    position: Pair<Int, Int>?,
+    showProgress: Boolean = BuildConfig.DEBUG,
+): Pair<Int, Int>? = position.takeIf { showProgress }
 
 internal class PreparedSpeechSegment(
     val audio: ByteArray,
@@ -105,8 +112,9 @@ class CloudSpeechOutputController internal constructor(
         private set
     var needsConfiguration by mutableStateOf(false)
         private set
-    var position by mutableStateOf<Pair<Int, Int>?>(null)
-        private set
+    private var cursor = SpeechCursor()
+    val position: Pair<Int, Int>?
+        get() = if (speakingId != null) visibleSpeechPosition(cursor.block to cursor.part) else null
 
     var speakingId: String? by mutableStateOf(null)
         private set
@@ -159,6 +167,28 @@ class CloudSpeechOutputController internal constructor(
         }
     }
 
+    internal fun pauseForNote(): SpeechCursor {
+        if (!paused) togglePause()
+        val elapsed = playback.currentPositionMs()
+        return cursor.copy(offsetMs = if (elapsed > 0) elapsed else cursor.offsetMs)
+    }
+
+    internal fun resumeFrom(
+        id: String,
+        raw: String,
+        createdAt: Long,
+        stored: StoredSettings?,
+        startAt: SpeechCursor,
+        onReady: () -> Unit,
+    ) {
+        if (speakingId == id && paused) {
+            togglePause()
+            onReady()
+        } else {
+            speak(id, raw, createdAt, stored, model = null, forceRefresh = false, startAt = startAt, onReady = onReady)
+        }
+    }
+
     fun toggle(
         id: String,
         raw: String,
@@ -188,6 +218,8 @@ class CloudSpeechOutputController internal constructor(
         stored: StoredSettings?,
         model: ModelInfo?,
         forceRefresh: Boolean,
+        startAt: SpeechCursor = SpeechCursor(),
+        onReady: () -> Unit = {},
     ) {
         stop()
         error = null
@@ -195,6 +227,7 @@ class CloudSpeechOutputController internal constructor(
             error = Res.get(R.string.tts_expired)
             return
         }
+        cursor = startAt
         speakingId = id
         loadingId = id
         job = scope.launch {
@@ -207,6 +240,7 @@ class CloudSpeechOutputController internal constructor(
 
                 executeSpeechPlayback(
                     raw = raw,
+                    startAt = startAt,
                     createdAt = createdAt,
                     now = clock(),
                     initialConfig = initialConfig,
@@ -264,16 +298,25 @@ class CloudSpeechOutputController internal constructor(
                     onBeforeFirstPlay = {
                         if (!sessionStarted) {
                             sessionStarted = true
+                            onReady()
                             playback.startSession {
                                 scope.launch { if (speakingId == id) stop() }
                             }
                         }
                     },
                     beforeSegment = { block, part ->
-                        position = block to part
+                        cursor = if (block == startAt.block && part == startAt.part) startAt
+                            else SpeechCursor(block, part)
                         resumeGate?.await()
                     },
-                    playAudio = playback::playSegment,
+                    playAudio = { bytes ->
+                        val playing = cursor
+                        val played = if (playing.offsetMs > 0) playback.playSegmentFrom(bytes, playing.offsetMs)
+                        else playback.playSegment(bytes)
+                        // 等待下一段合成时中断，也应从下一段开始。
+                        if (played && cursor === playing) cursor = SpeechCursor(playing.block, playing.part + 1)
+                        played
+                    },
                     prepareNextAudio = playback::prepareNext,
                 )
             } catch (cancel: CancellationException) {
@@ -290,7 +333,7 @@ class CloudSpeechOutputController internal constructor(
                 if (speakingId == id && currentCoroutineContext().isActive) {
                     playback.stop()
                     paused = false
-                    position = null
+                    cursor = SpeechCursor()
                     resumeGate = null
                     loadingId = null
                     speakingId = null
@@ -304,7 +347,7 @@ class CloudSpeechOutputController internal constructor(
         resumeGate = null
         paused = false
         needsConfiguration = false
-        position = null
+        cursor = SpeechCursor()
         job = null
         playback.stop()
         loadingId = null
@@ -341,6 +384,7 @@ internal suspend fun executeSpeechPlayback(
     beforeSegment: suspend (blockIndex: Int, partIndex: Int) -> Unit = { _, _ -> },
     playAudio: suspend (ByteArray) -> Boolean,
     prepareNextAudio: (suspend (ByteArray) -> Boolean)? = null,
+    startAt: SpeechCursor = SpeechCursor(),
 ) {
     if (!isSpeechEligible(createdAt, now)) {
         throw AppTextException(R.string.tts_expired)
@@ -356,6 +400,7 @@ internal suspend fun executeSpeechPlayback(
         val segmentFlow = streamCondensed(forceRefresh)
         playStreamingSpeechSegments(
             segments = segmentFlow,
+            firstPart = startAt.part,
             forceRefresh = forceRefresh,
             invalidateAudioCache = { part -> invalidateAudioCache(listOf(part)) },
             loadSegment = loadSegment,
@@ -376,6 +421,7 @@ internal suspend fun executeSpeechPlayback(
         }
         playSpeechBlocks(
             blocks = blocks,
+            startAt = startAt,
             forceRefresh = forceRefresh,
             tableSummarizer = tableSummarizer,
             invalidateAudioCache = invalidateAudioCache,
@@ -411,12 +457,14 @@ internal suspend fun playStreamingSpeechSegments(
     beforeSegment: suspend (partIndex: Int) -> Unit = {},
     playAudio: suspend (ByteArray) -> Boolean,
     prepareNextAudio: (suspend (ByteArray) -> Boolean)? = null,
+    firstPart: Int = 0,
 ): Boolean {
     var playedAny = false
     coroutineScope {
         val channel = Channel<String>(Channel.UNLIMITED)
         launch {
             try {
+                var index = 0
                 segments.collect { rawSegment ->
                     val trimmed = rawSegment.trim()
                     if (trimmed.isEmpty() || !hasSpeakableContent(trimmed)) return@collect
@@ -430,7 +478,7 @@ internal suspend fun playStreamingSpeechSegments(
                         listOf(trimmed)
                     }
                     for (piece in pieces) {
-                        channel.send(piece)
+                        if (index++ >= firstPart) channel.send(piece)
                     }
                 }
                 channel.close()
@@ -460,7 +508,7 @@ internal suspend fun playStreamingSpeechSegments(
             PrefetchedStreamSegment(partIndex, text, outcome)
         }
 
-        var nextDeferred: Deferred<PrefetchedStreamSegment?>? = prefetchNextAsync(partIndex = 0)
+        var nextDeferred: Deferred<PrefetchedStreamSegment?>? = prefetchNextAsync(partIndex = firstPart)
         while (nextDeferred != null) {
             ensureActive()
             val pending = nextDeferred
@@ -565,12 +613,13 @@ internal suspend fun playSpeechBlocks(
     beforeSegment: suspend (blockIndex: Int, partIndex: Int) -> Unit = { _, _ -> },
     playAudio: suspend (ByteArray) -> Boolean,
     prepareNextAudio: (suspend (ByteArray) -> Boolean)? = null,
+    startAt: SpeechCursor = SpeechCursor(),
 ): Boolean {
-    if (blocks.isEmpty()) return false
+    if (startAt.block !in blocks.indices) return false
 
     val proseParts = buildMap<Int, List<String>> {
         blocks.forEachIndexed { index, block ->
-            if (block is SpeechBlock.Prose) {
+            if (index >= startAt.block && block is SpeechBlock.Prose) {
                 put(
                     index,
                     speechParts(
@@ -657,15 +706,16 @@ internal suspend fun playSpeechBlocks(
         }
 
         // 首块是短正文且紧接表格时，在播放首块前就并行启动表格口语化摘要，消除表前等待。
-        if (blocks.size > 1 && blocks[0] is SpeechBlock.Prose) {
+        if (blocks[startAt.block] is SpeechBlock.Prose) {
             warmupUpcomingTable(
-                currentBlock = 0,
-                currentPart = -1,
-                currentBlockSize = proseParts[0]?.size ?: 0,
+                currentBlock = startAt.block,
+                currentPart = startAt.part - 1,
+                currentBlockSize = proseParts[startAt.block]?.size ?: 0,
             )
         }
 
-        var nextDeferred: Deferred<PrefetchedSpeechSegment?>? = prefetchNextAsync(afterBlock = 0, afterPart = -1)
+        var nextDeferred: Deferred<PrefetchedSpeechSegment?>? =
+            prefetchNextAsync(afterBlock = startAt.block, afterPart = startAt.part - 1)
         while (nextDeferred != null) {
             ensureActive()
             val pending = nextDeferred

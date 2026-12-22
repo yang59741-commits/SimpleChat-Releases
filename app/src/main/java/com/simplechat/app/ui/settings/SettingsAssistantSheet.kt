@@ -824,7 +824,7 @@ private fun AssistantLocalSearchBlock(
                         )
                         CapsuleButton(
                             text = stringResource(R.string.settings_assistant_search_ask_btn, trimmed),
-                            leadingIcon = AppIcons.Sparkles,
+                            leadingIcon = AppIcons.MessageCircle,
                             selected = true,
                             onClick = { onAsk(trimmed) },
                         )

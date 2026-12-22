@@ -107,8 +107,8 @@ class ProviderProfilesTest {
     }
 
     @Test fun `maomao profiles default to low off-thinking effort and honor explicit overrides`() {
-        val maomaoProxy = ProviderProfile("m1", "猫猫", "CUSTOM", "https://397164.xyz:8443/sec/v1", "gpt-6.1-sol", "k")
-        val maomaoMisc = ProviderProfile("m2", "猫猫的其余杂项模型", "CUSTOM", "https://397164.xyz:8443/sec/v1", "glm-5.3-flash", "k")
+        val maomaoProxy = ProviderProfile("m1", "猫猫", "CUSTOM", "https://relay.example.test/v1", "gpt-6.1-sol", "k")
+        val maomaoMisc = ProviderProfile("m2", "猫猫的其余杂项模型", "CUSTOM", "https://relay.example.test/v1", "glm-5.3-flash", "k")
         val monetwlDirect = ProviderProfile("m3", "My Relay", "CUSTOM", "https://monetwl.com/v1", "gpt-6.1-sol", "k")
         val deepSeek = ProviderProfile("d1", "CUSTOM", "CUSTOM", "https://api.deepseek.com/v1", "deepseek-flash", "k")
 

@@ -9,7 +9,8 @@ import com.simplechat.app.data.userMessage
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.MessageContent
-import com.simplechat.app.net.ModelCatalog
+import com.simplechat.app.data.auxiliaryConnection
+import com.simplechat.app.data.auxiliaryModel
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.OutMessageDto
 import com.simplechat.app.net.ProviderKind
@@ -228,10 +229,8 @@ class SettingsAssistantController internal constructor(
             try {
                 val stored = runCatching { readStoredSettings() }.getOrElse { StoredSettings() }
                 applyStoredConnectionMeta(stored)
-                val providerKind = resolveProviderKind(stored.providerId)
-                val canCallModel = canCallModel(stored, providerKind)
-
-                if (!canCallModel) {
+                val connection = stored.auxiliaryConnection()
+                if (connection == null) {
                     val offlineReply = buildOfflineReply(replyId, trimmed, turnContext)
                     _state.update {
                         it.copy(
@@ -261,8 +260,8 @@ class SettingsAssistantController internal constructor(
                     replyId = replyId,
                     userText = trimmed,
                     priorHistory = priorHistory,
-                    stored = stored,
-                    providerKind = providerKind,
+                    stored = connection,
+                    providerKind = resolveProviderKind(connection.providerId),
                     ctx = turnContext,
                 )
             } catch (cancelled: CancellationException) {
@@ -506,7 +505,7 @@ class SettingsAssistantController internal constructor(
         ctx: SettingsAssistantContext,
     ) {
         val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
-        val model = resolveActiveModel(stored, providerKind)
+        val model = stored.auxiliaryModel()
         val style = stored.resolvedApiStyle
         val credentials = stored.activeCredentials()
         val headers = providerKind.headersFor(openCodeSessionId)
@@ -844,7 +843,7 @@ class SettingsAssistantController internal constructor(
         val issues = health.filter { it.severity == SettingHealthSeverity.ERROR || it.severity == SettingHealthSeverity.WARNING }
 
         val text = buildString {
-            appendLine("当前未配置可用的 API Key，已为你执行本地离线检索与配置检查：")
+            appendLine("辅助模型未连接，已在本地搜索设置并检查配置。")
             if (hits.isNotEmpty()) {
                 appendLine()
                 appendLine("相关设置项：")
@@ -1075,13 +1074,11 @@ class SettingsAssistantController internal constructor(
             com.simplechat.app.data.AppLanguage.ZH -> false
             com.simplechat.app.data.AppLanguage.SYSTEM -> java.util.Locale.getDefault().language != "zh"
         }
-        val kind = resolveProviderKind(stored.providerId)
-        val model = resolveActiveModel(stored, kind)
-        val canCall = canCallModel(stored, kind)
-        val label = model.displayName.ifBlank { model.id }
+        val model = stored.auxiliaryConnection()?.auxiliaryModel()
+        val label = model?.let { it.displayName.ifBlank { it.id } }.orEmpty()
         _state.update {
             it.copy(
-                hasApiKey = canCall,
+                hasApiKey = model != null,
                 activeModelLabel = label,
                 lastConnectivityUndo = engine.lastConnectivityUndo(),
             )
@@ -1111,14 +1108,6 @@ class SettingsAssistantController internal constructor(
 
     private fun resolveProviderKind(providerId: String): ProviderKind =
         runCatching { ProviderKind.valueOf(providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
-
-    private fun resolveActiveModel(stored: StoredSettings, kind: ProviderKind): ModelInfo {
-        val base = ModelCatalog.find(kind, stored.modelId)
-        return stored.activeProfile?.applyOverrides(base) ?: base
-    }
-
-    private fun canCallModel(stored: StoredSettings, kind: ProviderKind): Boolean =
-        stored.hasKey || kind == ProviderKind.OPENCODE_GO
 
     private fun safeErrorText(error: Throwable): String =
         error.message?.takeIf { it.isNotBlank() }

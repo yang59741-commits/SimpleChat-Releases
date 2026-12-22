@@ -709,14 +709,24 @@ class RewardEngine(
     private suspend fun develop(day: LocalDate, state: RewardState, cfg: MediaConfig) {
         try {
             val settings = state.settings
+            // 每张图各抽一次画风：「换一张」也可能换到另一套；没有角色参考图时，只从带参考图的画风里抽
+            val stylePool = if (settings.characterRefs.isEmpty()) {
+                settings.styles.filter { it.ref != null }
+            } else {
+                settings.styles
+            }
+            val style = RewardStyles.pick(stylePool, random)
+            val refs = store.references(settings, style)
+            if (refs.isEmpty()) {
+                _status.update { it - day }
+                return
+            }
             // 今晚打了卡是连续第几天：正好是里程碑就画纪念版（预生成时还没打卡，按「打了」算）
             val milestone = MedicationSchedule.milestoneReached(RewardScenes.streakIfCheckedIn(checkedDays(), day))
             // 纪念版是一场「庆祝」，不受天气左右，也就不去查
             val tonight = if (milestone == null) settings.place?.let { weather(day, it) } else null
             val scene = milestone?.let(RewardScenes::milestone)
                 ?: RewardScenes.pick(day, state.images.mapValues { it.value.scene }, tonight?.kind)
-            // 每张图各抽一次画风：「换一张」也可能换到另一套
-            val style = RewardStyles.pick(settings.styles, random)
             val prompt = RewardPrompt.build(
                 scene = scene,
                 characterImages = settings.characterRefs.size,
@@ -726,7 +736,7 @@ class RewardEngine(
                 weather = tonight,
                 special = milestone != null,
             )
-            val image = generate(cfg, prompt, store.references(settings, style), ImageOptions(SIZE, settings.watermark))
+            val image = generate(cfg, prompt, refs, ImageOptions(SIZE, settings.watermark))
             store.saveImage(day, image, scene.key, tonight)
             _status.update { it - day }
         } catch (e: CancellationException) {

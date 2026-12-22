@@ -381,7 +381,7 @@ private fun FileChip(spec: Attachment, onClick: () -> Unit) {
 /**
  * 用户附件独立放在文字上方，助手附件留在原有消息内部。
  *
- * 单图按原始比例占位，多图固定为一行。预览页码按图片计，不含文件。
+ * 已发送的用户图片与文档按原顺序共用书架。预览页码按图片计，不含文件。
  */
 @Composable
 fun MessageAttachments(
@@ -403,6 +403,10 @@ fun MessageAttachments(
         horizontalAlignment = if (inUserBubble) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (inUserBubble) {
+            if (slots.shelf.isNotEmpty()) MessageFileShelf(slots, onOpenImage, ::open, onLongClick)
+            return@Column
+        }
         if (slots.images.size == 1) {
             AttachmentSurface {
                 BubbleImage(slots.images.first().value, onLongClick = onLongClick, onClick = { open(0) })
@@ -410,12 +414,8 @@ fun MessageAttachments(
         } else if (slots.images.isNotEmpty()) {
             ChatImageStrip(slots, onLongClick = onLongClick, onOpen = ::open)
         }
-        if (inUserBubble) {
-            if (slots.files.isNotEmpty()) MessageFileShelf(slots.files, onOpenImage, onLongClick)
-        } else {
-            slots.files.forEach { (_, spec) ->
-                MessageFileAttachment(spec, onClick = { onOpenImage(spec) })
-            }
+        slots.files.forEach { (_, spec) ->
+            MessageFileAttachment(spec, onClick = { onOpenImage(spec) })
         }
     }
 }

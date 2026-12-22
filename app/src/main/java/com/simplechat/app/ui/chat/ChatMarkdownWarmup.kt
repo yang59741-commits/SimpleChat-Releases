@@ -6,6 +6,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.simplechat.app.ui.markdown.FormulaRenderer
 import com.simplechat.app.ui.markdown.LocalFormulaRenderer
 import com.simplechat.app.ui.markdown.MarkdownStateCacheMax
@@ -13,9 +16,11 @@ import com.simplechat.app.ui.markdown.warmMarkdownCache
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val MarkdownWarmTailSize = 10
@@ -38,9 +43,13 @@ internal fun markdownTailCandidates(messages: List<UiMessage>): List<UiMessage> 
  */
 internal fun markdownWarmCandidates(messages: List<UiMessage>, targetMessageId: String?): List<UiMessage> {
     if (targetMessageId.isNullOrBlank()) return markdownTailCandidates(messages)
-    val anchor = messages.indexOfFirst { it.id == targetMessageId }
-    if (anchor < 0) return markdownTailCandidates(messages)
-    val selected = LinkedHashSet<UiMessage>(MarkdownWarmTailSize)
+    return markdownWarmCandidatesAt(messages, messages.indexOfFirst { it.id == targetMessageId })
+}
+
+internal fun markdownWarmCandidatesAt(messages: List<UiMessage>, anchor: Int?): List<UiMessage> {
+    if (anchor == null || anchor !in messages.indices) return markdownTailCandidates(messages)
+    // 每个下标只访问一次，无需对含长正文、附件和时间线的整条消息求哈希。
+    val selected = ArrayList<UiMessage>(MarkdownWarmTailSize)
     fun tryAdd(index: Int) {
         val msg = messages.getOrNull(index) ?: return
         if (msg.warmsMarkdown()) selected += msg
@@ -52,7 +61,7 @@ internal fun markdownWarmCandidates(messages: List<UiMessage>, targetMessageId: 
         if (selected.size < MarkdownWarmTailSize) tryAdd(anchor - radius)
         radius++
     }
-    return selected.toList()
+    return selected
 }
 
 /** 预热候选回复的正文与代码块高亮，沿用助手正文的引用处理。 */
@@ -78,10 +87,7 @@ internal suspend fun warmChatMarkdown(
                 resolveCitationLinks(timeline.answer, timeline.sources)
             }
             val available = localReferences(message.timeline)
-            val cited = referencedLocalSources(answer, available)
-            val resolved = message.visibleStickerText(
-                resolveLocalCitationLinks(answer, cited, streaming = false, available = available),
-            )
+            val resolved = message.visibleStickerText(localCitationDisplay(answer, available).markdown)
             // 与 AssistantBlock + MessageStickerBody 保持一致的贴纸剥离键，确保带贴纸回复命中预热缓存。
             val textParts = if (AlieStickers.mayContainSticker(resolved, streaming = false)) {
                 AlieStickers.parse(resolved, streaming = false, singleTrailing = true)
@@ -111,14 +117,14 @@ internal suspend fun warmChatMarkdown(
 /** 首屏可交互后继续向前预热。按批让出后台线程，切换路径时旧任务可以取消。 */
 private suspend fun warmActivePath(
     messages: List<UiMessage>,
-    viewportMessageId: String?,
+    viewportIndex: Int?,
     renderer: FormulaRenderer?,
     warmCodeDark: Boolean,
     emphasizedColor: Color,
 ) = withContext(Dispatchers.Default) {
     val visited = HashSet<String>()
     val recentBlocks = warmChatMarkdown(
-        markdownWarmCandidates(messages, viewportMessageId),
+        markdownWarmCandidatesAt(messages, viewportIndex),
         visited = visited,
         renderer = renderer,
         warmCodeDark = warmCodeDark,
@@ -139,35 +145,39 @@ private suspend fun warmActivePath(
 }
 
 @Composable
-internal fun ChatMarkdownWarmup(vm: ChatViewModel, listState: LazyListState) {
+internal fun ChatMarkdownWarmup(vm: ChatViewModel, listState: LazyListState, covered: Boolean) {
     val colors = LocalChatColors.current
     // 公式排版与代码块高亮预热使用当前主题和字号，与页面共享同一缓存。
     val formulaRenderer = LocalFormulaRenderer.current
     val darkTheme = LocalIsDarkTheme.current
     SideEffect { vm.isDarkTheme = darkTheme }
-    LaunchedEffect(vm, formulaRenderer, darkTheme, colors.sayText) {
-        snapshotFlow {
-            if (vm.switching || vm.isStreaming) null
-            else vm.currentConversationId to vm.messages.toList()
-        }.collectLatest { settled ->
-            if (settled != null) {
-                val visibleAnchor = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
-                warmActivePath(settled.second, visibleAnchor?.let { settled.second.getOrNull(it)?.id },
-                    formulaRenderer, warmCodeDark = darkTheme, emphasizedColor = colors.sayText)
+    if (covered) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm, listState, lifecycle, formulaRenderer, darkTheme, colors.sayText) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow {
+                if (vm.switching || vm.isStreaming) null else vm.messages.toList()
+            }.collectLatest { messages ->
+                if (messages.isNullOrEmpty()) return@collectLatest
+                coroutineScope {
+                    val initial = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
+                    launch { warmActivePath(messages, initial, formulaRenderer, darkTheme, colors.sayText) }
+                    // 初次预热已覆盖当前视口。滚动只更新附近的消息，不重启整条路径。
+                    var lastAnchor = initial
+                    snapshotFlow {
+                        if (listState.isScrollInProgress) null else listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
+                    }.collectLatest viewport@{ anchor ->
+                        if (anchor == null || anchor == lastAnchor) return@viewport
+                        withContext(Dispatchers.Default) {
+                            warmChatMarkdown(
+                                markdownWarmCandidatesAt(messages, anchor),
+                                renderer = formulaRenderer, warmCodeDark = darkTheme, emphasizedColor = colors.sayText,
+                            )
+                        }
+                        lastAnchor = anchor
+                    }
+                }
             }
-        }
-    }
-
-    LaunchedEffect(listState, formulaRenderer, darkTheme, colors.sayText) {
-        snapshotFlow {
-            val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
-            if (anchor == null || listState.isScrollInProgress || vm.switching || vm.isStreaming) null
-            else vm.messages.getOrNull(anchor)?.id
-        }.collectLatest { anchor ->
-            if (anchor != null) warmChatMarkdown(
-                markdownWarmCandidates(vm.messages.toList(), anchor),
-                renderer = formulaRenderer, warmCodeDark = darkTheme, emphasizedColor = colors.sayText,
-            )
         }
     }
 }

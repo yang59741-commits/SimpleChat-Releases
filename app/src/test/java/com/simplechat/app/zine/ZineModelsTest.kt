@@ -49,6 +49,9 @@ class ZineModelsTest {
         val state = ZineState(settings = ZineSettings(allowBackgroundCloud = true), issues = listOf(draft))
         assertTrue(state.needsScheduledIssue(local.id))
         assertFalse(state.copy(settings = state.settings.copy(allowBackgroundCloud = false)).needsScheduledIssue(local.id))
+        val finalized = draft.copy(firstBoundAt = draft.createdAt - 24L * 60 * 60 * 1000)
+        assertFalse(state.copy(issues = listOf(finalized)).needsScheduledIssue(local.id))
+        assertFalse(state.copy(issues = listOf(finalized.copy(autoBound = false))).needsScheduledIssue(local.id))
     }
 
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
@@ -78,7 +81,7 @@ class ZineModelsTest {
         val monday = due.plusHours(4)
         assertEquals(sunday, ZineScheduler.dueSunday(sunday.toString(), due.toInstant().toEpochMilli(), monday))
         val window = ZineCompiler.weekWindow(sunday)
-        val preview = ZineIssue(window.id, 1, "", "", "", "", "", "", "", "")
+        val preview = ZineIssue(window.id, 1, "", "", "", "", "", "", "", "", createdAt = System.currentTimeMillis())
         assertTrue(ZineState(issues = listOf(preview)).needsScheduledIssue(window.id))
         val formal = preview.copy(autoBound = true)
         val encoded = Json.encodeToString(ZineIssue.serializer(), formal)

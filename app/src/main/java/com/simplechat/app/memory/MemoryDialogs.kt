@@ -54,7 +54,6 @@ import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.common.JournalDialogAction
-import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.settings.FieldBox
 import com.simplechat.app.ui.theme.CrayonGrapeDark
@@ -158,13 +157,14 @@ internal fun MemoryEditorDialog(
     onSave: (content: String, topic: String, category: String, remindAt: Long?) -> Unit,
     titleOverride: String? = null,
     warehouseEntry: Boolean = false,
+    initialCategory: String = "",
 ) {
     val context = LocalContext.current
     val colors = LocalChatColors.current
     val initialContent = original?.content ?: draft.take(MemoryRules.MAX_LENGTH)
     var field by remember { mutableStateOf(TextFieldValue(initialContent, TextRange(initialContent.length))) }
     var topic by remember { mutableStateOf(original?.topic.orEmpty()) }
-    var category by remember { mutableStateOf(original?.category.orEmpty()) }
+    var category by remember { mutableStateOf(original?.category ?: initialCategory) }
     var remindAt by remember { mutableStateOf(original?.remindAt) }
     var confirmExit by remember { mutableStateOf(false) }
     var invalidReminder by remember(remindAt) { mutableStateOf(false) }
@@ -177,7 +177,7 @@ internal fun MemoryEditorDialog(
         it.id != original?.id && MemoryRules.key(it.content) == MemoryRules.key(trimmed)
     }
     val changed = if (original == null) {
-        trimmed.isNotEmpty() || trimmedTopic.isNotEmpty() || category.isNotEmpty() || remindAt != null
+        trimmed.isNotEmpty() || trimmedTopic.isNotEmpty() || category != initialCategory || remindAt != null
     } else {
         trimmed != original.content || trimmedTopic != original.topic || category != original.category || remindAt != original.remindAt
     }
@@ -268,7 +268,9 @@ internal fun MemoryEditorDialog(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                listOf("preference", "profile", "goal", "agreement").forEachIndexed { idx, cat ->
+                val categories = listOf("preference", "profile", "goal", "agreement")
+                val choices = if (warehouseEntry) categories + "daily" else categories
+                choices.forEachIndexed { idx, cat ->
                     val selected = category == cat
                     Box(
                         modifier = Modifier
@@ -295,13 +297,6 @@ internal fun MemoryEditorDialog(
                 }
             }
 
-            if (!warehouseEntry && MemoryTiering.isProfile(category, trimmedTopic, trimmed)) {
-                Text(
-                    stringResource(R.string.memory_profile_protected),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
             Spacer(Modifier.size(10.dp))
 
             FieldBox {
@@ -696,12 +691,6 @@ internal fun EditClusterSummaryDialog(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
-            Spacer(Modifier.size(4.dp))
-            Text(
-                text = stringResource(R.string.memory_cluster_edit_lossless_note, cluster.rawSnapshots.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.processText,
-            )
             Spacer(Modifier.size(12.dp))
 
             Text(
@@ -805,63 +794,6 @@ internal fun EditClusterSummaryDialog(
                 primary = true,
                 enabled = canSave,
                 onClick = { onSave(trimmedTopic, trimmedSummary) },
-            )
-        }
-    }
-}
-
-@Composable
-internal fun DeleteClusterConfirmDialog(
-    cluster: CompressedCluster,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onUnwrapInstead: () -> Unit,
-    onConfirmDelete: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    JournalDialog(onDismissRequest = { if (!busy) onDismiss() }) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(colors.danger.copy(alpha = 0.14f), SketchShapes.Small),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(AppIcons.Trash, contentDescription = null, tint = colors.dangerText)
-        }
-        Text(
-            text = stringResource(R.string.memory_cluster_delete_title),
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
-        )
-        Text(
-            text = stringResource(R.string.memory_cluster_delete_body, cluster.rawSnapshots.size),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f, fill = false).padding(top = 6.dp).verticalScroll(rememberScrollState()),
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            JournalDialogAction(
-                text = stringResource(R.string.action_cancel),
-                enabled = !busy,
-                onClick = onDismiss,
-            )
-            JournalDialogAction(
-                text = stringResource(R.string.memory_cluster_delete_unwrap_alt),
-                primary = true,
-                enabled = !busy,
-                icon = AppIcons.Undo,
-                onClick = onUnwrapInstead,
-            )
-            JournalDialogAction(
-                text = stringResource(R.string.memory_cluster_delete),
-                destructive = true,
-                enabled = !busy,
-                onClick = onConfirmDelete,
             )
         }
     }
@@ -973,7 +905,7 @@ internal fun MemoryUndoHistoryDialog(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                             )
-                            if (snapshot.summary.isNotBlank()) {
+                            if (snapshot.kind != MemoryUndoSnapshot.KIND_ARCHIVE && snapshot.summary.isNotBlank()) {
                                 Text(
                                     text = snapshot.summary,
                                     style = MaterialTheme.typography.bodySmall,

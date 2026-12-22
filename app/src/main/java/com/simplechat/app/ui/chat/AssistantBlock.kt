@@ -92,6 +92,7 @@ fun AssistantBlock(
     onStickerPreview: ((AlieSticker) -> Unit)? = null,
     onOpenImageAt: ((Int) -> Unit)? = null,
     anchorHolder: AnchorBoundsHolder? = null,
+    sideNote: (@Composable () -> Unit)? = null,
 ) {
     // 搜索行可能直到回复结束才首次挂载；只记住这次挂载期间显示过的流式回复。
     var replyWasStreaming by remember(message.id) { mutableStateOf(message.streaming) }
@@ -198,18 +199,12 @@ fun AssistantBlock(
         remember(answerText, webSources) { resolveCitationLinks(answerText, webSources) }
     }
     val availableLocalSources = remember(message.timeline) { localReferences(message.timeline) }
-    val citedSources = remember(rawAnswer, availableLocalSources, message.streaming) {
-        if (message.streaming) emptyList() else referencedLocalSources(rawAnswer, availableLocalSources)
+    val localDisplay = remember(rawAnswer, availableLocalSources, message.streaming) {
+        localCitationDisplay(rawAnswer, availableLocalSources, message.streaming)
     }
-    val answer = remember(rawAnswer, citedSources, availableLocalSources, message.status, message.stopReason, message.streaming) {
-        message.visibleStickerText(
-            resolveLocalCitationLinks(
-                markdown = rawAnswer,
-                cited = citedSources,
-                streaming = message.streaming,
-                available = availableLocalSources,
-            ),
-        )
+    val citedSources = localDisplay.sources
+    val answer = remember(localDisplay.markdown, message.status, message.stopReason, message.streaming) {
+        message.visibleStickerText(localDisplay.markdown)
     }
 
     /*
@@ -241,7 +236,8 @@ fun AssistantBlock(
         message.memoryToolStatus != null || message.mcpToolStatus != null || message.errorMessage != null
     Column(modifier = modifier.fillMaxWidth()) {
     // demo `.a .bub.sk`：最宽 88%，左上角收尖；过程、图、正文、引用都装在这一个气泡里
-    if (hasBubble) Column(
+    if (hasBubble) Row(verticalAlignment = Alignment.Bottom) {
+    Column(
         modifier = Modifier
             .maxBubbleWidth(if (focused) 1f else 0.88f)
             .highlightRing(SketchShapes.AiBubble, LocalHighlightedMessageId.current == message.id)
@@ -339,7 +335,7 @@ fun AssistantBlock(
             message.status == MessageStatus.STREAMING && message.content.isBlank() &&
             !hasThinkingPanel && renderBlocks.isEmpty() && stickerResult == null
         ) {
-            ReplyPending()
+            ReplyPending(message.streamStage)
         }
         val parentUriHandler = LocalUriHandler.current
         val localUriHandler = remember(parentUriHandler, citedSources, onOpenReference) {
@@ -375,9 +371,12 @@ fun AssistantBlock(
             ChatStickerResult(stickerResult, savedSticker ?: stickerResult.image)
         }
         var tailExpanded by androidx.compose.runtime.saveable.rememberSaveable(message.id) { mutableStateOf(false) }
-        val itemCount = mutations.size + citedSources.size
-        val visibleMutations = if (tailExpanded) mutations else mutations.take(4)
-        val visibleSources = if (tailExpanded) citedSources else citedSources.take(4 - visibleMutations.size)
+        val collapsedMutations = remember(mutations) { mutations.take(4) }
+        val collapsedSources = remember(citedSources) { collapsedLocalReferences(citedSources) }
+        val hiddenMutations = mutations.size - collapsedMutations.size
+        val hiddenSources = citedSources.size - collapsedSources.size
+        val visibleMutations = if (tailExpanded) mutations else collapsedMutations
+        val visibleSources = if (tailExpanded) citedSources else collapsedSources
         if (visibleMutations.isNotEmpty()) {
             Spacer(Modifier.size(8.dp))
             AssistantMemoryMutationSection(
@@ -393,12 +392,16 @@ fun AssistantBlock(
             Spacer(Modifier.size(10.dp))
             LocalReferenceCards(visibleSources, onOpenReference, showAll = true, onFoldToggle = onFoldToggle)
         }
-        if (itemCount > 4) {
+        if (hiddenSources + hiddenMutations > 0) {
             Spacer(Modifier.size(6.dp))
             TailFoldToggleChip(
                 expanded = tailExpanded,
-                label = if (tailExpanded) stringResource(R.string.md_collapse)
-                    else stringResource(R.string.chat_more_references, itemCount - 4),
+                label = when {
+                    tailExpanded -> stringResource(R.string.md_collapse)
+                    hiddenMutations == 0 -> stringResource(R.string.reference_fold_expand_more, hiddenSources, citedSources.size)
+                    hiddenSources == 0 -> stringResource(R.string.memory_mutation_fold_expand_more, hiddenMutations, mutations.size)
+                    else -> stringResource(R.string.chat_more_references, hiddenSources + hiddenMutations)
+                },
                 accent = MaterialTheme.colorScheme.primary,
                 onClick = {
                     onFoldToggle()
@@ -450,6 +453,8 @@ fun AssistantBlock(
             }
         }
 
+    }
+    sideNote?.invoke()
     }
     MessageStickerTrail(
         parsed = parsed,

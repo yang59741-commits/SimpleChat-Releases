@@ -50,6 +50,8 @@ internal class ReplyRegistry(private val writeLock: Mutex = Mutex()) {
 
     fun isStreaming(conversationId: String?): Boolean = this[conversationId]?.active == true
 
+    fun hasActiveReplies(): Boolean = entries.values.any { it.reply?.active == true }
+
     fun statsPath(conversationId: String?, fallback: List<UiMessage>): List<UiMessage> =
         this[conversationId]?.takeIf { it.active }?.pathAtSend ?: fallback
 

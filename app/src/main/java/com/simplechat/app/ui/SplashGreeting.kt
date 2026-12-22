@@ -104,9 +104,6 @@ private fun DrawScope.drawAlie(art: SplashArtwork, ms: Float) {
 private val bubble by lazy {
     PathParser().parsePathString("M12 16Q-19 21 -23 4C-32 -25 21 -27 24 -4Q26 5 19 11L23 22Z").toPath()
 }
-private val sparkle by lazy {
-    PathParser().parsePathString("M0 -14 Q2 -2 11 0 Q2 2 0 14 Q-2 2 -11 0 Q-2 -2 0 -14Z").toPath()
-}
 private val heart by lazy {
     PathParser().parsePathString("M0 10 C-26 -6 -7 -17 0 -7 C7 -17 26 -6 0 10 Z").toPath()
 }
@@ -205,7 +202,7 @@ private fun DrawScope.drawFlourish(look: SplashLook, ms: Float) {
                         }
                     }
                 }
-                else -> drawPath(sparkle, color)
+                SplashFlourish.STARS, SplashFlourish.CONFETTI -> drawCircle(color, 6f, Offset.Zero)
             }
         }
     }

@@ -225,7 +225,10 @@ class ChatRouteAuthorizationTest {
                 file.writeText(data)
                 return Uri.fromFile(file)
             }
-            listOf(source("a/report.pdf", documents[0]), source("audio.mp3", "ID3clip"), source("b/report.pdf", documents[1]))
+            listOf(
+                source("a/report.pdf", documents[0]), source("audio.mp3", "ID3clip"),
+                source("video.mp4", "....ftypisom"), source("b/report.pdf", documents[1]),
+            )
         }
         val policy = vm.originalFilePolicy()
         val result = composer.importChatFiles(uris, { _, _ -> error("originals never request pages") }) { uri, selected, _ ->
@@ -236,7 +239,7 @@ class ChatRouteAuthorizationTest {
                 Result.failure(error)
             }
         }
-        assertEquals(setOf(2), result?.notes?.keys)
+        assertEquals(setOf(2, 3), result?.notes?.keys)
         val pending = composer.pending.value
         assertEquals(listOf("report.pdf", "report.pdf"), pending.map { it.name })
         assertTrue(pending.all { it.isStored && it.data.isEmpty() })

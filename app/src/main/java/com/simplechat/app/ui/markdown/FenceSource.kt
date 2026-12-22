@@ -4,7 +4,11 @@ import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 
 /** Offsets refer to the full Markdown document. Only copying or expanding needs the complete body. */
-internal class FenceSource(private val content: String, node: ASTNode) {
+internal class FenceSource(
+    private val content: String,
+    node: ASTNode,
+    private val continued: Boolean = false,
+) {
     private val children = node.children
     val language = children.firstOrNull { it.type == MarkdownTokenTypes.FENCE_LANG }?.let {
         content.substring(it.startOffset, it.endOffset).trim().takeWhile { ch -> !ch.isWhitespace() }
@@ -16,7 +20,7 @@ internal class FenceSource(private val content: String, node: ASTNode) {
     val lineCount: Int
 
     init {
-        var limit = node.endOffset
+        var limit = if (continued) content.length else node.endOffset
         if (close != null) {
             limit = close.startOffset
             while (limit > start && content[limit - 1] != '\n') limit--
@@ -41,7 +45,7 @@ internal class FenceSource(private val content: String, node: ASTNode) {
         val last = if (closed) {
             val firstContent = if (language != null && children.size > 3) 3 else 2
             children[(children.size - 2).coerceAtLeast(firstContent)].endOffset
-        } else children.last().endOffset
+        } else if (continued) content.length else children.last().endOffset
         if (!collapsed) return content.substring(first, last).replaceIndent()
         return dedentedPrefix(content, first, last, CollapsedRenderLines)
     }

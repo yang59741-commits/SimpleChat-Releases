@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +31,7 @@ import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.media.offline.OfflineAsrModelManager
 import com.simplechat.app.media.offline.OfflineAsrModelState
+import com.simplechat.app.ui.chat.SpeechOutputController
 import com.simplechat.app.ui.chat.SpeechVoice
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
@@ -44,11 +45,8 @@ import com.simplechat.app.ui.theme.LocalChatColors
 internal fun VoicePage(
     selectedName: String,
     voices: List<SpeechVoice>?,
-    previewing: Boolean,
-    playbackControls: @Composable () -> Unit,
-    error: String?,
+    speaker: SpeechOutputController?,
     onSelect: (SpeechVoice?) -> Unit,
-    onPreview: (SpeechVoice?) -> Unit,
     offlineAsrManager: OfflineAsrModelManager? = null,
     onOfflineModelDeleted: () -> Unit = {},
 ) {
@@ -66,31 +64,44 @@ internal fun VoicePage(
         help = stringResource(R.string.tts_voice_hint),
     )
 
+    val sample = stringResource(R.string.tts_voice_preview_text)
+    var previewName by remember(speaker) { mutableStateOf("") }
+    fun preview(name: String) {
+        previewName = name
+        speaker?.preview(sample, name)
+    }
+
     SettingsCard {
         VoiceRow(
             label = stringResource(R.string.tts_voice_default),
             selected = selectedName.isBlank(),
-            onClick = { onSelect(null) },
+            activePreview = speaker?.takeIf { it.previewing && previewName.isEmpty() },
+            onClick = {
+                onSelect(null)
+                preview("")
+            },
+            onPreview = { preview("") },
         )
         voices?.forEach { voice ->
             RowDivider(inset = 16.dp)
             VoiceRow(
                 label = voice.label,
                 selected = voice.name == selectedName,
-                onClick = { onSelect(voice) },
-                onPreview = { onPreview(voice) },
+                activePreview = speaker?.takeIf { it.previewing && previewName == voice.name },
+                onClick = {
+                    onSelect(voice)
+                    preview(voice.name)
+                },
+                onPreview = { preview(voice.name) },
             )
         }
     }
 
-    val statusHint = when {
-        // 报错优先：引擎缺失 / 合成失败时，"正在试听"之类的说明就是误导
-        error != null -> error
+    val statusHint = speaker?.error ?: when {
         voices == null -> stringResource(R.string.tts_voice_loading)
         voices.isEmpty() -> stringResource(R.string.tts_voice_empty)
         else -> null
     }
-    if (previewing) playbackControls()
     if (statusHint != null) {
         Text(
             text = statusHint,
@@ -101,22 +112,21 @@ internal fun VoicePage(
     }
 }
 
-/** 一行音色：名字 +（可选）试听 + 选中标记。 */
 @Composable
 private fun VoiceRow(
     label: String,
     selected: Boolean,
+    activePreview: SpeechOutputController?,
     onClick: () -> Unit,
-    onPreview: (() -> Unit)? = null,
+    onPreview: () -> Unit,
 ) {
     val colors = LocalChatColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
             text = label,
@@ -124,28 +134,41 @@ private fun VoiceRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        if (onPreview != null) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onPreview),
-                contentAlignment = Alignment.Center,
-            ) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            if (selected) {
                 Icon(
-                    imageVector = AppIcons.Play,
-                    contentDescription = stringResource(R.string.tts_voice_preview),
-                    tint = colors.placeholder,
-                    modifier = Modifier.size(16.dp),
+                    imageVector = AppIcons.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
-        if (selected) {
+        if (activePreview != null) {
+            IconButton(onClick = activePreview::stop) {
+                Icon(
+                    imageVector = AppIcons.Stop,
+                    contentDescription = stringResource(R.string.tts_stop),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        } else {
+            Spacer(Modifier.size(48.dp))
+        }
+        val paused = activePreview?.paused == true
+        IconButton(onClick = if (activePreview == null) onPreview else activePreview::togglePause) {
             Icon(
-                imageVector = AppIcons.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
+                imageVector = if (activePreview == null || paused) AppIcons.Play else AppIcons.Pause,
+                contentDescription = stringResource(
+                    when {
+                        activePreview == null -> R.string.tts_voice_preview
+                        paused -> R.string.speech_resume
+                        else -> R.string.speech_pause
+                    },
+                ),
+                tint = if (activePreview == null) colors.placeholder else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
             )
         }
     }

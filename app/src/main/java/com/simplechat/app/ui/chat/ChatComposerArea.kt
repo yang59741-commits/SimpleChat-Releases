@@ -89,7 +89,7 @@ internal fun splitDraft(raw: String): Pair<String, AlieSticker?> {
 internal fun ChatComposerArea(
     compact: Boolean,
     vm: ChatViewModel,
-    speechControls: @Composable () -> Unit,
+    speechConfiguration: @Composable () -> Unit,
     composer: ChatComposer,
     editId: String?,
     draftScope: CoroutineScope,
@@ -170,7 +170,7 @@ internal fun ChatComposerArea(
                 if (compact) Modifier.layout { _, _ -> layout(0, 0) {} } else Modifier,
             ),
         ) {
-            speechControls()
+            speechConfiguration()
             val webBanner = rememberWebPageFetchBanner(
                 vm, composer, editId, draftScope, httpClient, fetchingWebUrlState, onAttachError,
             ) { onOpenPendingAttachment(it, null) }
@@ -311,7 +311,7 @@ internal fun ChatComposerArea(
                                     onReview = onReviewChatSuggestions,
                                     onDismiss = {
                                         onDismissReviewChatSuggestions()
-                                        vm.dismissAllPendingMemorySuggestions()
+                                        vm.dismissAllPendingMemorySuggestions(chatSuggestions)
                                     },
                                 )
                             medication != null -> MedicationBanner(medication, medicationSaving, onMedicationCheckIn, snoozeMedication)

@@ -35,15 +35,17 @@ const val TtsModelStandard = "seed-tts-2.0-standard"
 const val TtsModelExpressive = "seed-tts-2.0-expressive"
 const val DefaultEmbeddingModel = "qwen3.7-text-embedding"
 const val DefaultEmbeddingDimensions = 512
+internal const val ArkImageBaseUrl = "https://ark.cn-beijing.volces.com/api/v3"
+internal const val Seedream55Model = "doubao-seedream-5-5-261028"
 private const val MaxSearchKeys = 5
 
 @Serializable
 data class MediaConfig(
-    val imageBaseUrl: String = "https://ark.cn-beijing.volces.com/api/v3",
+    val imageBaseUrl: String = ArkImageBaseUrl,
     val imageApiKey: String = "",
     val imageApiKey2: String = "",
     val imageActiveKeySlot: Int = 0,
-    val imageModel: String = "doubao-seedream-5-5-261028",
+    val imageModel: String = Seedream55Model,
     val asrBaseUrl: String = "",
     val asrApiKey: String = "",
     val asrModel: String = "qwen-audio-3.0-asr-flash",
@@ -75,7 +77,17 @@ data class MediaConfig(
     /** Slots 1–5 for the unselected provider, including empty positions. */
     val otherSearchApiKeys: List<String> = emptyList(),
     val monetwlCover: MonetwlCoverConfig? = null,
+    /** 周刊备用生图渠道须单独开启，已有的生图密钥和封面配置均不代表授权。 */
+    val seedreamMagazineCover: Boolean? = null,
 ) {
+    internal val seedreamCoverEnabled: Boolean get() = seedreamMagazineCover == true
+
+    internal val seedreamCoverAvailable: Boolean
+        get() = hasImageApiKey && imageBaseUrl.trim().trimEnd('/') == ArkImageBaseUrl
+
+    internal val hasMagazineCoverChannel: Boolean
+        get() = monetwlCover != null || (seedreamCoverEnabled && seedreamCoverAvailable)
+
     /** 复刻音色仅在表现力增强版支持语气指令，切换模型时保留用户选择。 */
     internal val effectiveTtsTone: SpeechToneMode?
         get() = ttsToneMode.takeIf { it != SpeechToneMode.OFF && ttsModel == TtsModelExpressive }
@@ -224,10 +236,11 @@ class MediaConfigStore(
         MediaApi.secureUrl(cover.baseUrl)
     }
 
-    suspend fun saveMonetwlCover(cover: MonetwlCoverConfig?) = withContext(Dispatchers.IO) {
-        if (cover != null) validateMonetwlCover(cover)
+    suspend fun saveMagazineCover(cover: MonetwlCoverConfig?, useSeedream: Boolean) = withContext(Dispatchers.IO) {
         synchronized(cacheLock) {
-            commitLocked(readOrRecover().copy(monetwlCover = cover))
+            val current = readOrRecover()
+            if (cover != null && cover != current.monetwlCover) validateMonetwlCover(cover)
+            commitLocked(current.copy(monetwlCover = cover, seedreamMagazineCover = useSeedream))
         }
     }
 
@@ -263,10 +276,11 @@ class MediaConfigStore(
             normalized
         }
         fun withCurrentCover(): MediaConfig {
-            val cover = readOrRecover(recoverUnreadable).monetwlCover
+            val current = readOrRecover(recoverUnreadable)
+            val cover = current.monetwlCover
             // 旧模型仍可保留，只有专用设置页能更换模型或密钥。
             if (cover != null) MediaApi.secureUrl(cover.baseUrl)
-            return persisted.copy(monetwlCover = cover)
+            return persisted.copy(monetwlCover = cover, seedreamMagazineCover = current.seedreamMagazineCover)
         }
         // 先确认媒体配置可加密，再修改聊天连接。挂起期间专用设置可能已被更新或移除。
         val prepared = withCurrentCover()
@@ -282,7 +296,7 @@ class MediaConfigStore(
         }
         synchronized(cacheLock) {
             val latest = withCurrentCover()
-            if (latest.monetwlCover == prepared.monetwlCover) commitLocked(prepared, encrypted)
+            if (latest == prepared) commitLocked(prepared, encrypted)
             else commitLocked(latest)
         }
     }
@@ -301,7 +315,7 @@ class MediaConfigStore(
             val config = try {
                 val incoming = json.parseToJsonElement(text).jsonObject.filter { (name, value) ->
                     // Only the journal dialog can opt in to automatic, paid edits of personal covers.
-                    if (name == "monetwlCover") return@filter false
+                    if (name == "monetwlCover" || name == "seedreamMagazineCover") return@filter false
                     when (value) {
                         is JsonNull -> false
                         is JsonPrimitive -> !value.isString || value.content.isNotBlank()

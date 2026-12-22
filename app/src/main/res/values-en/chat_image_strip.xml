@@ -5,8 +5,8 @@
     <string name="chat_images_more">+%1$d more</string>
     <string name="chat_images_collapse">Collapse images</string>
     <string name="chat_image_add_to_draft">Add to message</string>
-    <string name="chat_original_pick">Send original files</string>
-    <string name="chat_original_hint">Select one or more audio, video or PDF files, up to %1$d MiB per turn. Model and server limits may be lower. Upload starts when you send.</string>
+    <string name="chat_original_pick">Send original PDFs</string>
+    <string name="chat_original_hint">Select PDFs up to %1$d MiB in total. For Word, Excel or PowerPoint, tap File above to extract text and tables on this device.</string>
     <string name="chat_original_audio">Audio</string>
     <string name="chat_original_video">Video</string>
     <string name="chat_original_file">Original file</string>

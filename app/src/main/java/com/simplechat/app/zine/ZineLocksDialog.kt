@@ -29,7 +29,7 @@ internal fun ZineLocksDialog(
     onChange: (Set<ZineEditorialField>, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val finalized = rememberCoverFinalized(issue)
+    val finalized = rememberIssueFinalized(issue)
     JournalDialog(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.zine_locks), style = MaterialTheme.typography.titleMedium)

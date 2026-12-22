@@ -192,7 +192,7 @@ class RewardPromptTest {
         assertEquals(RewardReadiness.NO_KEY, RewardReadiness.of(on, " "))
         assertEquals(RewardReadiness.NO_SUBJECT, RewardReadiness.of(on, "key"))
         assertEquals(RewardReadiness.READY, RewardReadiness.of(on.copy(styles = listOf(RewardStyle("a", ref = "s.jpg"))), "key"))
-        assertEquals(RewardReadiness.READY, RewardReadiness.of(on.copy(characterNote = "a cartoon traveler"), "key"))
+        assertEquals(RewardReadiness.NO_SUBJECT, RewardReadiness.of(on.copy(characterNote = "a cartoon traveler"), "key"))
     }
 
     @Test
@@ -212,6 +212,17 @@ class RewardPromptTest {
         assertTrue(noStyle.contains("The reference images are character references, all showing the same individual"))
         assertFalse(noStyle.contains("Image 1"))
         assertTrue(noStyle.contains("Style: continue the character reference's art style."))
+    }
+
+    @Test
+    fun `style alone asks for an original character while a supplied description takes precedence`() {
+        val styleOnly = RewardPrompt.build(scene, 0, true, "  ", "")
+        assertTrue(styleOnly.contains("Create an original character"))
+        assertFalse(styleOnly.contains("described character"))
+        val described = RewardPrompt.build(scene, 0, true, "a fox", "")
+        assertTrue(described.contains("Character: a fox"))
+        assertTrue(described.contains("the described character's inherent colours"))
+        assertFalse(described.contains("Create an original character"))
     }
 
     @Test
@@ -250,6 +261,29 @@ class RewardPromptTest {
         assertEquals(
             RewardReadiness.NO_SUBJECT,
             RewardReadiness.of(on.copy(styles = listOf(RewardStyle("a", note = "水彩"))), "key"),
+        )
+    }
+
+    @Test
+    fun `readiness requires at least one uploaded reference image`() {
+        val on = RewardSettings(enabled = true)
+        assertEquals(
+            RewardReadiness.NO_SUBJECT,
+            RewardReadiness.of(
+                on.copy(
+                    characterNote = "a cartoon traveler",
+                    styles = listOf(RewardStyle("a", note = "水彩")),
+                ),
+                "key",
+            ),
+        )
+        assertEquals(
+            RewardReadiness.READY,
+            RewardReadiness.of(on.copy(characterRefs = listOf("c.jpg")), "key"),
+        )
+        assertEquals(
+            RewardReadiness.READY,
+            RewardReadiness.of(on.copy(styles = listOf(RewardStyle("a", ref = "s.jpg"))), "key"),
         )
     }
 

@@ -333,6 +333,17 @@ class DataTransferTest {
             Attachment.Kind.ORIGINAL, "report.pdf", "application/pdf",
             java.util.Base64.getEncoder().encodeToString(bytes), byteCount = bytes.size,
         )
+        fun legacyMedia(name: String, mime: String, content: String): Attachment {
+            val payload = content.toByteArray()
+            return Attachment(
+                Attachment.Kind.ORIGINAL, name, mime,
+                java.util.Base64.getEncoder().encodeToString(payload), byteCount = payload.size,
+            )
+        }
+        val originals = listOf(
+            original, legacyMedia("old.mp3", "audio/mpeg", "ID3clip"),
+            legacyMedia("old.mp4", "video/mp4", "....ftypisom"),
+        )
         val inline = listOf(UiMessage("inline", MessageRole.USER, "question", listOf(original, document), model = null))
         for (exported in listOf(formatConversationText("test", inline), formatConversationMarkdown("test", "model", inline))) {
             assertTrue(exported.contains(original.name) && exported.contains(document.data))
@@ -345,7 +356,7 @@ class DataTransferTest {
             ReplyBlock.Text("active answer", listOf(Citation(url))),
         )
         val conversation = BackupConversation("c", "Archive title", "CREATIVE", createdAt = 1, updatedAt = 4, messages = listOf(
-            BackupMessage("u", role = "user", content = "question", attachments = listOf(image, document, original), createdAt = 1),
+            BackupMessage("u", role = "user", content = "question", attachments = listOf(image, document) + originals, createdAt = 1),
             BackupMessage("old", "u", active = false, role = "assistant", content = "old answer", createdAt = 2),
             BackupMessage("new", "u", variantIndex = 1, role = "assistant", content = "active answer", timeline = blocks, createdAt = 3),
         ))
@@ -366,7 +377,7 @@ class DataTransferTest {
                 assertNull(AttachmentFiles.read(from, orphan))
                 assertArrayEquals(java.util.Base64.getDecoder().decode(imageData), AttachmentFiles.read(from, stored.path))
                 assertTrue(external.exists())
-                val sourceOriginal = repo.messageAttachments("u").single { it.isOriginal }
+                val sourceOriginal = repo.messageAttachments("u").single { it.isOriginal && it.name == original.name }
                 assertTrue(sourceOriginal.isStored && sourceOriginal.data.isEmpty())
                 assertArrayEquals(bytes, AttachmentFiles.read(from, sourceOriginal.path))
                 val txt = requireNotNull(repo.exportConversationText("c"))
@@ -392,11 +403,14 @@ class DataTransferTest {
                 val restored = Json { ignoreUnknownKeys = true }
                     .decodeFromString<BackupFile>(requireNotNull(repo.exportConversation("c"))).conversations.single()
                 assertEquals(imageData, restored.messages.single { it.id == "u" }.attachments.first().data)
-                assertEquals(original, restored.messages.single { it.id == "u" }.attachments.single { it.isOriginal })
-                val restoredOriginal = repo.messageAttachments("u").single { it.isOriginal }
-                assertTrue(restoredOriginal.data.isEmpty() && restoredOriginal.path?.endsWith(".pdf") == true)
-                assertEquals(bytes.size, restoredOriginal.byteCount)
-                assertArrayEquals(bytes, AttachmentFiles.read(to, restoredOriginal.path))
+                assertEquals(originals, restored.messages.single { it.id == "u" }.attachments.filter { it.isOriginal })
+                val stored = repo.messageAttachments("u").filter { it.isOriginal }
+                assertEquals(originals.map { it.name }, stored.map { it.name })
+                for ((expected, actual) in originals.zip(stored)) {
+                    assertTrue(actual.data.isEmpty() && actual.path?.endsWith("." + expected.name.substringAfterLast('.')) == true)
+                    assertEquals(expected.byteCount, actual.byteCount)
+                    assertArrayEquals(java.util.Base64.getDecoder().decode(expected.data), AttachmentFiles.read(to, actual.path))
+                }
                 assertEquals(false, restored.messages.single { it.id == "old" }.active)
                 assertEquals(listOf("u", "new"), repo.loadActivePath("c").map { it.id })
                 val recovered = restored.messages.single { it.id == "new" }.timeline

@@ -8,17 +8,25 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.media.ExifInterface
 import com.simplechat.app.R
-import com.simplechat.app.data.AppTextException
+import com.simplechat.app.balance.BalanceSnapshots
+import com.simplechat.app.balance.TokenLedgerStore
+import com.simplechat.app.balance.deepSeekBalanceAliases
+import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.LocaleHelper
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.db.AppDatabase
-import com.simplechat.app.media.FlashSpeechTableSummarizer
+import com.simplechat.app.data.auxiliaryConnection
+import com.simplechat.app.data.auxiliaryModel
 import com.simplechat.app.media.ImageOptions
 import com.simplechat.app.media.MediaApi
 import com.simplechat.app.media.MediaConfigStore
+import com.simplechat.app.media.generateMagazineCover
+import com.simplechat.app.media.magazineCoverChannels
 import com.simplechat.app.medication.MedicationStore
+import com.simplechat.app.medication.RewardState
 import com.simplechat.app.medication.RewardStore
+import com.simplechat.app.medication.RewardStyle
 import com.simplechat.app.medication.RewardStyles
 import com.simplechat.app.memory.MemoryStore
 import com.simplechat.app.memory.MemoryState
@@ -28,6 +36,7 @@ import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.requestPlainText
+import com.simplechat.app.ui.common.CharacterKitStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -53,6 +62,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class ZineGenStage { IDLE, COLLECT, SUMMARIZE, COVER, BIND, DONE, ERROR }
+
+internal fun ZineSettings.allowsAutoCover(scheduled: Boolean): Boolean = autoCover && allowsCloud(scheduled)
 
 internal data class ZineEditorialInput(val raw: ZineCompiler.WeekRawData, val modelJson: String? = null) {
     fun withMemoryPermission(enabled: Boolean): ZineEditorialInput =
@@ -97,7 +108,7 @@ data class ZineGenProgress(
  * 3. 可选绘制 4:3 周刊封面（复用奖励图角色与画风参考图；未配置或失败回落到本周奖励图/明信片风格）
  * 4. 装订成册并标记「待拆封」
  */
-class ZineGenerator(
+class ZineGenerator internal constructor(
     private val context: Context,
     private val zineStore: ZineStore,
     private val database: AppDatabase,
@@ -112,6 +123,8 @@ class ZineGenerator(
     private val mediaApi: MediaApi = MediaApi(),
     private val onImageGenerated: suspend (model: String, referenceCount: Int, estimatedCostFen: Int) -> Unit = { _, _, _ -> },
     private val stickyNoteStore: StickyNoteStore? = null,
+    private val balanceSnapshots: BalanceSnapshots? = null,
+    private val tokenLedgerStore: TokenLedgerStore? = null,
 ) {
     private val appContext = context.applicationContext
 
@@ -119,16 +132,8 @@ class ZineGenerator(
         scope = scope,
         store = zineStore,
         config = {
-            val cover = mediaConfigStore.flow.first().monetwlCover
-            if (cover != null) {
-                if (!cover.matches(settingsStore.flow.first())) {
-                    throw AppTextException(R.string.zine_magazine_route_missing)
-                }
-                if (!cover.isSupportedModel()) {
-                    throw AppTextException(R.string.zine_cover_model_unsupported)
-                }
-            }
-            cover
+            val media = mediaConfigStore.flow.first()
+            if (media.hasMagazineCoverChannel) media.magazineCoverChannels(settingsStore.flow.first()) else null
         },
         loadArtwork = { name ->
             val file = ZinePosterRenderer.resolveImageFile(name, zineStore, rewardStore, medicationStore, allowProof = false)
@@ -137,9 +142,9 @@ class ZineGenerator(
         loadLayoutReference = { assetPath ->
             runCatching { appContext.assets.open(assetPath).use { it.readBytes() } }.getOrNull()
         },
-        generate = { config, prompt, sourceBytes, sourceMime, layoutRef ->
-            mediaApi.generateMonetwlMagazineCover(config, prompt, sourceBytes, sourceMime, layoutRef).also {
-                optionalZineInput { onImageGenerated(config.model, if (layoutRef != null) 2 else 1, -1) }
+        generate = { config, prompt, sourceBytes, sourceMime, layoutRef, canFallback ->
+            mediaApi.generateMagazineCover(config, prompt, sourceBytes, sourceMime, layoutRef, canFallback) { model, refs, cost ->
+                optionalZineInput { onImageGenerated(model, refs, cost) }
             }
         },
     )
@@ -214,7 +219,7 @@ class ZineGenerator(
         val textCtx = LocaleHelper.localizedContext(appContext)
         fun blockedMessage(current: ZineIssue?) = textCtx.getString(when {
             current == null || !current.isCoverLocked() -> R.string.zine_cover_redraw_failed
-            System.currentTimeMillis() >= current.coverLockAt -> R.string.zine_cover_lock_hint
+            current.isFinalized() -> R.string.zine_issue_finalized
             else -> R.string.zine_cover_manual_hint
         })
         scope.launch {
@@ -231,26 +236,28 @@ class ZineGenerator(
                     return@launch
                 }
                 val rewardState = withContext(Dispatchers.IO) { rewardStore.read() }
-                val style = RewardStyles.pick(rewardState.settings.styles, Random.Default)
-                val refs = withContext(Dispatchers.IO) {
-                    if (rewardState.settings.characterRefs.isNotEmpty() || style?.ref != null) {
-                        rewardStore.references(rewardState.settings, style)
-                    } else {
-                        emptyList()
-                    }
+                val style = pickCoverStyle(rewardState)
+                val refs = loadCoverReferences(rewardState, style)
+                if (refs.isEmpty()) {
+                    onDone(false, textCtx.getString(R.string.zine_cover_need_reference))
+                    return@launch
                 }
                 val options = ImageOptions(aspectRatio = "4:3", watermark = rewardState.settings.watermark)
                 val memoryEnabled = readMemory().enabled
+                val privateCheckIns = withContext(Dispatchers.IO) { medicationStore.read().privacyEnabled }
                 val latest = withContext(Dispatchers.IO) { zineStore.read().issues.find { it.id == issueId } }
                 if (latest == null || latest.isCoverLocked()) {
                     onDone(false, blockedMessage(latest))
                     return@launch
                 }
-                val privateCheckIns = withContext(Dispatchers.IO) { medicationStore.read().privacyEnabled }
                 val generated = mediaApi.generateImage(
                     config = mediaConfig,
                     prompt = buildCoverPrompt(
-                        latest.redrawPrompt(memoryEnabled, privateCheckIns), rewardState, style, privateCheckIns,
+                        latest.redrawPrompt(memoryEnabled, privateCheckIns),
+                        rewardState,
+                        style,
+                        privateCheckIns,
+                        hasFallbackCharacterRef = rewardState.settings.characterRefs.isEmpty() && style?.ref == null,
                     ),
                     references = refs,
                     options = options,
@@ -283,9 +290,13 @@ class ZineGenerator(
     private suspend fun runGeneration(anchor: LocalDate, scheduled: Boolean, polish: ZineIssue? = null): String? {
         val textCtx = LocaleHelper.localizedContext(appContext)
         try {
-            val zineSettings = withContext(Dispatchers.IO) { zineStore.read().settings }
             val zone = ZoneId.systemDefault()
             val window = ZineCompiler.weekWindow(anchor, zone)
+            val targetId = polish?.id ?: window.id
+            fun ZineState.finalized() = issues.any { it.id == targetId && it.isFinalized() }
+            val initial = withContext(Dispatchers.IO) { zineStore.read() }
+            check(!initial.finalized()) { textCtx.getString(R.string.zine_issue_finalized) }
+            val zineSettings = initial.settings
 
             // Step 1: Collect 4-domain local data
             _progress.update {
@@ -339,10 +350,11 @@ class ZineGenerator(
 
             // Step 2: Single low-cost LLM call (graceful local fallback when offline/unconfigured)
             val textLocked = zineSnapshot.issues.find { it.id == window.id }?.lockedFields?.size == ZineEditorialField.entries.size
+            val connection = stored.auxiliaryConnection()
             val chosenModel = if (!textLocked && withContext(Dispatchers.IO) { zineStore.read().settings.allowsCloud(scheduled) } &&
-                (stored.hasKey || stored.providerId == ProviderKind.OPENCODE_GO.name)
+                connection != null
             ) {
-                resolveZineModel(stored, zineSettings.modelId)
+                resolveZineModel(connection, zineSettings.modelId)
             } else null
             val modelLabel = chosenModel?.id ?: textCtx.getString(R.string.zine_model_local_fallback)
             _progress.update {
@@ -358,14 +370,15 @@ class ZineGenerator(
                 if (input.raw.newMemoryCount > 0) input = input.withMemoryPermission(readMemory().enabled)
             }
             var retryable = false
-            val llmRaw = if (chosenModel != null) {
+            val llmRaw = if (chosenModel != null && connection != null) {
                 try {
                     kotlinx.coroutines.withTimeout(LLM_TIMEOUT_MS) {
                         refreshMemoryPermission()
-                        if (!withContext(Dispatchers.IO) { zineStore.read().settings.allowsCloud(scheduled) }) return@withTimeout null
                         val privateCheckIns = withContext(Dispatchers.IO) { medicationStore.read().privacyEnabled }
+                        val latest = withContext(Dispatchers.IO) { zineStore.read() }
+                        if (latest.finalized() || !latest.settings.allowsCloud(scheduled)) return@withTimeout null
                         chatApi.requestPlainText(
-                            stored = stored,
+                            stored = connection,
                             model = chosenModel,
                             openCodeSessionId = openCodeSessionId,
                             systemPrompt = ZineCompiler.systemPrompt(privateCheckIns, designMagazine = false),
@@ -409,16 +422,18 @@ class ZineGenerator(
             )
 
             // Step 3: Optional 4:3 cover image generation (respect manual clipped cover first!)
+            if (polish != null) refreshMemoryPermission()
+            val currentZine = withContext(Dispatchers.IO) { zineStore.read() }
+            check(!currentZine.finalized()) { textCtx.getString(R.string.zine_issue_finalized) }
             if (polish != null) {
-                refreshMemoryPermission()
-                if (!withContext(Dispatchers.IO) { zineStore.read().settings.allowsCloud(scheduled) }) return null
+                if (!currentZine.settings.allowsCloud(scheduled)) return null
                 val editorial = assemble()
                 if (editorial.editorialSource != ZineEditorialSource.AI) {
                     if (scheduled && !retryable) withContext(Dispatchers.IO) { zineStore.finishCloudRetry(polish.id) }
                     error(textCtx.getString(R.string.zine_polish_unavailable))
                 }
                 val applied = checkNotNull(withContext(Dispatchers.IO) { zineStore.applyPolishedEditorial(polish, editorial, scheduled) }) {
-                    textCtx.getString(R.string.zine_polish_edited)
+                    textCtx.getString(if (polish.isFinalized()) R.string.zine_issue_finalized else R.string.zine_polish_edited)
                 }
                 _progress.update {
                     ZineGenProgress(
@@ -435,7 +450,6 @@ class ZineGenerator(
                 }
                 return if (needsMagazine && scheduled) applied.id else null
             }
-            val currentZine = withContext(Dispatchers.IO) { zineStore.read() }
             val existing = currentZine.issues.firstOrNull { it.id == window.id }
             val pendingManualCover = currentZine.pendingCovers[window.id]
                 ?.takeIf { zineStore.coverFile(it)?.isFile == true }
@@ -446,7 +460,7 @@ class ZineGenerator(
                 scheduled && zineStore.coverFile(existing?.coverFile)?.isFile == true -> existing?.coverFile
                 else -> null
             }
-            if (!coverLocked && coverFile == null && currentZine.settings.allowsCloud(scheduled) &&
+            if (!coverLocked && coverFile == null && currentZine.settings.allowsAutoCover(scheduled) &&
                 zineSettings.autoCover && mediaConfig.hasImageApiKey
             ) {
                 _progress.update {
@@ -456,40 +470,49 @@ class ZineGenerator(
                     )
                 }
                 coverFile = optionalZineInput {
-                    val style = RewardStyles.pick(rewardState.settings.styles, Random.Default)
-                    val refs = withContext(Dispatchers.IO) {
-                        if (rewardState.settings.characterRefs.isNotEmpty() || style?.ref != null) {
-                            rewardStore.references(rewardState.settings, style)
-                        } else {
-                            emptyList()
+                    val style = pickCoverStyle(rewardState)
+                    val refs = loadCoverReferences(rewardState, style)
+                    if (refs.isEmpty()) {
+                        _progress.update {
+                            it.copy(
+                                stage = ZineGenStage.COVER,
+                                detail = textCtx.getString(R.string.zine_gen_step3_fallback),
+                            )
                         }
+                        null
+                    } else {
+                        val generated = withTimeoutOrNull(COVER_TIMEOUT_MS) {
+                            refreshMemoryPermission()
+                            val privateCheckIns = withContext(Dispatchers.IO) { medicationStore.read().privacyEnabled }
+                            val latest = withContext(Dispatchers.IO) { zineStore.read() }
+                            if (!latest.settings.allowsAutoCover(scheduled) ||
+                                latest.issues.any { it.id == window.id && it.isCoverLocked() }
+                            ) {
+                                return@withTimeoutOrNull null
+                            }
+                            val usedMemories = input.raw.memories.isNotEmpty()
+                            val options = ImageOptions(aspectRatio = "4:3", watermark = rewardState.settings.watermark)
+                            val image = mediaApi.generateImage(
+                                config = mediaConfig,
+                                prompt = buildCoverPrompt(
+                                    assemble().coverForRequest(privateCheckIns),
+                                    rewardState,
+                                    style,
+                                    privateCheckIns,
+                                    hasFallbackCharacterRef = rewardState.settings.characterRefs.isEmpty() && style?.ref == null,
+                                ),
+                                references = refs,
+                                options = options,
+                            )
+                            optionalZineInput {
+                                val cost = ImageOptions.estimatedCostFen(refs.size, options, ImageOptions.pricingModel(mediaConfig), image)
+                                onImageGenerated(mediaConfig.imageModel, refs.size, cost)
+                            }
+                            refreshMemoryPermission()
+                            image.takeUnless { usedMemories && input.raw.memories.isEmpty() }
+                        }
+                        generated?.let { zineStore.saveCoverImage(window.id, it) }
                     }
-                    val generated = withTimeoutOrNull(COVER_TIMEOUT_MS) {
-                        refreshMemoryPermission()
-                        val latest = withContext(Dispatchers.IO) { zineStore.read() }
-                        if (latest.issues.any { it.id == window.id && it.isCoverLocked() } || !latest.settings.allowsCloud(scheduled)) {
-                            return@withTimeoutOrNull null
-                        }
-                        val usedMemories = input.raw.memories.isNotEmpty()
-                        val options = ImageOptions(aspectRatio = "4:3", watermark = rewardState.settings.watermark)
-                        val privateCheckIns = withContext(Dispatchers.IO) { medicationStore.read().privacyEnabled }
-                        val image = mediaApi.generateImage(
-                            config = mediaConfig,
-                            prompt = buildCoverPrompt(
-                                assemble().coverForRequest(privateCheckIns),
-                                rewardState, style, privateCheckIns,
-                            ),
-                            references = refs,
-                            options = options,
-                        )
-                        optionalZineInput {
-                            val cost = ImageOptions.estimatedCostFen(refs.size, options, ImageOptions.pricingModel(mediaConfig), image)
-                            onImageGenerated(mediaConfig.imageModel, refs.size, cost)
-                        }
-                        refreshMemoryPermission()
-                        image.takeUnless { usedMemories && input.raw.memories.isEmpty() }
-                    }
-                    generated?.let { zineStore.saveCoverImage(window.id, it) }
                 }
             } else if (!coverLocked) {
                 _progress.update {
@@ -510,13 +533,27 @@ class ZineGenerator(
             val finalIssue = withContext(Dispatchers.IO) {
                 refreshMemoryPermission()
                 if (!zineStore.read().settings.allowsCloud(scheduled)) input = input.copy(modelJson = null)
+                val weeklyCost = optionalZineInput {
+                    ZineWeeklyCostCollector.loadForWeek(
+                        weekStartIso = window.start.toString(),
+                        balanceSnapshots = balanceSnapshots,
+                        tokenLedgerStore = tokenLedgerStore,
+                        database = database,
+                        deepSeekAliases = stored.deepSeekBalanceAliases(),
+                        snapshot = existing?.weeklyCost,
+                        zone = zone,
+                    ).takeIf(ZineWeeklyCost::hasAnyData)
+                } ?: existing?.weeklyCost
                 val issue = assemble(coverFile).copy(
                     coverIsArtwork = coverFile?.let(ZineStore::isCoverName) == true,
                     autoBound = scheduled,
                     pendingCloudRetry = scheduled && retryable && zineStore.read().settings.allowBackgroundCloud,
+                    weeklyCost = weeklyCost,
                 )
                 zineStore.saveIssue(issue)
             }
+            // 任务跨过定稿时间时，存储层会保留原刊，不能把它当作这次新装订的结果。
+            check(!finalIssue.isFinalized()) { textCtx.getString(R.string.zine_issue_finalized) }
 
             _progress.update {
                 ZineGenProgress(
@@ -629,17 +666,47 @@ class ZineGenerator(
         else -> null
     }
 
+    private fun pickCoverStyle(rewardState: RewardState): RewardStyle? {
+        val candidates = if (rewardState.settings.characterRefs.isEmpty()) {
+            rewardState.settings.styles.filter { it.ref != null }
+        } else {
+            rewardState.settings.styles
+        }
+        return RewardStyles.pick(candidates, Random.Default)
+    }
+
+    private suspend fun loadCoverReferences(
+        rewardState: RewardState,
+        style: RewardStyle? = pickCoverStyle(rewardState),
+    ): List<Attachment> {
+        val rewardRefs = withContext(Dispatchers.IO) {
+            if (rewardState.settings.characterRefs.isNotEmpty() || style?.ref != null) {
+                rewardStore.references(rewardState.settings, style)
+            } else {
+                emptyList()
+            }
+        }
+        if (rewardRefs.isNotEmpty()) return rewardRefs
+        // 统一形象是本地显示快照。清除绘图参考后，不能把旧快照自动上传。
+        return CharacterKitStore.get(appContext).loadReferenceAttachment()
+            ?.let(::listOf)
+            .orEmpty()
+    }
+
     private fun buildCoverPrompt(
         basePrompt: String,
-        rewardState: com.simplechat.app.medication.RewardState,
-        style: com.simplechat.app.medication.RewardStyle?,
+        rewardState: RewardState,
+        style: RewardStyle?,
         privateCheckIns: Boolean = false,
+        hasFallbackCharacterRef: Boolean = false,
     ): String {
         val parts = mutableListOf<String>()
         val charCount = rewardState.settings.characterRefs.size
         if (charCount > 0) {
             val idxDesc = if (charCount == 1) "Image 1" else "Images 1 to $charCount"
             parts += "Featuring the companion character from $idxDesc."
+        } else if (hasFallbackCharacterRef) {
+            parts += "Featuring the companion character from Image 1."
         }
         val charNote = rewardState.settings.characterNote.trim().let {
             if (privateCheckIns) it.checkInText() else it
@@ -662,15 +729,17 @@ class ZineGenerator(
         private const val MAGAZINE_TIMEOUT_MS = 120_000L
         private const val MAGAZINE_ARTWORK_MAX_EDGE = 1536
 
-        internal fun resolveZineModel(stored: StoredSettings, configuredModelId: String): ModelInfo? {
-            val providerKind = runCatching { ProviderKind.valueOf(stored.providerId) }
-                .getOrDefault(ProviderKind.DEEPSEEK)
-            val profile = stored.activeProfile
+        internal fun editorialModels(connection: StoredSettings, selectedId: String): List<ModelInfo> =
+            connection.activeProfile?.pickerModels(alwaysIncludeId = selectedId.ifBlank { connection.modelId })
+                ?: ModelCatalog.knownModels(ProviderKind.valueOf(connection.providerId))
+
+        internal fun resolveZineModel(connection: StoredSettings, configuredModelId: String): ModelInfo {
+            // An override belongs to the auxiliary connection. A model from a previous
+            // provider may no longer exist after switching connections.
             if (configuredModelId.isNotBlank()) {
-                val found = ModelCatalog.find(providerKind, configuredModelId)
-                return profile?.applyOverrides(found) ?: found
+                editorialModels(connection, configuredModelId).find { it.id == configuredModelId }?.let { return it }
             }
-            return FlashSpeechTableSummarizer.selectFlashModel(stored, providerKind)
+            return connection.auxiliaryModel()
         }
     }
 }

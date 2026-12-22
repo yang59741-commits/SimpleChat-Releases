@@ -67,6 +67,7 @@ internal fun StorageUsageSection() {
                 scope.launch {
                     try {
                         val container = (context.applicationContext as App).container
+                        container.speechNotes.clear()
                         container.speechCache.clear()
                         container.speechTableSummaryCache.clear()
                         container.speechCondenseCache.clear()

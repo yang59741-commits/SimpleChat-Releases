@@ -47,7 +47,7 @@ internal fun JsonElement.withTurnContext(message: UiMessage, context: TurnContex
  * |---|---|
  * | 无 | 纯字符串 |
  * | 只有文本文件 | 纯字符串（附件内容按定界块拼进去） |
- * | 有图片或音视频、PDF 原件 | content block 数组 |
+ * | 有图片或 PDF 原件 | content block 数组 |
  *
  * ### 为什么图片必须走数组
  *
@@ -132,7 +132,7 @@ private fun JsonElement.inputTokens(family: TokenizerFamily): Int = when (this) 
     is JsonArray -> sumOf { it.inputTokens(family) }
     is JsonObject -> when ((this["type"] as? JsonPrimitive)?.contentOrNull) {
         "image", "image_url" -> ImageTokenUpperBound
-        "file", "document", "video_url", "input_audio" -> 0
+        "file", "document" -> 0
         "text" -> this["text"]?.inputTokens(family) ?: 0
         "thinking" -> this["thinking"]?.inputTokens(family) ?: 0
         "web_fetch_tool_result" -> (this["content"]?.inputTokens(family) ?: 0) + TokenEstimate.MESSAGE_FRAMING_TOKENS

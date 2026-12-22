@@ -362,7 +362,7 @@ internal fun ArtifactSandboxDialog(
                     .crayonBorder(SketchShapes.Card, seed = 17, wobble = 0.4f),
             ) {
                 val bgArgb = colors.card.toArgb()
-                AndroidView(
+                if (rememberWebViewReady()) AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         WebView(ctx).apply {

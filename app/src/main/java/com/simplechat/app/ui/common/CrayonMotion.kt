@@ -14,8 +14,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -34,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -44,12 +40,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -58,7 +52,7 @@ import kotlin.math.roundToInt
  * demo（design/muse-chat-demo/style.css）里那一套「手账」小动效的 Compose 版：
  * 搜索放大镜晃动（lens）、翻会话记录（rummage）、新消息浮上来（rise）、
  * 引用跳转后气泡闪一圈（hlf）、生图的蜡笔排线（hatch）/ 斜向揭开（reveal）/
- * 三颗小星（twinkle）/ 失败的皱纸（crumple）。
+ * 失败的皱纸（crumple）。
  *
  * 与 ProcessAnimations.kt 同一套约定：时间只在绘制 / 图层阶段读，不触发重组；
  * 系统关了动画（[rememberMotionEnabled] = false）就退回静态画面，
@@ -267,7 +261,7 @@ fun CrayonHatch(modifier: Modifier = Modifier) {
     }
 }
 
-// ───────────────────────── reveal + twinkle：图出来了 ─────────────────────────
+// ───────────────────────── reveal：图出来了 ─────────────────────────
 
 private val RevealEasing = CubicBezierEasing(0.45f, 0.05f, 0.25f, 1f)
 private const val RevealMs = 1250
@@ -292,7 +286,7 @@ private class DiagonalRevealShape(private val fraction: Float) : Shape {
 
 /**
  * demo `.img.reveal`：刚生成的图从左上角斜着揭开（1.25s），同时由糊到清、由灰到艳；
- * 盖在上面的排线在 1.1s 处淡掉，右下角再亮三颗小星。
+ * 盖在上面的排线在 1.1s 处淡掉。
  *
  * [play] = 这张图是**刚才**生成出来的（调用方在第一次组合时定下来）；
  * 历史里的图、关了动画时直接显示，什么也不播。内容必须是有界的小块（生图方块）。
@@ -306,12 +300,12 @@ fun CrayonReveal(
     val motion = rememberMotionEnabled()
     val animate = remember { play } && motion
     var finished by remember { mutableStateOf(!animate) }
-    // 时间轴按秒：0..1.25 揭开，星星一直播到 2.3s
+    // 时间轴按秒：0..1.25 揭开，排线在 1.35s 时完全淡出
     val clock = remember { Animatable(0f) }
     LaunchedEffect(animate) {
         if (!animate) return@LaunchedEffect
         try {
-            clock.animateTo(2.3f, tween(2300, easing = LinearEasing))
+            clock.animateTo(1.35f, tween(1350, easing = LinearEasing))
         } finally {
             finished = true
         }
@@ -354,38 +348,7 @@ fun CrayonReveal(
                         (1f - (clock.value / 1.25f)).coerceIn(0.35f, 1f)
                 },
         )
-        Sparkle("✦", 16, 1.05f, clock, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 14.dp))
-        Sparkle("✦", 11, 1.20f, clock, Modifier.align(Alignment.BottomEnd).padding(end = 30.dp, bottom = 34.dp))
-        Sparkle("✧", 12, 1.32f, clock, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 44.dp))
     }
-}
-
-private val SparkleColor = Color(0xFFFFE9A8)
-private val SparkleTimes = floatArrayOf(0f, 0.5f, 1f)
-private val SparkleScale = floatArrayOf(0f, 1.25f, 0.4f)
-private val SparkleRotation = floatArrayOf(0f, 90f, 180f)
-private val SparkleAlpha = floatArrayOf(0f, 1f, 0f)
-
-/** demo `.spk` 的 twinkle：0.9s 里放大、转半圈、熄掉，带一圈暖光。 */
-@Composable
-private fun Sparkle(glyph: String, sizeSp: Int, delaySeconds: Float, clock: Animatable<Float, *>, modifier: Modifier) {
-    Text(
-        text = glyph,
-        style = TextStyle(
-            fontSize = sizeSp.sp,
-            lineHeight = sizeSp.sp,
-            color = SparkleColor,
-            shadow = Shadow(color = SparkleColor, blurRadius = 10f),
-        ),
-        modifier = modifier.graphicsLayer {
-            val p = ((clock.value - delaySeconds) / 0.9f).coerceIn(0f, 1f)
-            val s = keyframeValue(p, SparkleTimes, SparkleScale)
-            scaleX = s
-            scaleY = s
-            rotationZ = keyframeValue(p, SparkleTimes, SparkleRotation)
-            alpha = if (clock.value < delaySeconds) 0f else keyframeValue(p, SparkleTimes, SparkleAlpha)
-        },
-    )
 }
 
 // ───────────────────────── crumple：生图失败的皱纸 ─────────────────────────

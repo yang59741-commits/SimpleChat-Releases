@@ -75,7 +75,7 @@ private fun PreviewChatBannerAndFoldedTailHost() {
             liveMemoryIds = liveIds,
         )
 
-        // 5 条引用卡片 -> 默认展示前 2 条 + 折叠开关
+        // 5 条引用卡片 -> 默认展示首条记忆和首条会话引用，折叠其余 3 条
         LocalReferenceCards(
             sources = sampleRefs,
             onOpen = {},

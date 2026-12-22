@@ -271,7 +271,7 @@ internal fun rememberChatAttachmentPickers(
         image = ::pickImages,
         file = ::pickFile,
         original = {
-            if (beginSelection()) originalPicker.launch(arrayOf("audio/*", "video/*", "application/pdf"))
+            if (beginSelection()) originalPicker.launch(arrayOf("application/pdf"))
         },
         sticker = { stickerImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
     )

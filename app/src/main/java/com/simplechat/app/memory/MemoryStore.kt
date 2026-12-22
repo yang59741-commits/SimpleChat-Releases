@@ -244,17 +244,22 @@ class MemoryStore internal constructor(
      * 按历史快照 ID 回退活跃记忆状态（最多保留近 3 次撤回操作）：
      * 保留已投递提醒的 `remindedAt`，弹出 `0..idx` 记录并保留更早记录，同时清理公共仓库中的同 ID 副本。
      */
-    suspend fun undoHistorySnapshot(snapshotId: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun undoHistorySnapshot(snapshotId: String, expectedStepIds: List<String>? = null): Boolean = withContext(Dispatchers.IO) {
         if (snapshotId.isBlank()) return@withContext false
         mutex.withLock {
             val state = migrateLegacyArchivedGoalsLocked(readLocked())
-            applyUndoHistorySnapshotLocked(state, snapshotId)
+            applyUndoHistorySnapshotLocked(state, snapshotId, expectedStepIds)
         }
     }
 
-    private suspend fun applyUndoHistorySnapshotLocked(state: MemoryState, snapshotId: String): Boolean {
+    private suspend fun applyUndoHistorySnapshotLocked(
+        state: MemoryState,
+        snapshotId: String,
+        expectedStepIds: List<String>? = null,
+    ): Boolean {
         fun commit(warehouse: MemoryWarehouseState): Pair<MemoryWarehouseState, Boolean> {
-            val (next, remaining) = state.planHistoryUndo(snapshotId, warehouse) ?: return warehouse to false
+            val (next, remaining) = state.planHistoryUndo(snapshotId, warehouse, nowMs(), expectedStepIds)
+                ?: return warehouse to false
             // 两层锁内核对仓库版本，先落活跃区，再清理实际撤回的归档。
             writeLocked(state, next)
             return remaining to true
@@ -304,7 +309,7 @@ class MemoryStore internal constructor(
                 createdAtTurn = if (current == null) state.globalTurnCounter else current.createdAtTurn,
             )
             if (victim != null && warehouseStore != null) {
-                warehouseStore.upsertEntries(
+                warehouseStore.enqueue(
                     listOf(
                         WarehouseEntry(
                             entry = victim,
@@ -365,7 +370,7 @@ class MemoryStore internal constructor(
             }
             if (state != initialState) {
                 if (evicted.isNotEmpty() && warehouseStore != null) {
-                    warehouseStore.upsertEntries(
+                    warehouseStore.enqueue(
                         evicted.map { entry ->
                             WarehouseEntry(
                                 entry = entry,
@@ -423,7 +428,7 @@ class MemoryStore internal constructor(
                 if (!mutation.canUndo || state.undoOperations[id] != mutation.operationId) return@withLock false
                 val current = state.entries.firstOrNull { it.id == id } ?: return@withLock false
                 if (warehouseStore != null) {
-                    warehouseStore.upsertEntries(
+                    warehouseStore.enqueue(
                         listOf(
                             WarehouseEntry(
                                 entry = current,
@@ -445,7 +450,7 @@ class MemoryStore internal constructor(
             val (next, evicted) = MemoryRules.undoMutationWithEviction(state, mutation)
             if (next == null) return@withLock false
             if (evicted != null && warehouseStore != null) {
-                warehouseStore.upsertEntries(
+                warehouseStore.enqueue(
                     listOf(
                         WarehouseEntry(
                             entry = evicted,
@@ -505,7 +510,7 @@ class MemoryStore internal constructor(
             val remainingIds = planned.entries.mapTo(HashSet()) { it.id }
             val removedGoals = state.entries.filterNot { it.id in remainingIds }
             val next = if (warehouseStore != null) {
-                warehouseStore.upsertEntries(
+                warehouseStore.enqueue(
                     removedGoals.map { goal ->
                         WarehouseEntry(
                             entry = goal,
@@ -541,7 +546,7 @@ class MemoryStore internal constructor(
                 throw AppTextException(R.string.memory_warehouse_pending_reminder)
             }
             val now = nowMs()
-            ws.upsertEntries(
+            ws.enqueue(
                 listOf(
                     WarehouseEntry(
                         entry = target,
@@ -569,7 +574,7 @@ class MemoryStore internal constructor(
         }
     }
 
-    /** 从公共记忆仓库或可逆遗忘压缩簇将原始记忆恢复并提升回活跃层（3 步崩溃安全提交）。 */
+    /** 仅在七天内将尚未压缩的简记或待提炼项移回活跃层（3 步崩溃安全提交）。 */
     suspend fun promoteFromWarehouse(entryId: String): PromoteResult =
         promoteFromWarehouseInternal(
             entryId = entryId,
@@ -622,8 +627,12 @@ class MemoryStore internal constructor(
                 return@withLock PromoteResult("already_active", entry = touched)
             }
             val ws = warehouseStore ?: return@withLock PromoteResult("not_found")
-            val found = ws.findEntryOrSnapshot(entryId) ?: return@withLock PromoteResult("not_found")
-            val (rawEntry, fromClusterId) = found
+            val warehouse = ws.read()
+            val found = warehouse.entries.firstOrNull { it.entry.id == entryId }
+                ?: warehouse.pending.firstOrNull { it.entry.id == entryId }
+                ?: return@withLock PromoteResult("not_found")
+            if (!found.canRestoreAt(now)) return@withLock PromoteResult("expired")
+            val rawEntry = found.entry.let { if (it.category == "daily") it.copy(category = "") else it }
             val sameContent = state.entries.firstOrNull { MemoryRules.key(it.content) == MemoryRules.key(rawEntry.content) }
             if (sameContent != null) {
                 return@withLock PromoteResult("duplicate", entry = sameContent)
@@ -640,7 +649,7 @@ class MemoryStore internal constructor(
             withContext(NonCancellable) {
                 // Step 1: stage capacity eviction victim into warehouse while keeping rawEntry in warehouse.
                 if (victim != null) {
-                    ws.upsertEntries(
+                    ws.enqueue(
                         listOf(
                             WarehouseEntry(
                                 entry = victim,
@@ -679,12 +688,8 @@ class MemoryStore internal constructor(
                     lastError = "",
                 )
                 writeLocked(state, nextState)
-                // Step 3: remove promoted entry from warehouse (and unwrap 1-left cluster / clean any active duplicates).
-                val activeIds = nextEntries.mapTo(HashSet(nextEntries.size)) { it.id }
-                ws.removeEntryOrSnapshot(promoted.id, activeIds = activeIds)
-                if (fromClusterId != null) {
-                    runCatching { ws.incrementClusterRecall(listOf(fromClusterId)) }
-                }
+                // Step 3: clean up the staged copy only after the active write succeeds.
+                ws.pruneActiveDuplicates(nextEntries.mapTo(HashSet()) { it.id })
                 committedMutation?.let { onCommitted?.invoke(it) }
             }
             PromoteResult(
@@ -692,7 +697,6 @@ class MemoryStore internal constructor(
                 entry = promoted,
                 evictedEntry = victim,
                 mutation = committedMutation,
-                fromClusterId = fromClusterId,
             )
         }
     }
@@ -726,29 +730,20 @@ class MemoryStore internal constructor(
             )
             val touchedEntries = MemoryTiering.applyTurnHits(state.entries, hits, nextTurn, nowMs)
             val ws = warehouseStore
-            val staleToMigrate = if (ws != null) {
+            val migrated = if (ws != null && state.writeMode != MemoryWriteMode.READ_ONLY) {
                 MemoryTiering.selectStaleMigrations(touchedEntries, nextTurn, nowMs)
             } else {
                 emptyList()
             }
-            var migrated = emptyList<MemoryEntry>()
-            if (staleToMigrate.isNotEmpty() && ws != null) {
-                try {
-                    ws.upsertEntries(
-                        staleToMigrate.map { entry ->
-                            WarehouseEntry(
-                                entry = entry,
-                                archivedAt = nowMs,
-                                archivedAtTurn = nextTurn,
-                                reason = WarehouseReason.STALE_UNREFERENCED,
-                            )
-                        },
+            if (migrated.isNotEmpty() && ws != null) {
+                ws.enqueue(migrated.map { entry ->
+                    WarehouseEntry(
+                        entry = entry,
+                        archivedAt = nowMs,
+                        archivedAtTurn = nextTurn,
+                        reason = WarehouseReason.STALE_UNREFERENCED,
                     )
-                    migrated = staleToMigrate
-                } catch (failure: AppTextException) {
-                    // 仓库满时保留活跃条目，仍允许本轮触发压缩以腾出空间。
-                    if (failure.text.resId != R.string.memory_warehouse_full) throw failure
-                }
+                })
             }
             val migratedIds = migrated.mapTo(HashSet()) { it.id }
             val remainingEntries = if (migratedIds.isEmpty()) {
@@ -772,16 +767,6 @@ class MemoryStore internal constructor(
                 migratedEntries = migrated,
                 shouldTriggerCompression = shouldCompress,
             )
-        }
-    }
-
-    /** 跨层安全撤销仓库压缩：自动排除已晋升回活跃层的条目。 */
-    suspend fun undoWarehouseCompression(): Boolean = withContext(Dispatchers.IO) {
-        val ws = warehouseStore ?: return@withContext false
-        mutex.withLock {
-            val state = migrateLegacyArchivedGoalsLocked(readLocked())
-            val activeIds = state.entries.mapTo(HashSet(state.entries.size)) { it.id }
-            ws.undoCompression(activeIds)
         }
     }
 
@@ -825,7 +810,7 @@ class MemoryStore internal constructor(
             if (next != state) {
                 withContext(NonCancellable) {
                     if (result.evictedEntry != null && warehouseStore != null) {
-                        warehouseStore.upsertEntries(
+                        warehouseStore.enqueue(
                             listOf(
                                 WarehouseEntry(
                                     entry = result.evictedEntry,
@@ -890,7 +875,7 @@ class MemoryStore internal constructor(
         val activeIds = state.entries.mapTo(HashSet(state.entries.size)) { it.id }
         val existingWarehouseIds = buildSet {
             warehouseState.entries.forEach { add(it.entry.id) }
-            warehouseState.clusters.forEach { cluster -> cluster.rawSnapshots.forEach { add(it.id) } }
+            warehouseState.pending.forEach { add(it.entry.id) }
         }
         val now = nowMs()
         val toMigrate = state.archivedGoals
@@ -905,7 +890,7 @@ class MemoryStore internal constructor(
                 )
             }
         if (toMigrate.isNotEmpty()) {
-            val migratedOk = runCatching { ws.upsertEntries(toMigrate) }.isSuccess
+            val migratedOk = runCatching { ws.enqueue(toMigrate) }.isSuccess
             if (!migratedOk) return state
         }
         val next = state.copy(archivedGoals = emptyList())

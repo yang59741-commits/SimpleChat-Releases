@@ -107,7 +107,7 @@
 
     <!-- 4.5 Memory stale-goal self-cleanup -->
     <string name="memory_category_stale">Possibly stale</string>
-    <string name="memory_stale_banner_title">Goals last updated at least 30 days ago: %1$d</string>
+    <string name="memory_stale_banner_title">Goals last updated at least 90 days ago: %1$d</string>
     <string name="memory_stale_banner_hint">Review these goals. Keep the ones you are working on or delete ones you have finished.</string>
     <string name="memory_stale_action_review">Review</string>
     <string name="memory_stale_action_archive_all">Delete these goals</string>
@@ -119,5 +119,5 @@
     <string name="memory_stale_archived_all_notice">Goals deleted: %1$d</string>
     <string name="memory_stale_changed">The goal selection has changed. Please review it again.</string>
     <string name="memory_stale_delete_one_body">Permanently delete “%1$s” from memory?</string>
-    <string name="memory_stale_kept_notice">Kept active; will check again in 30 days</string>
+    <string name="memory_stale_kept_notice">Kept active; will check again in 90 days</string>
 </resources>

@@ -28,7 +28,7 @@
 
     <!-- 周报徽章定制工坊 -->
     <string name="zine_badge_studio_title">周报徽章定制工坊</string>
-    <string name="zine_badge_studio_sub">内置单色暖棕炭色（#4A3C35）蜡笔橡胶印章画风提示词，支持本地上传或用你自己的生图模型一键绘制 5 枚周报徽章。</string>
+    <string name="zine_badge_studio_sub">可为四季和满勤徽章分别上传图片，或选择参考图后逐枚绘制。默认画风为暖棕色蜡笔印章。</string>
     <string name="zine_badge_prompt_card_title">周报徽章制作提示词</string>
     <string name="zine_badge_prompt_card_desc">忠实还原手账单色粗颗粒蜡笔/橡胶印章质感：深暖棕炭色（#4A3C35）、微细纸纹飞白、主体居中清晰剪影、纯白底、无文字无杂框。</string>
     <string name="zine_badge_prompt_guide_title">构图建议（满勤主徽章 &amp; 四季徽章）</string>
@@ -41,14 +41,23 @@
     <string name="zine_badge_prompt_reset">恢复默认</string>
     <string name="zine_badge_prompt_reset_done">已恢复默认手账印章提示词</string>
 
-    <!-- 生图模型状态 & 可选参考图 -->
+    <!-- 生图模型状态 & 绘图参考图 -->
     <string name="zine_badge_model_ready">已连接你的生图模型：%1$s</string>
-    <string name="zine_badge_model_missing">未配置生图 Key：请前往「设置 → 服务与模型 → 图像生成」填写你自己的 API Key，即可一键绘制；也可直接本地上传图片。</string>
-    <string name="zine_badge_ref_title">可选参考图（用于 AI 绘制）</string>
-    <string name="zine_badge_ref_empty">未选参考图（默认按提示词纯文生图）</string>
-    <string name="zine_badge_ref_selected">已选 1 张参考图，绘制时将参考其轮廓与元素</string>
+    <string name="zine_badge_model_missing">请在「多模态与扩展服务 → 图像生成」配置生图密钥，也可直接从相册选择徽章。</string>
+    <string name="zine_badge_ref_title">绘图参考图（必选）</string>
+    <string name="zine_badge_ref_empty">AI 绘制前必选</string>
+    <string name="zine_badge_ref_selected">已选择 1 张参考图，AI 绘制时将结合槽位主题与该图特征生成</string>
+    <string name="zine_badge_ref_ready">已选择</string>
     <string name="zine_badge_ref_pick">选参考图</string>
+    <string name="zine_badge_ref_change">更换</string>
     <string name="zine_badge_ref_clear">移除</string>
+    <string name="zine_badge_need_ref_toast">请先选择 1 张绘图参考图后再用 AI 绘制</string>
+    <string name="zine_badge_prompt_default">默认</string>
+    <string name="zine_badge_prompt_custom">已自定义</string>
+    <string name="zine_badge_confirm_title">绘制「%1$s」徽章？</string>
+    <string name="zine_badge_confirm_body">将向 %1$s 发送 1 张参考图和绘图提示词，可能产生费用。生成成功后会替换该位置的徽章。</string>
+    <string name="zine_badge_draw_short">绘制</string>
+    <string name="zine_cover_need_reference">请先在打卡奖励设置或角色工坊添加至少 1 张参考图后再绘制封面</string>
 
     <!-- 5 个槽位操作 -->
     <string name="zine_badge_slots_title">5 枚周报徽章槽位</string>
@@ -62,6 +71,6 @@
     <string name="zine_badge_upload_failed">导入「%1$s」徽章失败，请换一张图片重试</string>
     <string name="zine_badge_generated">已绘制并应用「%1$s」徽章</string>
     <string name="zine_badge_generate_failed">绘制「%1$s」失败：%2$s</string>
-    <string name="zine_badge_need_key_toast">请先到「设置 → 服务与模型 → 图像生成」填写你自己的 API Key</string>
+    <string name="zine_badge_need_key_toast">请在「多模态与扩展服务 → 图像生成」配置生图密钥。</string>
     <string name="zine_badge_restored">已将「%1$s」恢复为手账蜡笔占位符</string>
 </resources>

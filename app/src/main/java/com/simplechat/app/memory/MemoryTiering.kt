@@ -9,7 +9,7 @@ import kotlin.math.ln
  * 包含：
  * - 三类真实使用信号收集（显式引用、过滤检索/更新、本地高置信匹配），严格排除被动提示词注入；
  * - 无记忆指数衰减评分（未命中条目无需逐轮落盘改写）；
- * - 主动冷迁资格判定（N=20 轮 + 7 天突发会话护栏 + 资料及人设/置顶/待提醒/Top-16 核心画像/晋升冷却保护）；
+ * - 主动冷迁资格判定（20 轮 + 7 天，保留置顶、待提醒以及新增和恢复后的保护期）；
  * - 160 满容淘汰排序与防抖动（Promotion Cooldown）规则。
  */
 internal object MemoryTiering {
@@ -20,23 +20,24 @@ internal object MemoryTiering {
     const val PROMOTED_MIN_DECAY_SCORE = 3.0
     const val PROMOTED_SCORE_BOOST = 2.0
     const val PROMOTION_COOLDOWN_TURNS = 10L
-    const val CORE_PROTECTION_RESERVE = 16
     const val MAX_STALE_MIGRATIONS_PER_TURN = 8
 
-    const val WAREHOUSE_COMPRESS_THRESHOLD_M = 24
+    const val WAREHOUSE_COMPRESS_THRESHOLD_CHARS = 100_000
+    const val WAREHOUSE_COMPRESS_TARGET_CHARS = 80_000
     const val MIN_CLUSTER_SIZE = 2
     const val MAX_CLUSTER_SIZE = 10
-    const val MAX_RAW_SNAPSHOTS_PER_CLUSTER = 12
     const val MAX_ENTRIES_PER_COMPRESSION_BATCH = 36
     const val COMPRESS_FAILURE_BACKOFF_MS = 6L * 60L * 60L * 1000L
-    const val MAX_WAREHOUSE_ENTRIES = 400
-    const val MAX_COMPRESSED_CLUSTERS = 200
 
     fun canAutoCompress(warehouse: MemoryWarehouseState, nowMs: Long): Boolean {
         val lastAttempt = maxOf(warehouse.lastCompressionFailedAt, warehouse.lastEmptyCompressionAt)
-        return warehouse.entries.size >= WAREHOUSE_COMPRESS_THRESHOLD_M &&
-            warehouse.clusters.size < MAX_COMPRESSED_CLUSTERS &&
-            (lastAttempt <= 0L || nowMs - lastAttempt >= COMPRESS_FAILURE_BACKOFF_MS)
+        if (lastAttempt > 0L && nowMs - lastAttempt < COMPRESS_FAILURE_BACKOFF_MS) return false
+        val limit = if (warehouse.compressionPending) {
+            WAREHOUSE_COMPRESS_TARGET_CHARS
+        } else {
+            WAREHOUSE_COMPRESS_THRESHOLD_CHARS
+        }
+        return warehouse.textLength > limit
     }
 
     const val WEIGHT_VERIFIED_CITATION = 2.0
@@ -46,7 +47,6 @@ internal object MemoryTiering {
     const val LOCAL_SEMANTIC_THRESHOLD = 0.45f
 
     private val LN2 = ln(2.0)
-    private val CORE_CATEGORIES = setOf("profile", "preference")
 
     /** 读时有效活跃分：指数衰减无记忆，未命中条目零额外写盘。 */
     fun effectiveScore(entry: MemoryEntry, currentTurn: Long): Double {
@@ -67,36 +67,16 @@ internal object MemoryTiering {
 
     /** 自动归档与容量淘汰都遵守此规则，手动移入仓库仍由用户决定。 */
     fun isHardProtected(entry: MemoryEntry): Boolean =
-        entry.pinned || MemoryReminderTime.isPendingReminder(entry) || isProfile(entry.category, entry.topic, entry.content)
+        entry.pinned || MemoryReminderTime.isPendingReminder(entry)
 
-    /** 静默核心画像保护：未置顶的 profile/preference 按活跃度取前 16 条免于主动冷迁。 */
-    fun protectedCoreIds(activeEntries: List<MemoryEntry>, currentTurn: Long): Set<String> =
-        activeEntries.asSequence()
-            .filter { !it.pinned && it.category in CORE_CATEGORIES }
-            .sortedWith(
-                compareByDescending<MemoryEntry> { effectiveScore(it, currentTurn) }
-                    .thenByDescending { it.referenceCount }
-                    .thenByDescending { it.updatedAt }
-                    .thenBy { it.id },
-            )
-            .take(CORE_PROTECTION_RESERVE)
-            .map { it.id }
-            .toSet()
-
-    fun categoryEvictionOrder(category: String): Int = when (category) {
-        "goal" -> 0
-        "" -> 1
-        "agreement" -> 2
-        "preference" -> 3
-        "profile" -> 4
-        else -> 1
-    }
+    private fun canAutoArchive(entry: MemoryEntry, currentTurn: Long): Boolean =
+        !isHardProtected(entry) && !isInPromotionCooldown(entry, currentTurn) &&
+            (entry.createdAtTurn == null || currentTurn - entry.createdAtTurn >= PROMOTION_COOLDOWN_TURNS)
 
     /** 淘汰/冷迁比较器：靠前者优先移出活跃层。 */
     fun evictionComparator(currentTurn: Long): Comparator<MemoryEntry> =
         compareBy<MemoryEntry> { effectiveScore(it, currentTurn) }
             .thenByDescending { (currentTurn - it.lastReferencedTurn).coerceAtLeast(0L) }
-            .thenBy { categoryEvictionOrder(it.category) }
             .thenBy { it.updatedAt }
             .thenBy { it.id }
 
@@ -160,12 +140,9 @@ internal object MemoryTiering {
         nowMs: Long,
     ): List<MemoryEntry> {
         if (activeEntries.isEmpty()) return emptyList()
-        val coreIds = protectedCoreIds(activeEntries, currentTurn)
         return activeEntries.asSequence()
             .filter { entry ->
-                !isHardProtected(entry) &&
-                    entry.id !in coreIds &&
-                    !isInPromotionCooldown(entry, currentTurn) &&
+                canAutoArchive(entry, currentTurn) &&
                     (currentTurn - entry.lastReferencedTurn) >= STALE_TURN_THRESHOLD_N &&
                     (nowMs - maxOf(entry.lastReferencedAt, entry.updatedAt, entry.createdAt)) >= MIN_STALE_AGE_MS
             }
@@ -179,16 +156,10 @@ internal object MemoryTiering {
         activeEntries: List<MemoryEntry>,
         currentTurn: Long,
         excludeIds: Set<String> = emptySet(),
-    ): MemoryEntry? {
-        val coreIds = protectedCoreIds(activeEntries, currentTurn)
-        return activeEntries.asSequence()
-            .filter { entry ->
-                !isHardProtected(entry) && entry.id !in excludeIds && entry.id !in coreIds &&
-                    !isInPromotionCooldown(entry, currentTurn) &&
-                    (entry.createdAtTurn == null || currentTurn - entry.createdAtTurn >= PROMOTION_COOLDOWN_TURNS)
-            }
+    ): MemoryEntry? =
+        activeEntries.asSequence()
+            .filter { it.id !in excludeIds && canAutoArchive(it, currentTurn) }
             .minWithOrNull(evictionComparator(currentTurn))
-    }
 
     /** 新增条目初始化温热活跃分，避免刚记住的新条目被立刻淘汰。 */
     fun initializeNewEntry(entry: MemoryEntry, currentTurn: Long, nowMs: Long): MemoryEntry = entry.copy(

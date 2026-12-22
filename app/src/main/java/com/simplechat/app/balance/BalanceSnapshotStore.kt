@@ -17,6 +17,7 @@ internal interface BalanceSnapshots {
     fun samples(account: String): Flow<List<BalanceSample>>
     suspend fun record(account: String, sample: BalanceSample)
     suspend fun clear(account: String)
+    suspend fun allAccountSamples(): Map<String, List<BalanceSample>> = emptyMap()
 }
 
 internal object BalanceAccounts {
@@ -33,6 +34,9 @@ internal class BalanceSnapshotStore(context: Context) : BalanceSnapshots {
         val account = key.name.removePrefix("samples.")
         if (key.name.startsWith("samples.") && value is String) account to value else null
     }.toMap()
+
+    override suspend fun allAccountSamples(): Map<String, List<BalanceSample>> =
+        backup().mapValues { (_, raw) -> decodeSamples(raw) }
 
     suspend fun restore(incoming: Map<String, String>): Int {
         var added = 0

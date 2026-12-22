@@ -68,7 +68,7 @@
     <string name="birthday_select">Select</string>
     <string name="birthday_saved">Saved · %1$s</string>
     <string name="birthday_save">Save birthday</string>
-    <string name="birthday_local">Your calendar, month and day stay on this device. No birth year is needed.</string>
+    <string name="birthday_local">No birth year is needed. When memory is on, your chat or voice model receives the calendar, month, day and corresponding Gregorian date. This stops in conversations where memory is paused.</string>
     <string name="birthday_leap">A February 29 greeting only appears on that date in leap years.</string>
     <string name="birthday_error">Could not update your birthday. Please try again.</string>
     <string name="birthday_seasons">Seasonal preview</string>
@@ -82,5 +82,5 @@
     <string name="birthday_priority">On your birthday, launch the app from the home screen after it has closed. Your birthday greeting takes priority over holidays.</string>
     <string name="birthday_clear">Clear birthday</string>
     <string name="birthday_clear_title">Clear your saved birthday (%1$s)?</string>
-    <string name="birthday_clear_note">Seasonal and holiday greetings will resume. The intro switch will stay as it is.</string>
+    <string name="birthday_clear_note">Memory will stop adding this birthday to chats. Past messages will stay intact. Seasonal and holiday greetings will resume without changing the intro switch.</string>
 </resources>

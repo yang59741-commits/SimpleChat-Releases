@@ -84,7 +84,7 @@
     <string name="tour_text_archive">Export your data before switching phones. Replay the introduction to revisit the chat tour. Open About for the app version and updates.</string>
     <string name="tour_chapter_birthday">Birthday greeting</string>
     <string name="tour_title_birthday_pick">Mark the day</string>
-    <string name="tour_text_birthday_pick">Choose Gregorian or Lunar, then pick a month and day. For a leap month, turn on Born in a leap month. Check the next date and tap Save birthday.</string>
+    <string name="tour_text_birthday_pick">Choose the calendar, month and day. Mark a leap month if needed. Check the next date and tap Save birthday. When memory is on, your chat or voice model receives your birthday.</string>
     <string name="tour_title_birthday_preview">Make a wish</string>
     <string name="tour_text_birthday_preview">The cake follows the season of your next birthday. Preview without saving. Turn on the cold start intro to see it even on holidays.</string>
     <string name="tour_chapter_quick">Quick setup</string>
@@ -156,7 +156,7 @@
     <string name="tour_title_context_size">Leave room for a reply</string>
     <string name="tour_text_context_size">Context is what the model gets to read on each turn. Set a limit within the model capacity and leave room for output. A single chat can override this in its usage panel.</string>
     <string name="tour_title_compress">Summarize older turns</string>
-    <string name="tour_text_compress">Older turns become a summary for future requests. Use the current model for compression or select a dedicated one. Original messages stay on your device.</string>
+    <string name="tour_text_compress">Older turns become a summary for future requests. Compression uses the helper model unless you choose a dedicated one. Original messages stay on your device.</string>
     <string name="tour_title_compress_mode">Choose a compression mode</string>
     <string name="tour_text_compress_mode">Start with automatic selection. General mode suits everyday questions. Try literary mode for stories to retain character relationships and plot details.</string>
     <string name="tour_chapter_voice">Speech and read-aloud</string>
@@ -252,7 +252,7 @@
     <string name="tour_text_watermark">This switch controls the watermark option sent with future generation requests. Results depend on the model. Existing images stay as they are.</string>
     <string name="tour_chapter_library">Memory library</string>
     <string name="tour_title_remember_mode">Decide what to remember</string>
-    <string name="tour_text_remember_mode">Tap this row for memory preferences. Review suggestions in mixed mode, save automatically or read existing memories only. Reminders and extraction settings are here too.</string>
+    <string name="tour_text_remember_mode">Open Memory settings from the top-right menu. Review suggestions in mixed mode, save automatically or read existing memories only. Reminders and extraction settings are here too.</string>
     <string name="tour_title_recall">Add a memory yourself</string>
     <string name="tour_text_recall">Tap + to save a lasting preference such as “I like the conclusion first.” Search, edit or pin entries. Use the menu to manage them in batches.</string>
     <string name="tour_title_shelf">Visit the weekly shelf</string>

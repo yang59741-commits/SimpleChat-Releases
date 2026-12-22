@@ -765,7 +765,7 @@ object ZinePosterRenderer {
         withContext(Dispatchers.IO) {
             runCatching {
                 val week = issue.id.takeIf(ZineStore::isWeekId)?.let { "-$it" }.orEmpty()
-                val stem = "Furry chat-Zine-VOL${String.format(Locale.US, "%02d", issue.vol)}$week"
+                val stem = "Fu chat-Zine-VOL${String.format(Locale.US, "%02d", issue.vol)}$week"
                 val legacy = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) reserveLegacyPng(stem) else null
                 val name = legacy?.name ?: "$stem.png"
                 val resolver = context.contentResolver

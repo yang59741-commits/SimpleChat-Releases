@@ -52,6 +52,8 @@ internal data class ZineDiskBundle(
     val pendingExcerpts: List<ZineExcerpt> = emptyList(),
 )
 
+internal class ZineFinalizedException : IOException("This issue has been finalized")
+
 /**
  * 每周手账周刊本地存储：`filesDir/zine/zine_state.json` + 封面/自定义爪印图片文件。
  *
@@ -307,7 +309,9 @@ class ZineStore internal constructor(filesDir: File) {
         val week = ZineCompiler.weekWindow(date).id
         val entry = ZineExcerpt(java.util.UUID.randomUUID().toString(), week, text.trim(), note.trim(), color, now, source)
         val state = read()
-        persist(if (state.issues.any { it.id == week }) {
+        val current = state.issues.firstOrNull { it.id == week }
+        // 手账允许继续摘录。已定稿的周刊只保留装订时收录的内容。
+        persist(if (current != null && !current.isFinalized()) {
             state.copy(issues = state.issues.map { if (it.id == week) it.copy(excerpts = listOf(entry) + it.excerpts) else it })
         } else {
             state.copy(pendingExcerpts = listOf(entry) + state.pendingExcerpts)
@@ -317,6 +321,10 @@ class ZineStore internal constructor(filesDir: File) {
     @Synchronized
     internal fun removeExcerpt(entry: ZineExcerpt) {
         val state = read()
+        val current = state.issues.firstOrNull { it.id == entry.weekId }
+        if (current != null && current.isFinalized() && current.excerpts.any { it.id == entry.id }) {
+            throw ZineFinalizedException()
+        }
         persist(state.copy(
             issues = state.issues.map { issue ->
                 if (issue.id == entry.weekId) issue.copy(excerpts = issue.excerpts.filterNot { it.id == entry.id }) else issue
@@ -331,6 +339,14 @@ class ZineStore internal constructor(filesDir: File) {
         val cur = _flow.value
         val existing = cur.issues.firstOrNull { it.id == issue.id }
         val now = System.currentTimeMillis()
+        // 装订可能跨过截止时间。只回收未被引用的候选封面，不能用迟到的结果替换定稿。
+        if (existing != null && existing.isFinalized(now)) {
+            val pending = cur.pendingCovers[issue.id]
+            val next = if (pending == null) cur else cur.copy(pendingCovers = cur.pendingCovers - issue.id)
+            val discarded = listOfNotNull(pending, issue.coverFile).distinct().mapNotNull { unusedCoverFile(next, it) }
+            if (pending != null) persist(next, discarded, synchronous = true) else deleteFiles(discarded)
+            return existing
+        }
         val oldCover = existing?.coverFile?.takeIf { coverFile(it)?.isFile == true }
         val keepOldCover = oldCover != null && (issue.autoBound || coverFile(issue.coverFile)?.isFile != true)
         val manualCover = cur.pendingCovers[issue.id]?.takeIf { coverFile(it)?.isFile == true }
@@ -384,7 +400,7 @@ class ZineStore internal constructor(filesDir: File) {
     internal fun setIssueLocks(issueId: String, fields: Set<ZineEditorialField>, cover: Boolean) {
         val state = read()
         val updated = state.issues.map { issue ->
-            if (issue.id != issueId) issue else issue.copy(
+            if (issue.id != issueId || issue.isFinalized()) issue else issue.copy(
                 lockedFields = fields,
                 coverLockedByUser = cover,
                 pendingCloudRetry = issue.pendingCloudRetry && (issue.editedFields + fields).size < ZineEditorialField.entries.size,
@@ -394,10 +410,21 @@ class ZineStore internal constructor(filesDir: File) {
     }
 
     @Synchronized
+    internal fun updateWeeklyCost(original: ZineIssue, cost: ZineWeeklyCost) {
+        val state = readOrThrow()
+        val current = state.issues.firstOrNull { it.id == original.id } ?: return
+        if (current.isFinalized() || current.createdAt != original.createdAt || current.weeklyCost != original.weeklyCost) return
+        persist(state.copy(issues = state.issues.map {
+            if (it.id == original.id) it.copy(weeklyCost = cost) else it
+        }))
+    }
+
+    @Synchronized
     fun updateEditorial(issueId: String, title: String, epigraph: String, letterText: String) {
         val state = readOrThrow()
         if (title.isBlank()) return
-        if (state.issues.none { it.id == issueId }) throw IOException("Journal issue no longer exists")
+        val current = state.issues.firstOrNull { it.id == issueId } ?: throw IOException("Journal issue no longer exists")
+        if (current.isFinalized()) throw ZineFinalizedException()
         persist(state.copy(issues = state.issues.map { issue ->
             if (issue.id != issueId) issue else issue.editText(title, epigraph, letterText)
         }), synchronous = true)
@@ -413,7 +440,9 @@ class ZineStore internal constructor(filesDir: File) {
     internal fun applyPolishedEditorial(original: ZineIssue, polished: ZineIssue, scheduled: Boolean): ZineIssue? {
         val state = read()
         val current = state.issues.firstOrNull { it.id == original.id } ?: return null
-        if (current.title != original.title || current.epigraph != original.epigraph || current.letter != original.letter) return null
+        if (current.isFinalized() || current.title != original.title ||
+            current.epigraph != original.epigraph || current.letter != original.letter
+        ) return null
         val edited = current.copy(
             title = polished.title, epigraph = polished.epigraph, moods = polished.moods,
             magazineDesign = polished.magazineDesign ?: current.magazineDesign,
@@ -435,7 +464,7 @@ class ZineStore internal constructor(filesDir: File) {
     fun sealCapsule(issueId: String) {
         ensureLoaded()
         val cur = _flow.value
-        val next = cur.issues.map { if (it.id == issueId) it.copy(capsuleSealed = true) else it }
+        val next = cur.issues.map { if (it.id == issueId && !it.isFinalized()) it.copy(capsuleSealed = true) else it }
         if (next != cur.issues) persist(cur.copy(issues = next))
     }
 
@@ -451,7 +480,7 @@ class ZineStore internal constructor(filesDir: File) {
         val state = read()
         val issue = state.issues.firstOrNull { it.id == issueId }
         val hasExistingMagazine = issue != null && coverFile(issue.magazineCoverFile)?.isFile == true
-        if (issue == null || issue.coverFile != sourceName || !PersonalArchive.isSafeName(sourceName) ||
+        if (issue == null || issue.isFinalized() || issue.coverFile != sourceName || !PersonalArchive.isSafeName(sourceName) ||
             sourceName == fileName || coverFile(fileName)?.isFile != true ||
             (!replaceExisting && hasExistingMagazine)
         ) {
@@ -478,7 +507,7 @@ class ZineStore internal constructor(filesDir: File) {
         if (design.isBlank()) return
         val state = read()
         val updated = state.issues.map { issue ->
-            if (issue.id == issueId && issue.magazineDesign != design) issue.copy(magazineDesign = design) else issue
+            if (issue.id == issueId && !issue.isFinalized() && issue.magazineDesign != design) issue.copy(magazineDesign = design) else issue
         }
         if (updated != state.issues) persist(state.copy(issues = updated))
     }
@@ -550,7 +579,7 @@ class ZineStore internal constructor(filesDir: File) {
         val cur = _flow.value
         var changed = false
         val next = cur.issues.map { issue ->
-            if (issue.memories.none { it.id == memoryId }) {
+            if (issue.isFinalized() || issue.memories.none { it.id == memoryId }) {
                 issue
             } else {
                 changed = true
@@ -866,7 +895,7 @@ class ZineStore internal constructor(filesDir: File) {
     /**
      * 一键将任意生成图夹进本周周刊拍立得墙（并可选同时设为本周周刊封面）。
      *
-     * 已装订时仍可补入拍立得，封面定稿前可同时换图。尚未装订时保留到首次装订。
+     * 定稿前可补入拍立得，封面未锁定时可同时换图。尚未装订时保留到首次装订。
      */
     suspend fun clipImageToWeek(
         context: Context,
@@ -904,6 +933,7 @@ class ZineStore internal constructor(filesDir: File) {
                 val cur = _flow.value
                 val nextClips = (cur.clippedPolaroids + entry).takeLast(36)
                 val currentIssue = cur.issues.firstOrNull { it.id == window.id }
+                if (currentIssue?.isFinalized() == true) throw ZineFinalizedException()
                 val acceptedCover = coverFileName?.takeUnless { currentIssue?.isCoverLocked() == true }
                 val nextPendingCovers = if (acceptedCover != null) {
                     cur.pendingCovers + (window.id to acceptedCover)
@@ -1143,6 +1173,12 @@ class ZineStore internal constructor(filesDir: File) {
             .distinctBy { it.id }
             .map { issue ->
                 val pending = excerpts.remove(issue.id) ?: return@map issue
+                // 同时恢复周刊与手账时，未收录的摘录也要与定稿分开。
+                if (issue.isFinalized()) {
+                    val saved = issue.excerpts.mapTo(hashSetOf()) { it.id }
+                    excerpts[issue.id] = pending.filterNot { it.id in saved }
+                    return@map issue
+                }
                 issue.copy(excerpts = (issue.excerpts + pending).distinctBy { it.id }.sortedByDescending { it.createdAt })
             }
             .sortedWith(compareByDescending<ZineIssue> { it.weekStartIso }.thenByDescending { it.vol })

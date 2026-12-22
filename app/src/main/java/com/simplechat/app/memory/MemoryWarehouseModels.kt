@@ -2,6 +2,8 @@ package com.simplechat.app.memory
 
 import com.simplechat.app.net.MemoryMutation
 import java.util.UUID
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 object WarehouseReason {
@@ -17,68 +19,63 @@ data class WarehouseEntry(
     val archivedAt: Long,
     val archivedAtTurn: Long = 0L,
     val reason: String = WarehouseReason.STALE_UNREFERENCED,
-)
+    val keywords: List<String> = emptyList(),
+) {
+    val restoreUntilMs: Long get() = archivedAt + 7L * 24 * 60 * 60 * 1000
+    fun canRestoreAt(nowMs: Long): Boolean = nowMs >= archivedAt && nowMs < restoreUntilMs
+}
 
+/** 压缩完成后仅保留可搜索的摘要，没有原文或撤销副本。 */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class CompressedCluster(
     val id: String = UUID.randomUUID().toString(),
     val topic: String,
     val category: String,
-    /** Coarse summary synthesized from homogeneous rawSnapshots (1..500 chars). */
     val summary: String,
-    /** Extracted search keywords / synonyms (<= 12 items, <= 30 chars each) for deep lexical recall. */
     val keywords: List<String> = emptyList(),
     val compressedAt: Long,
     val compressedAtTurn: Long = 0L,
-    /** Lossless original MemoryEntry snapshots preserved underneath for Reversible Forgetting. */
-    val rawSnapshots: List<MemoryEntry>,
-    /** Original WarehouseReason per rawSnapshot.id for faithful undo/unwrap. */
-    val snapshotReasons: Map<String, String> = emptyMap(),
     val recallCount: Int = 0,
+    // 只读取旧版压缩组的原文。升级和导入时拆成独立条目，新摘要不再写入快照。
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val rawSnapshots: List<MemoryEntry> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val snapshotReasons: Map<String, String> = emptyMap(),
 )
 
-/** 成员变化后旧的主题、摘要和关键词都可能含有已移除的事实，只从剩余快照生成预览。 */
-internal fun CompressedCluster.withRemainingSnapshots(remaining: List<MemoryEntry>): CompressedCluster {
-    val first = remaining.first()
-    val share = (MemoryWarehouseCompression.MAX_SUMMARY_LENGTH - remaining.size + 1) / remaining.size
-    val ids = remaining.mapTo(HashSet()) { it.id }
-    return copy(
-        topic = MemoryRules.cleanTopic(first.topic).ifBlank { first.content.take(16) },
-        category = first.category.takeIf { category -> remaining.all { it.category == category } }.orEmpty(),
-        summary = remaining.joinToString("\n") { it.content.take(share) },
-        keywords = emptyList(),
-        rawSnapshots = remaining,
-        snapshotReasons = snapshotReasons.filterKeys { it in ids },
+internal fun CompressedCluster.legacyEntries(): List<WarehouseEntry> = rawSnapshots.map { entry ->
+    WarehouseEntry(
+        entry = entry,
+        archivedAt = compressedAt,
+        archivedAtTurn = compressedAtTurn,
+        reason = snapshotReasons[entry.id] ?: WarehouseReason.STALE_UNREFERENCED,
     )
 }
 
 @Serializable
-data class WarehouseCompressionUndo(
-    val createdAt: Long,
-    val replacedEntries: List<WarehouseEntry>,
-    val createdClusterIds: List<String>,
-)
-
-@Serializable
 data class MemoryWarehouseState(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val entries: List<WarehouseEntry> = emptyList(),
     val clusters: List<CompressedCluster> = emptyList(),
-    val compressionUndo: WarehouseCompressionUndo? = null,
     val lastCompressionFailedAt: Long = 0L,
     val lastEmptyCompressionAt: Long = 0L,
-)
+    /** 仅用于交接给提炼任务，不参与检索、分类和摘要压缩。 */
+    val pending: List<WarehouseEntry> = emptyList(),
+    val compressionPending: Boolean = false,
+    val lastDistillationFailedAt: Long = 0L,
+    val lastBatchEndId: String? = null,
+) {
+    val textLength: Int get() = entries.sumOf { it.entry.content.length } + clusters.sumOf { it.summary.length }
+}
 
 val MemoryWarehouseState.totalEntryCount: Int
-    get() = entries.size + clusters.sumOf { it.rawSnapshots.size }
+    get() = entries.size + pending.size + clusters.size
 
 data class PromoteResult(
-    /** "promoted", "already_active", "not_found", "duplicate", "full", "disabled", or "unavailable". */
+    /** "promoted", "already_active", "expired", "not_found", "duplicate", "full", "disabled", or "unavailable". */
     val status: String,
     val entry: MemoryEntry? = null,
     val evictedEntry: MemoryEntry? = null,
     val mutation: MemoryMutation? = null,
-    val fromClusterId: String? = null,
 ) {
     val succeeded: Boolean get() = status == "promoted" || status == "already_active"
 }

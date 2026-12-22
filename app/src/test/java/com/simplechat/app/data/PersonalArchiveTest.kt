@@ -15,7 +15,6 @@ import com.simplechat.app.memory.CompressedCluster
 import com.simplechat.app.memory.MemoryEntry
 import com.simplechat.app.memory.MemoryRules
 import com.simplechat.app.memory.MemoryState
-import com.simplechat.app.memory.MemoryTiering
 import com.simplechat.app.memory.MemoryWarehouseState
 import com.simplechat.app.memory.MemoryWriteMode
 import com.simplechat.app.memory.WarehouseEntry
@@ -103,7 +102,7 @@ class PersonalArchiveTest {
     }
 
     @Test
-    fun `记忆满 160 条后溢出平滑写入公共仓库，仓库满 400 条才计 overLimit`() {
+    fun `活跃区满 160 条后的溢出项进入待提炼队列，仓库超过 400 条仍可导入`() {
         val local = MemoryState(entries = (1..159).map { memory("l$it", "本机 $it") }, globalTurnCounter = 12L)
         val incoming = BackupMemory(
             entries = (1..3).map { memory("i$it", "备份 $it") },
@@ -124,12 +123,13 @@ class PersonalArchiveTest {
             overflowEntries = merge.overflowToWarehouse,
             nowMs = 5_000L,
         )
-        assertEquals(2, whMerge.addedEntries)
-        assertEquals(0, whMerge.overLimit)
-        assertEquals(listOf("i2", "i3"), whMerge.state.entries.map { it.entry.id })
+        assertEquals(2, whMerge.addedPending)
+        assertEquals(0, whMerge.addedEntries)
+        assertEquals(listOf("i2", "i3"), whMerge.state.pending.map { it.entry.id })
+        assertTrue(whMerge.state.pending.all { it.archivedAt == 5_000L })
 
         val fullWarehouse = MemoryWarehouseState(
-            entries = (1..MemoryTiering.MAX_WAREHOUSE_ENTRIES).map {
+            entries = (1..401).map {
                 WarehouseEntry(entry = memory("w$it", "仓库 $it"), archivedAt = 1_000L)
             },
         )
@@ -140,9 +140,10 @@ class PersonalArchiveTest {
             overflowEntries = merge.overflowToWarehouse,
             nowMs = 5_000L,
         )
-        assertEquals(0, fullMerge.addedEntries)
-        assertEquals(2, fullMerge.overLimit)
-        assertEquals(MemoryTiering.MAX_WAREHOUSE_ENTRIES, fullMerge.state.entries.size)
+        assertEquals(2, fullMerge.addedPending)
+        assertEquals(2, fullMerge.totalAdded)
+        assertEquals(fullWarehouse.entries, fullMerge.state.entries)
+        assertEquals(whMerge.state.pending, fullMerge.state.pending)
     }
 
     @Test
@@ -402,19 +403,19 @@ class PersonalArchiveTest {
     }
 
     @Test
-    fun `restore preserves warehouse-only device preferences and newer records in both cold tiers`() {
+    fun `restore preserves warehouse-only device preferences and newer records across tiers`() {
         val local = MemoryState(enabled = false, writeMode = MemoryWriteMode.READ_ONLY, remindersEnabled = false)
         val cold = WarehouseEntry(memory("w", "本机更新的地址").copy(updatedAt = 50L), archivedAt = 60L)
         val cluster = CompressedCluster(
             id = "group", topic = "偏好", category = "preference", summary = "本机的偏好",
             compressedAt = 60L,
-            rawSnapshots = listOf(memory("s", "本机更新的爱好").copy(updatedAt = 50L), memory("other", "喜欢春游")),
         )
         for (warehouse in listOf(
             MemoryWarehouseState(entries = listOf(cold)),
+            MemoryWarehouseState(pending = listOf(cold)),
             MemoryWarehouseState(clusters = listOf(cluster)),
         )) {
-            val existing = warehouse.entries.firstOrNull()?.entry ?: cluster.rawSnapshots.first()
+            val existing = if (warehouse.clusters.isEmpty()) cold.entry else memory(cluster.id, cluster.summary)
             val incoming = BackupMemory(
                 enabled = true, writeMode = MemoryWriteMode.AUTO, backgroundReminderCloud = true,
                 entries = listOf(
@@ -431,32 +432,61 @@ class PersonalArchiveTest {
             assertEquals(MemoryWriteMode.READ_ONLY, active.state.writeMode)
             assertFalse(active.state.remindersEnabled)
             assertFalse(active.state.backgroundReminderCloud)
-            assertEquals(warehouse.entries + incoming.warehouseEntries, restored.state.entries)
+            assertEquals(warehouse.entries, restored.state.entries)
+            assertEquals(warehouse.pending + incoming.warehouseEntries, restored.state.pending)
             assertEquals(warehouse.clusters, restored.state.clusters)
         }
     }
 
     @Test
-    fun `import rebuilds cluster metadata from surviving snapshots only`() {
-        val retained = listOf(memory("b", "喜欢柠檬茶"), memory("c", "喜欢草莓茶"))
-        val original = CompressedCluster(
-            id = "tea", topic = "旧口味", category = "preference", summary = "旧口味和水果茶",
-            keywords = listOf("旧口味", "水果茶"), compressedAt = 50L,
-            rawSnapshots = listOf(memory("a", "旧口味")) + retained,
-            snapshotReasons = mapOf("a" to WarehouseReason.MANUAL_ARCHIVED),
+    fun oldWarehouseImportQueuesOriginalsAndRestoresDistinctSnapshots() {
+        val incoming = backupJson.decodeFromString<BackupMemory>(
+            """{
+                "warehouseEntries":[{"entry":{"id":"old","content":"未提炼原文"},"archivedAt":19}],
+                "compressedClusters":[{
+                    "id":"tea","topic":"口味","category":"preference","summary":"喜欢水果茶",
+                    "keywords":[" 柠檬 ","柠檬","草莓"],"compressedAt":50,
+                    "rawSnapshots":[{"id":"a","content":"旧口味"},{"id":"b","content":"旧配方"}],
+                    "snapshotReasons":{"a":"manual_archived"}
+                }],
+                "compressionUndo":{"replacedEntries":[{"entry":{"id":"c","content":"旧记录"}}]}
+            }""",
         )
-        val result = PersonalArchive.mergeWarehouse(
-            local = MemoryWarehouseState(),
-            mergedActive = listOf(memory("a", "本机新版")),
-            incoming = BackupMemory(compressedClusters = listOf(original)),
-        )
+        val result = PersonalArchive.mergeWarehouse(MemoryWarehouseState(), listOf(memory("a", "本机新版")), incoming)
+        assertEquals(3, result.totalAdded)
+        assertEquals("旧配方", result.state.entries.single().entry.content)
+        assertEquals(19L, result.state.pending.single().archivedAt)
+        assertEquals("未提炼原文", result.state.pending.single().entry.content)
         val restored = result.state.clusters.single()
-        assertEquals(retained.map { it.id }, restored.rawSnapshots.map { it.id })
-        assertTrue(retained.all { it.content in restored.summary })
-        assertFalse("旧口味" in restored.summary)
-        assertFalse("旧口味" in restored.topic)
-        assertTrue(restored.keywords.none { "旧口味" in it })
-        assertFalse("a" in restored.snapshotReasons)
+        assertEquals("喜欢水果茶", restored.summary)
+        assertEquals(listOf("柠檬", "草莓"), restored.keywords)
+        val encoded = backupJson.encodeToString(PersonalArchive.memoryOf(MemoryState(), result.state))
+        assertTrue("旧配方" in encoded)
+        for (removed in listOf("rawSnapshots", "snapshotReasons", "compressionUndo", "旧口味", "旧记录")) {
+            assertFalse(removed in encoded)
+        }
+        assertEquals(0, PersonalArchive.mergeWarehouse(result.state, emptyList(), incoming).totalAdded)
+    }
+
+    @Test
+    fun importedSummariesHaveNoGroupLimitAndExpiredItemsDoNotGainAnotherWeek() {
+        val groups = List(201) { CompressedCluster(
+            id = "g$it", topic = "近期", category = "daily", summary = "近期记录 $it", compressedAt = 50L,
+        ) }
+        val now = 1_700_000_100_000L
+        val incoming = BackupMemory(
+            warehouseVersion = 2,
+            compressedClusters = groups,
+            warehouseEntries = listOf(42L, 0L, now + 10).mapIndexed { i, stamp ->
+                WarehouseEntry(memory("r$i", "简记 $i").copy(category = "daily", evidence = "不再保留"), archivedAt = stamp)
+            },
+        )
+        val result = PersonalArchive.mergeWarehouse(MemoryWarehouseState(), emptyList(), incoming, nowMs = now)
+        assertEquals(204, result.totalAdded)
+        assertEquals(groups, result.state.clusters)
+        assertEquals(listOf(42L, 0L, 0L), result.state.entries.map { it.archivedAt })
+        assertTrue(result.state.entries.all { it.entry.category == "daily" && it.entry.evidence.isEmpty() })
+        assertTrue(result.state.entries.none { it.canRestoreAt(now) })
     }
 
     @Test
@@ -499,6 +529,11 @@ class PersonalArchiveTest {
             archivedAt = 1_700_000_000_000L,
             archivedAtTurn = 18L,
             reason = WarehouseReason.STALE_UNREFERENCED,
+            keywords = listOf("Flutter"),
+        )
+        val pending = WarehouseEntry(
+            entry = memory("p1", "待提炼经历").copy(sourceConversationId = "conv-old", sourceMessageId = "msg-3"),
+            archivedAt = 1_700_000_050_000L,
         )
         val cluster = CompressedCluster(
             id = "cl-1",
@@ -508,59 +543,54 @@ class PersonalArchiveTest {
             keywords = listOf("咖啡", "乌龙茶"),
             compressedAt = 1_700_000_100_000L,
             compressedAtTurn = 24L,
-            rawSnapshots = listOf(
-                MemoryEntry(
-                    id = "s1",
-                    topic = "咖啡",
-                    content = "偏爱浅烘手冲咖啡",
-                    category = "preference",
-                    sourceConversationId = "conv-old",
-                    sourceMessageId = "msg-3",
-                ),
-                MemoryEntry(
-                    id = "s2",
-                    topic = "茶",
-                    content = "下午常喝冷泡乌龙茶",
-                    category = "preference",
-                    sourceConversationId = "conv-old",
-                    sourceMessageId = "msg-4",
-                ),
-            ),
-            snapshotReasons = mapOf("s1" to WarehouseReason.STALE_UNREFERENCED, "s2" to WarehouseReason.CAPACITY_EVICTED),
         )
         val exported = PersonalArchive.memoryOf(
             state = MemoryState(entries = listOf(active), globalTurnCounter = 42L),
-            warehouse = MemoryWarehouseState(entries = listOf(cold), clusters = listOf(cluster)),
+            warehouse = MemoryWarehouseState(
+                entries = listOf(cold.copy(entry = cold.entry.copy(evidence = "不能保留的证据"))),
+                pending = listOf(pending), clusters = listOf(cluster), compressionPending = true,
+            ),
         )
         val decoded = backupJson.decodeFromString<BackupMemory>(backupJson.encodeToString(exported))
         assertEquals(42L, decoded.globalTurnCounter)
-        assertEquals(1, decoded.warehouseEntries.size)
-        assertEquals(1, decoded.compressedClusters.size)
+        assertEquals(2, decoded.warehouseVersion)
+        assertEquals(listOf(cold), decoded.warehouseEntries)
+        assertEquals(listOf(pending), decoded.pendingWarehouseEntries)
+        assertEquals(listOf(cluster), decoded.compressedClusters)
+        assertTrue(decoded.compressionPending)
+        val backup = BackupFile(exportedAt = 99L, memory = decoded)
+        assertEquals(4, backup.personalRecordCount())
+        val pendingOnly = backup.copy(memory = BackupMemory(pendingWarehouseEntries = listOf(pending)))
+        assertTrue(com.simplechat.app.R.string.backup_section_warehouse in pendingOnly.personalSections())
+        assertEquals(1, pendingOnly.personalRecordCount())
 
         val remapped = PersonalArchive.remapMemorySources(
             memory = decoded,
             conversationIdMap = mapOf("conv-old" to "conv-new"),
-            messageIdMap = mapOf("msg-1" to "n-1", "msg-2" to "n-2", "msg-3" to "n-3", "msg-4" to "n-4"),
+            messageIdMap = mapOf("msg-1" to "n-1", "msg-2" to "n-2", "msg-3" to "n-3"),
         )
         assertEquals("conv-new", remapped.entries.single().sourceConversationId)
         assertEquals("n-1", remapped.entries.single().sourceMessageId)
         assertEquals("conv-new", remapped.warehouseEntries.single().entry.sourceConversationId)
         assertEquals("n-2", remapped.warehouseEntries.single().entry.sourceMessageId)
-        assertEquals(listOf("conv-new", "conv-new"), remapped.compressedClusters.single().rawSnapshots.map { it.sourceConversationId })
-        assertEquals(listOf("n-3", "n-4"), remapped.compressedClusters.single().rawSnapshots.map { it.sourceMessageId })
+        assertEquals("conv-new", remapped.pendingWarehouseEntries.single().entry.sourceConversationId)
+        assertEquals("n-3", remapped.pendingWarehouseEntries.single().entry.sourceMessageId)
+        assertEquals(listOf(cluster), remapped.compressedClusters)
 
-        // When one snapshot ("s1") already exists in local Active, the remaining lone snapshot ("s2") unwraps to warehouseEntries!
-        val localActive = listOf(MemoryEntry(id = "s1", content = "偏爱浅烘手冲咖啡", updatedAt = 1L))
         val mergedWh = PersonalArchive.mergeWarehouse(
             local = MemoryWarehouseState(),
-            mergedActive = localActive,
+            mergedActive = remapped.entries,
             incoming = remapped,
             nowMs = 1_700_000_200_000L,
         )
-        assertTrue(mergedWh.state.clusters.isEmpty())
-        assertEquals(listOf("w1", "s2"), mergedWh.state.entries.map { it.entry.id })
-        assertEquals(2, mergedWh.totalAdded)
-        assertEquals(0, mergedWh.overLimit)
+        assertEquals(listOf(cluster), mergedWh.state.clusters)
+        assertEquals(remapped.warehouseEntries, mergedWh.state.entries)
+        assertEquals(remapped.pendingWarehouseEntries, mergedWh.state.pending)
+        assertTrue(mergedWh.state.compressionPending)
+        assertTrue(mergedWh.state.entries.single().canRestoreAt(cold.restoreUntilMs - 1))
+        assertFalse(mergedWh.state.entries.single().canRestoreAt(cold.restoreUntilMs))
+        assertEquals(3, mergedWh.totalAdded)
+        assertEquals(0, PersonalArchive.mergeWarehouse(mergedWh.state, remapped.entries, remapped).totalAdded)
     }
 
     @Test

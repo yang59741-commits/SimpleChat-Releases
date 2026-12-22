@@ -116,6 +116,8 @@ internal object TokenLedger {
         conversationTitles: Map<String, String>,
         sinceEpochMs: Long = 0L,
         topConversationsLimit: Int = 6,
+        untilEpochMs: Long = Long.MAX_VALUE,
+        onTurn: ((Long) -> Unit)? = null,
     ): TokenLedgerReport {
         val accountedMessageIds = HashSet<String>()
 
@@ -131,6 +133,7 @@ internal object TokenLedger {
         val convBuckets = LinkedHashMap<String, MutableConvBucket>()
 
         fun addTurn(
+            createdAt: Long,
             conversationId: String,
             modelName: String,
             input: Long,
@@ -141,6 +144,7 @@ internal object TokenLedger {
             measuredInput: Long,
         ) {
             if (input <= 0L && output <= 0L) return
+            onTurn?.invoke(createdAt)
             totalInput += input
             totalOutput += output
             totalCacheRead += cacheRead
@@ -164,12 +168,15 @@ internal object TokenLedger {
         // 1. 先聚合精确账本记录
         for (e in entries) {
             if (e.createdAt < sinceEpochMs) continue
+            // Room records the start time. A reply completed next week must not also count here.
             accountedMessageIds += e.messageId
+            if (e.createdAt > untilEpochMs) continue
             val input = e.promptTokens.coerceAtLeast(0).toLong()
             val output = e.completionTokens.coerceAtLeast(0).toLong()
             val cacheRead = e.cacheReadTokens.coerceIn(0, e.promptTokens.coerceAtLeast(0)).toLong()
             val cacheWrite = e.cacheWriteTokens.coerceAtLeast(0).toLong()
             addTurn(
+                createdAt = e.createdAt,
                 conversationId = e.conversationId,
                 modelName = e.model,
                 input = input,
@@ -184,7 +191,7 @@ internal object TokenLedger {
 
         // 2. 补充 Room 历史中尚未进入精确账本的 AI 回复行
         for (row in dbRows) {
-            if (row.createdAt < sinceEpochMs) continue
+            if (row.createdAt < sinceEpochMs || row.createdAt > untilEpochMs) continue
             if (row.role != "assistant") continue
             if (row.id in accountedMessageIds) continue
             val hasDbExact = row.tokensIn != null || row.tokensOut != null
@@ -196,6 +203,7 @@ internal object TokenLedger {
                 ((row.contentLen + 1) * 10L / 16L).coerceAtLeast(0L)
             }
             addTurn(
+                createdAt = row.createdAt,
                 conversationId = row.conversationId,
                 modelName = row.model.orEmpty(),
                 input = input,
@@ -260,6 +268,8 @@ internal object TokenLedger {
     fun aggregateImages(
         entries: List<ImageUsageEntry>,
         sinceEpochMs: Long = 0L,
+        untilEpochMs: Long = Long.MAX_VALUE,
+        onImage: ((ImageUsageEntry) -> Unit)? = null,
     ): ImageLedgerSummary {
         var count = 0
         var refs = 0
@@ -267,7 +277,8 @@ internal object TokenLedger {
         var costFen = 0
         val byModel = LinkedHashMap<String, Int>()
         for (entry in entries) {
-            if (entry.createdAt < sinceEpochMs) continue
+            if (entry.createdAt < sinceEpochMs || entry.createdAt > untilEpochMs) continue
+            onImage?.invoke(entry)
             count++
             refs += entry.referenceCount.coerceAtLeast(0)
             if (entry.estimatedCostFen < 0) unknownPrices++ else costFen += entry.estimatedCostFen

@@ -652,36 +652,11 @@ object AppIcons {
     //  输入区
     // ══════════════════════════════════════════════════════
 
-    /** 深度思考（Lucide: sparkles） */
-    val Sparkles: ImageVector by lazy {
-        vector("Sparkles") {
-            stroke {
-                moveTo(11.017f, 2.814f)
-                arcToRelative(1f, 1f, 0f, false, true, 1.966f, 0f)
-                lineToRelative(1.051f, 5.558f)
-                arcToRelative(2f, 2f, 0f, false, false, 1.594f, 1.594f)
-                lineToRelative(5.558f, 1.051f)
-                arcToRelative(1f, 1f, 0f, false, true, 0f, 1.966f)
-                lineToRelative(-5.558f, 1.051f)
-                arcToRelative(2f, 2f, 0f, false, false, -1.594f, 1.594f)
-                lineToRelative(-1.051f, 5.558f)
-                arcToRelative(1f, 1f, 0f, false, true, -1.966f, 0f)
-                lineToRelative(-1.051f, -5.558f)
-                arcToRelative(2f, 2f, 0f, false, false, -1.594f, -1.594f)
-                lineToRelative(-5.558f, -1.051f)
-                arcToRelative(1f, 1f, 0f, false, true, 0f, -1.966f)
-                lineToRelative(5.558f, -1.051f)
-                arcToRelative(2f, 2f, 0f, false, false, 1.594f, -1.594f)
-                close()
-                moveTo(20f, 2f)
-                verticalLineToRelative(4f)
-                moveTo(22f, 4f)
-                horizontalLineToRelative(-4f)
-                moveTo(2f, 20f)
-                arcToRelative(2f, 2f, 0f, true, true, 4f, 0f)
-                arcToRelative(2f, 2f, 0f, true, true, -4f, 0f)
-                close()
-            }
+    val Cake: ImageVector by lazy {
+        vector("Cake") {
+            svgStroke("M3 20 H21 M4 20 V12 Q4 10 6 10 H18 Q20 10 20 12 V20")
+            svgStroke("M4 14 Q6 17 8 14 Q10 17 12 14 Q14 17 16 14 Q18 17 20 14")
+            svgStroke("M8 10 V7 M12 10 V6 M16 10 V7 M8 4 V3.5 M12 3 V2.5 M16 4 V3.5")
         }
     }
 
@@ -1461,6 +1436,17 @@ object AppIcons {
                 lineTo(19f, 12f)
                 lineTo(7f, 20f)
                 close()
+            }
+        }
+    }
+
+    val Pause: ImageVector by lazy {
+        vector("Pause") {
+            stroke(width = 3.5f) {
+                moveTo(8f, 5.5f)
+                verticalLineTo(18.5f)
+                moveTo(16f, 5.5f)
+                verticalLineTo(18.5f)
             }
         }
     }

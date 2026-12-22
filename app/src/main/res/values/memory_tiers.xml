@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="memory_profile_protected">个人资料和人设会保留在活跃区，不会自动移入公共仓库。</string>
     <!-- 活跃记忆容量与超出 30 条折叠提示 -->
     <string name="memory_active_count">活跃记忆 %1$d/%2$d</string>
     <string name="memory_active_capacity_hint">活跃区有 %1$d 条记忆。新增时会自动将低频记忆移入公共仓库，新记忆受保护 10 轮。</string>
@@ -9,6 +8,15 @@
     <string name="memory_active_scroll_more_cue">下滑查看超出 30 条的记忆</string>
 
     <!-- 近 3 次撤回历史 -->
+    <string name="memory_settings_title">记忆设置</string>
+    <string name="memory_timeline_archive">归档</string>
+    <string name="memory_timeline_archive_n">归档%1$d</string>
+    <string name="memory_timeline_delete">删除</string>
+    <string name="memory_timeline_delete_n">删%1$d条</string>
+    <string name="memory_timeline_consolidate">整理</string>
+    <string name="memory_timeline_empty_short">暂无记录</string>
+    <string name="memory_timeline_confirm_one">撤回这次操作？</string>
+    <string name="memory_timeline_confirm">撤回这 %1$d 次操作？</string>
     <string name="memory_undo_history_btn">历史</string>
     <string name="memory_undo_history_btn_count">历史 (%1$d)</string>
     <string name="memory_undo_history_title">撤回历史</string>
@@ -24,17 +32,26 @@
 
     <!-- 活跃区手动归档 -->
     <string name="memory_move_to_warehouse">移入仓库</string>
-    <string name="memory_moved_to_warehouse">已移入公共仓库</string>
+    <string name="memory_moved_to_warehouse">已移入公共仓库，等待提炼简记</string>
     <string name="memory_warehouse_pending_reminder">该记忆存在待触发的定时提醒，请先取消提醒后再移入仓库</string>
 
     <!-- 底部公共仓库区块 -->
-    <string name="memory_warehouse_section_header">公共仓库 (%1$d)</string>
-    <string name="memory_warehouse_section_entries">未压缩条目 (%1$d)</string>
-    <string name="memory_warehouse_section_clusters">可逆压缩簇 (%1$d)</string>
-    <string name="memory_warehouse_clusters_help">同质冷记忆会被归纳为粗粒度摘要以节省检索空间，底层仍完整无损保留所有原始记录，可随时展开单条恢复或整簇拆回。</string>
-    <string name="memory_warehouse_subfilter_uncompressed">未压缩</string>
-    <string name="memory_warehouse_subfilter_clusters">压缩簇</string>
-    <string name="memory_warehouse_empty_short">公共仓库暂无冷记忆</string>
+    <string name="memory_warehouse_section_header">公共仓库 · %1$d 条 · %2$d 字</string>
+    <string name="memory_category_daily">日常</string>
+    <string name="memory_category_daily_filter">日常（仓库）</string>
+    <string name="memory_warehouse_help">移入仓库的记忆会发给辅助模型（默认直连 DeepSeek Flash）提炼为简记。入仓未满 7 天且尚未压缩时，可将待提炼的记忆或简记恢复到活跃区。仓库不限条数，超过 10 万字后会在空闲时压缩，目标是降至 8 万字。压缩后只保留摘要和关键词。</string>
+    <string name="memory_warehouse_pending">%1$d 条记忆等待提炼。请确认已在设置中配置辅助模型连接。</string>
+    <string name="memory_warehouse_pending_title">待提炼记忆 %1$d</string>
+    <string name="memory_warehouse_cancel_archive">退回活跃区</string>
+    <string name="memory_warehouse_expired">入仓已满 7 天，无法恢复到活跃区。</string>
+    <string name="memory_warehouse_compress_title">确认压缩仓库记忆？</string>
+    <string name="memory_warehouse_compress_body">将把一批简记和已有摘要发给整理模型，合并成新摘要和关键词。入仓未满 7 天的简记也可能参与。压缩成功后，参与合并的内容会被永久替换，无法撤销或恢复到活跃区。</string>
+    <string name="memory_warehouse_section_entries">简记 (%1$d)</string>
+    <string name="memory_warehouse_section_clusters">摘要 (%1$d)</string>
+    <string name="memory_warehouse_clusters_help">压缩后只保留摘要和关键词。你可以查找、编辑或删除摘要，无法再恢复原来的简记。</string>
+    <string name="memory_warehouse_subfilter_uncompressed">简记</string>
+    <string name="memory_warehouse_subfilter_clusters">摘要</string>
+    <string name="memory_warehouse_empty_short">公共仓库里还没有记忆</string>
     <string name="memory_warehouse_search_empty">公共仓库中无匹配条目</string>
     <string name="memory_warehouse_read_error">无法读取公共记忆仓库，请重试。</string>
     <string name="memory_warehouse_archived_at">归档于 %1$s</string>
@@ -45,57 +62,40 @@
     <string name="memory_warehouse_reason_goal">已归档目标</string>
     <string name="memory_warehouse_reason_manual">手动归档</string>
 
-    <!-- 仓库压缩归档与单步撤回 -->
-    <string name="memory_warehouse_compress">压缩归档</string>
-    <string name="memory_warehouse_compress_undo_short">撤回压缩</string>
-    <string name="memory_warehouse_compressing">正在归纳同质冷记忆为可逆压缩簇…</string>
-    <string name="memory_warehouse_compress_done">已将 %1$d 条记忆压缩为 %2$d 个摘要簇</string>
-    <string name="memory_warehouse_compress_empty">暂无可归类的同质条目，仓库保持原样</string>
-    <string name="memory_warehouse_compress_insufficient">至少需要 2 条未压缩条目才能压缩归档</string>
-    <string name="memory_warehouse_compress_need_key">请先在设置中配置 API Key 后再使用压缩归档</string>
-    <string name="memory_warehouse_compress_disabled">长期记忆已关闭，无法压缩归档</string>
-    <string name="memory_warehouse_compress_busy">正在压缩归档，请稍候</string>
-    <string name="memory_warehouse_full">公共记忆仓库已满，请先压缩或清理部分条目</string>
-    <string name="memory_warehouse_compress_failed">压缩归档失败，仓库条目未做任何改动</string>
-    <string name="memory_warehouse_compress_undone">已撤回上次压缩，原始条目已恢复</string>
+    <string name="memory_warehouse_compress">压缩</string>
+    <string name="memory_warehouse_compressing">正在合并简记和摘要…</string>
+    <string name="memory_warehouse_compress_done">已将 %1$d 条仓库记忆压缩为 %2$d 条摘要</string>
+    <string name="memory_warehouse_compress_empty">本次没有可合并的记忆</string>
+    <string name="memory_warehouse_compress_insufficient">简记和摘要合计至少 2 条才能压缩</string>
+    <string name="memory_warehouse_compress_need_key">请先在设置中配置模型连接</string>
+    <string name="memory_warehouse_compress_disabled">长期记忆已关闭，无法压缩仓库记忆</string>
+    <string name="memory_warehouse_compress_busy">正在压缩仓库记忆，请稍候</string>
+    <string name="memory_warehouse_compress_failed">压缩未完成，请稍后重试</string>
 
-    <!-- 未压缩仓库条目操作与恢复结果 -->
     <string name="memory_warehouse_promote">恢复到活跃</string>
     <string name="memory_warehouse_promoted">已恢复到活跃记忆</string>
-    <string name="memory_warehouse_promoted_evicted">已恢复到活跃记忆（1 条最久未用条目已移入仓库）</string>
+    <string name="memory_warehouse_promoted_evicted">已恢复到活跃记忆，另有 1 条记忆移入仓库</string>
     <string name="memory_warehouse_already_active">该条目已在活跃记忆中</string>
     <string name="memory_warehouse_promote_full">活跃区 %1$d 条记忆均受保护，请先手动将记忆移入公共仓库后再恢复</string>
     <string name="memory_warehouse_promote_duplicate">活跃记忆中已存在相同内容的条目</string>
     <string name="memory_warehouse_not_found">该仓库条目已不存在或已变动</string>
-    <string name="memory_warehouse_edit">编辑仓库记忆</string>
+    <string name="memory_warehouse_edit">编辑简记</string>
     <string name="memory_warehouse_delete_title">删除这条仓库记忆？</string>
     <string name="memory_warehouse_delete_body">删除后无法恢复。</string>
-    <string name="memory_warehouse_deleted">已删除该仓库记忆</string>
+    <string name="memory_warehouse_deleted">已删除仓库记忆</string>
 
-    <!-- 可逆遗忘压缩簇卡片与弹窗 -->
-    <string name="memory_cluster_snapshot_count">含 %1$d 条原始记录</string>
     <string name="memory_cluster_compressed_at">压缩于 %1$s</string>
-    <string name="memory_cluster_expand">展开原记录</string>
-    <string name="memory_cluster_collapse">收起</string>
-    <string name="memory_cluster_restore_one">恢复此条</string>
-    <string name="memory_cluster_delete_one">删除此条</string>
-    <string name="memory_cluster_delete_one_title">删除这条原始记录？</string>
-    <string name="memory_cluster_delete_one_body">将从压缩簇中永久移除此条原始记录。</string>
-    <string name="memory_cluster_delete_one_unwrap_body">删除后簇内仅剩 1 条记录，剩余条目将自动拆回未压缩列表。</string>
-    <string name="memory_cluster_snapshot_deleted">已删除该原始记录</string>
-    <string name="memory_cluster_unwrap">拆回未压缩</string>
-    <string name="memory_cluster_unwrapped">已将 %1$d 条原始记录拆回未压缩条目</string>
+    <string name="memory_cluster_expand">查看关键词</string>
+    <string name="memory_cluster_collapse">收起关键词</string>
     <string name="memory_cluster_edit_summary">编辑摘要</string>
-    <string name="memory_cluster_edit_title">编辑压缩摘要</string>
-    <string name="memory_cluster_summary_label">粗粒度摘要</string>
-    <string name="memory_cluster_summary_hint">概括核心脉络，便于检索联想</string>
-    <string name="memory_cluster_edit_lossless_note">仅修改粗粒度摘要，底层 %1$d 条原始记录保持完整不变。</string>
+    <string name="memory_cluster_edit_title">编辑摘要</string>
+    <string name="memory_cluster_summary_label">摘要</string>
+    <string name="memory_cluster_summary_hint">保留关键事实和背景，方便以后查找</string>
     <string name="memory_cluster_summary_saved">已更新摘要</string>
-    <string name="memory_cluster_delete">删除簇</string>
-    <string name="memory_cluster_delete_title">删除压缩簇？</string>
-    <string name="memory_cluster_delete_body">将同时删除其下 %1$d 条原始记录，无法恢复。若想保留内容，可仅拆回未压缩条目。</string>
-    <string name="memory_cluster_delete_unwrap_alt">仅拆回未压缩条目</string>
-    <string name="memory_cluster_deleted">已删除压缩簇及 %1$d 条原始记录</string>
+    <string name="memory_cluster_delete">删除摘要</string>
+    <string name="memory_cluster_delete_title">删除这条摘要？</string>
+    <string name="memory_cluster_delete_body">将永久删除「%1$s」及其关键词。</string>
+    <string name="memory_cluster_deleted">已删除摘要</string>
 
     <!-- 对话内记忆恢复回执 -->
     <string name="memory_mutation_title_restored">已恢复记忆</string>

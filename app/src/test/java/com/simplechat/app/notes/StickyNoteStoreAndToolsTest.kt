@@ -277,7 +277,15 @@ class StickyNoteStoreAndToolsTest {
         }
         assertEquals("", session.dynamicPolicy)
         assertTrue(session.cacheablePolicy.contains("长期记忆（goal）"))
+        assertTrue(session.cacheablePolicy.contains("大约半年以内"))
+        assertTrue(session.cacheablePolicy.contains("超过半年左右"))
+        assertTrue(session.cacheablePolicy.contains("非硬性日期限制"))
+        assertFalse(session.cacheablePolicy.contains("几天到数周"))
         assertTrue(session.cacheablePolicy.contains("show_note_board"))
+        val addContentDesc = session.definitions
+            .first { it.function["name"]!!.jsonPrimitive.content == StickyNoteToolSession.PROPOSE_ADD_NOTE }
+            .function["parameters"]!!.jsonObject["properties"]!!.jsonObject["content"]!!.jsonObject["description"]!!.jsonPrimitive.content
+        assertTrue(addContentDesc.contains("大约半年以内"))
         assertNotNull(combineClientTools(session))
 
         // Same-batch read_notes + propose_edit_note / delete_note MUST be blocked with read_required!

@@ -164,7 +164,7 @@ private fun MermaidContent(
                 attached = snapshot == null
             }
         }
-        if (attached) {
+        if (attached && rememberWebViewReady()) {
             MermaidWebView(code, dark, palette, modifier, preview, onWebView, { failure = it }, { onState(false, it) }) { result ->
                 if (preview != null) MermaidSnapshots.put(preview, result)
                 snapshot = result

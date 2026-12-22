@@ -42,6 +42,7 @@ import com.simplechat.app.balance.BalanceMonitor
 import com.simplechat.app.balance.BalanceSnapshots
 import com.simplechat.app.balance.BalanceUiState
 import com.simplechat.app.balance.DeepSeekBalance
+import com.simplechat.app.balance.DeepSeekBalanceOption
 import com.simplechat.app.balance.DeepSeekCurrencyMode
 import com.simplechat.app.balance.MonetwlBalance
 import com.simplechat.app.balance.QuotaStatus
@@ -71,6 +72,8 @@ internal fun BalancePage(
     onConfigureDeepSeek: () -> Unit,
     database: com.simplechat.app.db.AppDatabase? = null,
     tokenLedgerStore: com.simplechat.app.balance.TokenLedgerStore? = null,
+    deepSeekBalanceOptions: List<DeepSeekBalanceOption> = emptyList(),
+    onDeepSeekBalanceShared: (String, String, Boolean) -> Unit = { _, _, _ -> },
 ) {
     var ledgerRefresh by remember { mutableStateOf(0) }
     val state by controller.state.collectAsState()
@@ -109,6 +112,16 @@ internal fun BalancePage(
     )
     SettingsCard {
         DeepSeekAccountSection(state = deepSeekState, currency = deepSeekCurrency, onConfigure = onConfigureDeepSeek)
+        for (option in deepSeekBalanceOptions) {
+            RowDivider(20.dp)
+            SettingsSwitchRow(
+                label = stringResource(R.string.balance_deepseek_shared, option.name),
+                hint = stringResource(R.string.balance_deepseek_shared_hint),
+                collapseLongHint = false,
+                checked = option.shared,
+                onCheckedChange = { shared -> onDeepSeekBalanceShared(option.currentId, option.otherId, shared) },
+            )
+        }
         RowDivider(20.dp)
         MonetwlAccountSection(state)
     }

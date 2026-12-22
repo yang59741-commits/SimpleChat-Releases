@@ -447,11 +447,14 @@ class StickyNoteStore(
         state.copy(pendingProposals = nextMap) to true
     }
 
-    /** 忽略指定会话的全部待确认提案，返回清除条数。 */
-    suspend fun dismissAllProposals(conversationId: String): Int = mutate { state ->
-        val count = state.pendingProposals[conversationId]?.size ?: 0
-        if (count == 0) return@mutate state to 0
-        state.copy(pendingProposals = state.pendingProposals - conversationId) to count
+    /** 只忽略本次展示过的提案，保留折叠项和刚到达的新提案。 */
+    suspend fun dismissAllProposals(conversationId: String, reviewed: Set<String>? = null): Int = mutate { state ->
+        val current = state.pendingProposals[conversationId].orEmpty()
+        val remaining = if (reviewed == null) emptyList() else current.filterNot { it.id in reviewed }
+        if (current.size == remaining.size) return@mutate state to 0
+        val next = if (remaining.isEmpty()) state.pendingProposals - conversationId
+            else state.pendingProposals + (conversationId to remaining)
+        state.copy(pendingProposals = next) to (current.size - remaining.size)
     }
 
     /**

@@ -50,22 +50,75 @@ internal fun memoryChangesAfter(before: List<MemoryEntry>, after: List<MemoryEnt
         .associate { it.id to byId[it.id] }
 }
 
+/** 手动归档的历史也跟随简记更新，撤回时不会找出提炼前的正文或来源摘录。 */
+internal fun MemoryState.replaceArchivedOriginals(briefs: List<WarehouseEntry>): MemoryState {
+    if (consolidationUndoHistory.isEmpty()) return this
+    val replacements = briefs.associate { it.entry.id to it.entry }
+    return copy(consolidationUndoHistory = consolidationUndoHistory.map { step ->
+        step.copy(
+            entriesBefore = step.entriesBefore.map { replacements[it.id] ?: it },
+            summary = if (step.kind == MemoryUndoSnapshot.KIND_ARCHIVE &&
+                step.changesAfter.keys.any { it in replacements }
+            ) "" else step.summary,
+        )
+    })
+}
+
+/** 活跃区近期历史也可能留有本次被压缩的简记，删除相关副本并保留其余操作。 */
+internal fun MemoryState.dropCompressedHistory(ids: Set<String>): MemoryState {
+    if (ids.isEmpty()) return this
+    val retained = consolidationUndoHistory.mapNotNull { step ->
+        val changes = step.changesAfter - ids
+        if (changes.isEmpty() && step.changesAfter.isNotEmpty()) return@mapNotNull null
+        step.copy(
+            entriesBefore = step.entriesBefore.filterNot { it.id in ids },
+            changesAfter = changes,
+            summary = if (changes.size != step.changesAfter.size) "" else step.summary,
+        )
+    }
+    return copy(
+        consolidationUndoEntries = consolidationUndoEntries?.filterNot { it.id in ids },
+        consolidationUndoHistory = retained,
+    )
+}
+
+/** 过期、删除或已压缩的条目不再提供归档撤回。 */
+internal fun MemoryState.availableUndoHistory(
+    warehouse: MemoryWarehouseState,
+    nowMs: Long,
+): List<MemoryUndoSnapshot> {
+    val history = effectiveUndoHistory
+    if (history.none { it.kind == MemoryUndoSnapshot.KIND_ARCHIVE }) return history
+    val available = (warehouse.entries + warehouse.pending).associateBy { it.entry.id }
+    return history.filter { step ->
+        step.kind != MemoryUndoSnapshot.KIND_ARCHIVE || step.changesAfter.keys.all { id ->
+            val item = available[id]
+            item != null && item.archivedAt == step.createdAt && item.canRestoreAt(nowMs) &&
+                item.entry.contentIdentity() == step.entriesBefore.find { it.id == id }?.contentIdentity()
+        }
+    }
+}
+
 /** 从最近一步倒推到目标步骤。先在内存中检查所有冲突，避免只撤回一半。 */
 internal fun MemoryState.planHistoryUndo(
     snapshotId: String,
     warehouse: MemoryWarehouseState,
+    nowMs: Long = System.currentTimeMillis(),
+    expectedStepIds: List<String>? = null,
 ): Pair<MemoryState, MemoryWarehouseState>? {
-    val history = effectiveUndoHistory
+    val history = availableUndoHistory(warehouse, nowMs)
     val index = history.indexOfFirst { it.id == snapshotId }
     if (index < 0) return null
+    val steps = history.take(index + 1)
+    // 点选节点后若历史发生变化，不能顺带撤销用户没看到的操作。
+    if (expectedStepIds != null && steps.map { it.id } != expectedStepIds) return null
     val target = history[index].entriesBefore
     val targetIds = target.mapTo(HashSet()) { it.id }
     val active = entries.associateByTo(linkedMapOf()) { it.id }
-    val cold = (warehouse.entries.map { it.entry } + warehouse.clusters.flatMap { it.rawSnapshots })
-        .associateBy { it.id }
+    val cold = (warehouse.entries + warehouse.pending).associate { it.entry.id to it.entry }
     val unarchive = mutableSetOf<String>()
     val restored = mutableSetOf<String>()
-    for (step in history.take(index + 1)) {
+    for (step in steps) {
         if (step.changesAfter.isEmpty()) return null
         for (before in step.entriesBefore) {
             val id = before.id
@@ -79,7 +132,9 @@ internal fun MemoryState.planHistoryUndo(
             } else if (id in cold && id !in unarchive && current == null) {
                 return null
             }
-            active[id] = if (current == null) before else before.copy(
+            active[id] = if (current == null) {
+                if (before.category == "daily") before.copy(category = "") else before
+            } else before.copy(
                 remindedAt = if (current.remindAt == before.remindAt) current.remindedAt ?: before.remindedAt else before.remindedAt,
                 referenceCount = current.referenceCount,
                 lastReferencedTurn = current.lastReferencedTurn,

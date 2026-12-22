@@ -18,7 +18,7 @@ class StaleGoalReviewStoreTest {
         }
         try {
             val store = MemoryStore(context)
-            val oldTime = System.currentTimeMillis() - 40 * MemoryStaleness.DAY_MS
+            val oldTime = System.currentTimeMillis() - (MemoryStaleness.STALE_GOAL_DAYS + 10L) * MemoryStaleness.DAY_MS
             val goal = MemoryEntry("one", "First goal", oldTime, "chat", category = "goal", sourceMessageId = "source")
             val kept = goal.copy(id = "two", content = "Still active")
             val other = goal.copy(id = "three", content = "Unreviewed")

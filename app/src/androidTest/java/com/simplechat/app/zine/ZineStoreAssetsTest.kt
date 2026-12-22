@@ -80,14 +80,37 @@ class ZineStoreAssetsTest {
             "image/png", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
     }
 
-    @Test fun clippingAfterCoverDeadlineAddsPhotoWithoutChangingOrQueuingACover() = runBlocking {
+    @Test fun finalizedIssueRejectsClippingAndLeavesNoTemporaryImages() {
+        val anchor = java.time.LocalDate.of(2026, 12, 6)
+        val week = ZineCompiler.weekWindow(anchor)
+        val cover = File(store.dir, "cover-${week.id}-15.jpg").apply { writeText("original") }
+        val frozen = store.saveIssue(ZineIssue(
+            id = week.id, vol = 1, monthGroup = "", weekStartIso = week.start.toString(), weekEndIso = week.end.toString(),
+            dateRange = "", postmarkPlace = "", postmarkDate = "", title = "", epigraph = "",
+            coverFile = cover.name, coverCaption = "Original", createdAt = System.currentTimeMillis() - 24L * 60 * 60 * 1000,
+        ))
+        val originalFiles = requireNotNull(store.dir.list()).toSet()
+        for (asCover in listOf(false, true)) {
+            assertThrows(ZineFinalizedException::class.java) {
+                runBlocking { store.clipImageToWeek(context, image(Color.BLUE), "New", setAsCover = asCover, anchor = anchor) }
+            }
+            val state = ZineStore(context).read()
+            assertEquals(frozen, state.issues.single())
+            assertTrue(state.clippedPolaroids.isEmpty())
+            assertTrue(state.pendingCovers.isEmpty())
+            assertEquals(originalFiles, requireNotNull(store.dir.list()).toSet())
+            assertEquals("original", cover.readText())
+        }
+    }
+
+    @Test fun clippingWithManualCoverLockAddsPhotoWithoutChangingOrQueuingACover() = runBlocking {
         val anchor = java.time.LocalDate.of(2026, 12, 6)
         val week = ZineCompiler.weekWindow(anchor)
         val cover = File(store.dir, "cover-${week.id}-15.jpg").apply { writeText("original") }
         store.saveIssue(ZineIssue(
             id = week.id, vol = 1, monthGroup = "", weekStartIso = week.start.toString(), weekEndIso = week.end.toString(),
             dateRange = "", postmarkPlace = "", postmarkDate = "", title = "", epigraph = "",
-            coverFile = cover.name, coverCaption = "Original", createdAt = System.currentTimeMillis() - 49L * 60 * 60 * 1000,
+            coverFile = cover.name, coverCaption = "Original", createdAt = System.currentTimeMillis(), coverLockedByUser = true,
         ))
 
         val clip = store.clipImageToWeek(context, image(Color.BLUE), "New", setAsCover = true, anchor = anchor)

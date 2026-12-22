@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,6 +116,7 @@ internal fun LazyListScope.memoryListItems(
     activeInnerListState: LazyListState? = null,
     undoHistoryCount: Int = 0,
     onOpenUndoHistory: () -> Unit = {},
+    showHeaderActions: Boolean = true,
 ) {
     item(key = "memory_list_header", contentType = "memory_list_header") {
         val colors = LocalChatColors.current
@@ -129,7 +129,7 @@ internal fun LazyListScope.memoryListItems(
             Box(Modifier.weight(1f)) {
                 SettingsSectionLabel(stringResource(R.string.memory_active_count, totalCount, MemoryRules.MAX_ENTRIES))
             }
-            Row(
+            if (showHeaderActions) Row(
                 modifier = Modifier.padding(top = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -636,11 +636,12 @@ internal fun categoryLabel(category: String): String = when (category) {
     "profile" -> stringResource(R.string.memory_category_profile)
     "goal" -> stringResource(R.string.memory_category_goal)
     "agreement" -> stringResource(R.string.memory_category_agreement)
+    "daily" -> stringResource(R.string.memory_category_daily)
     else -> ""
 }
 
 @Composable
-private fun originLabel(origin: String): String = when (origin) {
+internal fun originLabel(origin: String): String = when (origin) {
     MemoryOrigin.MODEL_CHAT -> stringResource(R.string.memory_origin_model_chat)
     MemoryOrigin.MODEL_SUGGEST -> stringResource(R.string.memory_origin_model_suggest)
     MemoryOrigin.VOICE -> stringResource(R.string.memory_origin_voice)
@@ -648,9 +649,24 @@ private fun originLabel(origin: String): String = when (origin) {
     else -> ""
 }
 
+@Composable
+private fun StaleGoalBadge(staleDays: Int) {
+    val colors = LocalChatColors.current
+    Text(
+        text = stringResource(R.string.memory_stale_badge, staleDays),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+        color = colors.warningText,
+        modifier = Modifier
+            .background(colors.warning.copy(alpha = 0.16f), ChipShape)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
 /** 一条记忆：话题/分类标签 + 正文（最多三行）+ 更新时间/来源跳转；整行点开编辑，右侧置顶与删除。 */
 @Composable
-private fun MemoryRow(
+internal fun MemoryRow(
     entry: MemoryEntry,
     highlighted: Boolean = false,
     staleDays: Int? = null,
@@ -664,14 +680,26 @@ private fun MemoryRow(
     onArchiveToWarehouse: (() -> Unit)? = null,
     onLongPress: () -> Unit = {},
     semantic: Boolean = false,
+    compact: Boolean = false,
+    showCategory: Boolean = true,
+    showCategoryMark: Boolean = showCategory,
+    showPin: Boolean = true,
 ) {
     val colors = LocalChatColors.current
-    var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
+    var expanded by rememberSaveable(if (compact) "compact_${entry.id}" else entry.id) { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     val updated = remember(entry.updatedAt) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.updatedAt))
     }
+    val shortDate = remember(entry.updatedAt) {
+        java.text.SimpleDateFormat("MM/dd", java.util.Locale.getDefault()).format(Date(entry.updatedAt))
+    }
     val catLabel = categoryLabel(entry.category)
+    val showDetails = !compact || expanded || highlighted
+    val markCategory = when (entry.category) {
+        "goal", "agreement", "profile", "preference", "daily" -> entry.category
+        else -> "daily"
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -680,32 +708,40 @@ private fun MemoryRow(
                 else Modifier,
             )
             .combinedClickable(onClick = { expanded = !expanded }, onLongClick = if (enabled) onLongPress else null)
-            .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(
+                start = if (compact) 12.dp else 16.dp,
+                end = if (compact) 4.dp else 6.dp,
+                top = if (compact) 9.dp else 12.dp,
+                bottom = if (compact) 9.dp else 12.dp,
+            ),
+        verticalAlignment = if (compact) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (entry.topic.isNotBlank() || catLabel.isNotBlank() || entry.pinned) {
+            val showMark = showCategoryMark && (catLabel.isNotBlank() || compact)
+            val showCatChip = showCategory && catLabel.isNotBlank()
+            val showPinMark = showPin && entry.pinned
+            if (entry.topic.isNotBlank() || showMark || showCatChip || showPinMark) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (entry.pinned) JournalPin(Modifier.size(17.dp))
-                    if (catLabel.isNotBlank()) MemoryMark(entry.category)
+                    if (showPinMark) JournalPin(Modifier.size(if (compact) 14.dp else 17.dp))
+                    if (showMark) MemoryMark(markCategory, Modifier.size(if (compact) 15.dp else 19.dp))
                     if (entry.topic.isNotBlank()) {
                         Text(
                             text = entry.topic,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (compact) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
-                    if (catLabel.isNotBlank()) {
+                    if (showCatChip) {
                         Text(
                             text = catLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
@@ -719,13 +755,14 @@ private fun MemoryRow(
             }
             Text(
                 text = entry.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = if (expanded || highlighted) Int.MAX_VALUE else 3,
+                style = if (compact) MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp, lineHeight = 19.sp) else MaterialTheme.typography.bodyMedium,
+                color = if (compact && entry.topic.isNotBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                maxLines = if (expanded || highlighted) Int.MAX_VALUE else if (compact) 2 else 3,
                 overflow = TextOverflow.Ellipsis,
             )
             if (semantic) Text(stringResource(R.string.memory_semantic_match), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            FlowRow(
+            if (!showDetails && staleDays != null) StaleGoalBadge(staleDays)
+            if (showDetails) FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -770,21 +807,7 @@ private fun MemoryRow(
                         softWrap = false,
                     )
                 }
-                if (staleDays != null) {
-                    Text(
-                        text = stringResource(R.string.memory_stale_badge, staleDays),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = colors.warningText,
-                        modifier = Modifier
-                            .background(colors.warning.copy(alpha = 0.16f), ChipShape)
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+                if (staleDays != null) StaleGoalBadge(staleDays)
                 if (entry.sourceConversationId.isNotBlank()) {
                     Row(
                         modifier = Modifier
@@ -810,7 +833,7 @@ private fun MemoryRow(
                     }
                 }
             }
-            if (staleDays != null) {
+            if (showDetails && staleDays != null) {
                 FlowRow(
                     modifier = Modifier.padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -857,8 +880,27 @@ private fun MemoryRow(
                 }
             }
         }
+        if (compact) {
+            Text(
+                text = shortDate,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                ),
+                color = colors.placeholder,
+                modifier = Modifier.padding(top = 6.dp),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
         if (enabled) Box {
-            IconCircleButton(AppIcons.More, stringResource(R.string.memory_actions), { menuOpen = true })
+            IconCircleButton(
+                AppIcons.More,
+                stringResource(R.string.memory_actions),
+                { menuOpen = true },
+                size = if (compact) 30.dp else 36.dp,
+                iconSize = if (compact) 16.dp else 18.dp,
+            )
             AppMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 AppMenuItem(label = stringResource(R.string.memory_edit_suggestion), icon = AppIcons.Edit) { menuOpen = false; onEdit() }
                 AppMenuItem(
@@ -879,6 +921,9 @@ private fun MemoryRow(
 
 internal fun LazyListScope.warehouseListItems(
     totalWarehouseCount: Int,
+    textLength: Int,
+    pending: List<WarehouseEntry>,
+    reviewedAt: Long,
     entries: List<WarehouseEntry>,
     clusters: List<CompressedCluster>,
     hasWarehouseItems: Boolean,
@@ -886,7 +931,6 @@ internal fun LazyListScope.warehouseListItems(
     subFilter: String,
     onSelectSubFilter: (String) -> Unit,
     highlightedMemoryId: String? = null,
-    expandedClusterId: String? = null,
     readError: Boolean = false,
     onRetryRead: () -> Unit = {},
     enabled: Boolean,
@@ -894,17 +938,13 @@ internal fun LazyListScope.warehouseListItems(
     showCompressAction: Boolean,
     canCompress: Boolean,
     compressing: Boolean,
-    showUndoCompression: Boolean,
-    onUndoCompression: () -> Unit,
     onCompress: () -> Unit,
     onPromote: (String) -> Unit,
     onEditEntry: (WarehouseEntry) -> Unit,
     onDeleteEntry: (WarehouseEntry) -> Unit,
     onOpenSource: (conversationId: String, messageId: String?) -> Unit,
-    onUnwrapCluster: (CompressedCluster) -> Unit,
     onEditCluster: (CompressedCluster) -> Unit,
     onDeleteCluster: (CompressedCluster) -> Unit,
-    onDeleteSnapshot: (CompressedCluster, MemoryEntry) -> Unit,
 ) {
     item(key = "warehouse_list_header", contentType = "warehouse_list_header") {
         val colors = LocalChatColors.current
@@ -917,85 +957,54 @@ internal fun LazyListScope.warehouseListItems(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(Modifier.weight(1f)) {
-                SettingsSectionLabel(stringResource(R.string.memory_warehouse_section_header, totalWarehouseCount))
+                SettingsSectionLabel(
+                    text = stringResource(R.string.memory_warehouse_section_header, totalWarehouseCount, textLength),
+                    help = stringResource(R.string.memory_warehouse_help),
+                )
             }
-            if (showUndoCompression || showCompressAction) {
+            if (showCompressAction) {
                 Row(
-                    modifier = Modifier.padding(top = 12.dp),
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .crayonPressable(
+                            shape = ChipShape,
+                            background = colors.card,
+                            onClick = onCompress,
+                            enabled = canCompress,
+                            shadow = false,
+                            borderWidth = 1.1.dp,
+                            borderColor = colors.crayonLine.copy(alpha = 0.5f),
+                            seed = 61,
+                        )
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (showUndoCompression) {
-                        val canUndo = enabled && warehouseWritable
-                        Row(
-                            modifier = Modifier
-                                .crayonPressable(
-                                    shape = ChipShape,
-                                    background = colors.card,
-                                    onClick = onUndoCompression,
-                                    enabled = canUndo,
-                                    shadow = false,
-                                    borderWidth = 1.1.dp,
-                                    borderColor = primary.copy(alpha = 0.45f),
-                                    seed = 63,
-                                )
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Undo,
-                                contentDescription = null,
-                                tint = if (canUndo) primary else colors.placeholder,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.memory_warehouse_compress_undo_short),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                color = if (canUndo) primary else colors.placeholder,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
+                    if (compressing) {
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = AppIcons.Collapse,
+                            contentDescription = null,
+                            tint = if (canCompress) primary else colors.placeholder,
+                            modifier = Modifier.size(13.dp),
+                        )
                     }
-                    if (showCompressAction) {
-                        Row(
-                            modifier = Modifier
-                                .crayonPressable(
-                                    shape = ChipShape,
-                                    background = colors.card,
-                                    onClick = onCompress,
-                                    enabled = canCompress,
-                                    shadow = false,
-                                    borderWidth = 1.1.dp,
-                                    borderColor = colors.crayonLine.copy(alpha = 0.5f),
-                                    seed = 61,
-                                )
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (compressing) {
-                                androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    imageVector = AppIcons.Sparkles,
-                                    contentDescription = null,
-                                    tint = if (canCompress) primary else colors.placeholder,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.memory_warehouse_compress),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                color = if (canCompress) MaterialTheme.colorScheme.onSurface else colors.placeholder,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
+                    Text(
+                        text = stringResource(R.string.memory_warehouse_compress),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = if (canCompress) MaterialTheme.colorScheme.onSurface else colors.placeholder,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
+        }
+        if (pending.isNotEmpty() && !readError) {
+            SettingsFootnote(
+                stringResource(R.string.memory_warehouse_pending, pending.size),
+                color = colors.processText,
+            )
         }
     }
 
@@ -1008,6 +1017,47 @@ internal fun LazyListScope.warehouseListItems(
             )
         }
         return
+    }
+
+    itemsIndexed(
+        items = pending,
+        key = { _, item -> "wh_pending_${item.entry.id}" },
+        contentType = { _, _ -> "warehouse_pending" },
+    ) { index, item ->
+        SettingsCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (highlightedMemoryId == item.entry.id) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f))
+                        else Modifier,
+                    )
+                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = item.entry.topic.ifBlank { stringResource(R.string.memory_warehouse_pending_title, index + 1) },
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (enabled && warehouseWritable) {
+                    if (item.canRestoreAt(reviewedAt)) {
+                        Text(
+                            text = stringResource(R.string.memory_warehouse_cancel_archive),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clip(ChipShape)
+                                .clickable { onPromote(item.entry.id) }
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                        )
+                    }
+                    IconCircleButton(AppIcons.Trash, stringResource(R.string.memory_delete_action), { onDeleteEntry(item) })
+                }
+            }
+        }
     }
 
     if (compressing) {
@@ -1064,6 +1114,7 @@ internal fun LazyListScope.warehouseListItems(
     }
 
     if (entries.isEmpty() && clusters.isEmpty()) {
+        if (pending.isNotEmpty() && !hasWarehouseItems) return
         item(key = "warehouse_list_empty", contentType = "warehouse_list_empty") {
             val colors = LocalChatColors.current
             SettingsCard {
@@ -1113,6 +1164,7 @@ internal fun LazyListScope.warehouseListItems(
                     WarehouseEntryRow(
                         item = item,
                         highlighted = item.entry.id == highlightedMemoryId,
+                        canRestore = item.canRestoreAt(reviewedAt),
                         enabled = enabled,
                         warehouseWritable = warehouseWritable,
                         onPromote = { onPromote(item.entry.id) },
@@ -1141,6 +1193,7 @@ internal fun LazyListScope.warehouseListItems(
                     WarehouseEntryRow(
                         item = item,
                         highlighted = item.entry.id == highlightedMemoryId,
+                        canRestore = item.canRestoreAt(reviewedAt),
                         enabled = enabled,
                         warehouseWritable = warehouseWritable,
                         onPromote = { onPromote(item.entry.id) },
@@ -1169,7 +1222,6 @@ internal fun LazyListScope.warehouseListItems(
             key = { _, cluster -> "wh_cluster_${cluster.id}" },
             contentType = { _, _ -> "warehouse_cluster_card" },
         ) { index, cluster ->
-            val containsHighlight = highlightedMemoryId != null && cluster.rawSnapshots.any { it.id == highlightedMemoryId }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1177,15 +1229,10 @@ internal fun LazyListScope.warehouseListItems(
             ) {
                 CompressedClusterCard(
                     cluster = cluster,
-                    highlightedMemoryId = highlightedMemoryId,
-                    forceExpanded = expandedClusterId == cluster.id || containsHighlight,
+                    highlighted = cluster.id == highlightedMemoryId,
                     enabled = enabled && warehouseWritable,
-                    onPromoteSnapshot = onPromote,
-                    onDeleteSnapshot = { raw -> onDeleteSnapshot(cluster, raw) },
-                    onUnwrap = { onUnwrapCluster(cluster) },
                     onEdit = { onEditCluster(cluster) },
                     onDelete = { onDeleteCluster(cluster) },
-                    onOpenSource = onOpenSource,
                 )
             }
         }
@@ -1231,25 +1278,28 @@ internal fun WarehouseReasonBadge(reason: String) {
 }
 
 @Composable
-private fun WarehouseEntryRow(
+internal fun WarehouseEntryRow(
     item: WarehouseEntry,
     highlighted: Boolean,
+    canRestore: Boolean,
     enabled: Boolean,
     warehouseWritable: Boolean,
     onPromote: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onOpenSource: () -> Unit,
+    compact: Boolean = false,
 ) {
     val entry = item.entry
     val colors = LocalChatColors.current
-    var expanded by rememberSaveable("wh_${entry.id}") { mutableStateOf(false) }
+    var expanded by rememberSaveable(if (compact) "wh_compact_${entry.id}" else "wh_${entry.id}") { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     val archivedText = remember(item.archivedAt) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.archivedAt))
     }
     val catLabel = categoryLabel(entry.category)
     val canAct = enabled && warehouseWritable
+    val showDetails = !compact || expanded || highlighted
 
     Row(
         modifier = Modifier
@@ -1259,31 +1309,36 @@ private fun WarehouseEntryRow(
                 else Modifier,
             )
             .clickable { expanded = !expanded }
-            .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(
+                start = if (compact) 12.dp else 16.dp,
+                end = if (compact) 4.dp else 6.dp,
+                top = if (compact) 9.dp else 12.dp,
+                bottom = if (compact) 9.dp else 12.dp,
+            ),
+        verticalAlignment = if (compact) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            if (entry.topic.isNotBlank() || catLabel.isNotBlank()) {
+            if (entry.topic.isNotBlank() || catLabel.isNotBlank() || compact) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (catLabel.isNotBlank()) MemoryMark(entry.category)
+                    if (catLabel.isNotBlank()) MemoryMark(entry.category, Modifier.size(if (compact) 15.dp else 19.dp))
                     if (entry.topic.isNotBlank()) {
                         Text(
                             text = entry.topic,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (compact) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
-                    if (catLabel.isNotBlank()) {
+                    if (!compact && catLabel.isNotBlank()) {
                         Text(
                             text = catLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
@@ -1293,20 +1348,22 @@ private fun WarehouseEntryRow(
                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
+                    if (compact) WarehouseReasonBadge(item.reason)
                 }
             }
             Text(
                 text = entry.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = if (expanded || highlighted) Int.MAX_VALUE else 3,
+                style = if (compact) MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp, lineHeight = 19.sp) else MaterialTheme.typography.bodyMedium,
+                color = if (compact && entry.topic.isNotBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                maxLines = if (expanded || highlighted) Int.MAX_VALUE else if (compact) 2 else 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            FlowRow(
+            if (expanded || (compact && highlighted)) WarehouseKeywords(item.keywords)
+            if (showDetails) FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                WarehouseReasonBadge(item.reason)
+                if (!compact) WarehouseReasonBadge(item.reason)
                 Text(
                     text = stringResource(R.string.memory_warehouse_archived_at, archivedText),
                     style = MaterialTheme.typography.labelSmall,
@@ -1352,7 +1409,7 @@ private fun WarehouseEntryRow(
                     }
                 }
             }
-            if (warehouseWritable) {
+            if (warehouseWritable && canRestore) {
                 Row(
                     modifier = Modifier.padding(top = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1393,12 +1450,20 @@ private fun WarehouseEntryRow(
         }
         if (canAct) {
             Box {
-                IconCircleButton(AppIcons.More, stringResource(R.string.memory_actions), { menuOpen = true })
+                IconCircleButton(
+                    AppIcons.More,
+                    stringResource(R.string.memory_actions),
+                    { menuOpen = true },
+                    size = if (compact) 30.dp else 36.dp,
+                    iconSize = if (compact) 16.dp else 18.dp,
+                )
                 AppMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    AppMenuItem(
-                        label = stringResource(R.string.memory_warehouse_promote),
-                        icon = AppIcons.ArrowUp,
-                    ) { menuOpen = false; onPromote() }
+                    if (canRestore) {
+                        AppMenuItem(
+                            label = stringResource(R.string.memory_warehouse_promote),
+                            icon = AppIcons.ArrowUp,
+                        ) { menuOpen = false; onPromote() }
+                    }
                     AppMenuItem(
                         label = stringResource(R.string.memory_edit_suggestion),
                         icon = AppIcons.Edit,
@@ -1415,27 +1480,40 @@ private fun WarehouseEntryRow(
 }
 
 @Composable
-private fun CompressedClusterCard(
+internal fun WarehouseKeywords(keywords: List<String>) {
+    if (keywords.isEmpty()) return
+    val colors = LocalChatColors.current
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        keywords.forEach { kw ->
+            Text(
+                text = kw,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = colors.processText,
+                modifier = Modifier
+                    .background(colors.fieldBackground, ChipShape)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CompressedClusterCard(
     cluster: CompressedCluster,
-    highlightedMemoryId: String?,
-    forceExpanded: Boolean,
+    highlighted: Boolean,
     enabled: Boolean,
-    onPromoteSnapshot: (String) -> Unit,
-    onDeleteSnapshot: (MemoryEntry) -> Unit,
-    onUnwrap: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onOpenSource: (conversationId: String, messageId: String?) -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val dark = LocalIsDarkTheme.current
-    val grape = if (dark) CrayonGrapeDark else CrayonGrapeLight
     val motion = rememberMotionEnabled()
     var expanded by rememberSaveable("cluster_${cluster.id}") { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(forceExpanded) {
-        if (forceExpanded) expanded = true
-    }
     val compressedText = remember(cluster.compressedAt) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(cluster.compressedAt))
     }
@@ -1450,7 +1528,8 @@ private fun CompressedClusterCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
+                    .then(if (highlighted) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)) else Modifier)
+                    .clickable(enabled = cluster.keywords.isNotEmpty()) { expanded = !expanded }
                     .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1463,7 +1542,7 @@ private fun CompressedClusterCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (catLabel.isNotBlank()) MemoryMark(cluster.category)
+                        if (catLabel.isNotBlank() && cluster.category != "daily") MemoryMark(cluster.category)
                         Text(
                             text = cluster.topic,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -1490,47 +1569,14 @@ private fun CompressedClusterCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    if (cluster.keywords.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            cluster.keywords.forEach { kw ->
-                                Text(
-                                    text = kw,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    color = colors.processText,
-                                    modifier = Modifier
-                                        .background(colors.fieldBackground, ChipShape)
-                                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.memory_cluster_snapshot_count, cluster.rawSnapshots.size),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
-                            color = grape,
-                            modifier = Modifier
-                                .background(grape.copy(alpha = 0.14f), ChipShape)
-                                .padding(horizontal = 7.dp, vertical = 1.5.dp),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Text(
-                            text = stringResource(R.string.memory_cluster_compressed_at, compressedText),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
+                    if (expanded) WarehouseKeywords(cluster.keywords)
+                    Text(
+                        text = stringResource(R.string.memory_cluster_compressed_at, compressedText),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
                 if (enabled) {
                     Box {
@@ -1541,10 +1587,6 @@ private fun CompressedClusterCard(
                                 icon = AppIcons.Edit,
                             ) { menuOpen = false; onEdit() }
                             AppMenuItem(
-                                label = stringResource(R.string.memory_cluster_unwrap),
-                                icon = AppIcons.Undo,
-                            ) { menuOpen = false; onUnwrap() }
-                            AppMenuItem(
                                 label = stringResource(R.string.memory_cluster_delete),
                                 icon = AppIcons.Trash,
                                 destructive = true,
@@ -1553,218 +1595,30 @@ private fun CompressedClusterCard(
                     }
                 }
             }
-
-            RowDivider(inset = 16.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(
-                        if (expanded) R.string.memory_cluster_collapse else R.string.memory_cluster_expand,
-                    ),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                    color = grape,
-                )
-                Icon(
-                    imageVector = if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                    contentDescription = null,
-                    tint = grape,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-
-            if (expanded && cluster.rawSnapshots.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.fieldBackground.copy(alpha = 0.55f)),
-                ) {
-                    cluster.rawSnapshots.forEachIndexed { idx, raw ->
-                        if (idx > 0) RowDivider(inset = 14.dp)
-                        ClusterRawSnapshotRow(
-                            raw = raw,
-                            reason = cluster.snapshotReasons[raw.id],
-                            highlighted = raw.id == highlightedMemoryId,
-                            enabled = enabled,
-                            onRestore = { onPromoteSnapshot(raw.id) },
-                            onDelete = { onDeleteSnapshot(raw) },
-                            onOpenSource = {
-                                if (raw.sourceConversationId.isNotBlank()) {
-                                    onOpenSource(raw.sourceConversationId, raw.sourceMessageId.takeIf { it.isNotBlank() })
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ClusterRawSnapshotRow(
-    raw: MemoryEntry,
-    reason: String?,
-    highlighted: Boolean,
-    enabled: Boolean,
-    onRestore: () -> Unit,
-    onDelete: () -> Unit,
-    onOpenSource: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val updatedText = remember(raw.updatedAt) {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(raw.updatedAt))
-    }
-    val rawCat = categoryLabel(raw.category)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (highlighted) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f))
-                else Modifier,
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (raw.topic.isNotBlank() || rawCat.isNotBlank() || !reason.isNullOrBlank()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                if (raw.topic.isNotBlank()) {
-                    Text(
-                        text = raw.topic,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (rawCat.isNotBlank()) {
-                    Text(
-                        text = rawCat,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), ChipShape)
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
-                if (!reason.isNullOrBlank()) {
-                    WarehouseReasonBadge(reason)
-                }
-            }
-        }
-        Text(
-            text = raw.content,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.memory_updated_at, updatedText),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-            )
-            if (raw.sourceConversationId.isNotBlank()) {
+            if (cluster.keywords.isNotEmpty()) {
+                RowDivider(inset = 16.dp)
                 Row(
                     modifier = Modifier
-                        .clip(ChipShape)
-                        .clickable(enabled = enabled, onClick = onOpenSource)
-                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                        .fillMaxWidth()
+                        .clickable { expanded = !expanded }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(R.string.memory_open_source),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
+                        text = stringResource(
+                            if (expanded) R.string.memory_cluster_collapse else R.string.memory_cluster_expand,
+                        ),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = colors.processText,
                     )
                     Icon(
-                        imageVector = AppIcons.ChevronRight,
+                        imageVector = if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(12.dp),
+                        tint = colors.processText,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
-            }
-        }
-        FlowRow(
-            modifier = Modifier.padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .crayonPressable(
-                        shape = ChipShape,
-                        background = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        onClick = onRestore,
-                        enabled = enabled,
-                        shadow = false,
-                        borderWidth = 1.dp,
-                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                        seed = 83,
-                    )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = AppIcons.ArrowUp,
-                    contentDescription = null,
-                    tint = if (enabled) MaterialTheme.colorScheme.primary else colors.placeholder,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = stringResource(R.string.memory_cluster_restore_one),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = if (enabled) MaterialTheme.colorScheme.primary else colors.placeholder,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .crayonPressable(
-                        shape = ChipShape,
-                        background = colors.danger.copy(alpha = 0.10f),
-                        onClick = onDelete,
-                        enabled = enabled,
-                        shadow = false,
-                        borderWidth = 1.dp,
-                        borderColor = colors.danger.copy(alpha = 0.40f),
-                        seed = 87,
-                    )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = AppIcons.Trash,
-                    contentDescription = null,
-                    tint = if (enabled) colors.dangerText else colors.placeholder,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = stringResource(R.string.memory_cluster_delete_one),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = if (enabled) colors.dangerText else colors.placeholder,
-                    maxLines = 1,
-                    softWrap = false,
-                )
             }
         }
     }

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,7 +66,7 @@ internal enum class MessageActionsKind {
  * - 最新消息自动展开，过往消息点按气泡后才平滑浮出；
  * - 多版本切换 `‹ n/m ›` 只要存在兄弟分支就常驻可见；
  * - 复制图标直接拉起全屏「复制 / 选词」；刷新图标弹出锚定手绘菜单（重新生成 / 换模型重写 / 续写）；
- *   朗读图标单击朗读/停止、长按重新合成；分支与删除以细竖虚线隔开，防止误触。
+ *   喇叭开始朗读，方块停在原位，长按喇叭重新合成。分支与删除以细竖虚线隔开，防止误触。
  */
 @Composable
 internal fun MessageActions(
@@ -76,9 +75,9 @@ internal fun MessageActions(
     showActions: Boolean,
     peeked: Boolean,
     canContinue: Boolean,
+    modifier: Modifier = Modifier,
     canSpeak: Boolean = true,
     speaking: Boolean = false,
-    speechLoading: Boolean = false,
     onOpenCopy: () -> Unit = {},
     onRegenerate: () -> Unit = {},
     onRewriteWithModel: (() -> Unit)? = null,
@@ -97,7 +96,7 @@ internal fun MessageActions(
     }
 
     FlowRow(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(
                 start = if (alignEnd) 0.dp else 4.dp,
@@ -171,7 +170,6 @@ internal fun MessageActions(
                             onLongClickLabel = if (canSpeak && onRespeak != null) {
                                 stringResource(R.string.tts_respeak)
                             } else null,
-                            loading = speaking && speechLoading,
                         )
                     }
                     ToolButton(
@@ -326,7 +324,6 @@ private fun ToolButton(
     description: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    loading: Boolean = false,
     tintOverride: Color? = null,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
@@ -367,20 +364,12 @@ private fun ToolButton(
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
-        if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                strokeWidth = 1.8.dp,
-                color = tint,
-            )
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = description,
-                tint = tint,
-                modifier = Modifier.size(ToolIconSize),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = tint,
+            modifier = Modifier.size(ToolIconSize),
+        )
     }
 }
 

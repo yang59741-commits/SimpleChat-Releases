@@ -22,6 +22,8 @@ class ChatImageImportTest {
         assertEquals(3, three.visible)
         assertEquals(0, three.remaining)
         assertEquals(listOf(0, 2, 4), three.images.map { it.index })
+        assertEquals(listOf(0, 1, 2, 4), three.shelf.map { it.index })
+        assertEquals(listOf(repeated, pdf, batch[2], repeated), three.shelf.map { it.value })
 
         val fourth = image("fourth")
         val four = ChatAttachmentSlots(batch + text + fourth)
@@ -30,6 +32,7 @@ class ChatImageImportTest {
         assertEquals(fourth, four.images[four.visible].value)
         val twelve = ChatAttachmentSlots(batch + text + fourth + List(8) { repeated })
         assertEquals(9, twelve.remaining)
+        assertEquals(14, twelve.shelf.size)
         assertEquals(listOf(pdf, text), twelve.files.map { it.value })
         assertEquals(fourth, twelve.images[twelve.visible].value)
     }

@@ -1,8 +1,9 @@
 package com.simplechat.app.memory
 
-import com.simplechat.app.R
-import com.simplechat.app.data.AppTextException
 import java.io.File
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,98 +15,166 @@ import org.junit.rules.TemporaryFolder
 class MemoryWarehouseIntegrityTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun store() = MemoryWarehouseStore(
-        file = File(folder.root, "test.enc"),
-        encrypt = { it },
-        decrypt = { it },
-    )
+    private val file get() = File(folder.root, "test.enc")
+    private val key = KeyGenerator.getInstance("AES").generateKey()
+
+    private fun encrypt(plain: ByteArray): ByteArray = Cipher.getInstance("AES/GCM/NoPadding").run {
+        init(Cipher.ENCRYPT_MODE, key)
+        iv + doFinal(plain)
+    }
+
+    private fun decrypt(bytes: ByteArray): ByteArray = Cipher.getInstance("AES/GCM/NoPadding").run {
+        init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
+        doFinal(bytes, 12, bytes.size - 12)
+    }
+
+    private fun store() = MemoryWarehouseStore(file, ::encrypt, ::decrypt)
 
     private fun entry(id: String) = WarehouseEntry(
         MemoryEntry(id = id, content = "Preference $id", topic = id, category = "preference"),
         archivedAt = 100L,
     )
 
-    private fun cluster(id: String, vararg items: WarehouseEntry) = CompressedCluster(
-        id = id,
-        topic = items.first().entry.topic,
-        category = "preference",
-        summary = items.joinToString { it.entry.content },
-        keywords = items.map { it.entry.topic },
-        compressedAt = 200L,
-        rawSnapshots = items.map { it.entry },
+    private val batch = listOf(entry("lemonplanet"), entry("cocoa"), entry("cherry"))
+    private val group = CompressedCluster(
+        id = "flavors", topic = "Dessert", category = "preference",
+        summary = "Likes fruity chocolate", keywords = listOf("cocoa", "cherry"), compressedAt = 200L,
+    )
+    private val plan = MemoryWarehouseCompression.Plan(
+        listOf(group), MemoryWarehouseCompression.sources(MemoryWarehouseState(entries = batch)), null,
     )
 
-    private val batch = listOf(entry("lemonplanet"), entry("cocoa"), entry("cherry"))
-    private val group = cluster("flavors", *batch.toTypedArray())
-    private val plan = MemoryWarehouseCompression.Plan(listOf(group), batch)
-    private val full = List(MemoryTiering.MAX_WAREHOUSE_ENTRIES) { entry("existing-$it") }
-
-    private suspend fun assertFull(block: suspend () -> Unit) {
-        val before = store().read()
-        val failure = runCatching { block() }.exceptionOrNull()
-        assertTrue("unexpected result $failure", failure is AppTextException)
-        assertEquals(R.string.memory_warehouse_full, (failure as AppTextException).text.resId)
-        assertEquals(before, store().read())
+    private fun assertNoSnapshots() {
+        val plain = decrypt(file.readBytes()).decodeToString()
+        for (field in listOf("rawSnapshots", "snapshotReasons", "compressionUndo")) {
+            assertFalse("unexpected legacy data: $field", field in plain)
+        }
     }
 
-    @Test fun removingMemberForgetsDerivedTextAndUndoNeverRestoresIt() = runBlocking {
+    @Test fun compressionKeepsOnlySearchableSummaryAndKeywords() = runBlocking {
         val ws = store()
-        ws.upsertEntries(batch)
+        ws.restore { MemoryWarehouseState(entries = batch) to Unit }
         assertTrue(ws.applyCompressionPlan(plan))
-        assertTrue(ws.deleteRawSnapshot(group.id, "lemonplanet"))
         val after = store().read()
+        assertTrue(after.entries.isEmpty())
+        assertTrue(after.pending.isEmpty())
+        assertEquals(listOf(group), after.clusters)
+        assertNoSnapshots()
+        assertFalse(decrypt(file.readBytes()).decodeToString().contains("lemonplanet"))
         assertTrue(MemoryWarehouseSearch.search(after, "lemonplanet").compressedMatches.isEmpty())
         assertTrue(MemoryWarehouseSearch.search(after, "cocoa").compressedMatches.isNotEmpty())
-        assertTrue(ws.undoCompression())
-        assertEquals(batch.drop(1), store().read().entries)
+        assertTrue(ws.deleteCluster(group.id))
+        assertTrue(store().read().clusters.isEmpty())
+        assertTrue(store().read().entries.isEmpty())
     }
 
-    @Test fun deduplicationAndPromotionForgetOldSummaryAndTopic() = runBlocking {
+    @Test fun legacyWarehouseKeepsOriginalsAsSeparateEntriesAndRewritesOnce() = runBlocking {
+        val v1 = """
+            {
+              "schemaVersion":1,
+              "entries":[{"entry":{"id":"raw","content":"待提炼旧条目","updatedAt":10},"archivedAt":100}],
+              "clusters":[{
+                "id":"flavors","topic":"Dessert","category":"preference","summary":"Likes fruity chocolate",
+                "keywords":["cocoa","cherry"],"compressedAt":200,
+                "rawSnapshots":[{"id":"s1","content":"lemonplanet"},{"id":"s2","content":"old detail"}],
+                "snapshotReasons":{"s1":"capacity_evicted","s2":"manual_archived"}
+              }],
+              "compressionUndo":{"createdAt":200,"createdClusterIds":["flavors"],
+                "replacedEntries":[{"entry":{"id":"s1","content":"lemonplanet"},"archivedAt":90}]}
+            }
+        """.trimIndent()
+        val legacy = encrypt(v1.encodeToByteArray())
+        file.writeBytes(legacy)
+        val migrated = store().read()
+        assertEquals(2, migrated.schemaVersion)
+        assertEquals(listOf("lemonplanet", "old detail"), migrated.entries.map { it.entry.content })
+        assertEquals(listOf("capacity_evicted", "manual_archived"), migrated.entries.map { it.reason })
+        assertTrue(migrated.entries.all { it.archivedAt == group.compressedAt })
+        assertEquals("待提炼旧条目", migrated.pending.single().entry.content)
+        assertEquals(listOf(group), migrated.clusters)
+        val upgraded = file.readBytes()
+        assertFalse(legacy.contentEquals(upgraded))
+        assertFalse(upgraded.decodeToString().contains("待提炼旧条目"))
+        assertNoSnapshots()
+        assertEquals(migrated, store().read())
+        assertTrue(upgraded.contentEquals(file.readBytes()))
+    }
+
+    @Test fun missingLegacyVersionPreservesEachOriginalOnceAndPrefersStandaloneEntries() = runBlocking {
+        val legacy = """
+            {"entries":[{"entry":{"id":"a","content":"current"},"archivedAt":1}],
+             "clusters":[{"id":"c","topic":"Topic","category":"daily","summary":"Summary","compressedAt":2,
+                "rawSnapshots":[{"id":"a","content":"old"},{"id":"b","content":"kept"}]}]}
+        """.trimIndent()
+        file.writeBytes(encrypt(legacy.encodeToByteArray()))
+        val migrated = store().read()
+        assertEquals("current", migrated.pending.single().entry.content)
+        assertEquals("kept", migrated.entries.single().entry.content)
+        assertEquals("Summary", migrated.clusters.single().summary)
+        assertNoSnapshots()
+        assertEquals(migrated, store().read())
+    }
+
+    @Test fun activeIdsSuppressBothPendingAndDistilledDuplicatesOnly() = runBlocking {
         val ws = store()
-        ws.restore { MemoryWarehouseState(clusters = listOf(group)) to Unit }
-        val view = ws.readDeduplicated(setOf("lemonplanet"))
-        assertTrue(MemoryWarehouseSearch.search(view, "lemonplanet").compressedMatches.isEmpty())
-        assertEquals(batch.first().entry, ws.removeEntryOrSnapshot("lemonplanet"))
+        val waiting = entry("waiting")
+        val pending = entry("pending")
+        ws.restore { MemoryWarehouseState(entries = batch, clusters = listOf(group), pending = listOf(waiting, pending)) to Unit }
+        val ids = setOf("lemonplanet", "waiting")
+        val view = ws.readDeduplicated(ids)
+        assertEquals(batch.drop(1), view.entries)
+        assertEquals(listOf(pending), view.pending)
+        assertEquals(listOf(group), view.clusters)
+        assertEquals(batch, store().read().entries)
+        assertTrue(ws.pruneActiveDuplicates(ids))
+        assertFalse(ws.commitBriefs(listOf(waiting), listOf(waiting)))
         assertEquals(view, store().read())
-        assertEquals(batch.drop(1).map { it.entry }, view.clusters.single().rawSnapshots)
     }
 
-    @Test fun fullWarehouseProtectsUnrelatedEntriesDuringUnwrapUndoAndInsert() = runBlocking {
+    @Test fun insertingAndCompressingBeyondLegacyLimitsPreservesUnrelatedData() = runBlocking {
         val ws = store()
-        ws.upsertEntries(batch)
+        val existing = List(401) { entry("existing-$it") }
+        val groups = List(200) { group.copy(id = "old-$it", summary = "Earlier summary $it") }
+        ws.restore { MemoryWarehouseState(clusters = groups) to Unit }
+        val pending = entry("untouched")
+        val incoming = existing + batch
+        ws.enqueue(incoming + pending)
+        assertTrue(ws.commitBriefs(incoming, incoming))
+        assertEquals(incoming, store().read().entries)
         assertTrue(ws.applyCompressionPlan(plan))
-        ws.upsertEntries(full)
-        assertFull { ws.unwrapCluster(group.id) }
-        assertFull { ws.undoCompression() }
-        assertFull { ws.upsertEntries(listOf(entry("overflow"))) }
-        assertTrue(ws.deleteRawSnapshot(group.id, "lemonplanet"))
-        assertTrue(ws.deleteRawSnapshot(group.id, "cocoa"))
         val after = store().read()
-        assertEquals(full, after.entries)
-        assertEquals(listOf(batch.last().entry), after.clusters.single().rawSnapshots)
-        assertTrue(MemoryWarehouseSearch.search(after, "lemonplanet").compressedMatches.isEmpty())
-        assertTrue(ws.deleteEntry(full.first().entry.id))
-        assertTrue(ws.unwrapCluster(group.id))
-        assertEquals(full.drop(1).map { it.entry } + batch.last().entry, ws.read().entries.map { it.entry })
-    }
-
-    @Test fun noCompressionGroupIsEvictedToMakeRoomForAnother() = runBlocking {
-        val ws = store()
-        val groups = List(MemoryTiering.MAX_COMPRESSED_CLUSTERS) { i ->
-            cluster("old-$i", entry("a-$i"), entry("b-$i"))
-        }
-        ws.restore { MemoryWarehouseState(entries = batch, clusters = groups) to Unit }
-        assertFull { ws.applyCompressionPlan(plan) }
+        assertEquals(existing, after.entries)
+        assertEquals(groups + group, after.clusters)
+        assertEquals(listOf(pending), after.pending)
+        assertTrue(ws.deleteEntry(existing.first().entry.id))
+        assertEquals(existing.drop(1), store().read().entries)
+        assertEquals(after.clusters, store().read().clusters)
     }
 
     @Test fun lateCompressionReplyCannotOverwriteAnEdit() = runBlocking {
         val ws = store()
-        ws.upsertEntries(batch)
+        ws.restore { MemoryWarehouseState(entries = batch) to Unit }
         val revised = "New preference"
         assertTrue(ws.updateEntry(batch.first().entry.copy(content = revised)))
         assertFalse(ws.applyCompressionPlan(plan))
         val after = store().read()
         assertEquals(revised, after.entries.first().entry.content)
+        assertEquals(batch.drop(1), after.entries.drop(1))
         assertTrue(after.clusters.isEmpty())
+    }
+
+    @Test fun lateRecompressionReplyCannotOverwriteAnEditedSummary() = runBlocking {
+        val ws = store()
+        val initial = MemoryWarehouseState(entries = batch, clusters = listOf(group))
+        ws.restore { initial to Unit }
+        val merge = MemoryWarehouseCompression.Plan(
+            listOf(group.copy(id = "merged")), MemoryWarehouseCompression.sources(initial), null,
+        )
+        assertTrue(ws.editClusterSummary(group.id, "Drinks", "Likes tea"))
+        assertFalse(ws.applyCompressionPlan(merge))
+        val after = store().read()
+        assertEquals(batch, after.entries)
+        assertEquals("Likes tea", after.clusters.single().summary)
+        assertTrue(after.clusters.single().keywords.isEmpty())
     }
 }

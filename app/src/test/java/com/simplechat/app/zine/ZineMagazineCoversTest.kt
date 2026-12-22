@@ -1,6 +1,7 @@
 package com.simplechat.app.zine
 
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.media.MagazineCoverChannels
 import com.simplechat.app.media.MonetwlCoverConfig
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -23,14 +24,16 @@ class ZineMagazineCoversTest {
     private val id = "2026-W49"
     private val original = "cover-$id-1.jpg"
     private val magazine = "cover-$id-2.jpg"
-    private val config = MonetwlCoverConfig(
-        "sk-test", MonetwlCoverConfig.DEFAULT_MODEL, "cat", "https://relay.example.test:8443/sec/v1",
+    private val config = MagazineCoverChannels(
+        monetwl = MonetwlCoverConfig(
+            "sk-test", MonetwlCoverConfig.DEFAULT_MODEL, "cat", "https://relay.example.test:8443/sec/v1",
+        ),
     )
     private val issue = ZineIssue(
         id = id, vol = 7, monthGroup = "2026 年 12 月", weekStartIso = "2026-11-30", weekEndIso = "2026-12-06",
         dateRange = "11.30 — 12.06", postmarkPlace = "北城", postmarkDate = "2026.12.06",
         title = "雪夜暖灯与按时私密打卡", epigraph = "winter private check-in",
-        createdAt = 1L, coverFile = original, coverIsArtwork = true, moods = listOf("暖灯", "初雪"),
+        createdAt = System.currentTimeMillis(), coverFile = original, coverIsArtwork = true, moods = listOf("暖灯", "初雪"),
         coverPrompt = "private drawing", coverCaption = "雪夜窗台",
         topics = listOf(ZineTopic("深夜散步", turns = 8, pct = 100, quote = "路灯下飘小雪")),
     )
@@ -54,7 +57,7 @@ class ZineMagazineCoversTest {
                 assertTrue(path.endsWith(".jpg"))
                 layoutRef
             },
-            generate = { binding, prompt, artwork, mime, ref ->
+            generate = { binding, prompt, artwork, mime, ref, _ ->
                 assertEquals(config, binding)
                 assertEquals("image/jpeg", mime)
                 assertTrue(artwork.isNotEmpty())
@@ -85,7 +88,7 @@ class ZineMagazineCoversTest {
                 store.deleteIssue(id)
                 byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
             },
-            generate = { _, _, _, _, _ -> throw AssertionError("issue removed before calling image api") },
+            generate = { _, _, _, _, _, _ -> throw AssertionError("issue removed before calling image api") },
             save = { _, image -> store.dir.resolve(magazine).apply { writeText(image.data) }.name },
         )
         assertFalse(covers.draw(id, scheduled = false, manual = true).getOrThrow())
@@ -144,6 +147,17 @@ class ZineMagazineCoversTest {
         assertTrue(saved.magazineCoverIsFull)
     }
 
+    @Test fun finalizedIssueSkipsAutomaticBackfillAndExplicitRedrawBeforeSpending() = runBlocking {
+        val frozen = store.saveIssue(issue.copy(firstBoundAt = issue.createdAt - 24L * 60 * 60 * 1000))
+        store.updateSettings { it.copy(autoCover = true, allowBackgroundCloud = true) }
+        val covers = covers(onGenerate = { _, _, _, _ -> fail("finalized issue requested a new cover") })
+
+        assertFalse(covers.draw(id, scheduled = true).getOrThrow())
+        assertFalse(covers.draw(id, scheduled = false, manual = true, confirmedSource = original).getOrThrow())
+        assertFalse(covers.draw(id, scheduled = false, manual = true, replace = true).getOrThrow())
+        assertEquals(frozen, store.read().issues.single())
+    }
+
     @Test fun failedManualBackfillKeepsTheLockedOriginalUntilAnotherExplicitRequest() = runBlocking {
         val locked = store.saveIssue(issue.copy(coverLockedByUser = true))
         store.updateSettings { it.copy(autoCover = false) }
@@ -187,18 +201,45 @@ class ZineMagazineCoversTest {
 
     @Test fun automaticCoverChangeHonorsBackgroundSettingAndRechecksBindingAfterImageLoad() = runBlocking {
         store.saveIssue(issue)
-        var active: MonetwlCoverConfig? = config
+        var active: MagazineCoverChannels? = config
         val covers = ZineMagazineCovers(
             scope = this, store = store, config = { active },
             loadArtwork = { byteArrayOf(1) to "image/jpeg" },
             loadLayoutReference = { active = null; byteArrayOf(2) },
-            generate = { _, _, _, _, _ -> throw AssertionError("unexpected charge") },
+            generate = { _, _, _, _, _, _ -> throw AssertionError("unexpected charge") },
         )
         covers.onCoverChanged(id, scheduled = true).join()
         assertNotNull(active)
         store.updateSettings { it.copy(allowBackgroundCloud = true) }
         covers.onCoverChanged(id, scheduled = true).join()
         assertNull(active)
+        assertNull(store.read().issues.single().magazineCoverFile)
+    }
+
+    @Test fun fallbackRechecksBackgroundPermissionAndProfileDuringGeneration() = runBlocking {
+        store.saveIssue(issue)
+        var active = config
+        var attempts = 0
+        val covers = ZineMagazineCovers(
+            scope = this, store = store, config = { active },
+            loadArtwork = { byteArrayOf(1) to "image/jpeg" },
+            loadLayoutReference = { byteArrayOf(2) },
+            generate = { _, _, _, _, _, canFallback ->
+                assertTrue(canFallback())
+                if (++attempts == 1) {
+                    store.updateSettings { it.copy(allowBackgroundCloud = false) }
+                } else {
+                    active = config.copy(monetwl = checkNotNull(config.monetwl).copy(profileId = "other"))
+                }
+                assertFalse(canFallback())
+                throw IOException("primary offline")
+            },
+        )
+        repeat(2) {
+            store.updateSettings { it.copy(allowBackgroundCloud = true) }
+            assertTrue(covers.draw(id, scheduled = true).exceptionOrNull() is IOException)
+        }
+        assertEquals(2, attempts)
         assertNull(store.read().issues.single().magazineCoverFile)
     }
 
@@ -236,7 +277,7 @@ class ZineMagazineCoversTest {
                 store.coverFile(name)?.takeIf { it.isFile }?.let { it.readBytes() to "image/jpeg" }
             },
             loadLayoutReference = { byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) },
-            generate = { _, _, _, _, _ ->
+            generate = { _, _, _, _, _, _ ->
                 if (++attempts == 1) {
                     firstStarted.complete(Unit)
                     try {
@@ -315,7 +356,7 @@ class ZineMagazineCoversTest {
                 store.coverFile(name)?.takeIf { it.isFile }?.let { it.readBytes() to "image/jpeg" }
             },
             loadLayoutReference = { byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) },
-            generate = { _, _, _, _, _ -> Attachment(Attachment.Kind.IMAGE, "edit.jpg", "image/jpeg", "edited") },
+            generate = { _, _, _, _, _, _ -> Attachment(Attachment.Kind.IMAGE, "edit.jpg", "image/jpeg", "edited") },
             save = { _, image ->
                 savedFile.writeText(image.data)
                 job.cancel()

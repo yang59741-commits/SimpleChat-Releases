@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.node.RootForTest
@@ -23,6 +24,7 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -33,15 +35,141 @@ class MemoryFocusNavigationTest {
 
     @Test
     fun focusingAnUnpinnedMemoryClearsThePinnedFilterAndExpandsTheTarget() {
+        checkFocusFromPinned(listView = true)
+    }
+
+    @Test
+    fun focusingAnUncategorizedMemorySwitchesFromPinnedToDailyAndExpandsTheTarget() {
+        checkFocusFromPinned(listView = false)
+    }
+
+    @Test
+    fun timelineKeepsThreeOrderedNodesAndNeverRestoresOnTheFirstTap() {
+        val activity = instrument.startActivitySync(
+            Intent(instrument.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as MainActivity
+        val steps = (4 downTo 1).map { n ->
+            MemoryUndoSnapshot(
+                id = "step-$n", createdAt = n * 60_000L, kind = MemoryUndoSnapshot.KIND_DELETE,
+                summary = "event-$n", entriesBefore = emptyList(),
+            )
+        }
+        val restored = AtomicReference<String?>()
+        var root: RootForTest? = null
+        try {
+            instrument.runOnMainSync {
+                activity.setContent {
+                    root = LocalView.current as RootForTest
+                    SimpleChatTheme {
+                        MemoryHistoryTimeline(steps, enabled = true, onUndo = { restored.set(it.id) },
+                            modifier = Modifier.statusBarsPadding())
+                    }
+                }
+            }
+            fun node(n: Int) = root?.semanticsOwner?.rootSemanticsNode?.findNode {
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.any { desc -> desc.contains("event-$n") } == true ||
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text.contains("event-$n") } == true
+            }
+            await("three visible events") {
+                var ready = false
+                instrument.runOnMainSync {
+                    ready = (2..4).all { node(it)?.boundsInWindow?.isEmpty == false }
+                }
+                ready
+            }
+            instrument.runOnMainSync {
+                assertNull(node(1))
+                val bounds = (2..4).map { node(it)!!.boundsInWindow }
+                val centers = bounds.map { it.center.x }
+                assertTrue(centers.zipWithNext().all { (a, b) -> a < b })
+                val (left, middle, right) = bounds
+                assertTrue("Middle leaf must sit above outer leaves", middle.bottom <= minOf(left.top, right.top))
+                assertTrue("Lower leaves must not overlap", left.right <= right.left)
+                assertTrue(node(4)!!.config[SemanticsActions.OnClick].action!!.invoke())
+            }
+            val single = activity.getString(R.string.memory_timeline_confirm_one)
+            await("confirm latest event") { label(single) != null }
+            assertNull(restored.get())
+            click(activity.getString(R.string.action_cancel))
+            await("dismiss confirmation") { label(single) == null }
+            assertNull(restored.get())
+            instrument.runOnMainSync {
+                assertTrue(node(3)!!.config[SemanticsActions.OnClick].action!!.invoke())
+            }
+            await("confirm two events") { label(activity.getString(R.string.memory_timeline_confirm, 2)) != null }
+            assertNull(restored.get())
+            click(activity.getString(R.string.action_ok))
+            await("restore the selected event") { restored.get() == "step-3" }
+        } finally {
+            instrument.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
+    fun historyIsVisibleBeforeScrollingToTheWarehouse() {
+        val activity = instrument.startActivitySync(
+            Intent(instrument.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as MainActivity
+        val step = MemoryUndoSnapshot(summary = "sample-history", entriesBefore = emptyList())
+        val warehouse = activity.getString(MemoryZone.WAREHOUSE.sheetTitleRes)
+        var root: RootForTest? = null
+        var selected: MemoryZone? = null
+        fun node(label: String) = root?.semanticsOwner?.rootSemanticsNode?.findNode {
+            it.config.getOrNull(SemanticsProperties.ContentDescription)?.any { text -> text.contains(label) } == true
+        }
+        try {
+            instrument.runOnMainSync {
+                activity.setContent {
+                    root = LocalView.current as RootForTest
+                    SimpleChatTheme {
+                        MemoryBrainMap(
+                            entries = emptyList(), warehouseState = MemoryWarehouseState(),
+                            selectedZone = null, sheetExpanded = false, staleGoalCount = 0,
+                            compressingWarehouse = false, capacityMessage = null,
+                            history = listOf(step), canUndo = true, onUndo = {},
+                            canConsolidate = false, consolidating = false, onConsolidate = {},
+                            scrollState = rememberScrollState(), onSelectZone = { selected = it },
+                            onClearSelection = {}, modifier = Modifier.statusBarsPadding(),
+                        )
+                    }
+                }
+            }
+            await("visible history leaf") {
+                var visible = false
+                instrument.runOnMainSync { visible = node(step.summary)?.boundsInWindow?.isEmpty == false }
+                visible
+            }
+            instrument.runOnMainSync {
+                assertTrue("The warehouse must start below the viewport", node(warehouse)!!.boundsInWindow.isEmpty)
+                val scroller = root!!.semanticsOwner.rootSemanticsNode.findNode {
+                    it.config.getOrNull(SemanticsActions.ScrollBy) != null
+                }!!
+                assertTrue(scroller.config[SemanticsActions.ScrollBy].action!!.invoke(0f, scroller.boundsInWindow.height))
+            }
+            await("warehouse after scrolling") {
+                var visible = false
+                instrument.runOnMainSync { visible = node(warehouse)?.boundsInWindow?.isEmpty == false }
+                visible
+            }
+            instrument.runOnMainSync {
+                assertTrue(node(warehouse)!!.config[SemanticsActions.OnClick].action!!.invoke())
+                assertTrue(selected == MemoryZone.WAREHOUSE)
+            }
+        } finally {
+            instrument.runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun checkFocusFromPinned(listView: Boolean) {
         val activity = instrument.startActivitySync(
             Intent(instrument.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         ) as MainActivity
         val store = (activity.application as App).container.memoryStore
-        val pinned = MemoryEntry(content = "Pinned navigation fixture", pinned = true)
+        val pinned = MemoryEntry(content = "Pinned navigation fixture", category = "goal", pinned = true)
         val target = MemoryEntry(content = (1..6).joinToString("\n") { "Memory focus line $it" })
         val focus = mutableStateOf<String?>(null)
         val consumed = CountDownLatch(1)
-        lateinit var composeRoot: RootForTest
+        var composeRoot: RootForTest? = null
         try {
             runBlocking {
                 store.restore { it.copy(entries = it.entries + pinned + target) to Unit }
@@ -63,25 +191,61 @@ class MemoryFocusNavigationTest {
             }
             val filter = activity.getString(R.string.memory_category_filter)
             val pinnedLabel = activity.getString(R.string.memory_category_pinned)
-            await("memory filter") {
-                if (label(filter) != null) return@await true
-                find { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                false
+            fun clickMemoryControl(label: String) {
+                // Use merged semantics so the transient status banner cannot intercept a tap.
+                await("clickable $label") {
+                    var clicked = false
+                    instrument.runOnMainSync {
+                        val node = composeRoot?.semanticsOwner?.rootSemanticsNode?.findNode {
+                            it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true ||
+                                it.config.getOrNull(SemanticsProperties.Text)?.any { span -> span.text == label } == true
+                        }
+                        clicked = node?.config?.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true
+                    }
+                    clicked
+                }
             }
-            click(filter)
-            click(pinnedLabel)
+            if (listView) {
+                clickMemoryControl(activity.getString(R.string.memory_actions))
+                click(activity.getString(R.string.memory_view_list))
+                await("memory filter") {
+                    if (label(filter) != null) return@await true
+                    find { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    false
+                }
+                click(filter)
+                click(pinnedLabel)
+            } else {
+                clickMemoryControl(activity.getString(R.string.memory_zone_short_pinned))
+            }
             await("only the pinned memory") {
-                label(filter) != null && label(pinnedLabel) != null && label(pinned.content) != null &&
+                (!listView || label(filter) != null) && label(pinnedLabel) != null && label(pinned.content) != null &&
                     label(target.content) == null
+            }
+            if (!listView) {
+                val zones = MemoryZone.entries.map { activity.getString(it.shortLabelRes) }
+                var duplicateStrip: SemanticsNode? = null
+                instrument.runOnMainSync {
+                    duplicateStrip = composeRoot?.semanticsOwner?.unmergedRootSemanticsNode?.findNode { row ->
+                        row.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange) != null &&
+                            zones.any { row.findText(it) != null }
+                    }
+                }
+                assertNull("The drawer should not repeat the brain zones", duplicateStrip)
             }
             instrument.runOnMainSync { focus.value = target.id }
             assertTrue("Focus request was never consumed", consumed.await(8, TimeUnit.SECONDS))
+            if (!listView) {
+                await("daily drawer") {
+                    label(activity.getString(R.string.memory_category_daily)) != null && label(pinned.content) == null
+                }
+            }
 
             // A failed lookup also clears the filter, so visibility alone could pass for the wrong reason.
             await("visible, expanded memory body") {
                 var expanded = false
                 instrument.runOnMainSync {
-                    val body = composeRoot.semanticsOwner.unmergedRootSemanticsNode.findText(target.content)
+                    val body = composeRoot?.semanticsOwner?.unmergedRootSemanticsNode?.findText(target.content)
                     if (body != null && !body.boundsInWindow.isEmpty) {
                         val layouts = mutableListOf<TextLayoutResult>()
                         body.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
@@ -101,9 +265,13 @@ class MemoryFocusNavigationTest {
         }
     }
 
-    private fun SemanticsNode.findText(text: String): SemanticsNode? {
-        if (config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true) return this
-        return children.firstNotNullOfOrNull { it.findText(text) }
+    private fun SemanticsNode.findText(text: String) = findNode { node ->
+        node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
+    }
+
+    private fun SemanticsNode.findNode(matches: (SemanticsNode) -> Boolean): SemanticsNode? {
+        if (matches(this)) return this
+        return children.firstNotNullOfOrNull { it.findNode(matches) }
     }
 
     private fun find(matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {

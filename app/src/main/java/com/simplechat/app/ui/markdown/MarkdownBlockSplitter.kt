@@ -48,6 +48,30 @@ internal fun finalMarkdownBlocks(raw: String): List<MarkdownBlock> =
 internal fun finalMarkdownBlocks(raw: String, imageAlt: () -> String): List<MarkdownBlock> =
     splitMarkdownBlocks(normalizeSoftBreaks(normalizeHtml(raw, imageAlt)))
 
+/** Only one unclosed, top-level fence. Leave other info strings, line endings and possible closers to GFM. */
+internal fun isSingleOpenFence(text: String): Boolean {
+    val marker = when {
+        text.startsWith("```") -> "```"
+        text.startsWith("~~~") -> "~~~"
+        else -> return false
+    }
+    val eol = text.indexOf('\n')
+    if (eol < marker.length || '\r' in text) return false
+    for (i in marker.length until eol) {
+        val c = text[i]
+        if (c !in 'a'..'z' && c !in 'A'..'Z' && c !in '0'..'9' && c !in "_+-") return false
+    }
+    return text.indexOf(marker, eol + 1) < 0
+}
+
+/** 开围栏和首行定型后，后续字面代码不再改变 AST 的结构。混入闭合标记立即回到全量解析。 */
+internal fun streamingFenceHead(text: String): String? {
+    if (!isSingleOpenFence(text)) return null
+    val firstLineEnd = text.indexOf('\n', text.indexOf('\n') + 1)
+    if (firstLineEnd < 0 || firstLineEnd == text.lastIndex) return null
+    return text.substring(0, firstLineEnd + 1)
+}
+
 /** Seal unambiguous paragraph boundaries as complete lines arrive. References can use
  * definitions from later paragraphs, so documents with definitions take the full path. */
 internal class StreamingMarkdownNormalizer {
@@ -60,6 +84,8 @@ internal class StreamingMarkdownNormalizer {
     private var previousLine = ""
 
     fun blocks(raw: String): List<MarkdownBlock> {
+        // Preserve all whitespace. Do not advance the incremental state until the fence closes.
+        if (isSingleOpenFence(raw)) return listOf(MarkdownBlock(0, raw))
         val appending = raw.startsWith(previous)
         if (!appending) {
             stable.clear()

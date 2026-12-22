@@ -4,6 +4,8 @@
     <string name="balance_account">Monetwl（猫猫站） 账号余额</string>
     <string name="balance_deepseek_account">DeepSeek 官方余额</string>
     <string name="balance_deepseek_connection">当前官方连接</string>
+    <string name="balance_deepseek_shared">「%1$s」与当前连接共用余额</string>
+    <string name="balance_deepseek_shared_hint">仅影响周刊费用统计。</string>
     <string name="balance_deepseek_available">余额可用</string>
     <string name="balance_deepseek_unavailable">余额不可用</string>
     <string name="balance_deepseek_no_currencies">暂无币种余额数据。</string>

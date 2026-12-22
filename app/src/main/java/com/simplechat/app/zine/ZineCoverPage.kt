@@ -85,7 +85,8 @@ internal fun ZinePageCover(
 ) {
     val colors = LocalChatColors.current
     val isDark = LocalIsDarkTheme.current
-    val coverState = if (sample) sampleImage(issue.coverFile).asLoadedImage() else rememberZineImageState(issue.coverFile, maxEdge = 1200)
+    val coverState = if (sample) sampleImage(issue.coverFile).asLoadedImage()
+    else rememberZineImageState(issue.coverFile, maxEdge = 1200, useShelfPreview = true)
     var tearing by remember(issue.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -262,7 +263,7 @@ internal fun ZinePageCover(
                             )
                         }
                         if (onRedrawCover != null && !sample) {
-                            val finalized = rememberCoverFinalized(issue)
+                            val finalized = rememberIssueFinalized(issue)
                             val locked = finalized || issue.coverLockedByUser
                             val ink = if (locked) Color(0xFFFFF8EC) else MaterialTheme.colorScheme.onSurface
                             val badge = if (locked) {

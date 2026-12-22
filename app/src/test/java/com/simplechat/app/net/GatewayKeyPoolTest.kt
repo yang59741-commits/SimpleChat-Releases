@@ -891,6 +891,66 @@ class GatewayKeyPoolTest {
     }
 
     @Test
+    fun `gateway timeout and slow transient errors preserve failure without replaying on the same gateway`() = runBlocking {
+        for (keys in listOf(arrayOf("a" to "first"), arrayOf("a" to "first", "b" to "second"))) {
+            val c = creds(keys = keys)
+            for ((code, elapsed) in listOf(504 to 0L, 502 to 15_000L, 503 to 40_000L, 529 to 14_999L)) {
+                val f = Fixture()
+                val error = StreamEvent.Error("upstream", code = code, retryable = true)
+                val usage = StreamEvent.RequestCacheUsage(promptTokens = 17)
+                var calls = 0
+                val events = f.pool.executeStream(c) { _, failAttempt ->
+                    flow {
+                        calls++
+                        f.time += elapsed
+                        failAttempt(GatewayKeyPool.StreamAttemptFailure(error, requestCacheUsage = usage))
+                    }
+                }.toList()
+                assertEquals(1, calls)
+                assertEquals(listOf(usage, error), events)
+                assertEquals(GatewayKeyHealthStatus.COOLING_TRANSIENT, f.pool.healthFlow.value["gw-1"]?.get("a")?.status)
+            }
+        }
+    }
+
+    @Test
+    fun `inline 504 does not replay or rotate even on immediate failure`() = runBlocking {
+        val error = StreamEvent.Error("timeout", code = 504)
+        for (keys in listOf(arrayOf("a" to "first"), arrayOf("a" to "first", "b" to "second"))) {
+            val f = Fixture()
+            val events = f.pool.executeStream(creds(keys = keys)) { _, _ ->
+                flow { emit(error); emit(StreamEvent.Done) }
+            }.toList()
+            assertEquals(listOf(error, StreamEvent.Done), events)
+            assertTrue(f.waits.isEmpty())
+        }
+    }
+
+    @Test
+    fun `transient retry window spans key switches but does not block quota failover`() = runBlocking {
+        val c = creds(keys = arrayOf("a" to "first", "b" to "second", "c" to "third"))
+        for (status in listOf(503, 429)) {
+            val f = Fixture()
+            val used = mutableListOf<String>()
+            val events = f.pool.executeStream(c) { key, failAttempt ->
+                used += key
+                flow {
+                    f.time += 8_000L
+                    if (key == "third") emit(StreamEvent.Content("ok"))
+                    else failAttempt(GatewayKeyPool.StreamAttemptFailure(StreamEvent.Error(key, code = status)))
+                }
+            }.toList()
+            if (status == 503) {
+                assertEquals(listOf("first", "second"), used)
+                assertEquals(StreamEvent.Error("second", code = 503), events.last())
+            } else {
+                assertEquals(listOf("first", "second", "third"), used)
+                assertEquals(StreamEvent.Content("ok"), events.last())
+            }
+        }
+    }
+
+    @Test
     fun `inline error type without HTTP status rotates the key before content`() = runBlocking {
         val fixture = Fixture()
         val c = creds(GatewayKeyStrategy.PRIORITY_FAILOVER, "inline", "a" to "first", "b" to "second")

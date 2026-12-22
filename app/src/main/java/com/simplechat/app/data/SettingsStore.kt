@@ -1,6 +1,7 @@
 package com.simplechat.app.data
 
 import android.content.Context
+import com.simplechat.app.balance.withDeepSeekBalanceSharing
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ProviderKind
 import androidx.datastore.core.DataStore
@@ -87,10 +88,13 @@ data class StoredSettings(
     val autoCompact: Boolean = true,
     /** 持久化的 token 估算校准系数（key -> factor，见 [TokenCalibration]）。 */
     val tokenCalibrations: Map<String, Float> = emptyMap(),
-    /** 可选的专用压缩模型所属连接 ID（空串 = 使用当前会话模型）。 */
+    /** 可选的专用压缩模型所属连接 ID（空串 = 使用辅助模型）。 */
     val compactModelProfileId: String = "",
-    /** 可选的专用压缩模型 ID（空串 = 使用当前会话模型）。 */
+    /** 可选的专用压缩模型 ID（空串 = 使用辅助模型）。 */
     val compactModelId: String = "",
+    /** 均为空时只使用官方 DeepSeek Flash，不跟随会话连接。 */
+    val auxiliaryProfileId: String = "",
+    val auxiliaryModelId: String = "",
     /** 全局压缩摘要风格：`AUTO` / `GENERAL` / `LITERARY`。 */
     val compactionModeId: String = "AUTO",
     /** 新对话默认模式：CREATIVE / ROLEPLAY。 */
@@ -157,11 +161,11 @@ data class StoredSettings(
     val offReasoningEffort: String? get() = if (offThinkingAsLow) ProviderProfile.OFF_THINKING_LOW_EFFORT else null
 
     fun activeCredentials(): GatewayCredentials =
-        activeProfile?.credentials() ?: GatewayCredentials.single(apiKey, activeProfileId)
+        activeProfile?.credentials() ?: GatewayCredentials.single(apiKey, activeProfileId, baseUrl)
 
     fun credentialsFor(profileId: String): GatewayCredentials {
         providerProfiles.firstOrNull { it.id == profileId }?.let { return it.credentials() }
-        return if (profileId == activeProfileId) GatewayCredentials.single(apiKey, profileId)
+        return if (profileId == activeProfileId) GatewayCredentials.single(apiKey, profileId, baseUrl)
         else GatewayCredentials(profileId = profileId, keys = emptyList())
     }
 
@@ -285,6 +289,8 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
             tokenCalibrations = TokenCalibration.decodeMap(prefs[Keys.TOKEN_CALIBRATIONS]),
             compactModelProfileId = prefs[Keys.COMPACT_MODEL_PROFILE_ID].orEmpty(),
             compactModelId = prefs[Keys.COMPACT_MODEL_ID].orEmpty(),
+            auxiliaryProfileId = prefs[Keys.AUXILIARY_PROFILE_ID].orEmpty(),
+            auxiliaryModelId = prefs[Keys.AUXILIARY_MODEL_ID].orEmpty(),
             compactionModeId = prefs[Keys.COMPACTION_MODE]
                 ?.takeIf { it in BranchLabelStore.VALID_COMPACTION_MODES }
                 ?: Defaults.compactionModeId,
@@ -363,6 +369,12 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
 
     suspend fun removeProfile(id: String) {
         editProfiles { it.remove(id) }
+    }
+
+    suspend fun setDeepSeekBalanceShared(currentId: String, otherId: String, shared: Boolean) {
+        editProfiles { state ->
+            state.copy(profiles = state.profiles.withDeepSeekBalanceSharing(currentId, otherId, shared))
+        }
     }
 
     suspend fun setProfileModels(
@@ -526,7 +538,7 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
                     modelId = kind.defaultModel.ifBlank { it.modelId },
                 )
             }
-            writeProfiles(prefs, next, if (changed) setOf(state.activeId) else emptySet())
+            writeProfiles(prefs, next.clearChangedBalanceGroups(state), if (changed) setOf(state.activeId) else emptySet())
         }
     }
 
@@ -537,7 +549,7 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
             val next = state.updateActive {
                 it.withProviderChange(providerId = providerId, baseUrl = baseUrl, modelId = modelId)
             }
-            writeProfiles(prefs, next, if (changed) setOf(state.activeId) else emptySet())
+            writeProfiles(prefs, next.clearChangedBalanceGroups(state), if (changed) setOf(state.activeId) else emptySet())
         }
     }
 
@@ -615,7 +627,7 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
     ) {
         editPrefs { prefs ->
             val state = readProfiles(prefs)
-            writeProfiles(prefs, transform(state),
+            writeProfiles(prefs, transform(state).clearChangedBalanceGroups(state),
                 replacedKeyIds + if (replaceActiveKey) setOf(state.activeId) else emptySet())
         }
     }
@@ -760,7 +772,14 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
         }
     }
 
-    /** 设置专用压缩模型；任一参数为空白则清除、回到跟随当前会话模型。 */
+    suspend fun setAuxiliaryModel(profileId: String, modelId: String) {
+        editPrefs { prefs ->
+            prefs[Keys.AUXILIARY_PROFILE_ID] = profileId
+            prefs[Keys.AUXILIARY_MODEL_ID] = modelId
+        }
+    }
+
+    /** 设置专用压缩模型；任一参数为空白则清除、回到跟随辅助模型。 */
     suspend fun setCompactModel(profileId: String, modelId: String) {
         val cleanProfile = profileId.trim()
         val cleanModel = modelId.trim()
@@ -926,6 +945,8 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
         val CONTEXT_CAP_V2 = intPreferencesKey("context_cap_tokens_v2")
         val AUTO_COMPACT = booleanPreferencesKey("auto_compact")
         val TOKEN_CALIBRATIONS = stringPreferencesKey("token_calibrations_v1")
+        val AUXILIARY_PROFILE_ID = stringPreferencesKey("auxiliary_profile_id")
+        val AUXILIARY_MODEL_ID = stringPreferencesKey("auxiliary_model_id")
         val COMPACT_MODEL_PROFILE_ID = stringPreferencesKey("compact_model_profile_id")
         val COMPACT_MODEL_ID = stringPreferencesKey("compact_model_id")
         val COMPACTION_MODE = stringPreferencesKey("compaction_mode")

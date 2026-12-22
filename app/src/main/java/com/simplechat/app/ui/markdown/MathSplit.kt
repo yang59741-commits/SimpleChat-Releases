@@ -688,6 +688,8 @@ internal class StreamingMathSplitter {
     }
 
     fun parts(content: String): List<MathPart> {
+        // GFM treats the entire fence as literal, including '$', '_' and slash characters.
+        if (isSingleOpenFence(content)) return listOf(MathPart.Prose(content, emptyMap()))
         if (content.isEmpty()) {
             reset()
             return emptyList()

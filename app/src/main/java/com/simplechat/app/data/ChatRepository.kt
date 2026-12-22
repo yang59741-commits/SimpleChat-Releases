@@ -413,6 +413,7 @@ class ChatRepository(
         if (files.deletedMessages.isNotEmpty()) {
             withContext(NonCancellable) {
                 speechCondenser?.let { files.deletedMessages.forEach(it::cancelRequests) }
+                (context.applicationContext as? com.simplechat.app.App)?.container?.speechNotes?.removeMessages(files.deletedMessages)
                 tableSummaryCache.removeMessages(files.deletedMessages)
                 condenseCache.removeMessages(files.deletedMessages)
             }
@@ -1424,6 +1425,7 @@ class ChatRepository(
         val cache = container?.speechCache ?: com.simplechat.app.media.CloudSpeechCache.default(context)
         withContext(NonCancellable) {
             speechCondenser?.cancelAllRequests()
+            container?.speechNotes?.clear()
             tableSummaryCache.clear()
             condenseCache.clear()
             cache.clear()
@@ -1440,13 +1442,27 @@ class ChatRepository(
      * 导出为可读的 JSON 文本。含**所有版本**，不只当前激活的，外加长期记忆。
      * 打卡记录不进 JSON（照片没法合理内联），只进 [exportArchive]。
      */
-    suspend fun exportBackup(): String =
-        backupJson.encodeToString(
-            fullBackup().copy(
+    suspend fun exportBackup(): String = java.io.ByteArrayOutputStream().also {
+        exportBackup(it)
+    }.toString(Charsets.UTF_8.name())
+
+    suspend fun exportBackup(out: java.io.OutputStream, onProgress: (Float) -> Unit = {}) = withContext(Dispatchers.IO) {
+        val rows = conversations.getAllRaw()
+        val task = currentCoroutineContext()
+        StreamingBackupJson.write(
+            metadata = BackupFile(
+                exportedAt = System.currentTimeMillis(),
+                presets = presets.getAll().map { it.toBackup() },
                 memory = personal?.memorySnapshot(),
                 stickyNotes = personal?.stickyNotesSnapshot(),
             ),
+            count = rows.size,
+            out = out,
+            load = { rows[it].loadFullConversationBackup() },
+            resolve = { AttachmentFiles.resolveFile(context, it) },
+            progress = { task.ensureActive(); onProgress(it) },
         )
+    }
 
     /**
      * 导出为 **ZIP 归档**：`manifest.json` + `backup.json` + 每个会话的 Markdown 文稿，
@@ -1465,7 +1481,7 @@ class ChatRepository(
         onProgress: (Float) -> Unit = {},
     ) = withContext(Dispatchers.IO) {
         val medication = personal?.medicationSnapshot()
-        val zine = personal?.zineSnapshot()
+        val zine = personal?.zineSnapshot(includeUsage)
         val imageHistory = personal?.imageHistorySnapshot()
         val visualVault = personal?.visualVaultSnapshot()
         val customStickers = personal?.customStickersSnapshot()
@@ -1493,15 +1509,7 @@ class ChatRepository(
             metadata = backup,
             count = rows.size,
             out = destination,
-            load = { index ->
-                val row = rows[index]
-                val body = messages.getAllFor(row.id)
-                row.fullConversationBackup(
-                    body, conversationPresets.getFor(row.id).sortedBy { it.sortOrder }.map { it.presetId },
-                    compactionDao.getFor(row.id),
-                    messageDigests.getForConversation(row.id),
-                )
-            },
+            load = { rows[it].loadFullConversationBackup() },
             markdown = ::exportConversationMarkdown,
             image = { a ->
                 if (a.isStored) AttachmentFiles.resolveFile(context, a)?.inputStream()
@@ -1525,32 +1533,12 @@ class ChatRepository(
         branchLabels = body.mapNotNull { m -> branchLabelStore?.labelFor(m.id)?.let { m.id to it } }.toMap(),
     )
 
-    /** JSON 全量导出时还需将附件内联。 */
-    private suspend fun fullBackup(): BackupFile {
-        val messageByConversation = messages.getAllRaw().withInlineAttachments().groupBy { it.conversationId }
-        val presetByConversation = conversationPresets.getAllRaw()
-            .groupBy { it.conversationId }
-        val compactionByConversation = compactionDao.getAllRaw()
-            .groupBy { it.conversationId }
-        val digestByConversation = messageDigests.getAllRaw()
-            .groupBy { it.conversationId }
-
-        return BackupFile(
-            exportedAt = System.currentTimeMillis(),
-            conversations = conversations.getAllRaw().map { row ->
-                row.fullConversationBackup(
-                    body = messageByConversation[row.id].orEmpty(),
-                    presetIds = presetByConversation[row.id]
-                        .orEmpty()
-                        .sortedBy { it.sortOrder }
-                        .map { it.presetId },
-                    compactions = compactionByConversation[row.id].orEmpty(),
-                    digests = digestByConversation[row.id].orEmpty(),
-                )
-            },
-            presets = presets.getAll().map { it.toBackup() },
-        )
-    }
+    private suspend fun ConversationEntity.loadFullConversationBackup() = fullConversationBackup(
+        messages.getAllFor(id),
+        conversationPresets.getFor(id).sortedBy { it.sortOrder }.map { it.presetId },
+        compactionDao.getFor(id),
+        messageDigests.getForConversation(id),
+    )
 
     /**
      * 导出**单个会话**。
@@ -1758,7 +1746,7 @@ class ChatRepository(
      */
     private suspend fun List<MessageEntity>.withInlineAttachments(): List<MessageEntity> =
         withContext(Dispatchers.IO) {
-            // 旧 JSON 导出会同时持有整份备份和编码后的字符串。大原件走现有的流式 ZIP。
+            // 单会话分享仍需要内联字符串，和分批导出沿用同一个原件大小上限。
             var total = 0L
             for (message in this@withInlineAttachments) {
                 for (item in Attachments.decode(message.attachments)) {

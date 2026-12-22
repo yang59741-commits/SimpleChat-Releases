@@ -43,6 +43,7 @@ import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppSwitch
 import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.ModelVendorBadge
 import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.crayonPressable
 import androidx.compose.ui.graphics.Color
@@ -522,6 +523,13 @@ internal fun ModelRow(
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        ModelVendorBadge(
+            modelId = model.id,
+            selected = selected,
+            size = 20.dp,
+            iconSize = 13.dp,
+        )
+        Spacer(Modifier.size(9.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

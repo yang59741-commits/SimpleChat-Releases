@@ -22,6 +22,8 @@ class CloudPlaybackQueueTest {
 
     private class Player(val ready: Boolean = true, val throwOnPrepare: Boolean = false) : SpeechPlayer {
         override var isPlaying = false
+        override var currentPositionMs = 0
+        val seekRequested = CompletableDeferred<() -> Unit>()
         var linked: SpeechPlayer? = null
         var starts = 0
         var released = false
@@ -49,6 +51,12 @@ class CloudPlaybackQueueTest {
         }
 
         override fun setNextMediaPlayer(next: SpeechPlayer?) { linked = next }
+        override fun seekTo(positionMs: Int, onComplete: () -> Unit) {
+            seekRequested.complete {
+                currentPositionMs = positionMs
+                onComplete()
+            }
+        }
         override fun start() {
             starts++
             isPlaying = true
@@ -88,6 +96,90 @@ class CloudPlaybackQueueTest {
             second.complete()
             assertTrue(b.await())
             assertTrue(first.released && second.released)
+            assertTrue(folder.root.listFiles()!!.isEmpty())
+        }
+    }
+
+    @Test fun stopWhilePausedDiscardsQueueAndReplaysSameAudioFromScratch() = runBlocking {
+        withTimeout(5_000) {
+            val first = Player()
+            val queued = Player()
+            val replay = Player()
+            val players = listOf(first, queued, replay).iterator()
+            val playback = CloudPlayback(folder.root, null) { players.next() }
+            val audio = byteArrayOf(1)
+            val original = async { playback.playSegment(audio) }
+            first.started.await()
+            assertTrue(playback.prepareNext(byteArrayOf(2)))
+            assertSame(queued, first.linked)
+            playback.setPaused(true)
+            assertFalse(first.isPlaying)
+
+            playback.stop()
+            original.join()
+            assertTrue(original.isCancelled)
+            assertTrue(first.released && queued.released)
+            assertTrue(folder.root.listFiles()!!.isEmpty())
+
+            val restarted = async { playback.playSegment(audio) }
+            replay.started.await()
+            assertArrayEquals(audio, replay.bytes)
+            assertEquals(1, first.starts)
+            assertEquals(0, queued.starts)
+            replay.complete()
+            assertTrue(restarted.await())
+            assertTrue(folder.root.listFiles()!!.isEmpty())
+        }
+    }
+
+    @Test fun restoredPositionAppliesOnlyToFirstSegmentAndWaitsForSeek() = runBlocking {
+        withTimeout(5_000) {
+            val first = Player()
+            val second = Player()
+            val players = listOf(first, second).iterator()
+            val playback = CloudPlayback(folder.root, null) { players.next() }
+            val restored = async { playback.playSegmentFrom(byteArrayOf(1), 1_250) }
+            val finishSeek = first.seekRequested.await()
+            val nextAudio = byteArrayOf(2)
+            assertTrue(playback.prepareNext(nextAudio))
+            playback.setPaused(true)
+            playback.setPaused(false)
+            assertEquals(0, first.starts)
+            assertEquals(0, playback.currentPositionMs())
+
+            finishSeek()
+            assertEquals(1, first.starts)
+            assertEquals(1_250, playback.currentPositionMs())
+            first.currentPositionMs = 1_800
+            playback.setPaused(true)
+            assertEquals(1_800, playback.currentPositionMs())
+            playback.setPaused(false)
+            first.complete()
+            assertTrue(restored.await())
+
+            val next = async(start = CoroutineStart.UNDISPATCHED) { playback.playSegment(nextAudio) }
+            second.started.await()
+            assertFalse(second.seekRequested.isCompleted)
+            assertEquals(0, playback.currentPositionMs())
+            second.currentPositionMs = 300
+            playback.stop()
+            next.join()
+            assertTrue(next.isCancelled)
+            assertEquals(0, playback.currentPositionMs())
+        }
+    }
+
+    @Test fun cancelledSeekCannotStartReleasedPlayer() = runBlocking {
+        withTimeout(5_000) {
+            val player = Player()
+            val playback = CloudPlayback(folder.root, null) { player }
+            val result = async { playback.playSegmentFrom(byteArrayOf(1), 500) }
+            val finishSeek = player.seekRequested.await()
+            result.cancel()
+            result.join()
+            finishSeek()
+            assertTrue(player.released)
+            assertEquals(0, player.starts)
             assertTrue(folder.root.listFiles()!!.isEmpty())
         }
     }

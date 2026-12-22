@@ -12,28 +12,44 @@
     <string name="character_switch_current">Current shared look</string>
     <string name="character_switch_scope">The chat avatar, sidebar, splash screen and built-in stickers will share one center-cropped picture. Applying it is free and offline. Your name and original assets stay intact. Generating character stickers in chat sends this picture to your image service as a reference.</string>
     <string name="character_switch_hint">Changing or clearing the reference above leaves the current look in place. Restore individual looks to see your saved slot images.</string>
+    <string name="character_switch_short_title">One-Tap Switch</string>
+    <string name="character_switch_status_on">Shared look active</string>
+    <string name="character_switch_status_off">Ready to apply photo above</string>
+    <string name="character_switch_apply_short">Apply</string>
+    <string name="character_switch_restore_short">Restore</string>
+    <string name="character_switch_update_short">Update</string>
     <string name="character_switch_apply">Apply photo above</string>
     <string name="character_switch_restore">Restore individual looks</string>
     <string name="character_switch_applied">Shared look applied</string>
     <string name="character_switch_restored">Individual looks restored</string>
     <string name="character_switch_edit_day">You are editing the daytime avatar. Restore individual looks in the studio to show it instead of the shared look.</string>
     <string name="character_switch_failed">Could not change the character. Please try again.</string>
+    <string name="character_single_title">Draw %1$s?</string>
+    <string name="character_single_slot">Your reference photo will be sent to your image service, which may charge for this request. The result replaces this slot image.</string>
+    <string name="character_single_sticker">Your reference photo will be sent to your image service, which may charge for this request. The result goes into your sticker library.</string>
     <string name="character_batch_title">Generate %2$d images for %1$s?</string>
     <string name="character_batch_slots">Your image service may charge for each request. Each successful image replaces the original in its slot.</string>
     <string name="character_batch_stickers">Your image service may charge for each request. Each successful sticker is added to your library.</string>
     <string name="character_batch_confirm">Start drawing</string>
 
     <!-- ── Character Reference Card ─────────────────────────── -->
+    <string name="fu_studio_setup_section">Studio Setup</string>
     <string name="fu_studio_ref_section">Character Reference</string>
     <string name="fu_studio_ref_title">Reference Photo</string>
-    <string name="fu_studio_ref_hint">Stored locally on device and attached when you draw with AI to keep hairstyle, features, and accessories consistent.</string>
-    <string name="fu_studio_ref_empty">No reference photo yet (text-only drawing also works)</string>
+    <string name="fu_studio_ref_hint">The photo is saved locally. When drawing characters, chat stickers or weekly covers, the app may send this reference and the prompt to your configured image service.</string>
+    <string name="fu_studio_ref_empty">No reference photo yet (required for AI drawing)</string>
+    <string name="fu_studio_ref_ready">Selected</string>
+    <string name="fu_studio_ref_required_hint">Required for AI drawing</string>
     <string name="fu_studio_ref_pick">Pick Reference</string>
+    <string name="fu_studio_ref_pick_short">Choose</string>
     <string name="fu_studio_ref_change">Change Reference</string>
+    <string name="fu_studio_ref_change_short">Change</string>
     <string name="fu_studio_ref_clear">Clear Reference</string>
+    <string name="fu_studio_ref_clear_short">Clear</string>
     <string name="fu_studio_ref_saved">Reference photo saved</string>
     <string name="fu_studio_ref_cleared">Reference photo cleared</string>
     <string name="fu_studio_ref_failed">Could not read the selected image</string>
+    <string name="fu_studio_need_reference">Please upload a reference photo before drawing with AI</string>
 
     <!-- ── My Image Model Card ──────────────────────────────── -->
     <string name="fu_studio_model_section">My Image Model</string>
@@ -43,16 +59,20 @@
     <string name="fu_studio_model_key_missing">API Key not set</string>
     <string name="fu_studio_model_manage">Manage Image Model</string>
     <string name="fu_studio_model_configure">Configure Image Model</string>
-    <string name="fu_studio_model_footnote">Fu chat public edition ships with zero built-in keys. AI drawing always uses the endpoint and API key you configure under Services &amp; Models.</string>
-    <string name="fu_studio_need_model_key">Please configure your own image generation API key under Services &amp; Models first</string>
+    <string name="fu_studio_model_footnote">Drawing uses the endpoint and key you set in Multimodal and extension services → Image generation.</string>
+    <string name="fu_studio_need_model_key">Add an image API key under Multimodal and extension services → Image generation.</string>
 
     <!-- ── Master Style Prompt Card ─────────────────────────── -->
     <string name="fu_studio_style_section">Master Style Prompt</string>
     <string name="fu_studio_style_badge_default">Crayon Journal Default</string>
+    <string name="fu_studio_style_badge_default_short">Default</string>
     <string name="fu_studio_style_badge_custom">Customized</string>
     <string name="fu_studio_style_copy">Copy</string>
+    <string name="fu_studio_style_copy_short">Copy</string>
     <string name="fu_studio_style_edit">Edit</string>
+    <string name="fu_studio_style_edit_short">Edit</string>
     <string name="fu_studio_style_reset">Reset Default</string>
+    <string name="fu_studio_style_reset_short">Reset</string>
     <string name="fu_studio_style_edit_title">Edit Master Style Prompt</string>
     <string name="fu_studio_style_edit_hint">Automatically prepended to each category and slot prompt. Leave empty to restore the default crayon-journal art style.</string>
     <string name="fu_studio_style_copied">Style prompt copied</string>
@@ -62,9 +82,13 @@
     <!-- ── Four Asset Categories ────────────────────────────── -->
     <string name="fu_studio_workshop_section">Asset Workshop</string>
     <string name="fu_studio_cat_avatar">Avatars</string>
+    <string name="fu_studio_cat_avatar_short">Avatar</string>
     <string name="fu_studio_cat_splash">Splash</string>
+    <string name="fu_studio_cat_splash_short">Splash</string>
     <string name="fu_studio_cat_drawer">Drawer</string>
+    <string name="fu_studio_cat_drawer_short">Drawer</string>
     <string name="fu_studio_cat_sticker">Stickers</string>
+    <string name="fu_studio_cat_sticker_short">Stickers</string>
 
     <string name="fu_studio_cat_avatar_desc">The chat header, profile card and voice calls use the main avatar. The night avatar appears from 22:00 to 06:00. Built-in day and night art is used by default.</string>
     <string name="fu_studio_cat_splash_desc">Customize six expressions for the splash animation. The built-in theme is used by default.</string>
@@ -74,11 +98,13 @@
     <string name="fu_studio_prompt_preview_label">Category Prompt Preview</string>
     <string name="fu_studio_copy_category_prompt">Copy Category Prompt</string>
     <string name="fu_studio_copy_slot_prompt">Copy Slot Prompt</string>
+    <string name="fu_studio_copy_prompt_short">Copy Prompt</string>
     <string name="fu_studio_prompt_copied">Prompt copied</string>
 
     <!-- ── Single-Slot & Batch Actions ──────────────────────── -->
     <string name="fu_studio_ai_draw">AI Draw &amp; Apply</string>
     <string name="fu_studio_ai_draw_sticker">AI Draw &amp; Add</string>
+    <string name="fu_studio_draw_short">Draw</string>
     <string name="fu_studio_upload">Upload</string>
     <string name="fu_studio_clear_slot">Reset</string>
     <string name="fu_studio_status_applied">Applied</string>
@@ -90,7 +116,9 @@
     <string name="fu_studio_batch_splash">Draw All 6 Splash Moods with My Model</string>
     <string name="fu_studio_batch_drawer">Draw All 6 Drawer Portraits with My Model</string>
     <string name="fu_studio_batch_sticker">Draw 8 Chat Stickers with My Model</string>
+    <string name="fu_studio_batch_short">Draw All</string>
     <string name="fu_studio_preview_splash">Preview Splash</string>
+    <string name="fu_studio_preview_short">Preview</string>
 
     <string name="fu_studio_progress_single">Drawing "%1$s"…</string>
     <string name="fu_studio_progress_batch">Drawing (%1$d/%2$d): %3$s…</string>

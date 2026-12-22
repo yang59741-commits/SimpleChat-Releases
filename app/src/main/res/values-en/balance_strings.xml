@@ -4,6 +4,8 @@
     <string name="balance_account">Monetwl account balance</string>
     <string name="balance_deepseek_account">Official DeepSeek balance</string>
     <string name="balance_deepseek_connection">Current official connection</string>
+    <string name="balance_deepseek_shared">%1$s shares the current connection’s balance</string>
+    <string name="balance_deepseek_shared_hint">Only affects weekly journal totals.</string>
     <string name="balance_deepseek_available">Balance available</string>
     <string name="balance_deepseek_unavailable">Balance unavailable</string>
     <string name="balance_deepseek_no_currencies">No currency balances available.</string>

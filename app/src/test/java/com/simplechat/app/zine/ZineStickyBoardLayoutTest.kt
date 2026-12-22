@@ -145,6 +145,20 @@ class ZineStickyBoardLayoutTest {
     }
 
     @Test
+    fun highlightsPreferLockedNotesThenKeepSnapshotOrderWithoutDuplicates() {
+        val notes = completed(7).map { it.copy(locked = false) }.toMutableList()
+        notes[0] = notes[0].copy(done = false, locked = true)
+        notes[2] = notes[2].copy(content = "  ")
+        notes[4] = notes[4].copy(content = "  Plan   #4 ", locked = true)
+        notes[6] = notes[6].copy(locked = true)
+        val board = ZineStickyBoard(notes)
+        assertEquals(listOf("note-5", "note-7", "note-2"), board.highlights().map { it.id })
+        assertEquals("  Plan   #4 ", board.notes[4].content)
+        assertEquals(listOf("Plan #4", "Plan #2"), ZineStickyBoard(notes.take(5)).highlights().map { it.content })
+        assertTrue(ZineStickyBoard(listOf(notes[0], notes[2])).highlights().isEmpty())
+    }
+
+    @Test
     fun shortCommentPreservesWholeSentences() {
         val fallback = "慢慢来。"
         assertEquals("做得真棒！", deskRemark("做得真棒！", fallback))

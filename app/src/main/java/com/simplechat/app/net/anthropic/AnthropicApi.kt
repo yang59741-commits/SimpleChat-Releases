@@ -8,6 +8,8 @@ import com.simplechat.app.net.chatErrorBody
 import com.simplechat.app.net.uploadErrorText
 import com.simplechat.app.data.GatewayCredentials
 import com.simplechat.app.net.ChatStreamLogTag
+import com.simplechat.app.net.ChatStreamAttempt
+import com.simplechat.app.net.ChatStreamProgress
 import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.StreamMaxAttempts
@@ -19,10 +21,6 @@ import java.io.IOException
 import com.simplechat.app.net.CrossOriginRedirect
 import com.simplechat.app.net.withChatRedirectPolicy
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -95,13 +93,15 @@ class AnthropicApi internal constructor(
         extraHeaders: Map<String, String> = emptyMap(),
         memoryTools: MemoryTools? = null,
         uploads: ChatUploads? = null,
+        progress: ChatStreamProgress? = null,
     ): Flow<StreamEvent> {
         val resumeServerSearch = !isDeepSeekAnthropicEndpoint(url) && request.tools.any {
             it == AnthropicTool.NativeWebSearch || it == AnthropicTool.WebSearch
         }
         if (memoryTools == null && !resumeServerSearch) {
             return keyPool.executeStream(credentials) { key, onHttpFailure ->
-                streamOnce(url, key, request, extraHeaders, uploads = uploads, failureSink = onHttpFailure)
+                streamOnce(url, key, request, extraHeaders, uploads = uploads, failureSink = onHttpFailure,
+                    progress = progress, poolControlsRetry = credentials.retryFirstKeyOnly)
             }
         }
         return flow {
@@ -113,7 +113,8 @@ class AnthropicApi internal constructor(
                         preferredKeyId = preferredKeyId,
                         onKeySucceeded = { keyId -> preferredKeyId = keyId },
                     ) { key, onHttpFailure ->
-                        streamOnce(url, key, next, extraHeaders, receive, uploads = uploads, failureSink = onHttpFailure)
+                        streamOnce(url, key, next, extraHeaders, receive, uploads = uploads, failureSink = onHttpFailure,
+                            progress = progress, poolControlsRetry = credentials.retryFirstKeyOnly)
                     }
                 }.stream(request),
             )
@@ -128,6 +129,8 @@ class AnthropicApi internal constructor(
         receive: ((String) -> Boolean)? = null,
         uploads: ChatUploads? = null,
         failureSink: ((GatewayKeyPool.StreamAttemptFailure) -> Unit)? = null,
+        progress: ChatStreamProgress? = null,
+        poolControlsRetry: Boolean = false,
     ): Flow<StreamEvent> = flow {
         val native = isNativeClaudeEndpoint(url)
         val deepSeek = isDeepSeekAnthropicEndpoint(url)
@@ -161,21 +164,18 @@ class AnthropicApi internal constructor(
         while (true) {
             attempt++
             val parser = AnthropicStreamParser(json)
-            var cancellationWatcher: kotlinx.coroutines.Job? = null
+            val connection = ChatStreamAttempt(progress, poolControlsRetry)
             try {
                 val routed = com.simplechat.app.net.NetworkRouting.client(client, "chat")
                 val transport = if (native) routed.newBuilder().followRedirects(false).build() else routed.withChatRedirectPolicy(httpRequest, protectAll = true)
-                val call = transport.newCall(httpRequest)
-                cancellationWatcher = CoroutineScope(currentCoroutineContext()).launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
-                    try { awaitCancellation() } finally { call.cancel() }
-                }
-                call.execute().use { response ->
-                    val source = response.body?.source()
-                    if (!response.isSuccessful || source == null) {
+                connection.start(transport, httpRequest).execute().use { response ->
+                    connection.headers(response.code)
+                    val source = response.body.source()
+                    if (!response.isSuccessful) {
                         val raw = response.chatErrorBody(hasUploads)
                         val serverMessage = parser.parseErrorMessage(raw)
                         val retryAfterMs = GatewayKeyPool.parseRetryAfterMs(response.header("Retry-After"))
-                        logWarn(if (hasUploads) "HTTP ${response.code}" else "HTTP ${response.code}: $raw", null)
+                        logWarn("HTTP ${response.code}", null)
                         val errorEvent = StreamEvent.Error(
                             message = if (hasUploads) uploadErrorText(response.code, serverMessage)
                                 else httpErrorText(response.code, serverMessage),
@@ -215,6 +215,7 @@ class AnthropicApi internal constructor(
                         when (val result = parser.parse(line)) {
                             is AnthropicStreamParser.Result.Events -> {
                                 result.events.forEach {
+                                    connection.onEvent(it)
                                     when (it) {
                                         is StreamEvent.TextDelta -> { if (it.text.isNotBlank()) receivedText = true; openBlocks += it.index }
                                         is StreamEvent.BlockStop -> openBlocks.remove(it.index)
@@ -243,18 +244,26 @@ class AnthropicApi internal constructor(
                 // 用户主动取消造成的 IOException 不应报告为错误
                 if (!currentCoroutineContext().isActive) return@flow
                 if (e is UploadReadFailure) throw AppTextException(R.string.chat_original_unreadable)
-                emit(parser.requestCacheUsage)
-                // 一个字都还没发出去 → 重发是安全的（与 SseClient 同一条规则，见那里的说明）
-                if (!emittedAny && e !is CrossOriginRedirect && attempt < StreamMaxAttempts) {
+                val canRetry = !emittedAny && connection.canRetry(e)
+                if (!poolControlsRetry && canRetry && attempt < StreamMaxAttempts) {
+                    emit(parser.requestCacheUsage)
                     logWarn("stream reset before any event; retrying", e)
                     delay(retryDelayMs)
                     continue
                 }
                 logWarn("stream interrupted", e)
-                emit(StreamEvent.Error(networkErrorText(e), retryable = e !is CrossOriginRedirect))
+                val error = StreamEvent.Error(connection.errorText(e, networkErrorText), retryable = e !is CrossOriginRedirect)
+                if (poolControlsRetry && canRetry && failureSink != null) {
+                    failureSink(GatewayKeyPool.StreamAttemptFailure(
+                        error, requestCacheUsage = parser.requestCacheUsage, retryableDisconnect = true,
+                    ))
+                } else {
+                    emit(parser.requestCacheUsage)
+                    emit(error)
+                }
                 return@flow
             } finally {
-                cancellationWatcher?.cancel()
+                connection.stop()
             }
         }
     }.flowOn(Dispatchers.IO)

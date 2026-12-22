@@ -58,7 +58,7 @@ internal fun ScrapHeading(label: Int, count: Int) {
 }
 
 @Composable
-internal fun ScrapNote(clip: ZineExcerpt, onChat: (String, String) -> Unit, remove: () -> Unit) {
+internal fun ScrapNote(clip: ZineExcerpt, onChat: (String, String) -> Unit, remove: (() -> Unit)?) {
     val dark = LocalIsDarkTheme.current
     val paper = if (dark) listOf(0xFF54442B, 0xFF573942, 0xFF304759, 0xFF304B40)
         else listOf(0xFFFFE9AE, 0xFFFFDBDE, 0xFFD7EBF5, 0xFFD8EED9)
@@ -73,7 +73,7 @@ internal fun ScrapNote(clip: ZineExcerpt, onChat: (String, String) -> Unit, remo
                     color = ink.copy(.52f), fontWeight = FontWeight.Bold, modifier = Modifier.offset(y = 5.dp))
                 Spacer(Modifier.weight(1f))
                 Text(clockLabel(clip.createdAt), color = ink.copy(.76f), style = MaterialTheme.typography.labelMedium)
-                IconButton(onClick = remove) {
+                if (remove != null) IconButton(onClick = remove) {
                     Icon(AppIcons.Trash, stringResource(R.string.action_delete), Modifier.size(17.dp), tint = ink.copy(.72f))
                 }
             }

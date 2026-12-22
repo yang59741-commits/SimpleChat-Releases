@@ -102,8 +102,13 @@
     <string name="context_cap_model_max_option">Model max · %1$s (~%2$s compact)</string>
     <string name="context_cap_follow_global">Follow global</string>
     <string name="context_cap_conversation">Chat limit</string>
+    <string name="auxiliary_model">Helper model</string>
+    <string name="auxiliary_default">DeepSeek Flash · Direct</string>
+    <string name="auxiliary_hint">Used for titles, summaries, memory, speech summaries, settings help and journal writing. Choosing another provider sends it the relevant content. Dedicated compaction and journal models take priority.</string>
+    <string name="auxiliary_unavailable">Add an official DeepSeek key or select an available helper model in Settings.</string>
+    <string name="task_model_removed">Connection removed</string>
     <string name="settings_compact_model">Compaction model</string>
-    <string name="settings_compact_model_follow">Follow active model</string>
+    <string name="settings_compact_model_follow">Use helper model</string>
     <string name="settings_compact_model_hint">Used for auto and manual context compaction; pick a fast, lower-cost model to save time and cost.</string>
     <string name="compact_mode_label">Summary style</string>
     <string name="compact_mode_auto">Auto detect</string>
@@ -230,15 +235,15 @@
     <string name="err_not_plain_text">This does not look like a plain-text file</string>
     <string name="err_text_too_long">Text too long (%1$d characters, limit %2$d)</string>
     <string name="err_file_empty">The file is empty</string>
-    <string name="err_doc_legacy">Legacy .doc / .xls is not supported; save it as .docx first</string>
+    <string name="err_doc_legacy">Save older Word, Excel or PowerPoint files as .docx, .xlsx or .pptx before importing.</string>
     <string name="err_pdf_too_big">PDF exceeds 40MB; split it first</string>
     <string name="err_pdf_open">Could not open this PDF</string>
     <string name="err_pdf_no_pages">This PDF has no pages</string>
     <string name="pdf_page_name">%1$s · page %2$d</string>
     <string name="warn_pdf_truncated">The PDF has %1$d pages; only the first %2$d were taken (about 1024 tokens each, more would blow up the context)</string>
-    <string name="err_docx_not_zip">This is a zip archive but not a .docx document (word/document.xml not found)</string>
+    <string name="err_docx_not_zip">Unrecognized archive. Choose a .docx, .xlsx, .pptx or .epub file.</string>
     <string name="err_docx_too_big">File exceeds 40MB; make it smaller first</string>
-    <string name="err_docx_empty">No readable text in this docx</string>
+    <string name="err_docx_empty">This document has no readable text or table data.</string>
     <string name="err_docx_too_long">Document too long (%1$d characters, limit %2$d)</string>
 
     <!-- ── Model list / stats / compaction ──────────────── -->
@@ -716,7 +721,7 @@
     <string name="memory_consolidate_empty">Your memories already look tidy — nothing needs merging or cleanup.</string>
     <string name="memory_consolidate_summary">%1$d memories after tidying (was %2$d). Nothing changes until you confirm.</string>
     <string name="memory_consolidate_apply">Apply</string>
-    <string name="memory_consolidate_need_key">Configure an API key in Settings before using AI Tidy.</string>
+    <string name="memory_consolidate_need_key">Set up a helper model in Settings before using AI Tidy.</string>
     <string name="memory_consolidate_failed">Could not generate tidy suggestions. Existing memories were not changed.</string>
     <string name="memory_consolidate_done">Memories tidied</string>
     <string name="memory_consolidate_conflict">Your memories changed after this preview was created. Generate a new preview and try again.</string>
@@ -818,7 +823,7 @@
     <string name="services_tts_filter_stage">Skip short stage directions</string>
     <string name="services_tts_filter_stage_hint">Omit short gestures such as smiles and nods in parentheses. Times, quantities, and other notes are read aloud.</string>
     <string name="services_tts_silent_condense">Silent spoken summary</string>
-    <string name="services_tts_silent_condense_hint">Condense replies of 300+ chars (excluding parentheses) into natural speech in the background</string>
+    <string name="services_tts_silent_condense_hint">Use the helper model to shorten replies of 300 or more characters outside parentheses. Only the summary is read aloud.</string>
     <string name="services_tts_hint">Steady model + Clear &amp; steady tone helps prevent unexpected whispering. Synthesized clips are cached locally for 7 days; long-press a message to re-synthesize.</string>
     <string name="services_image_preferred_account">Preferred account</string>
     <string name="services_image_account_1">Account 1</string>
@@ -1182,11 +1187,11 @@
     <string name="med_reminder_time">Check-in time</string>
     <string name="med_gate_label">Chat link</string>
     <string name="med_gate_off">Off</string>
-    <string name="med_gate_remind">Remind only</string>
-    <string name="med_gate_strict">Hold messages</string>
+    <string name="med_gate_remind">Remind</string>
+    <string name="med_gate_strict">Hold</string>
     <string name="med_gate_hint_off">Chat isn\'t affected by daily check-ins.</string>
-    <string name="med_gate_hint_remind">Past the reminder time without a check-in: a banner sits above the chat and voice chat input, and the model reminds you first, in the language you\'re using, before answering.</string>
-    <string name="med_gate_hint_strict">In chat, sending a message first asks you to check in with a photo, and the message is sent right after. Or pick “Answer this time” to skip for 15 minutes. Voice chat never pops up a dialog: it shows the banner and the spoken reply opens with the reminder.</string>
+    <string name="med_gate_hint_remind">If you miss the check-in time, chat and voice calls show a banner. The model gives a brief reminder before replying.</string>
+    <string name="med_gate_hint_strict">After your reminder time, chat waits for your photo check-in before sending. “Answer this time” skips the hold for 15 minutes. Voice calls only show and speak a reminder.</string>
     <string name="med_gate_needs_reminder">Links need the reminder switch above to be on.</string>
     <string name="med_section_link">Links</string>
     <string name="med_link_chat">Chat</string>
@@ -1207,7 +1212,7 @@
     <string name="med_reward_regenerate">Regenerate reward picture</string>
     <string name="med_reward_cd">Today\'s reward picture</string>
     <string name="med_reward_unset_key">The reward picture needs an image API key: Settings → Models and keys → Image generation</string>
-    <string name="med_reward_unset_subject">The reward picture needs a reference: tap “Daily reward picture” below to add a character image or a short description</string>
+    <string name="med_reward_unset_subject">The reward picture requires a reference image: upload at least one character or style image under “Daily reward picture”</string>
     <string name="med_check_in_hint">Take a photo after finishing your daily task to check in</string>
     <string name="med_reward_photo_cd">That day\'s check-in photo</string>
     <string name="med_day_title">MMM d</string>
@@ -1227,7 +1232,7 @@
     <string name="reward_style_add">Add a style</string>
     <string name="reward_style_note_only">Notes only</string>
     <string name="reward_style_delete">Delete this style</string>
-    <string name="reward_styles_hint">Each style is an image and/or a few notes. Every picture picks one style at random and only borrows its brushwork, palette and texture; the character in a style image won\'t appear. With no styles, the character images\' own art style is kept.</string>
+    <string name="reward_styles_hint">Each style can include an image, notes or both. A random style supplies the brushwork, palette and texture. Without character images, only styles with a reference image are eligible. If no style is set, the character images supply the style.</string>
     <string name="reward_character_note">Character description</string>
     <string name="reward_character_note_placeholder">For example: a blue and white wolf with a red scarf</string>
     <string name="reward_style_note">Style notes</string>
@@ -1423,7 +1428,7 @@
     <string name="zine_generate_now">Bind this week\'s issue</string>
     <string name="zine_bind_this_week">Bind now</string>
     <string name="zine_generate_confirm_title">Prepare the selected issue now?</string>
-    <string name="zine_generate_confirm_message">Use records from the selected week to bind this issue. Your configured model and cover generation may incur charges. An existing issue for the week will be updated.</string>
+    <string name="zine_generate_confirm_message">This will create or update the selected issue. Cover generation sends drawing references from Check-in Rewards or Character Studio to your image service. Text and image services may charge for use.</string>
     <string name="zine_generate_confirm_start">Start preparing</string>
     <string name="zine_chronicle_title">Footprints</string>
     <string name="zine_chronicle_since">Chronicling since %1$s</string>
@@ -1450,10 +1455,11 @@
     <string name="zine_prev_page">Previous</string>
     <string name="zine_next_page">Next page</string>
     <string name="zine_cover_badge">Cover illustration</string>
+    <string name="zine_cover_redraw_confirm">Your image service will receive the cover description and drawing references from Check-in Rewards or Character Studio. The new illustration will replace the current one. If enabled, the magazine cover will also be redrawn. Both requests may incur charges.</string>
     <string name="zine_cover_redraw">Redraw style</string>
     <string name="zine_cover_locked">Cover locked</string>
-    <string name="zine_cover_lock_hint">The cover is locked 48 hours after publication.</string>
-    <string name="zine_cover_redraw_hint">Redraw cover. The cover locks 48 hours after publication.</string>
+    <string name="zine_cover_lock_hint">The cover is final 24 hours after first binding.</string>
+    <string name="zine_cover_redraw_hint">Redraw cover. The entire issue becomes final 24 hours after first binding.</string>
     <string name="zine_cover_drawing">Sketching crayon strokes…</string>
     <string name="zine_cover_redrawn">Fresh cover illustration saved</string>
     <string name="zine_cover_redraw_failed">Could not redraw cover</string>
@@ -1520,7 +1526,7 @@
     <string name="zine_gen_step1_title">1. Gather 7-day records</string>
     <string name="zine_gen_step1_desc">Collecting chat topics, new memories, check-ins, weather, and voice sessions</string>
     <string name="zine_gen_step2_title">2. Compose summary &amp; letter</string>
-    <string name="zine_gen_step2_desc">One low-cost Flash pass for the title, epigraph, and Sunday note</string>
+    <string name="zine_gen_step2_desc">Write the title, introduction and weekly letter</string>
     <string name="zine_gen_step3_title">3. Paint 4:3 cover illustration</string>
     <string name="zine_gen_step3_desc">Drawing a crayon storybook cover matching this week\'s mood</string>
     <string name="zine_gen_step3_fallback">Using weekly keepsake postcard cover (image generation off or unconfigured)</string>
@@ -1529,7 +1535,7 @@
     <string name="zine_gen_done_desc">VOL.%1$02d is bound and ready to tear open!</string>
     <string name="zine_gen_failed">Failed to bind this week\'s Zine</string>
     <string name="zine_gen_cost_label">Editorial model</string>
-    <string name="zine_model_auto_flash">Auto Flash (low cost)</string>
+    <string name="zine_model_auto_flash">Use helper model</string>
     <string name="zine_model_local_fallback">Offline local layout</string>
     <string name="zine_gen_running">Binding your weekly issue…</string>
     <string name="zine_gen_start_btn">Start binding now</string>
@@ -1571,7 +1577,7 @@
     <string name="zine_custom_paw_failed">Could not import stamp image</string>
     <string name="zine_custom_paw_reset_done">Restored default %1$s wolf paw</string>
     <string name="zine_set_autocover">Auto-draw cover illustration</string>
-    <string name="zine_set_autocover_desc">When off, a weekly photo or postcard is used at no image generation cost. The cover locks 48 hours after the issue is first bound.</string>
+    <string name="zine_set_autocover_desc">Auto drawing sends references from Check-in Rewards or Character Studio to your image service and may incur charges. Turn it off to use a reward picture or postcard. Issues become final 24 hours after first binding.</string>
     <string name="zine_set_privacy_default">Default privacy redaction</string>
     <string name="zine_set_privacy_default_desc">Export only the week, totals, and habit stamps by default</string>
     <string name="zine_set_advanced_model">Advanced · Summary model</string>
@@ -1836,4 +1842,40 @@
     <string name="models_search_placeholder">Filter models…</string>
     <string name="models_search_empty">No matching models</string>
     <string name="zine_stamp_alie_label">Full-Week Badge</string>
+    <string name="memory_zone_short_goal">Goals</string>
+    <string name="memory_zone_short_agreement">Rules</string>
+    <string name="memory_zone_short_profile">Profile</string>
+    <string name="memory_zone_short_preference">Prefs</string>
+    <string name="memory_zone_short_daily">Daily</string>
+    <string name="memory_zone_short_pinned">Pinned</string>
+    <string name="memory_zone_short_warehouse">Vault</string>
+    <string name="memory_zone_warehouse_title">Memory Archive</string>
+    <string name="memory_zone_tap_hint">Tap any brain puzzle block or the archive drawer to browse</string>
+    <string name="memory_zone_empty">No memories in this region yet</string>
+    <string name="memory_zone_pinned_empty">No pinned memories yet; pin any item to keep it here</string>
+    <string name="memory_zone_capacity_line">Active %1$d/%2$d · Archive %3$d</string>
+    <string name="memory_view_list">List</string>
+    <string name="memory_view_brain">Brain</string>
+    <string name="memory_sheet_expand">Expand drawer</string>
+    <string name="memory_sheet_collapse">Half drawer</string>
+    <string name="memory_sheet_close">Close drawer</string>
+    <string name="memory_zone_add_here">Add</string>
+    <string name="zine_tab_cost">Cost</string>
+    <string name="zine_page4_cost_title">Weekly spending</string>
+    <string name="zine_page4_cost_loading">Gathering data…</string>
+    <string name="zine_page4_cost_empty">No records this week</string>
+    <string name="zine_page4_cost_summary_only">Only the total was saved</string>
+    <string name="zine_page4_cost_activity">Weekly activity</string>
+    <string name="zine_page4_cost_approx_cny">~¥%1$s</string>
+    <string name="zine_page4_cost_images_count">Images · %1$d</string>
+    <string name="zine_page4_cost_turns">Chat turns · %1$d</string>
+    <string-array name="zine_chart_weekdays">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
 </resources>

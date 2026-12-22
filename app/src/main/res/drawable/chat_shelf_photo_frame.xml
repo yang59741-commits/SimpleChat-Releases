@@ -1,0 +1,49 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="54dp" android:height="88dp"
+    android:viewportWidth="54" android:viewportHeight="88">
+
+    <!-- 桌面投影、背撑与铰链 -->
+    <path android:fillColor="#4552392D"
+        android:pathData="M1,79 Q6,77 18,78 L49,79 Q55,81 51,83 L41,87.6 Q26,86 1,79 Z" />
+    <path android:fillColor="#AD6C46" android:strokeColor="#573727" android:strokeWidth="1.55"
+        android:strokeLineJoin="round"
+        android:pathData="M41.3,43 L46.2,43.8 Q49.8,62 53,79.6 L48.9,81.7 L46.7,80.6 L40,49 Z" />
+    <path android:strokeColor="#F5BE79" android:strokeWidth="1.25" android:strokeLineCap="round"
+        android:pathData="M46.1,53.5 Q48,67 50.8,78" />
+    <path android:fillColor="#855438" android:strokeColor="#583727" android:strokeWidth="1.5"
+        android:strokeLineJoin="round"
+        android:pathData="M46.3,9.5 L52.4,6.7 Q51.1,26 49.1,43.5 Q46.7,64 45,83.3 L39.2,86.4 Z" />
+    <path android:fillColor="#F0AA61" android:strokeColor="#583727" android:strokeWidth="1.35"
+        android:strokeLineJoin="round"
+        android:pathData="M9,2.2 L15.6,0.9 Q35,3.7 52.4,6.7 L46.8,10 Z" />
+    <path android:strokeColor="#C68C56" android:strokeWidth="1.15" android:strokeLineCap="round"
+        android:pathData="M48.9,11 Q47,34 46.6,35 M44.3,57 L42.2,81.3 M44.5,73 L43.9,79" />
+    <path android:fillColor="#DDA75D" android:strokeColor="#5B372A" android:strokeWidth="0.95"
+        android:strokeLineJoin="round" android:pathData="M43.2,41.5 L49,39.3 L48.3,46.9 L42.6,49 Z" />
+    <path android:fillColor="#5B372A" android:pathData="M46,43 m-0.95,0 a0.95,0.95 0,1 0,1.9 0 a0.95,0.95 0,1 0,-1.9 0" />
+
+    <!-- 斜接木条，暗内沿和暖白卡纸。中心留空，透出实际附件。 -->
+    <path android:fillColor="#DB9051" android:fillType="evenOdd"
+        android:strokeColor="#593927" android:strokeWidth="1.65" android:strokeLineJoin="round"
+        android:pathData="M9,2.2 Q28,5.6 46.8,10 Q45.4,29 43.4,48.3 L39.5,86.4
+                          Q20.3,82.2 1.3,78.4 Q3.1,61.6 5.1,39 Z
+                          M11.8,7.7 L42.4,14.2 L36.1,80.8 L5.5,74.4 Z" />
+    <path android:fillColor="#A45D35" android:fillType="evenOdd"
+        android:pathData="M11.4,7.2 L42.9,13.8 L36.6,81.3 L5.1,74.8 Z
+                          M12.9,10.5 L41.4,16.5 L35.5,78.4 L6.9,72.5 Z" />
+    <path android:fillColor="#FFF1CD" android:fillType="evenOdd" android:strokeColor="#67412D"
+        android:strokeWidth="0.85" android:strokeLineJoin="round"
+        android:pathData="M12.1,9.1 L42.2,15.3 L36.1,80.5 L5.6,74.1 Z
+                          M13.5,12 L40.6,17.6 L34.9,77.2 L7.8,71.6 Z" />
+    <path android:strokeColor="#71432A" android:strokeWidth="1.1" android:strokeLineCap="round"
+        android:pathData="M9,2.4 L11.8,7.6 M46.6,10.1 L42.4,14 M39.4,86.1 L36.4,81 M1.6,78.3 L5.2,74.6
+                          M6.2,50.7 Q5.3,65.9 4,70.2 M9.2,8.3 L8.1,17.8 M41.5,44.8 L40.9,54.5
+                          M40.4,60.3 L39.2,71.4 M11.1,78.1 Q19,80.2 25.4,80.8" />
+    <path android:strokeColor="#FFD497" android:strokeWidth="1.15" android:strokeLineCap="round"
+        android:pathData="M11.8,4.7 Q22.1,6.1 32.4,8.7 M35.3,9.2 L40.7,10.3
+                          M9.9,7.4 Q8,29 7.2,34.2 M6.7,39.4 L5.7,49 M5.1,55.4 L3.2,73.9
+                          M43.8,15.4 Q43.2,22.4 42.9,27.6 M38,74 L37.6,79 M25,80.2 L35.4,82.3" />
+    <!-- 玻璃反光 -->
+    <path android:fillColor="#30FFFFFF"
+        android:pathData="M13.6,12.7 L25.5,15 L11.2,37.5 Z M29.1,15.7 L32,16.4 L10.2,49 L10.8,43.3 Z" />
+</vector>

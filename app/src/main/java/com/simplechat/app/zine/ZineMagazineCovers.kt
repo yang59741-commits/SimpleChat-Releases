@@ -5,7 +5,7 @@ import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.AppTextIOException
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.userMessage
-import com.simplechat.app.media.MonetwlCoverConfig
+import com.simplechat.app.media.MagazineCoverChannels
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,10 +35,10 @@ internal fun ZineIssue.magazineSource(confirmedSource: String? = null): String? 
 internal class ZineMagazineCovers(
     private val scope: CoroutineScope,
     private val store: ZineStore,
-    private val config: suspend () -> MonetwlCoverConfig?,
+    private val config: suspend () -> MagazineCoverChannels?,
     private val loadArtwork: suspend (String) -> Pair<ByteArray, String>?,
     private val loadLayoutReference: suspend (String) -> ByteArray? = { null },
-    private val generate: suspend (MonetwlCoverConfig, String, ByteArray, String, ByteArray?) -> Attachment,
+    private val generate: suspend (MagazineCoverChannels, String, ByteArray, String, ByteArray?, suspend () -> Boolean) -> Attachment,
     private val save: suspend (String, Attachment) -> String = store::saveCoverImage,
 ) {
     private class ActiveDraw(
@@ -91,7 +91,9 @@ internal class ZineMagazineCovers(
         fun eligibleIssue(): ZineIssue? {
             val state = store.read()
             if (!state.settings.allowsCloud(scheduled) || (!manual && !state.settings.autoCover)) return null
-            return state.issues.firstOrNull { it.id == issueId && (replace || it.magazineCoverFile == null) }
+            val candidate = state.issues.firstOrNull { it.id == issueId && !it.isFinalized() && (replace || it.magazineCoverFile == null) }
+                ?: return null
+            return candidate
         }
 
         val issue = withContext(Dispatchers.IO) { eligibleIssue() } ?: return Result.success(false)
@@ -138,7 +140,11 @@ internal class ZineMagazineCovers(
             }
             val prompt = ZineMagazineDesign.editorialCoverPrompt(latest, template, month, hasLayoutRef = layoutRef != null)
             currentCoroutineContext().ensureActive()
-            val image = generate(binding, prompt, artworkBytes, artworkMime, layoutRef)
+            val image = generate(binding, prompt, artworkBytes, artworkMime, layoutRef) {
+                // 原站返回失败时，用户可能已经换了连接、撤销云端权限或替换了原图。
+                currentCoroutineContext().ensureActive()
+                config() == binding && eligibleIssue() == latest
+            }
             var savedName: String? = null
             val attached = try {
                 withContext(Dispatchers.IO) {

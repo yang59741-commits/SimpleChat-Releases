@@ -11,7 +11,13 @@
     <string name="net_all_direct">Use direct connections for all services</string>
     <string name="net_all_system">Use the system route for all services</string>
     <string name="net_yes">yes</string><string name="net_no">no</string>
-    <string name="net_cooldown_duration">All gateway keys are cooling down. Retry in about %1$s, or reset them in key management.</string>
+    <string name="net_cooldown_duration">All gateway keys are cooling down on this device. No request was sent. Try again in about %1$s. Resetting the local cooldown does not lift provider rate limits.</string>
     <string name="net_tool_count_limit">This turn requested too many search tools.</string>
     <string name="net_tool_data_limit">The search arguments are too long. Shorten the question and try again.</string>
+    <string name="net_chat_connecting">Connecting</string>
+    <string name="net_chat_waiting">Waiting for the server</string>
+    <string name="net_chat_receiving">Receiving reply</string>
+    <string name="net_chat_first_timeout">Timed out waiting for a reply. Try again later or switch connections.</string>
+    <string name="net_chat_elapsed">%1$s · %2$.1f s</string>
+    <string name="net_chat_stream_code">Stream error %1$d</string>
 </resources>

@@ -19,9 +19,9 @@ import com.simplechat.app.App
 import com.simplechat.app.MainActivity
 import com.simplechat.app.R
 import com.simplechat.app.data.LocaleHelper
-import com.simplechat.app.media.FlashSpeechTableSummarizer
+import com.simplechat.app.data.auxiliaryConnection
+import com.simplechat.app.data.auxiliaryModel
 import com.simplechat.app.medication.MedicationReminder
-import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.requestPlainText
 import java.time.Instant
 import java.time.LocalDate
@@ -495,25 +495,20 @@ class MemoryReminderJob : JobService() {
             return assistantName to fallback
         }
 
-        val llmBody = if (stored != null && (stored.hasKey || stored.providerId == ProviderKind.OPENCODE_GO.name)) {
-            val kind = runCatching { ProviderKind.valueOf(stored.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
-            val model = FlashSpeechTableSummarizer.selectFlashModel(stored, kind)
-            if (model != null) {
-                runCatching {
-                    withTimeoutOrNull(12_000L) {
-                        app.container.chatApi.requestPlainText(
-                            stored = stored,
-                            model = model,
-                            openCodeSessionId = app.container.openCodeSessionId,
-                            systemPrompt = "你是温暖自然的贴身陪伴助手，只输出简短通知文案。",
-                            userPrompt = MemoryReminderTime.buildCheckInPrompt(target, assistantName, stored.globalSystemPrompt),
-                            maxTokens = 120,
-                            temperature = 0.7,
-                        )
-                    }
-                }.getOrNull()?.let(MemoryReminderTime::sanitizeGreeting)
-            } else null
-        } else null
+        val connection = stored?.auxiliaryConnection() ?: return assistantName to fallback
+        val llmBody = runCatching {
+            withTimeoutOrNull(12_000L) {
+                app.container.chatApi.requestPlainText(
+                    stored = connection,
+                    model = connection.auxiliaryModel(),
+                    openCodeSessionId = app.container.openCodeSessionId,
+                    systemPrompt = "你是温暖自然的贴身陪伴助手，只输出简短通知文案。",
+                    userPrompt = MemoryReminderTime.buildCheckInPrompt(target, assistantName, connection.globalSystemPrompt),
+                    maxTokens = 120,
+                    temperature = 0.7,
+                )
+            }
+        }.getOrNull()?.let(MemoryReminderTime::sanitizeGreeting)
 
         return assistantName to (llmBody ?: fallback)
     }

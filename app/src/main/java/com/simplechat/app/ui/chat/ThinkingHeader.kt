@@ -90,7 +90,7 @@ internal fun ThinkingHeader(
     /*
      * demo 的过程线：
      * - 进行中（`.thk .h`）：一根一笔画出来的蜡笔波浪线 + 13.5sp 过程色文字，文字上扫一道主题色流光；
-     * - 结束后（`.proc.sum`）：收成一行更浅的 12.5sp 小字「✦ 已思考 3 秒 ⌄」，点开看思考内容。
+     * - 结束后（`.proc.sum`）：收成一行更浅的 12.5sp 小字「已思考 3 秒 ⌄」，点开看思考内容。
      */
     Row(
         modifier = modifier

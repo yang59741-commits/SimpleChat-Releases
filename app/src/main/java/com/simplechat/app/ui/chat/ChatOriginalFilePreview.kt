@@ -116,6 +116,7 @@ internal fun ChatOriginalFilePreview(file: Attachment, onDismiss: () -> Unit, on
         }
     }
     val enabled = available == true && !saving
+    val addPdf = onAddToDraft?.takeIf { file.mime == "application/pdf" }
     JournalDialog(onDismissRequest = { if (!saving) onDismiss() }) {
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
@@ -130,9 +131,9 @@ internal fun ChatOriginalFilePreview(file: Attachment, onDismiss: () -> Unit, on
                 color = if (status == R.string.export_done) colors.processText else colors.dangerText,
             )
         }
-        if (onAddToDraft != null) {
+        if (addPdf != null) {
             SheetButton(
-                stringResource(R.string.chat_image_add_to_draft), { onAddToDraft(file) },
+                stringResource(R.string.chat_image_add_to_draft), { addPdf(file) },
                 Modifier.fillMaxWidth().padding(bottom = 8.dp), primary = true, enabled = enabled,
             )
         }
@@ -145,7 +146,7 @@ internal fun ChatOriginalFilePreview(file: Attachment, onDismiss: () -> Unit, on
                 } catch (_: ActivityNotFoundException) {
                     notice = R.string.error_write_failed
                 }
-            }, Modifier.weight(1f), primary = onAddToDraft == null, enabled = enabled)
+            }, Modifier.weight(1f), primary = addPdf == null, enabled = enabled)
         }
     }
 }

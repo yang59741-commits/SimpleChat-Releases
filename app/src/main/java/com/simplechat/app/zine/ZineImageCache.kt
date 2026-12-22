@@ -72,27 +72,25 @@ internal fun rememberZineImage(fileName: String?, maxEdge: Int = 960): ImageBitm
     rememberZineImageState(fileName, maxEdge).bitmapOrNull
 
 @Composable
-internal fun rememberZineImageState(fileName: String?, maxEdge: Int = 960): LoadedImage {
+internal fun rememberZineImageState(
+    fileName: String?,
+    maxEdge: Int = 960,
+    useShelfPreview: Boolean = false,
+): LoadedImage {
+    if (fileName.isNullOrBlank()) return LoadedImage.Missing
     val context = LocalContext.current
     val privateCheckIns = LocalMedicationPrivacy.current
     val bucket = bucketMaxEdge(maxEdge)
-    val cacheKey = if (!fileName.isNullOrBlank()) "$fileName@$bucket@$privateCheckIns" else null
-    val cached = remember(cacheKey) { cacheKey?.let { runCatching { ZineImageCache?.get(it) }.getOrNull() } }
-    var image by remember(cacheKey) {
-        mutableStateOf<LoadedImage>(
-            when {
-                cacheKey == null -> LoadedImage.Missing
-                cached != null -> LoadedImage.Ready(cached)
-                else -> LoadedImage.Loading
-            },
-        )
+    val cacheKey = "$fileName@$bucket@$privateCheckIns"
+    val cached = remember(cacheKey) { ZineImageCache?.get(cacheKey) }
+    if (cached != null) return LoadedImage.Ready(cached)
+    var image by remember(cacheKey, useShelfPreview) {
+        // 同一文件且隐私模式一致时，先用书架上已显示的图；原尺寸解码完成后再替换。
+        val shelf = if (useShelfPreview && bucket > 480) ZineImageCache?.get("$fileName@480@$privateCheckIns") else null
+        mutableStateOf<LoadedImage>(if (shelf != null) LoadedImage.Ready(shelf) else LoadedImage.Loading)
     }
-    LaunchedEffect(cacheKey) {
-        if (fileName.isNullOrBlank() || cacheKey == null) {
-            image = LoadedImage.Missing
-            return@LaunchedEffect
-        }
-        val hit = runCatching { ZineImageCache?.get(cacheKey) }.getOrNull()
+    LaunchedEffect(cacheKey, useShelfPreview) {
+        val hit = ZineImageCache?.get(cacheKey)
         if (hit != null) {
             image = LoadedImage.Ready(hit)
             return@LaunchedEffect

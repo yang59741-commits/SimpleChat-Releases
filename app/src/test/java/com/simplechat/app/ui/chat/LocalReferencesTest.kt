@@ -7,6 +7,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LocalReferencesTest {
+    @Test fun `display assigns stable first-use indices without counting protected or unverified aliases`() {
+        val m1 = LocalReference("memory", "m-a", "A", "a", alias = "M1")
+        val m2 = LocalReference("memory", "m-b", "B", "b", alias = "M2")
+        val c1 = LocalReference("conversation", "c-a", "C", "c", alias = "C1")
+        val available = listOf(m1, m2, c1)
+        val literals = "`[M1]` [M2](https://example.org) \\[C1] [M99]"
+        val text = "$literals [C1][记忆：M2、M1]【会话：fake】[M2]"
+        val display = localCitationDisplay(text, available)
+        val first = "[\u202FC1\u202F](simplechat-local://conversation/0)"
+        val second = "[\u202FM1\u202F](simplechat-local://memory/1)"
+        val third = "[\u202FM2\u202F](simplechat-local://memory/2)"
+        assertEquals(listOf(c1, m2, m1), display.sources)
+        assertEquals("$literals $first$second$third$second", display.markdown)
+        assertEquals(referencedLocalSources(text, available), display.sources)
+        val stream = localCitationDisplay(text + "结尾【记忆：M", available, streaming = true)
+        assertEquals("$literals 结尾", stream.markdown)
+        assertTrue(stream.sources.isEmpty())
+    }
+
+    @Test fun `display keeps ambiguous bare markers while stripping invalid explicit markers`() {
+        val a = LocalReference("memory", "m-a", "A", "a", alias = "M1")
+        val b = LocalReference("memory", "m-b", "B", "b", alias = "M1")
+        val text = "[M1] 【记忆：M1】[记忆 事情] `【会话：C1】`"
+        val display = localCitationDisplay(text, listOf(a, b))
+        assertEquals("[M1] [记忆 事情] `【会话：C1】`", display.markdown)
+        assertTrue(display.sources.isEmpty())
+    }
+
     @Test fun rebuildingReceiptsPreservesVisibleTextAndRemovesLegacyInlineMetadata() {
         val source = LocalReference("memory", "m1", "旧主题", "仅供内部选择")
         val mutation = com.simplechat.app.net.MemoryMutation("saved", "m1", "旧主题", "已保存")
@@ -21,6 +49,18 @@ class LocalReferencesTest {
         val text = "回答【记忆：m1】【会话：旧对话；消息：c1】【记忆：invented】【会话：伪造标题；消息：c1】"
         assertEquals(listOf(memory, chat), referencedLocalSources(text, listOf(memory, chat)))
         assertEquals("回答", withoutLocalCitationMarkers(text))
+    }
+
+    @Test fun `collapsed cards show the first citation of each kind in citation order`() {
+        val memories = (1..4).map { LocalReference("memory", "m$it", "偏好", "记忆$it") }
+        val chats = (1..2).map { LocalReference("conversation", "msg-$it", "旧对话", "消息$it", "chat-$it") }
+        val pair = listOf(memories.first(), chats.first())
+
+        assertEquals(memories.take(1), collapsedLocalReferences(memories))
+        assertEquals(chats.take(1), collapsedLocalReferences(chats))
+        assertEquals(pair, collapsedLocalReferences(pair))
+        assertEquals(pair, collapsedLocalReferences(memories + chats))
+        assertEquals(pair.reversed(), collapsedLocalReferences(chats + memories))
     }
 
     @Test fun `candidate snippets and errors cannot become source cards`() {

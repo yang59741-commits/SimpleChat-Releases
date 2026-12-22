@@ -6,11 +6,10 @@
     <string name="speech_cubed">" cubed "</string>
     <string name="speech_formula">See the formula on screen</string>
     <string name="speech_greek">alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega</string>
-    <string name="speech_loading">Synthesizing</string>
-    <string name="speech_playing">Reading aloud</string>
-    <string name="speech_paused">Reading paused</string>
     <string name="speech_pause">Pause</string>
     <string name="speech_resume">Resume</string>
+    <string name="speech_note_resume">Resume reading from the paused position</string>
+    <string name="speech_note_discard">Stop reading and clear playback position</string>
     <string name="speech_configure">Configure speech service</string>
-    <string name="speech_position">%1$s · Block %2$d, part %3$d</string>
+    <string name="speech_flash_not_configured">Spoken summaries need a helper model. Configure an official DeepSeek connection, choose another helper model, or turn off spoken summaries to read the original text.</string>
 </resources>

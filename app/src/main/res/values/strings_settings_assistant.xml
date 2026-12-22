@@ -7,7 +7,7 @@
     <string name="settings_assistant_search_empty">没找到匹配的设置项，试试直接问设置助手</string>
     <string name="settings_assistant_search_ask_btn">去问设置助手「%1$s」</string>
     <string name="settings_assistant_input_placeholder">问设置怎么配，或让助手生成修改提案…</string>
-    <string name="settings_assistant_input_offline_placeholder">当前未配置 API Key，可先用上方本地搜索与体检…</string>
+    <string name="settings_assistant_input_offline_placeholder">辅助模型未连接，可先使用本地搜索和体检。</string>
     <string name="settings_assistant_clear">清空</string>
     <string name="settings_assistant_close">关闭</string>
     <string name="settings_assistant_stop">停止</string>
@@ -21,7 +21,7 @@
 
     <string name="settings_assistant_health_title">离线配置体检</string>
     <string name="settings_assistant_health_all_good">核心连接与配置状态正常</string>
-    <string name="settings_assistant_offline_notice">离线模式：无需 API Key 也可本地搜索设置、检查异常并直达对应页面；配好密钥后可由模型诊断或生成修改提案。</string>
+    <string name="settings_assistant_offline_notice">可离线搜索和检查设置。配置辅助模型后，还可以请它诊断问题或提出修改建议。</string>
     <string name="settings_assistant_credential_warn">检测到疑似 API 密钥或令牌：请勿在对话中发送敏感密钥，密钥和网关地址请点击下方跳转手动安全填写。</string>
     <string name="settings_assistant_fallback_badge">纯文本兼容模式</string>
 

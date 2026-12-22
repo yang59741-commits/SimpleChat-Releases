@@ -1,11 +1,14 @@
 package com.simplechat.app.memory
 
 import android.content.SharedPreferences
+import com.simplechat.app.notes.StickyNoteToolSession
 import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.file.Files
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -108,7 +111,7 @@ class MemoryTieringTest {
     }
 
     @Test
-    fun `C1 top 16 unpinned profile and preference entries are protected from proactive staleness migration`() {
+    fun `profiles and preferences migrate in activity order without a protected reserve`() {
         val traits = (1..20).map { i ->
             MemoryEntry(
                 id = "trait-${i.toString().padStart(2, '0')}",
@@ -116,40 +119,57 @@ class MemoryTieringTest {
                 content = "静默核心背景 $i",
                 category = if (i % 2 == 0) "profile" else "preference",
                 createdAt = oldEnoughMs - i * 1000L,
-                updatedAt = oldEnoughMs + i * 1000L, // higher i = newer = higher core rank when scores tie
+                updatedAt = oldEnoughMs + i * 1000L,
                 lastReferencedTurn = 0L,
                 lastReferencedAt = oldEnoughMs,
                 decayScore = 0.0,
             )
         }
 
-        val protectedIds = MemoryTiering.protectedCoreIds(traits, currentTurn = 50L)
-        assertEquals(MemoryTiering.CORE_PROTECTION_RESERVE, protectedIds.size)
-        // Top 16 by updatedAt DESC are trait-05..trait-20.
-        for (i in 5..20) {
-            assertTrue("trait-${i.toString().padStart(2, '0')}" in protectedIds)
+        val migrated = MemoryTiering.selectStaleMigrations(traits.reversed(), currentTurn = 50L, nowMs = baseNowMs)
+        assertEquals(traits.take(8), migrated)
+        for (candidate in traits) {
+            assertEquals(candidate, MemoryTiering.selectEvictionVictim(listOf(candidate), currentTurn = 50L))
         }
-
-        val migrated = MemoryTiering.selectStaleMigrations(traits, currentTurn = 50L, nowMs = baseNowMs)
-        // Even the least active profiles (02 and 04) remain outside automatic eviction.
-        assertEquals(listOf("trait-01", "trait-03"), migrated.map { it.id })
-        assertNull(MemoryTiering.selectEvictionVictim(traits.takeLast(16), currentTurn = 50L))
-        assertNull(MemoryTiering.selectEvictionVictim(traits.takeLast(17), currentTurn = 50L))
-        assertEquals("trait-03", MemoryTiering.selectEvictionVictim(traits.takeLast(18), currentTurn = 50L)?.id)
+        assertEquals(traits[1], MemoryTiering.selectEvictionVictim(traits, 50L, setOf(traits.first().id)))
     }
 
     @Test
-    fun explicitPersonaLabelsProtectLegacyAndMiscategorizedMemories() {
+    fun `explicit persona labels only protect against stale goal cleanup`() {
         val old = MemoryEntry(content = "灰狼，左眉有疤", updatedAt = 1L)
         val identities = listOf(
             old.copy(id = "a", topic = "用户人设", category = "agreement"),
             old.copy(id = "b", content = "我的兽设是一只灰狼"),
             old.copy(id = "c", topic = "My Persona", category = "goal"),
         )
-        assertTrue(MemoryTiering.selectStaleMigrations(identities, 80, baseNowMs).isEmpty())
-        assertNull(MemoryTiering.selectEvictionVictim(identities, 80))
+        assertEquals(identities, MemoryTiering.selectStaleMigrations(identities.reversed(), 80, baseNowMs))
+        assertEquals(identities.first(), MemoryTiering.selectEvictionVictim(identities.reversed(), 80))
         assertTrue(MemoryStaleness.staleGoals(identities, baseNowMs).isEmpty())
-        assertEquals(old, MemoryTiering.selectEvictionVictim(identities + old, 80))
+        assertEquals(old, MemoryTiering.selectEvictionVictim(identities + old, 80, identities.map { it.id }.toSet()))
+    }
+
+    @Test
+    fun `automatic compression starts above 100000 characters and continues only above 80000 with backoff`() {
+        fun warehouse(chars: Int, pending: Boolean = false) = MemoryWarehouseState(
+            entries = "字".repeat(chars).chunked(250).mapIndexed { i, text ->
+                WarehouseEntry(MemoryEntry(id = "e$i", content = text), archivedAt = oldEnoughMs)
+            },
+            compressionPending = pending,
+        )
+        assertFalse(MemoryTiering.canAutoCompress(warehouse(100_000), baseNowMs))
+        assertTrue(MemoryTiering.canAutoCompress(warehouse(100_001), baseNowMs))
+        assertFalse(MemoryTiering.canAutoCompress(warehouse(80_001), baseNowMs))
+        assertFalse(MemoryTiering.canAutoCompress(warehouse(80_000, pending = true), baseNowMs))
+        val running = warehouse(80_001, pending = true)
+        assertTrue(MemoryTiering.canAutoCompress(running, baseNowMs))
+        val retryAt = baseNowMs + MemoryTiering.COMPRESS_FAILURE_BACKOFF_MS
+        for (blocked in listOf(
+            running.copy(lastCompressionFailedAt = baseNowMs),
+            running.copy(lastEmptyCompressionAt = baseNowMs),
+        )) {
+            assertFalse(MemoryTiering.canAutoCompress(blocked, retryAt - 1))
+            assertTrue(MemoryTiering.canAutoCompress(blocked, retryAt))
+        }
     }
 
     @Test
@@ -253,12 +273,14 @@ class MemoryTieringTest {
         // At turn 40 (30 + 10), cooldown ends and A becomes eligible.
         assertEquals("A", MemoryTiering.selectEvictionVictim(listOf(lowScoreCooldownA, coldC), currentTurn = 40L)?.id)
 
-        // Tie-breaker order on equal score & turn: goal < "" < agreement < preference < profile.
+        // Equal score and reference turn fall back to update time and ID regardless of category.
         val goal = MemoryEntry(id = "t-goal", content = "g", category = "goal", updatedAt = 500L)
         val uncat = MemoryEntry(id = "t-empty", content = "e", category = "", updatedAt = 100L)
         val agreement = MemoryEntry(id = "t-agree", content = "a", category = "agreement", updatedAt = 100L)
-        assertEquals("t-goal", MemoryTiering.selectEvictionVictim(listOf(agreement, uncat, goal), currentTurn = 10L)?.id)
-        assertEquals("t-empty", MemoryTiering.selectEvictionVictim(listOf(agreement, uncat), currentTurn = 10L)?.id)
+        assertEquals(agreement, MemoryTiering.selectEvictionVictim(listOf(uncat, goal, agreement), currentTurn = 10L))
+        assertEquals(uncat, MemoryTiering.selectEvictionVictim(listOf(goal, uncat), currentTurn = 10L))
+        val unknown = uncat.copy(category = "legacy")
+        assertEquals(unknown, MemoryTiering.selectEvictionVictim(listOf(goal, unknown), currentTurn = 10L))
     }
 
     @Test
@@ -337,7 +359,7 @@ class MemoryTieringTest {
         assertEquals(4.25, applied.entries.single().decayScore, 1e-9)
 
         // 6. MemoryStaleness.keepReviewed / removeReviewed tolerate usage ticks.
-        val staleGoal = MemoryEntry(id = "g1", topic = "目标", content = "学 Rust", category = "goal", updatedAt = baseNowMs - 40L * MemoryStaleness.DAY_MS)
+        val staleGoal = MemoryEntry(id = "g1", topic = "目标", content = "学 Rust", category = "goal", updatedAt = baseNowMs - 100L * MemoryStaleness.DAY_MS)
         val tickedGoal = staleGoal.copy(referenceCount = 2, decayScore = 1.5, lastReferencedTurn = 4L)
         val (keptState, kept) = MemoryStaleness.keepReviewed(MemoryState(entries = listOf(tickedGoal)), staleGoal, baseNowMs)
         assertTrue(kept)
@@ -348,7 +370,7 @@ class MemoryTieringTest {
     }
 
     @Test
-    fun `sticky-note prompt boundaries are present in memory tool policy and post-turn extractor`() {
+    fun `sticky-note half-year boundaries and 90-day stale review are present in policies and extractors`() {
         val session = MemoryToolSession(
             conversationId = "c",
             messageId = "m",
@@ -358,9 +380,36 @@ class MemoryTieringTest {
             reportError = {},
         )
         assertTrue(session.cacheablePolicy.contains("便签板"))
+        assertTrue(session.cacheablePolicy.contains("大约半年以内"))
+        assertTrue(session.cacheablePolicy.contains("超过半年左右"))
+        assertTrue(session.cacheablePolicy.contains("并非硬性截止线"))
+        assertTrue(session.cacheablePolicy.contains("超过 90 天未更新"))
+        assertFalse(session.cacheablePolicy.contains("超过 30 天未更新"))
         assertTrue(session.cacheablePolicy.contains("include_archive=true"))
         assertTrue(session.cacheablePolicy.contains("restore_memory"))
-        assertTrue(PostTurnMemoryExtractor.SYSTEM_PROMPT.contains("短期具体待办/近期日程安排（应归入便签板）"))
+
+        val saveCategoryDesc = session.definitions
+            .first { it.function["name"]!!.jsonPrimitive.content == "save_memory" }
+            .function["parameters"]!!.jsonObject["properties"]!!.jsonObject["category"]!!.jsonObject["description"]!!.jsonPrimitive.content
+        assertTrue(saveCategoryDesc.contains("超过半年左右"))
+        assertTrue(saveCategoryDesc.contains("half a year"))
+        assertTrue(saveCategoryDesc.contains("便签板"))
+
+        assertTrue(StickyNoteToolSession.POLICY.contains("大约半年以内"))
+        assertTrue(StickyNoteToolSession.POLICY.contains("超过半年左右"))
+        assertTrue(StickyNoteToolSession.POLICY.contains("非硬性日期限制"))
+        assertTrue(StickyNoteToolSession.POLICY.contains("长期记忆（goal）"))
+        assertFalse(StickyNoteToolSession.POLICY.contains("几天到数周"))
+
+        assertTrue(PostTurnMemoryExtractor.SYSTEM_PROMPT.contains("大约半年以内"))
+        assertTrue(PostTurnMemoryExtractor.SYSTEM_PROMPT.contains("超过半年左右"))
+        assertTrue(PostTurnMemoryExtractor.SYSTEM_PROMPT.contains("并非硬性截止线"))
+        assertTrue(PostTurnMemoryExtractor.SYSTEM_PROMPT.contains("便签板"))
+
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("大约半年以内"))
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("超过半年左右"))
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("并非硬性界限"))
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("便签板"))
     }
 
     @Test
@@ -385,6 +434,8 @@ class MemoryTieringTest {
             clock += 1_000L
             assertTrue(fixture.store.demoteToWarehouse("e2"))
             assertFalse(fixture.store.demoteToWarehouse("nonexistent"))
+            val pending = fixture.warehouseStore.read().pending
+            assertEquals(listOf("e2"), pending.map { it.entry.id })
 
             // Op 3: consolidation dropping e3
             clock += 1_000L
@@ -427,6 +478,9 @@ class MemoryTieringTest {
 
             assertTrue(fixture.store.undoHistorySnapshot(history[2].id))
             assertEquals(listOf("e2", "e3", "e4", "e5"), fixture.store.read().entries.map { it.id })
+            assertTrue(fixture.warehouseStore.read().pending.isEmpty())
+            assertFalse(fixture.warehouseStore.commitBriefs(pending, pending))
+            assertTrue(fixture.warehouseStore.read().entries.isEmpty())
             assertEquals("内容 5 修改版", fixture.store.read().entries.last().content)
             assertTrue(fixture.store.read().effectiveUndoHistory.isEmpty())
             assertFalse(fixture.store.undoHistorySnapshot(history[2].id))
@@ -459,6 +513,9 @@ class MemoryTieringTest {
             // Op 2 (index 1): archive arch -> warehouse
             clock += 1_000L
             assertTrue(fixture.store.demoteToWarehouse("arch"))
+            val pending = fixture.warehouseStore.read().pending
+            assertEquals(listOf("arch"), pending.map { it.entry.id })
+            assertTrue(fixture.warehouseStore.commitBriefs(pending, pending))
             assertEquals(listOf("arch"), fixture.warehouseStore.read().entries.map { it.entry.id })
             // Op 3 (newest, index 0): delete rem? No, keep rem in Active and deliver its reminder, then delete a new entry.
             val extra = MemoryEntry(id = "extra", topic = "附加", content = "附加内容", category = "goal")
@@ -479,8 +536,13 @@ class MemoryTieringTest {
             assertEquals(MemoryUndoSnapshot.KIND_ARCHIVE, history[1].kind)
             assertEquals(MemoryUndoSnapshot.KIND_DELETE, history[2].kind)
 
+            // A tap made before the last delete must not silently undo the new operation.
+            assertFalse(fixture.store.undoHistorySnapshot(history[1].id, expectedStepIds = listOf(history[1].id)))
+            assertEquals(history, fixture.store.read().effectiveUndoHistory)
+            assertEquals(listOf("arch"), fixture.warehouseStore.read().entries.map { it.entry.id })
+
             // Jump directly back to snapshot #2 (index 1, KIND_ARCHIVE)
-            assertTrue(fixture.store.undoHistorySnapshot(history[1].id))
+            assertTrue(fixture.store.undoHistorySnapshot(history[1].id, expectedStepIds = history.take(2).map { it.id }))
 
             val afterJump = fixture.store.read()
             assertEquals(listOf("rem", "arch"), afterJump.entries.map { it.id })
@@ -540,9 +602,11 @@ class MemoryTieringTest {
             val b = MemoryEntry(id = "b", content = "旧习惯")
             fixture.store.restore { MemoryState(entries = listOf(a, b)) to Unit }
             fixture.store.delete("a")
+            val deletion = fixture.store.read().effectiveUndoHistory.single()
             fixture.store.upsert(b.copy(content = "新习惯", pinned = true))
             fixture.store.upsert(MemoryEntry(id = "c", content = "新计划"))
             val current = fixture.store.read()
+            assertEquals(listOf(deletion), current.effectiveUndoHistory)
             val undo = current.effectiveUndoHistory.single().id
             val full = current.copy(entries = current.entries + List(MemoryRules.MAX_ENTRIES - 2) { MemoryEntry(content = "条目 $it") })
             assertNull(full.planHistoryUndo(undo, MemoryWarehouseState()))
@@ -566,6 +630,16 @@ class MemoryTieringTest {
             fixture.store.restore { MemoryState(entries = listOf(entry)) to Unit }
             assertTrue(fixture.store.demoteToWarehouse(entry.id))
             val undo = fixture.store.read().effectiveUndoHistory.single().id
+            val pending = fixture.warehouseStore.read().pending
+            assertEquals(listOf(entry), pending.map { it.entry })
+            assertFalse(fixture.warehouseStore.updateEntry(entry.copy(content = "新版计划")))
+            assertTrue(fixture.warehouseStore.commitBriefs(pending, pending))
+            val active = fixture.store.read()
+            val warehouse = fixture.warehouseStore.read()
+            val expiry = baseNowMs + 7 * MemoryStaleness.DAY_MS
+            assertEquals(undo, active.availableUndoHistory(warehouse, expiry - 1).single().id)
+            assertTrue(active.availableUndoHistory(warehouse, expiry).isEmpty())
+            assertNull(active.planHistoryUndo(undo, warehouse, expiry))
             assertTrue(fixture.warehouseStore.updateEntry(entry.copy(content = "新版计划")))
             assertFalse(fixture.store.undoHistorySnapshot(undo))
             assertEquals("新版计划", fixture.warehouseStore.read().entries.single().entry.content)

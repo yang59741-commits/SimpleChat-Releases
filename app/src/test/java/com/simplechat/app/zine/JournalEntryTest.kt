@@ -80,10 +80,11 @@ class JournalEntryTest {
         assertEquals("note", entry.note)
         assertTrue(loaded.read().hasDayEntry(saturday, zone))
         assertFalse(loaded.read().hasDayEntry(sunday, zone))
-        loaded.saveIssue(issue())
+        val editable = issue().copy(createdAt = System.currentTimeMillis())
+        loaded.saveIssue(editable)
         assertTrue(loaded.read().pendingExcerpts.isEmpty())
         loaded.clipExcerpt("after binding", "", 0, noon(sunday))
-        loaded.saveIssue(issue())
+        loaded.saveIssue(editable)
         assertEquals(listOf("after binding", "evening"), loaded.read().issues.single().excerpts.map { it.text })
         val stale = loaded.read().issues.single()
         loaded.removeExcerpt(entry)
@@ -138,6 +139,22 @@ class JournalEntryTest {
         assertNull(Json.decodeFromString<ZineExcerpt>(legacy).source)
     }
 
+    @Test fun importedExcerptsStayInJournalWithoutChangingAnAlreadyFinalIssue() {
+        val folder = dir.newFolder()
+        val store = ZineStore(folder)
+        val frozen = issue().copy(createdAt = 1L)
+        val entry = ZineExcerpt("new", window.id, "note", "", 0, noon(saturday))
+        store.restore(listOf(frozen), null)
+        repeat(2) { store.restore(emptyList(), null, incomingExcerpts = listOf(entry)) }
+        val loaded = ZineStore(folder).read()
+        assertEquals(frozen, loaded.issues.single())
+        assertEquals(listOf(entry), loaded.excerptsFor(window.id))
+        val restored = ZineStore(dir.newFolder())
+        restored.restore(loaded.issues, null, incomingExcerpts = loaded.pendingExcerpts)
+        assertEquals(frozen, restored.read().issues.single())
+        assertEquals(listOf(entry), restored.read().pendingExcerpts)
+    }
+
     @Test fun bothDraftAndBoundBackupMergeByIdAndLegacyBackupRemainsReadable() {
         assertTrue(Json.decodeFromString<BackupZine>("{}").pendingExcerpts.isEmpty())
         val entry = ZineExcerpt("id", window.id, "private note", "annotation", 2, noon(saturday),
@@ -146,7 +163,7 @@ class JournalEntryTest {
         val backup = Json.decodeFromString<BackupZine>(raw)
         val store = ZineStore(dir.newFolder())
         store.restore(emptyList(), null, incomingExcerpts = backup.pendingExcerpts)
-        store.restore(listOf(issue()), null)
+        store.restore(listOf(issue().copy(createdAt = System.currentTimeMillis())), null)
         store.restore(emptyList(), null, incomingExcerpts = backup.pendingExcerpts)
         assertTrue(store.read().pendingExcerpts.isEmpty())
         assertEquals(entry, store.read().issues.single().excerpts.single())

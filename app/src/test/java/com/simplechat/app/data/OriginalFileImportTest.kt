@@ -43,7 +43,7 @@ class OriginalFileImportTest {
         return item
     }
 
-    @Test fun audioVideoAndPdfPreserveEveryByteAndHaveCanonicalMime() {
+    @Test fun storedOriginalsKeepCanonicalExtensionsAndPassFileAndInlineValidation() {
         val cases = listOf(
             Triple("clip.WAV", "RIFF....WAVE", "audio/wav"),
             Triple("clip.mp3", "ID3", "audio/mpeg"),
@@ -58,31 +58,61 @@ class OriginalFileImportTest {
             Triple("report.PDF", "%PDF-1.7\n", "application/pdf"),
         )
         for ((name, header, mime) in cases) {
-            val item = importSample(name, header)
-            assertEquals(name, item.name)
-            assertEquals(mime, item.mime)
+            val bytes = header.toByteArray(Charsets.ISO_8859_1) + ByteArray(320) { it.toByte() }
+            val file = temporary.newFile().apply { writeBytes(bytes) }
             assertTrue(OriginalFileImport.supportedMime(mime))
+            assertEquals(name.substringAfterLast('.').lowercase(), OriginalFileImport.extensionForMime(mime))
+            assertTrue(OriginalFileImport.matchesHeader(bytes, mime))
+            assertTrue(OriginalFileImport.matchesHeader(file, mime))
+            assertArrayEquals(bytes, file.readBytes())
         }
-    }
-
-    @Test fun extensionlessFileUsesNormalizedProviderType() {
-        val item = importSample("album/recording", "RIFF....WAVE", "audio/x-wav")
-        assertEquals("recording", item.name)
-        assertEquals("audio/wav", item.mime)
-        assertEquals("audio/mp4", importSample("recording.mp4", "....ftypisom", "audio/mp4").mime)
         assertFalse(OriginalFileImport.supportedMime("audio/x-wav"))
         assertFalse(OriginalFileImport.supportedMime("video/avi"))
+        assertFalse(OriginalFileImport.matchesHeader("%PDF-1.7".toByteArray(), "audio/mpeg"))
+        assertFalse(OriginalFileImport.matchesHeader("....ftypavif".toByteArray(), "video/mp4"))
     }
 
     @Test fun webmMarkerAtLastSupportedOffsetFitsTheHeaderSample() {
         val signature = "\u001aE\u00df\u00a3"
-        assertEquals("video/webm", importSample("film.webm", signature.padEnd(256, '.') + "webm").mime)
+        val file = temporary.newFile()
+        file.writeBytes((signature.padEnd(256, '.') + "webm").toByteArray(Charsets.ISO_8859_1))
+        assertTrue(OriginalFileImport.matchesHeader(file, "video/webm"))
     }
 
-    @Test fun mismatchedOrEmptyContentCannotBecomeAMediaAttachment() {
-        for ((name, header) in listOf("fake.mp3" to "%PDF-1.7", "fake.mp4" to "....ftypavif", "fake.pdf" to "")) {
+    @Test fun pdfPreservesEveryByteWithGenericOrNormalizedProviderType() {
+        val named = importSample("report.PDF", "%PDF-1.7\n")
+        assertEquals("report.PDF", named.name)
+        assertEquals("application/pdf", named.mime)
+        val unnamed = importSample("folder/report", "%PDF-1.7\n", " Application/PDF; version=1.7")
+        assertEquals("report", unnamed.name)
+        assertEquals("application/pdf", unnamed.mime)
+    }
+
+    @Test fun incompatibleOrConflictingTypesAreRejectedBeforePolicyOrOpening() {
+        val target = File(temporary.root, "unused")
+        for ((name, type) in listOf(
+            "clip.mp3" to "audio/mpeg", "movie.mp4" to "application/octet-stream",
+            "recording" to "audio/x-wav", "clip.mp4" to "audio/mp4",
+            "movie.mp4" to "application/pdf", "fake.pdf" to "audio/mpeg",
+            "fake.pdf" to "video/mp4", "unknown" to "",
+        )) {
+            val rejected = assertThrows(AppTextException::class.java) {
+                runBlocking {
+                    OriginalFileImport.readOriginal(
+                        target, name, type, -1, emptyList(),
+                        mimeProblem = { error("must reject before model policy") },
+                    ) { error("must not open") }
+                }
+            }
+            assertEquals(R.string.chat_original_unsupported, rejected.text.resId)
+            assertFalse(target.exists())
+        }
+    }
+
+    @Test fun mismatchedOrEmptyContentCannotBecomeAPdfAttachment() {
+        for (header in listOf("ID3clip", "....ftypisom", "")) {
             val error = assertThrows(AppTextException::class.java) {
-                readOriginal(name, "", 0, emptyList()) { header.byteInputStream() }
+                readOriginal("fake.pdf", "application/pdf", 0, emptyList()) { header.byteInputStream() }
             }
             assertEquals(R.string.chat_original_unreadable, error.text.resId)
             assertTrue(temporary.root.listFiles()!!.isEmpty())
@@ -94,20 +124,20 @@ class OriginalFileImportTest {
         Attachment(Attachment.Kind.ORIGINAL, "first.mp3", data = "", byteCount = OriginalFileImport.MAX_BYTES - 8),
     )
 
-    @Test fun incompatibleOriginalIsRejectedBeforeOpeningOrAllocatingStorage() {
+    @Test fun modelPolicyCanRejectPdfBeforeOpeningOrAllocatingStorage() {
         val target = File(temporary.root, "unused")
         val rejected = assertThrows(AppTextException::class.java) {
             runBlocking {
                 OriginalFileImport.readOriginal(
-                    target, "movie.mp4", "application/octet-stream", -1, emptyList(),
+                    target, "report.pdf", "application/octet-stream", -1, emptyList(),
                     mimeProblem = { mime ->
-                        assertEquals("video/mp4", mime)
-                        R.string.chat_original_pdf_only
+                        assertEquals("application/pdf", mime)
+                        R.string.chat_original_deepseek_pdf
                     },
-                ) { error("incompatible media must not open") }
+                ) { error("PDF must not open") }
             }
         }
-        assertEquals(R.string.chat_original_pdf_only, rejected.text.resId)
+        assertEquals(R.string.chat_original_deepseek_pdf, rejected.text.resId)
         assertFalse(target.exists())
     }
 

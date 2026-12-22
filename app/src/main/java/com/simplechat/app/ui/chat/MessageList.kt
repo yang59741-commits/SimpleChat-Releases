@@ -114,8 +114,9 @@ fun MessageList(
     hasSpeechCache: suspend (UiMessage) -> Boolean = { false },
     /** 正在朗读的那条消息 id。 */
     speakingId: String? = null,
-    /** 正在等待云端合成音频的那条消息 id。 */
-    speechLoadingId: String? = null,
+    speechNoteIds: Set<String> = emptySet(),
+    onResumeSpeech: (UiMessage) -> Unit = {},
+    onForgetSpeech: (UiMessage) -> Unit = {},
     /** 保留默认参数以兼容既有调用方；消息编辑 UI 入口已全面移除。 */
     @Suppress("UNUSED_PARAMETER")
     onEdit: (UiMessage) -> Unit = {},
@@ -288,8 +289,17 @@ fun MessageList(
                          */
                         canContinue = id == continuableId,
                         canSpeak = canSpeak,
-                        speakingId = speakingId,
-                        speechLoadingId = speechLoadingId,
+                        speaking = speakingId == id,
+                        speechNote = if (id in speechNoteIds || speakingId == id) {
+                            {
+                                SpeechResumeNote(
+                                    messageId = id,
+                                    paused = id in speechNoteIds && speakingId != id,
+                                    onResume = { onResumeSpeech(message) },
+                                    onDiscard = { onForgetSpeech(message) },
+                                )
+                            }
+                        } else null,
                         autoCollapseThinking = autoCollapseThinking,
                         onFoldToggle = onFoldToggle,
                         onTogglePeek = {
@@ -476,8 +486,8 @@ private fun MessageRow(
     isLast: Boolean,
     canContinue: Boolean,
     canSpeak: (UiMessage) -> Boolean,
-    speakingId: String?,
-    speechLoadingId: String?,
+    speaking: Boolean,
+    speechNote: (@Composable () -> Unit)?,
     autoCollapseThinking: Boolean,
     onTogglePeek: () -> Unit,
     onRegenerate: () -> Unit,
@@ -528,7 +538,6 @@ private fun MessageRow(
     val actionable = !message.streaming
 
     var excerptOpen by rememberSaveable(message.id) { mutableStateOf(false) }
-    val speaking = speakingId == message.id
     val speechEligible by remember(message, canSpeak) {
         derivedStateOf { canSpeak(message) }
     }
@@ -598,6 +607,9 @@ private fun MessageRow(
         openBookmark(sticker)
     }
 
+    // 专注阅读的气泡占满整行，音符改从气泡右下方抽出，避免盖住正文。
+    val noteBelow = speechNote != null && LocalReadingBodyStyle.current != null
+    val sideNote = if (noteBelow) null else speechNote
     Column(modifier = modifier.fillMaxWidth()) {
         val imageGeneration = message.drawing
         if (imageGeneration != null) {
@@ -617,6 +629,7 @@ private fun MessageRow(
                 Spacer(Modifier.size(MessageGap))
                 AssistantBlock(
                     message = remember(message) { message.copy(attachments = emptyList()) },
+                    sideNote = sideNote,
                     interactive = actionable,
                     autoCollapseThinking = autoCollapseThinking,
                     onClick = onTogglePeek,
@@ -648,6 +661,7 @@ private fun MessageRow(
 
             MessageRole.ASSISTANT -> AssistantBlock(
                 message = message,
+                sideNote = sideNote,
                 interactive = actionable,
                 autoCollapseThinking = autoCollapseThinking,
                 // 点一下 = 展开/收起底部快捷操作栏与模型/token 元信息
@@ -689,7 +703,7 @@ private fun MessageRow(
         // 纯贴纸、附件和托管图片的点按用于预览，没有可点开操作栏的正文气泡。
         val hasBody = actionable && remember(message) { message.hasActionBubble() }
         val showActions = actionable && (isLast || peeked || !hasBody)
-        val showBottomRow = actionable && (showActions || message.variantCount > 1)
+        val showBottomRow = actionable && (showActions || message.variantCount > 1 || (noteBelow && !speaking))
         val motionEnabled = rememberMotionEnabled()
 
         AnimatedVisibility(
@@ -697,9 +711,9 @@ private fun MessageRow(
             enter = if (motionEnabled) fadeIn(tween(160)) + expandVertically(tween(180)) else EnterTransition.None,
             exit = if (motionEnabled) fadeOut(tween(120)) + shrinkVertically(tween(140)) else ExitTransition.None,
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Spacer(Modifier.size(ToolsTopGap))
+            Row(modifier = Modifier.fillMaxWidth().padding(top = ToolsTopGap)) {
                 MessageActions(
+                    modifier = Modifier.weight(1f),
                     message = message,
                     kind = actionsKind,
                     showActions = showActions,
@@ -707,7 +721,6 @@ private fun MessageRow(
                     canContinue = canContinue,
                     canSpeak = speechEligible && hasBody,
                     speaking = speaking,
-                    speechLoading = speechLoadingId == message.id,
                     onOpenCopy = { selectTextOpen = true },
                     onRegenerate = onRegenerate,
                     onRewriteWithModel = onRewriteWithModel,
@@ -718,6 +731,7 @@ private fun MessageRow(
                     onDelete = onDelete,
                     onVariantChange = onVariantChange,
                 )
+                if (noteBelow) speechNote()
             }
         }
     }

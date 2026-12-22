@@ -10,6 +10,7 @@ import com.simplechat.app.data.AppText
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.AppTextIOException
 import com.simplechat.app.data.import.imageSizeOf
+import com.simplechat.app.net.oneShotPost
 import com.simplechat.app.ui.chat.stripSpeechParentheses
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -65,6 +66,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         prompt: String,
         references: List<Attachment>,
         options: ImageOptions = ImageOptions(),
+        oneShot: Boolean = false,
     ): Attachment = withContext(Dispatchers.Default) {
         mediaRequire(references.size <= MAX_REFERENCES, R.string.media_err_too_many_references)
         mediaRequire(prompt.isNotBlank(), R.string.media_err_prompt_empty)
@@ -78,7 +80,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
                     R.string.media_err_transparent_reference)
             } finally { probe?.recycle() }
         }
-        val root = requestImageJson(config, imageBody(config, prompt, preparedRefs, options))
+        val root = requestImageJson(config, imageBody(config, prompt, preparedRefs, options), oneShot)
         generatedImage(root, service = "image")
     }
 
@@ -113,6 +115,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         sourceImage: ByteArray,
         sourceMimeType: String = "image/jpeg",
         layoutReference: ByteArray? = null,
+        onUnavailable: (suspend () -> Attachment?)? = null,
     ): Attachment = withContext(Dispatchers.Default) {
         mediaRequire(config.isSupportedModel(), R.string.zine_cover_model_unsupported)
         mediaRequire(prompt.isNotBlank(), R.string.media_err_prompt_empty)
@@ -152,10 +155,14 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             .build()
         // A gateway may already have billed a POST when the connection drops.
         val body = object : RequestBody() {
+            @Volatile var uploadStarted = false
             override fun isOneShot() = true
             override fun contentType() = multipart.contentType()
             override fun contentLength() = multipart.contentLength()
-            override fun writeTo(sink: BufferedSink) { multipart.writeTo(sink) }
+            override fun writeTo(sink: BufferedSink) {
+                uploadStarted = true
+                multipart.writeTo(sink)
+            }
         }
         val request = Request.Builder()
             .url(endpoint(config.baseUrl, "images/edits"))
@@ -163,7 +170,20 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             .post(body)
             .build()
         val service = "chat"
-        val root = requestJson(request, service)
+        // Only fall back before upload or on an explicit service failure. A lost response or a
+        // failed download can still belong to an already billed cover.
+        val root = try {
+            requestJson(request, service)
+        } catch (error: AppTextIOException) {
+            if (body.uploadStarted) throw error
+            return@withContext onUnavailable?.invoke() ?: throw error
+        } catch (error: AppTextException) {
+            val status = error.text.takeIf { it.resId == R.string.media_err_http }?.args?.firstOrNull() as? Int
+            if (!shouldFallbackImageKey(error) && status !in listOf(402, 404, 405, 408, 410) &&
+                (status == null || status !in 500..599)
+            ) throw error
+            return@withContext onUnavailable?.invoke() ?: throw error
+        }
         generatedImage(root, service)
     }
 
@@ -237,8 +257,10 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
     internal suspend fun requestImageJson(
         config: MediaConfig,
         body: JsonObject,
+        oneShot: Boolean = false,
         request: suspend (String, JsonObject) -> JsonObject = { key, payload ->
-            requestJson(authRequest(endpoint(config.imageBaseUrl, "images/generations"), key, payload), "image")
+            val post = authRequest(endpoint(config.imageBaseUrl, "images/generations"), key, payload)
+            requestJson(if (oneShot) post.oneShotPost() else post, "image")
         },
     ): JsonObject {
         val keys = config.imageApiKeys()

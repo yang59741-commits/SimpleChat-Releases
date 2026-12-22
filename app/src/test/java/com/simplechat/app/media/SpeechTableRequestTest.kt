@@ -1,6 +1,7 @@
 package com.simplechat.app.media
 
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.ProviderProfile
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.SseClient
 import com.simplechat.app.net.anthropic.AnthropicApi
@@ -17,8 +18,12 @@ import org.junit.Test
 class SpeechTableRequestTest {
     private val messagesEndpoint = "https://api.deepseek.com/anthropic/v1/messages"
     private val gateway = "https://gateway.example.test/v1"
-    private val messagesSettings = StoredSettings(baseUrl = messagesEndpoint, apiKey = "test")
-    private val gatewaySettings = messagesSettings.copy(baseUrl = gateway)
+    private fun selected(url: String) = StoredSettings(
+        auxiliaryProfileId = "selected", auxiliaryModelId = "deepseek-flash",
+        providerProfiles = listOf(ProviderProfile("selected", "Endpoint", "DEEPSEEK", url, "deepseek-pro", "test")),
+    )
+    private val messagesSettings = selected(messagesEndpoint)
+    private val gatewaySettings = selected(gateway)
 
     private val start = """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"ten "}}"""
     private val delta = """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"units"}}"""
@@ -36,6 +41,12 @@ class SpeechTableRequestTest {
         val json = ChatApi.defaultJson()
         val api = ChatApi(client, SseClient(client, json), AnthropicApi(client, json), json)
         return FlashSpeechTableSummarizer.requestSummary(stored, api, "session", "summarize", "table")
+    }
+
+    @Test fun onlyOfficialDeepSeekReceivesTablesByDefault() = runBlocking {
+        assertNull(request(StoredSettings(baseUrl = gateway, apiKey = "test"), "no request"))
+        val official = StoredSettings(baseUrl = messagesEndpoint, apiKey = "test")
+        assertEquals("ten units", request(official, "https://api.deepseek.com/chat/completions", openAiContent, "[DONE]"))
     }
 
     @Test fun `automatic Messages and OpenAI routes read complete text from the configured endpoint`() = runBlocking {

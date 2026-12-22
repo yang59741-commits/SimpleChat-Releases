@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.simplechat.app.App
 import com.simplechat.app.MainActivity
+import com.simplechat.app.R
 import com.simplechat.app.data.ChatRepository
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.media.MediaConfigStore
@@ -22,6 +23,7 @@ import com.simplechat.app.medication.MedicationStore
 import com.simplechat.app.memory.MemoryEngine
 import com.simplechat.app.memory.MemoryStore
 import com.simplechat.app.net.ChatApi
+import com.simplechat.app.net.ChatStreamStage
 import com.simplechat.app.net.NetworkRouting
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.ReplyBlock
@@ -195,21 +197,68 @@ class ReasoningSearchTimingTest {
         }
     }
 
-    private fun awaitSeconds(expected: (Int?) -> Boolean) {
+    @Test fun opaqueThinkingReplacesNetworkWaitOnlyWhileItsTimerRuns() {
+        val activity = instrument.startActivitySync(
+            Intent(instrument.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as MainActivity
+        val thinking = activity.getString(R.string.thinking_running)
+        val waiting = activity.getString(R.string.net_chat_waiting)
+        val connecting = activity.getString(R.string.net_chat_connecting)
+        val pending = UiMessage("opaque", MessageRole.ASSISTANT, "", status = MessageStatus.STREAMING,
+            streamStage = ChatStreamStage.WAITING)
+        val timed = pending.copy(reasoningTimerStartedAt = System.currentTimeMillis() - 5_000)
+        val message = mutableStateOf(timed.copy(streamStage = ChatStreamStage.CONNECTING))
+        fun show(next: UiMessage) = instrument.runOnMainSync { message.value = next }
+        fun awaitThinking() = awaitSeconds(thinking, listOf(connecting, waiting)) { it != null && it >= 5 }
+        try {
+            instrument.runOnMainSync {
+                activity.setContent {
+                    SimpleChatTheme {
+                        Column(Modifier.statusBarsPadding()) { AssistantBlock(message.value) }
+                    }
+                }
+            }
+            awaitThinking()
+            show(pending)
+            awaitSeconds(waiting, listOf(thinking)) { it == null }
+            show(timed)
+            awaitThinking()
+            show(pending.copy(content = "Answer", reasoningDone = true, streamStage = ChatStreamStage.RECEIVING))
+            awaitSeconds("Answer", listOf(thinking, waiting)) { it == null }
+            show(timed)
+            awaitThinking()
+            show(timed.copy(status = MessageStatus.STOPPED))
+            awaitSeconds(absent = listOf(thinking, waiting)) { it == null }
+        } finally {
+            instrument.runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun awaitSeconds(required: String? = null, absent: List<String> = emptyList(), expected: (Int?) -> Boolean) {
         val pattern = Regex("""·\s*(\d+)s""")
+        val labels = StringBuilder()
         fun seconds(node: AccessibilityNodeInfo?): Int? {
-            if (node == null) return null
-            pattern.find(node.text?.toString().orEmpty())?.let { return it.groupValues[1].toInt() }
-            for (index in 0 until node.childCount) seconds(node.getChild(index))?.let { return it }
-            return null
+            node ?: return null
+            val text = node.text?.toString().orEmpty()
+            labels.appendLine(text).appendLine(node.contentDescription)
+            var elapsed = pattern.find(text)?.groupValues?.get(1)?.toInt()
+            for (index in 0 until node.childCount) {
+                val child = seconds(node.getChild(index))
+                if (elapsed == null) elapsed = child
+            }
+            return elapsed
         }
         val deadline = SystemClock.uptimeMillis() + 12_000
         do {
             instrument.waitForIdleSync()
-            if (expected(seconds(instrument.uiAutomation.rootInActiveWindow))) return
+            val root = instrument.uiAutomation.rootInActiveWindow
+            if (root != null) {
+                labels.clear()
+                if (expected(seconds(root)) && (required == null || required in labels) && absent.none { it in labels }) return
+            }
             SystemClock.sleep(40)
         } while (SystemClock.uptimeMillis() < deadline)
-        throw AssertionError("Expected active reasoning timer never appeared or disappeared")
+        throw AssertionError("Unexpected reasoning timer or labels. Required $required, excluded $absent")
     }
 
     private suspend fun await(condition: suspend () -> Boolean) = withTimeout(12_000) {

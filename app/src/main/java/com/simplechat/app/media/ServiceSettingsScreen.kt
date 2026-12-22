@@ -53,6 +53,7 @@ import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsFootnote
 import com.simplechat.app.ui.settings.SettingsNavRow
 import com.simplechat.app.ui.settings.SettingsSectionLabel
+import com.simplechat.app.ui.settings.settingHighlight
 import com.simplechat.app.ui.settings.SettingsSwitchRow
 import com.simplechat.app.ui.settings.TextInputDialog
 import com.simplechat.app.ui.settings.maskKey
@@ -66,8 +67,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 火山方舟 Seedream 的两个常用版本：一键切换，省得手抄一长串模型 ID。 */
-private const val SeedreamLatest = "doubao-seedream-5-5-261028"
 private const val SeedreamPro = "doubao-seedream-5-0-pro-260628"
 
 /** 语速：服务端接受的区间，以及滑动时吸附的步长（逐 1 调没有意义，也很难停准）。 */
@@ -262,7 +261,7 @@ fun ServicesPage(
         listOf(
             "OpenAI" to "https://api.openai.com/v1",
             "DashScope" to "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            "Ark" to "https://ark.cn-beijing.volces.com/api/v3",
+            "Ark" to ArkImageBaseUrl,
         )
     }
 
@@ -403,18 +402,23 @@ fun ServicesPage(
     }
 
     SettingsSectionLabel(
-        settingKey = highlight.takeIf { it.startsWith("media.image") },
         modifier = Modifier.guideAnchor(GuideTarget.ServicesImage),
         text = stringResource(R.string.services_group_image),
         help = stringResource(R.string.services_image_hint),
     )
     SettingsCard {
-        UrlRow(draft.imageBaseUrl, defaults.imageBaseUrl) { c, v -> c.copy(imageBaseUrl = v) }
-        RowDivider(inset = 16.dp)
-        KeyRow(draft.imageApiKey, stringResource(R.string.services_image_key_slot, 1)) { c, v -> c.copy(imageApiKey = v) }
-        RowDivider(inset = 16.dp)
-        KeyRow(draft.imageApiKey2, stringResource(R.string.services_image_key_slot, 2)) { c, v -> c.copy(imageApiKey2 = v) }
-        RowDivider(inset = 16.dp)
+        // 从角色工坊进入时，定位到实际填写密钥的位置，避免只露出标题和上方的搜索密钥。
+        Column(Modifier.settingHighlight(
+            stringResource(R.string.services_group_image),
+            highlight.takeIf { it.startsWith("media.image") },
+        )) {
+            UrlRow(draft.imageBaseUrl, defaults.imageBaseUrl) { c, v -> c.copy(imageBaseUrl = v) }
+            RowDivider(inset = 16.dp)
+            KeyRow(draft.imageApiKey, stringResource(R.string.services_image_key_slot, 1)) { c, v -> c.copy(imageApiKey = v) }
+            RowDivider(inset = 16.dp)
+            KeyRow(draft.imageApiKey2, stringResource(R.string.services_image_key_slot, 2)) { c, v -> c.copy(imageApiKey2 = v) }
+            RowDivider(inset = 16.dp)
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -466,9 +470,9 @@ fun ServicesPage(
         ) {
             CapsuleButton(
                 text = stringResource(R.string.services_image_model_latest),
-                selected = draft.imageModel == SeedreamLatest,
+                selected = draft.imageModel == Seedream55Model,
                 enabled = loaded && !busy,
-                onClick = { draft = draft.copy(imageModel = SeedreamLatest) },
+                onClick = { draft = draft.copy(imageModel = Seedream55Model) },
             )
             CapsuleButton(
                 text = stringResource(R.string.services_image_model_pro),

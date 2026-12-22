@@ -38,5 +38,5 @@
     <string name="zp_turns">%1$d 轮</string>
     <string name="zp_letter">%1$s 的周尾寄语</string>
     <string name="zp_written">写于周日晚</string>
-    <string name="zp_foot">Furry chat · 蜡笔手账周刊 VOL.%1$02d · %2$s</string>
+    <string name="zp_foot">Fu chat · 蜡笔手账周刊 VOL.%1$02d · %2$s</string>
 </resources>

@@ -34,7 +34,7 @@ class ChatImageStripTest {
         width = 1, height = 1,
     )
 
-    @Test fun collapsedMessageAndDuplicateDraftUseTheirOwnIndices() {
+    @Test fun sentAlbumsAndCollapsedDuplicateDraftUseTheirOwnIndices() {
         val notes = Attachment(Attachment.Kind.TEXT, "notes.txt", data = "fixture")
         val caption = VisionDescriptions.attachment(0, "cached")
         val other = photo.copy(name = "b.png")
@@ -62,9 +62,10 @@ class ChatImageStripTest {
                     }
                 }
             }
-            click(activity.getString(R.string.chat_images_more, 2))
+            click(activity.getString(R.string.chat_image_position, 4, photo.name))
             assertNull(find(caption.name))
-            assertNull(find(activity.getString(R.string.chat_image_position, 5, "last.png")))
+            assertNull(find(activity.getString(R.string.chat_images_more, 2)))
+            click(activity.getString(R.string.chat_image_position, 5, "last.png"))
             click(notes.name)
             click(activity.getString(R.string.chat_image_position, 3, photo.name))
             click(activity.getString(R.string.chat_images_more, 1))
@@ -72,7 +73,7 @@ class ChatImageStripTest {
             click(activity.getString(R.string.chat_images_collapse))
             click(activity.getString(R.string.chat_image_position, 3, repeated.name))
             click(activity.getString(R.string.chat_image_remove, 3))
-            assertEquals(listOf("sent:3", "file:notes.txt", "sent:2", "draft:5", "draft:4", "remove:4"), events)
+            assertEquals(listOf("sent:3", "sent:4", "file:notes.txt", "sent:2", "draft:5", "draft:4", "remove:4"), events)
         } finally {
             instrument.runOnMainSync { activity.finish() }
             instrument.waitForIdleSync()
@@ -103,19 +104,27 @@ class ChatImageStripTest {
                     }
                 }
             }
-            val more = activity.getString(R.string.chat_images_more, 2)
-            click(photo.name)
-            holdAndRelease(photo.name)
-            click(more)
-            holdAndRelease(more)
+            val singleAlbum = activity.getString(R.string.chat_image_position, 1, photo.name)
+            val fourthAlbum = activity.getString(R.string.chat_image_position, 4, "image-3.png")
+            click(singleAlbum)
+            holdAndRelease(singleAlbum)
+            click(fourthAlbum)
+            holdAndRelease(fourthAlbum)
             assertEquals(listOf("one:0", "menu:one", "many:3", "menu:many"), events)
+            val first = bounds(activity.getString(R.string.chat_image_position, 1, "image-0.png"))
+            val second = bounds(activity.getString(R.string.chat_image_position, 2, "image-1.png"))
+            val density = activity.resources.displayMetrics.density
+            assertEquals(54f * density, bounds(singleAlbum).width().toFloat(), 1f)
+            assertEquals(54f * density, first.width().toFloat(), 1f)
+            assertEquals(54f * density, second.width().toFloat(), 1f)
+            assertEquals(4f * density, (second.left - first.right).toFloat(), 1f)
         } finally {
             instrument.runOnMainSync { activity.finish() }
             instrument.waitForIdleSync()
         }
     }
 
-    // 用真实的按下和抬起验证子缩略图没有抢掉长按，也不会在抬起时再打开预览。
+    // 真实按下和抬起，确认长按书脊只打开菜单，不会再触发预览。
     private fun holdAndRelease(label: String) {
         val rect = Rect().also { requireNotNull(find(label)).getBoundsInScreen(it) }
         val start = SystemClock.uptimeMillis()
@@ -159,15 +168,23 @@ class ChatImageStripTest {
                     }
                 }
             }
-            click(activity.getString(R.string.chat_image_position, 2, second.name))
+            val firstAlbum = activity.getString(R.string.chat_image_position, 1, photo.name)
+            val secondAlbum = activity.getString(R.string.chat_image_position, 2, second.name)
+            click(secondAlbum)
+            // 上层为手记、相册、唱片，下层为 PDF、相册、录像带。
+            val upper = listOf(notes.name, firstAlbum, audio.name).map { bounds(it) }
+            val lower = listOf(pdf.name, secondAlbum, brokenVideo.name).map { bounds(it) }
+            for (row in listOf(upper, lower)) {
+                assertTrue(row.zipWithNext().all { (left, right) -> left.centerX() < right.centerX() })
+                assertTrue(row.all { it.centerY() in row.first().top..row.first().bottom })
+            }
+            assertTrue(lower.minOf { it.top } >= upper.maxOf { it.bottom })
             val clickOrder = listOf(pdf, brokenVideo, notes, audio)
-            val shelf = sent.filterNot { it.isImage }
             for (file in clickOrder) {
-                scrollToFile(shelf, file)
                 click(file.name)
                 assertEquals(file.name, find(file.name)?.contentDescription?.toString())
             }
-            click(activity.getString(R.string.chat_image_position, 1, photo.name))
+            click(firstAlbum)
             assertEquals(clickOrder, files)
             assertEquals(listOf(1, 0), images)
         } finally {
@@ -229,7 +246,12 @@ class ChatImageStripTest {
         }
     }
 
-    private fun bounds(file: Attachment) = Rect().also { requireNotNull(find(file.name)).getBoundsInScreen(it) }
+    private fun bounds(file: Attachment) = bounds(file.name)
+
+    private fun bounds(label: String): Rect {
+        val target = generateSequence(find(label)) { it.parent }.first { it.isClickable }
+        return Rect().also { target.getBoundsInScreen(it) }
+    }
 
     private fun withNarrowShelf(shelf: List<Attachment>, verify: (List<String>) -> Unit) {
         val events = CopyOnWriteArrayList<String>()
@@ -273,10 +295,13 @@ class ChatImageStripTest {
                 if (row != null) {
                     val action = if (goal > index) AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT
                         else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT
-                    assertTrue("Cannot scroll to ${target.name}", row.performAction(action.id))
-                    // 等待横滑动画和无障碍树更新结束，避免在滑动中继续翻页或长按。
-                    instrument.uiAutomation.waitForIdle(400, 3_000)
-                    lastAnchor = index
+                    // 横滑到底时，操作列表可能先于目标附件的可见状态更新。等下一帧读取目标，
+                    // 只派发滚动容器仍提供的方向，避免在末端重复翻页。
+                    if (action in row.actionList) {
+                        assertTrue("Cannot scroll to ${target.name}", row.performAction(action.id))
+                        instrument.uiAutomation.waitForIdle(400, 3_000)
+                        lastAnchor = index
+                    }
                 }
             }
             SystemClock.sleep(40)

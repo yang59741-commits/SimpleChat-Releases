@@ -268,7 +268,7 @@ fun SettingsSearchAssistantBar(
                         )
                         CapsuleButton(
                             text = stringResource(R.string.settings_assistant_search_ask_btn, trimmed),
-                            leadingIcon = AppIcons.Sparkles,
+                            leadingIcon = AppIcons.MessageCircle,
                             selected = true,
                             onClick = { onOpenAssistant(trimmed) },
                         )
@@ -292,7 +292,7 @@ fun SettingsSearchAssistantBar(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = AppIcons.Sparkles,
+                            imageVector = AppIcons.MessageCircle,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp),

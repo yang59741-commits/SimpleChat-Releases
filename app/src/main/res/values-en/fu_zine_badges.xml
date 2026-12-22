@@ -28,7 +28,7 @@
 
     <!-- Badge Studio -->
     <string name="zine_badge_studio_title">Zine Badge Studio</string>
-    <string name="zine_badge_studio_sub">Built-in monochrome warm-brown (#4A3C35) crayon &amp; rubber-stamp style prompt. Upload images or draw all 5 badges with your own image model.</string>
+    <string name="zine_badge_studio_sub">Upload a design for each seasonal or full-week badge, or select a reference to draw them individually. The default style is a warm brown crayon stamp.</string>
     <string name="zine_badge_prompt_card_title">Badge Craft Prompt</string>
     <string name="zine_badge_prompt_card_desc">Faithfully describes this app\'s monochrome coarse-grain crayon / rubber ink stamp look: warm dark brown (#4A3C35), subtle paper grain speckling, clean centered silhouette on pure white, no text.</string>
     <string name="zine_badge_prompt_guide_title">Composition ideas (Main &amp; Seasonal Badges)</string>
@@ -41,14 +41,23 @@
     <string name="zine_badge_prompt_reset">Reset default</string>
     <string name="zine_badge_prompt_reset_done">Restored default stamp prompt</string>
 
-    <!-- Image model status & optional reference -->
+    <!-- Image model status & required drawing reference -->
     <string name="zine_badge_model_ready">Your image model is ready: %1$s</string>
-    <string name="zine_badge_model_missing">No image API key configured yet. Add your own key in Settings → Services &amp; Models → Image Generation to draw with AI, or upload images from your gallery anytime.</string>
-    <string name="zine_badge_ref_title">Optional reference image (for AI drawing)</string>
-    <string name="zine_badge_ref_empty">No reference selected (text-to-image using prompt)</string>
-    <string name="zine_badge_ref_selected">1 reference image attached for motif &amp; silhouette guidance</string>
+    <string name="zine_badge_model_missing">Configure an image key under Multimodal and extension services → Image generation, or choose a badge from your gallery.</string>
+    <string name="zine_badge_ref_title">Drawing reference (required)</string>
+    <string name="zine_badge_ref_empty">Required before AI drawing</string>
+    <string name="zine_badge_ref_selected">1 reference attached; AI drawing will blend it with each badge motif</string>
+    <string name="zine_badge_ref_ready">Attached</string>
     <string name="zine_badge_ref_pick">Pick ref</string>
+    <string name="zine_badge_ref_change">Change</string>
     <string name="zine_badge_ref_clear">Clear</string>
+    <string name="zine_badge_need_ref_toast">Select a reference image before drawing with AI</string>
+    <string name="zine_badge_prompt_default">Default</string>
+    <string name="zine_badge_prompt_custom">Custom</string>
+    <string name="zine_badge_confirm_title">Draw the %1$s badge?</string>
+    <string name="zine_badge_confirm_body">One reference image and the prompt will be sent to %1$s. Charges may apply. The result will replace this badge.</string>
+    <string name="zine_badge_draw_short">Draw</string>
+    <string name="zine_cover_need_reference">Add at least 1 reference image in Check-In Rewards or Character Studio before drawing a cover</string>
 
     <!-- 5 badge slot actions -->
     <string name="zine_badge_slots_title">5 Zine Badge Slots</string>
@@ -62,6 +71,6 @@
     <string name="zine_badge_upload_failed">Failed to import “%1$s” badge; please try another image</string>
     <string name="zine_badge_generated">Generated and applied “%1$s” badge</string>
     <string name="zine_badge_generate_failed">Failed to draw “%1$s”: %2$s</string>
-    <string name="zine_badge_need_key_toast">Add your own API key in Settings → Services &amp; Models → Image Generation first</string>
+    <string name="zine_badge_need_key_toast">Add an image key under Multimodal and extension services → Image generation.</string>
     <string name="zine_badge_restored">Restored “%1$s” to the hand-drawn placeholder</string>
 </resources>

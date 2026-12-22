@@ -8,7 +8,7 @@ import com.simplechat.app.net.anthropic.AnthropicThinking
 import com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint
 import kotlinx.coroutines.flow.Flow
 
-/** Streams a short text-only task using the connection selected for its conversation. */
+/** Streams a short text-only task using the supplied connection and model. */
 internal fun ChatApi.streamPlainText(
     stored: StoredSettings,
     model: ModelInfo,

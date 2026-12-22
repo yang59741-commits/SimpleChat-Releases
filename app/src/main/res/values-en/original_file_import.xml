@@ -1,8 +1,8 @@
 <resources>
     <string name="chat_original_import_wait">Reading files. Please wait.</string>
-    <string name="chat_original_too_large">Original audio, video and PDF files must total 128 MiB or less per message.</string>
+    <string name="chat_original_too_large">Original PDFs must total 128 MiB or less per message.</string>
     <string name="chat_original_unreadable">Could not read the original file. Check that it is complete and the format is correct.</string>
-    <string name="chat_original_unsupported">Choose WAV, MP3, M4A, AAC, OGG or FLAC audio, MP4, WebM or MOV video, or a PDF document.</string>
+    <string name="chat_original_unsupported">Only PDFs can be sent as originals. Remove unsupported attachments and use File for other documents.</string>
     <string name="chat_original_changed">The draft changed. Please select the files again.</string>
     <string name="chat_original_server_limit">The server rejected this upload because the request is too large. Try smaller files or send them separately.</string>
     <string name="chat_original_storage_full">Not enough free storage. Free up space and select the files again.</string>

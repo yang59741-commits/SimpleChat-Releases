@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
@@ -52,6 +53,7 @@ fun ZineShelfContent(
     modifier: Modifier = Modifier,
     onOpenSample: () -> Unit = {},
     onPreviewDraft: () -> Unit = {},
+    onOpenIssueAt: ((String, Rect) -> Unit)? = null,
 ) {
     val privateCheckIns = LocalMedicationPrivacy.current
     val issues = remember(zineState.issues, privateCheckIns) {
@@ -81,7 +83,7 @@ fun ZineShelfContent(
     }
 
     val summary = remember(issues) { ZineCompiler.chronicleSummary(issues) }
-    var find by rememberSaveable { mutableStateOf("") }
+    var find by rememberSaveable(privateCheckIns) { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(0) }
     var monthsOpen by remember { mutableStateOf(false) }
     val filtered = remember(issues, filter, find, privateCheckIns) {
@@ -138,6 +140,7 @@ fun ZineShelfContent(
                 summary = summary,
                 issues = issues,
                 onOpenIssue = onOpenIssue,
+                onOpenIssueAt = onOpenIssueAt,
                 onGenerateNow = onOpenGenerate,
             )
         }
@@ -191,6 +194,7 @@ fun ZineShelfContent(
                         monthGroups.getOrNull(selectedMonthIndex + 1)?.let { selectedMonthKey = it.key }
                     },
                     onOpenIssue = onOpenIssue,
+                    onOpenIssueAt = onOpenIssueAt,
                 )
             }
 
@@ -200,6 +204,7 @@ fun ZineShelfContent(
                         issue = issue,
                         isLatest = issue.id == latestId,
                         onClick = { onOpenIssue(issue.id) },
+                        onOpenIssueAt = onOpenIssueAt,
                     )
                 }
             }

@@ -3,6 +3,8 @@ package com.simplechat.app.media
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.auxiliaryConnection
+import com.simplechat.app.data.auxiliaryModel
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ModelInfo
@@ -35,7 +37,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
@@ -107,7 +108,7 @@ internal fun shouldCondenseForSpeech(markdown: String): Boolean =
 /**
  * 后台静默语音口语精简协调器。
  *
- * - 助手回复正常结束后在后台静默使用当前对话模型（固定开启 `medium` 档思考）改写为自然口语；
+ * - 助手回复正常结束后使用辅助模型（默认 DeepSeek Flash）开启第一档思考，后台生成口语版。
  * - 用户在后台精简尚未结束时点击朗读，自动挂接到同一个在途会话（零重复 LLM 请求），
  *   首段一经空行边界切出立即推流给 TTS 合成开播，后续段并行继续精简；
  * - 5 分钟超时严格仅约束精简 LLM 任务本身；超时或失败绝不回退朗读原文，也不缓存残缺结果。
@@ -121,6 +122,8 @@ class SilentSpeechCondenser(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val onCondensed: (suspend (messageId: String, segments: List<String>) -> Unit)? = null,
     private val onInvalidated: (suspend (messageId: String) -> Unit)? = null,
+    private val requestTarget: (StoredSettings, ModelInfo?) -> Pair<StoredSettings, ModelInfo> =
+        { settings, model -> settings to (model?.takeIf { it.id.isNotBlank() } ?: resolveSpeechModel(settings)) },
 ) {
     private val sessionsMutex = Mutex()
     private val activeSessions = ConcurrentHashMap<String, CondenseSession>()
@@ -150,7 +153,7 @@ class SilentSpeechCondenser(
         raw: String,
         createdAt: Long,
         stored: StoredSettings,
-        model: ModelInfo,
+        model: ModelInfo? = null,
     ) = enqueueBackground(messageId, { raw }, createdAt, stored, model)
 
     /** 在读开关前登记任务，使删除、编辑也能取消等待配置或解析正文的任务。 */
@@ -159,7 +162,7 @@ class SilentSpeechCondenser(
         raw: () -> String,
         createdAt: Long,
         stored: StoredSettings,
-        model: ModelInfo,
+        model: ModelInfo? = null,
     ) {
         if (messageId.isBlank() || !isSpeechEligible(createdAt, clock())) return
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -212,15 +215,15 @@ class SilentSpeechCondenser(
             }
             // 缓存可以离线播放。需要新请求时，缺失的连接或密钥不能靠全局配置补齐。
             if (stored == null) throw AppTextException(R.string.chat_reply_connection_missing)
-            if (!stored.hasKey && stored.providerId != ProviderKind.OPENCODE_GO.name) {
+            val (connection, requestModel) = requestTarget(stored, model)
+            if (!connection.hasKey && connection.providerId != ProviderKind.OPENCODE_GO.name) {
                 throw AppTextException(R.string.error_no_api_key)
             }
             activeSessions.remove(messageId)?.job?.cancel()
             if (forceRefresh) cache.removeMessages(setOf(messageId))
             SessionResolution.Active(
                 startSessionLocked(
-                    messageId, raw, contentHash, stored,
-                    model?.takeIf { it.id.isNotBlank() } ?: resolveSpeechModel(stored),
+                    messageId, raw, contentHash, connection, requestModel,
                 ),
             )
         }
@@ -448,12 +451,12 @@ class SilentSpeechCondenser(
     }
 
     companion object {
-        internal const val CONDENSE_REASONING_EFFORT: String = "medium"
+        internal const val CONDENSE_REASONING_EFFORT: String = "low"
         private const val CONDENSE_TEMPERATURE: Double = 0.3
         private const val MAX_CONDENSE_INPUT_CHARS: Int = 24_000
 
         fun fromChatApi(
-            mediaConfigStore: MediaConfigStore,
+            isSilentCondenseEnabled: suspend () -> Boolean,
             chatApi: ChatApi,
             openCodeSessionId: String,
             cache: SpeechCondenseCache,
@@ -461,9 +464,11 @@ class SilentSpeechCondenser(
             onInvalidated: (suspend (messageId: String) -> Unit)? = null,
         ): SilentSpeechCondenser = SilentSpeechCondenser(
             cache = cache,
-            isSilentCondenseEnabled = {
-                val config = mediaConfigStore.flow.first()
-                config.ttsSilentCondense && config.hasSpeechOutput
+            isSilentCondenseEnabled = isSilentCondenseEnabled,
+            requestTarget = { settings, _ ->
+                val connection = settings.auxiliaryConnection()
+                    ?: throw AppTextException(R.string.speech_flash_not_configured)
+                connection to connection.auxiliaryModel()
             },
             streamCondense = { stored, model, systemPrompt, userPrompt ->
                 chatApi.streamPlainText(

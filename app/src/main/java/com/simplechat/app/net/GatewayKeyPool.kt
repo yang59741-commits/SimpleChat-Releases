@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 
+internal const val StreamRetryWindowMs = 15_000L
+
 enum class GatewayKeyHealthStatus {
     HEALTHY,
     COOLING_RATE_LIMIT,
@@ -59,6 +61,7 @@ class GatewayKeyPool(
         val rawBody: String? = null,
         val retryAfterMs: Long? = null,
         val requestCacheUsage: StreamEvent.RequestCacheUsage? = null,
+        val retryableDisconnect: Boolean = false,
     )
 
     /** 非流式单次请求（如拉取模型列表）的失败元数据。 */
@@ -357,6 +360,14 @@ class GatewayKeyPool(
         onKeySucceeded: ((String) -> Unit)? = null,
         attempt: (apiKey: String, onHttpFailure: (StreamAttemptFailure) -> Unit) -> Flow<StreamEvent>,
     ): Flow<StreamEvent> = flow {
+        val startedAt = now()
+        // 换密钥仍走同一网关。上游已超时或等待太久时，保留原始错误交给用户。
+        suspend fun pauseForRetry(code: Int?, delayMs: Long, transient: Boolean = true): Boolean {
+            if (code == 504 || (transient && now() - startedAt >= StreamRetryWindowMs)) return false
+            pause(delayMs)
+            return !transient || now() - startedAt < StreamRetryWindowMs
+        }
+
         val activeKeys = credentials.activeKeys
         if (activeKeys.isEmpty()) {
             var capturedFailure: StreamAttemptFailure? = null
@@ -370,100 +381,16 @@ class GatewayKeyPool(
             return@flow
         }
 
-        if (activeKeys.size == 1) {
-            val single = activeKeys.first()
-            val startGen = currentGeneration(credentials.profileId)
-            var emittedAny = false
-            var midStreamError = false
-            var capturedFailure: StreamAttemptFailure? = null
-            var deferredError: StreamEvent.Error? = null
-            var deferredCacheUsage: StreamEvent.RequestCacheUsage? = null
-            var deferredDone = false
-
-            var retry = true
-            while (true) {
-                attempt(single.key) { failure -> capturedFailure = failure }.collect { event ->
-                    when (event) {
-                        is StreamEvent.RequestCacheUsage -> {
-                            if (emittedAny) emit(event) else deferredCacheUsage = event
-                        }
-                        is StreamEvent.Error -> {
-                            if (emittedAny) {
-                                midStreamError = true
-                                emit(event)
-                            } else {
-                                deferredError = event
-                            }
-                        }
-                        StreamEvent.Done -> {
-                            if (deferredError != null) {
-                                deferredDone = true
-                            } else {
-                                deferredCacheUsage?.let { emit(it); deferredCacheUsage = null }
-                                emittedAny = true
-                                emit(event)
-                            }
-                        }
-                        else -> {
-                            deferredCacheUsage?.let { emit(it); deferredCacheUsage = null }
-                            emittedAny = true
-                            emit(event)
-                        }
-                    }
-                }
-
-                val status = capturedFailure?.httpCode ?: deferredError?.code
-                if (!retry || emittedAny || status !in setOf(502, 503, 504, 529)) break
-                retry = false
-                capturedFailure = null
-                deferredError = null
-                deferredCacheUsage = null
-                deferredDone = false
-                pause(StreamRetryDelayMs)
-            }
-            if (midStreamError) return@flow
-            val failure = capturedFailure ?: deferredError?.let { err ->
-                StreamAttemptFailure(
-                    event = err,
-                    httpCode = err.code,
-                    serverMessage = err.message,
-                    requestCacheUsage = deferredCacheUsage,
-                )
-            }
-            if (failure != null) {
-                val action = failure.httpCode?.let { code ->
-                    classifyHttpFailure(code, classificationText(failure.serverMessage, failure.rawBody))
-                } ?: GatewayKeyFailureAction.NO_ROTATE
-                if (action != GatewayKeyFailureAction.NO_ROTATE) {
-                    recordCooldownFailure(
-                        profileId = credentials.profileId,
-                        keyId = single.id,
-                        action = action,
-                        errorSummary = cleanErrorSummary(failure.serverMessage ?: failure.event.message, failure.httpCode),
-                        retryAfterMs = failure.retryAfterMs,
-                    )
-                }
-                (failure.requestCacheUsage ?: deferredCacheUsage)?.let { emit(it) }
-                emit(failure.event)
-                if (deferredDone) emit(StreamEvent.Done)
-                return@flow
-            }
-            deferredCacheUsage?.let { emit(it) }
-            recordSuccess(credentials.profileId, single.id, startGen, credentials.strategy)
-            onKeySucceeded?.invoke(single.id)
-            return@flow
-        }
-
         val maxAttempts = activeKeys.size
         val attemptedIds = linkedSetOf<String>()
         var lastFailure: StreamAttemptFailure? = null
 
         for (attemptIndex in 0 until maxAttempts) {
-            val selection = selectNextKey(
-                credentials = credentials,
-                attemptedIds = attemptedIds,
-                preferredKeyId = if (attemptIndex == 0) preferredKeyId else null,
-            )
+            val selection = if (activeKeys.size == 1 && !credentials.retryFirstKeyOnly) {
+                SelectionResult.Selected(activeKeys.single(), currentGeneration(credentials.profileId))
+            } else {
+                selectNextKey(credentials, attemptedIds, preferredKeyId.takeIf { attemptIndex == 0 })
+            }
             when (selection) {
                 is SelectionResult.AllCooling -> {
                     emit(
@@ -499,35 +426,52 @@ class GatewayKeyPool(
                     var deferredCacheUsage: StreamEvent.RequestCacheUsage? = null
                     var deferredDone = false
 
-                    attempt(entry.key) { failure -> capturedFailure = failure }.collect { event ->
-                        when (event) {
-                            is StreamEvent.RequestCacheUsage -> {
-                                if (emittedAny) emit(event) else deferredCacheUsage = event
-                            }
-                            is StreamEvent.Error -> {
-                                if (emittedAny) {
-                                    // 流中出错：严禁切换密钥，立即透传错误并结束
-                                    midStreamError = true
-                                    emit(event)
-                                } else {
-                                    deferredError = event
+                    // The first selected key may be a backup if the preferred one is cooling.
+                    var mayRepeat = attemptIndex == 0
+                    while (true) {
+                        attempt(entry.key) { failure -> capturedFailure = failure }.collect { event ->
+                            when (event) {
+                                is StreamEvent.RequestCacheUsage -> {
+                                    if (emittedAny) emit(event) else deferredCacheUsage = event
                                 }
-                            }
-                            StreamEvent.Done -> {
-                                if (deferredError != null) {
-                                    deferredDone = true
-                                } else {
+                                is StreamEvent.Error -> {
+                                    if (emittedAny) {
+                                        // 流中出错：严禁切换密钥，立即透传错误并结束
+                                        midStreamError = true
+                                        emit(event)
+                                    } else {
+                                        deferredError = event
+                                    }
+                                }
+                                StreamEvent.Done -> {
+                                    if (deferredError != null) {
+                                        deferredDone = true
+                                    } else {
+                                        deferredCacheUsage?.let { emit(it); deferredCacheUsage = null }
+                                        emittedAny = true
+                                        emit(event)
+                                    }
+                                }
+                                else -> {
                                     deferredCacheUsage?.let { emit(it); deferredCacheUsage = null }
                                     emittedAny = true
                                     emit(event)
                                 }
                             }
-                            else -> {
-                                deferredCacheUsage?.let { emit(it); deferredCacheUsage = null }
-                                emittedAny = true
-                                emit(event)
-                            }
                         }
+
+                        val code = capturedFailure?.httpCode ?: deferredError?.code
+                        val retryable = if (credentials.retryFirstKeyOnly) {
+                            capturedFailure?.retryableDisconnect == true || code in setOf(500, 502, 503, 529)
+                        } else {
+                            activeKeys.size == 1 && code in setOf(502, 503, 529)
+                        }
+                        if (!mayRepeat || emittedAny || !retryable || !pauseForRetry(code, StreamRetryDelayMs)) break
+                        mayRepeat = false
+                        capturedFailure = null
+                        deferredError = null
+                        deferredCacheUsage = null
+                        deferredDone = false
                     }
 
                     if (midStreamError) {
@@ -556,9 +500,13 @@ class GatewayKeyPool(
                         return@flow
                     }
 
-                    val action = failure.httpCode?.let { code ->
-                        classifyHttpFailure(code, classificationText(failure.serverMessage, failure.rawBody))
-                    } ?: GatewayKeyFailureAction.NO_ROTATE
+                    val action = when {
+                        failure.retryableDisconnect -> GatewayKeyFailureAction.ROTATE_TRANSIENT
+                        failure.httpCode != null -> classifyHttpFailure(
+                            failure.httpCode, classificationText(failure.serverMessage, failure.rawBody),
+                        )
+                        else -> GatewayKeyFailureAction.NO_ROTATE
+                    }
 
                     if (action == GatewayKeyFailureAction.NO_ROTATE) {
                         (failure.requestCacheUsage ?: deferredCacheUsage)?.let { emit(it) }
@@ -568,23 +516,27 @@ class GatewayKeyPool(
                     }
 
                     lastFailure = failure
-                    recordCooldownFailure(
-                        profileId = credentials.profileId,
-                        keyId = entry.id,
-                        action = action,
-                        errorSummary = cleanErrorSummary(failure.serverMessage ?: failure.event.message, failure.httpCode),
-                        retryAfterMs = failure.retryAfterMs,
-                    )
+                    // A dropped socket says nothing about the key's health.
+                    if (!failure.retryableDisconnect) {
+                        recordCooldownFailure(
+                            profileId = credentials.profileId,
+                            keyId = entry.id,
+                            action = action,
+                            errorSummary = cleanErrorSummary(failure.serverMessage ?: failure.event.message, failure.httpCode),
+                            retryAfterMs = failure.retryAfterMs,
+                        )
+                    }
 
                     val hasMoreAttempts = attemptIndex + 1 < maxAttempts
-                    if (!hasMoreAttempts || !hasHealthyCandidate(credentials, attemptedIds)) {
+                    val transient = action == GatewayKeyFailureAction.ROTATE_TRANSIENT
+                    if (!hasMoreAttempts || !hasHealthyCandidate(credentials, attemptedIds) ||
+                        !pauseForRetry(failure.httpCode, SWITCH_DELAY_MS, transient)
+                    ) {
                         (failure.requestCacheUsage ?: deferredCacheUsage)?.let { emit(it) }
                         emit(failure.event)
                         if (deferredDone) emit(StreamEvent.Done)
                         return@flow
                     }
-
-                    pause(SWITCH_DELAY_MS)
                 }
             }
         }

@@ -101,10 +101,27 @@ class MessageIndexModelTest {
     }
 
     @Test
-    fun `previews are computed up front`() {
+    fun `previews use trimmed text`() {
         val entries = buildMessageIndexEntries(listOf(user("u1", " 你好 ")))
 
         assertEquals("你好", entries.single().preview)
+    }
+
+    @Test
+    fun `index lookup does not format hidden rows and a visible preview is reused`() {
+        var labelsRead = 0
+        val entries = buildMessageIndexEntries(
+            listOf(assistant(), user("u1"), assistant("a2"), user("u2")),
+            MessageIndexLabels(empty = { labelsRead++; "空" }),
+        )
+        assertEquals(-1, entries.indexAtOrBefore(0))
+        assertEquals(0, entries.indexAtOrBefore(1))
+        assertEquals(0, entries.indexAtOrBefore(2))
+        assertEquals(1, entries.indexAtOrBefore(3))
+        assertEquals(1, entries.indexAtOrBefore(Int.MAX_VALUE))
+        assertEquals(0, labelsRead)
+        repeat(2) { assertEquals("空", entries[1].preview) }
+        assertEquals(1, labelsRead)
     }
 
     @Test

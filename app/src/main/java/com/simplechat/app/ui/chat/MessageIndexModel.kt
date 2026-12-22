@@ -9,11 +9,15 @@ import com.simplechat.app.data.Res
  * [index] 是这条在 `vm.messages`（当前分支路径）里的下标 —— 跳转直接拿它用，
  * 不用再按 id 查一遍。
  */
-data class MessageIndexEntry(
+class MessageIndexEntry internal constructor(
     val id: String,
     val index: Int,
-    val preview: String,
-)
+    preview: () -> String,
+) {
+    constructor(id: String, index: Int, preview: String) : this(id, index, { preview })
+
+    val preview: String by lazy(LazyThreadSafetyMode.NONE, preview)
+}
 
 /**
  * 预览占位的四句话。
@@ -32,8 +36,7 @@ class MessageIndexLabels(
  * 建索引：**只列用户消息**（§34.3）。
  *
  * 用户说的话是"章节标记"，AI 回复是"展开"；长会话里想找的是"我当初是怎么说的"。
- * 顺带把预览文本**在这里算完** —— 索引是快照，别在组合里现算（每次重组跑一遍
- * `take(N)` 是白烧）。
+ * 索引行首次进入视口才解析贴纸，滚回原行时复用结果。每行只捕获自己的消息。
  */
 internal fun buildMessageIndexEntries(
     messages: List<UiMessage>,
@@ -44,9 +47,15 @@ internal fun buildMessageIndexEntries(
         MessageIndexEntry(
             id = message.id,
             index = index,
-            preview = messageIndexPreview(message, labels),
+            preview = { messageIndexPreview(message, labels) },
         )
     }
+
+/** 索引按路径下标升序。命中助手回复时，返回它之前最近的用户行。 */
+internal fun List<MessageIndexEntry>.indexAtOrBefore(top: Int): Int {
+    val match = binarySearchBy(top) { it.index }
+    return if (match >= 0) match else -match - 2
+}
 
 /**
  * 索引行的预览文本（§34.3）。**只管内容，不管截断** —— 一行收尾交给 UI 的

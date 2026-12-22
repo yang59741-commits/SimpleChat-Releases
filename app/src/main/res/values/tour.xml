@@ -84,7 +84,7 @@
     <string name="tour_text_archive">换手机前，到数据管理导出需要的资料。「重看新手教学」会从聊天页重新带你逛一圈。查看版本和更新可进「关于」。</string>
     <string name="tour_chapter_birthday">生日开屏</string>
     <string name="tour_title_birthday_pick">在日历上圈出这一天</string>
-    <string name="tour_text_birthday_pick">先选公历或农历，再选月和日。农历生日每年自动换算，闰月出生可以打开「闰月生日」。看一眼下次日期，点「保存生日」就好。</string>
+    <string name="tour_text_birthday_pick">选好公历或农历的月和日，闰月出生可以打开「闰月生日」。确认下次日期后点「保存生日」。开启记忆时，聊天和语音通话所用的模型也会收到你的生日。</string>
     <string name="tour_title_birthday_preview">先来许个愿吧</string>
     <string name="tour_text_birthday_preview">蛋糕跟着下次生日的季节变。点「试播开屏」先看一遍，不会改动已保存的日期。打开冷启动动画，撞上节日也优先给你过生日。</string>
     <string name="tour_chapter_quick">快速接入</string>
@@ -156,7 +156,7 @@
     <string name="tour_title_context_size">给下一条回复留空间</string>
     <string name="tour_text_context_size">上下文是模型这次能读到的内容。上限要结合模型容量设置，留出写回复的空间。只想改某次聊天，可以在那段会话的统计面板里调。</string>
     <string name="tour_title_compress">长对话交给摘要接力</string>
-    <string name="tour_text_compress">到达压缩条件时，较早的对话会整理成摘要，供后续请求使用。压缩可以跟随当前模型，也可以单独指定模型。本地原消息仍然保留。</string>
+    <string name="tour_text_compress">到达压缩条件时，较早的对话会整理成摘要，供后续请求使用。压缩默认使用辅助模型，也可以单独指定模型。本地原消息仍然保留。</string>
     <string name="tour_title_compress_mode">选适合这段对话的模式</string>
     <string name="tour_text_compress_mode">拿不准就用自动。日常问答可以用通用模式，写故事时可试试文学模式，帮助保留人物关系和情节线索。</string>
     <string name="tour_chapter_voice">语音与朗读</string>
@@ -252,7 +252,7 @@
     <string name="tour_text_watermark">这个开关控制提交给生图服务的水印选项。具体效果取决于模型，已经生成的图片不会因此改变。</string>
     <string name="tour_chapter_library">记忆库</string>
     <string name="tour_title_remember_mode">先决定哪些事可以记</string>
-    <string name="tour_text_remember_mode">点这行展开记忆偏好。想先看建议再决定，可以选混合确认。也可以让它自动存入，或只读取已有记忆。提醒和自动提取也在这里。</string>
+    <string name="tour_text_remember_mode">点右上角「…」，打开「记忆设置」。想先看建议再决定，可以选混合确认。也可以让它自动存入，或只读取已有记忆。提醒和自动提取也在这里。</string>
     <string name="tour_title_recall">亲手留下一条记忆</string>
     <string name="tour_text_recall">点右上角「＋」写下想长期保留的事，比如「我喜欢先看结论」。有了记录以后，可以搜索、编辑和置顶，或从「…」批量管理。</string>
     <string name="tour_title_shelf">手账和周刊在隔壁</string>

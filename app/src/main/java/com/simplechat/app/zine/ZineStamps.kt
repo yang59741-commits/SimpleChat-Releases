@@ -108,7 +108,7 @@ object ZineBadgePrompts {
 
     fun slotMotifPrompt(slot: ZineBadgeSlot): String = when (slot) {
         ZineBadgeSlot.ATTENDANCE ->
-            "Motif: a centered five-pointed journal honor star seal with delicate small sparkle accents, bold clean silhouette."
+            "Motif: a centered five-pointed journal honor star seal, bold clean silhouette."
         ZineBadgeSlot.SPRING ->
             "Motif: a tender spring botanical sprout with two rounded leaves and a small five-petal blossom silhouette."
         ZineBadgeSlot.SUMMER ->
@@ -125,11 +125,9 @@ object ZineBadgePrompts {
         hasReference: Boolean,
     ): String {
         val style = baseStylePrompt.trim().ifBlank { DEFAULT_STYLE_PROMPT }
-        val parts = mutableListOf(style)
+        val parts = mutableListOf(style, slotMotifPrompt(slot))
         if (hasReference) {
-            parts += "Reinterpret the key subject or emblem from the provided reference image as a simplified, iconic rubber-stamp silhouette matching this exact monochrome dark warm-brown (#4A3C35) crayon ink stamp style."
-        } else {
-            parts += slotMotifPrompt(slot)
+            parts += "Incorporate and reinterpret the key character, subject, or emblem from the provided reference image into this slot motif as a simplified, iconic rubber-stamp silhouette matching this exact monochrome dark warm-brown (#4A3C35) crayon ink stamp style."
         }
         parts += "Centered 1:1 square icon with clean generous pure white margins around the stamp silhouette, zero text, zero watermarks."
         return parts.joinToString(" ")
@@ -496,7 +494,7 @@ object ZineStamps {
 
         when (kind) {
             ZineEmblemKind.VOICE -> {
-                // Hand-drawn sound wave bars + small corner sparkle
+                // Hand-drawn sound wave bars
                 val offsets = floatArrayOf(-0.36f, -0.18f, 0f, 0.18f, 0.36f)
                 val heights = floatArrayOf(0.22f, 0.42f, 0.56f, 0.38f, 0.20f)
                 for (i in offsets.indices) {
@@ -504,10 +502,9 @@ object ZineStamps {
                     val halfH = radius * heights[i] * 0.55f
                     canvas.drawLine(x, -halfH, x, halfH, strokePaint)
                 }
-                drawFourPointSparkle(canvas, radius * 0.42f, -radius * 0.42f, radius * 0.16f, fillPaint)
             }
             ZineEmblemKind.QUOTE -> {
-                // Warm editorial double quotation mark + tiny star accent
+                // Warm editorial double quotation mark
                 val qR = radius * 0.15f
                 val leftX = -radius * 0.20f
                 val rightX = radius * 0.18f
@@ -520,14 +517,14 @@ object ZineStamps {
                     }
                     canvas.drawPath(tail, strokePaint)
                 }
-                drawFourPointSparkle(canvas, radius * 0.44f, -radius * 0.42f, radius * 0.15f, fillPaint)
             }
             ZineEmblemKind.LETTER -> {
-                // Four-point journal star + subtle crescent dots for weekly letter seal
-                drawFourPointSparkle(canvas, 0f, 0f, radius * 0.46f, fillPaint)
-                drawFourPointSparkle(canvas, radius * 0.42f, -radius * 0.36f, radius * 0.16f, fillPaint)
-                canvas.drawCircle(-radius * 0.38f, radius * 0.34f, radius * 0.075f, fillPaint)
-                canvas.drawCircle(-radius * 0.22f, -radius * 0.42f, radius * 0.055f, fillPaint)
+                // The weekly letter seal uses a folded envelope.
+                val w = radius * 0.48f
+                val h = radius * 0.32f
+                canvas.drawRoundRect(-w, -h, w, h, radius * 0.08f, radius * 0.08f, strokePaint)
+                canvas.drawLine(-w, -h, 0f, h * 0.2f, strokePaint)
+                canvas.drawLine(w, -h, 0f, h * 0.2f, strokePaint)
             }
         }
         canvas.restore()
@@ -742,14 +739,7 @@ object ZineStamps {
         starPath.close()
         canvas.drawPath(starPath, fill)
 
-        // Hand-stamp inner sparkle highlight
-        val gleam = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = withAlpha(0xFFFFFFFF.toInt(), 170)
-        }
-        drawFourPointSparkle(canvas, 0f, 0f, r * 0.22f, gleam)
-
-        // Four subtle twinkle accent dots in the star valleys
+        // Accent dots in the star valleys
         val dotR = (r * 0.068f).coerceIn(0.8f, 2.2f)
         for (i in 0 until 5) {
             val angle = -PI / 2.0 + PI / 5.0 + i * (2.0 * PI / 5.0)
@@ -760,18 +750,6 @@ object ZineStamps {
                 fill,
             )
         }
-    }
-
-    private fun drawFourPointSparkle(canvas: AndroidCanvas, cx: Float, cy: Float, r: Float, paint: Paint) {
-        val p = AndroidPath().apply {
-            moveTo(cx, cy - r)
-            quadTo(cx + r * 0.16f, cy - r * 0.16f, cx + r, cy)
-            quadTo(cx + r * 0.16f, cy + r * 0.16f, cx, cy + r)
-            quadTo(cx - r * 0.16f, cy + r * 0.16f, cx - r, cy)
-            quadTo(cx - r * 0.16f, cy - r * 0.16f, cx, cy - r)
-            close()
-        }
-        canvas.drawPath(p, paint)
     }
 
     private fun buildJitteredCirclePath(radius: Float, seed: Int): AndroidPath {

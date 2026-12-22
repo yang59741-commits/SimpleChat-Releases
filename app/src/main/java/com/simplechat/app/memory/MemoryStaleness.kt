@@ -3,13 +3,13 @@ package com.simplechat.app.memory
 /**
  * 记忆时效自洁规则（纯函数，有单测）。
  *
- * 针对 `goal`（短期目标/计划）类别：超过 [STALE_GOAL_DAYS] 天未更新、
+ * 针对 `goal`（周期超过半年左右的长期目标与大方向）类别：超过 [STALE_GOAL_DAYS] 天（90 天）未更新、
  * 且不存在未来提醒时刻的条目，标为「可能已过时」，由用户决定删除还是继续保留，
- * 防止半年后记忆库被陈年一次性目标占满。
+ * 定期协助复核长期目标是否仍在推进。
  */
 internal object MemoryStaleness {
 
-    const val STALE_GOAL_DAYS = 30
+    const val STALE_GOAL_DAYS = 90
     const val DAY_MS = 24L * 60L * 60L * 1000L
     const val STALE_GOAL_MS = STALE_GOAL_DAYS * DAY_MS
 

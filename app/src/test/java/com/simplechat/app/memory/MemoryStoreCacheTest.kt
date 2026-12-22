@@ -3,7 +3,10 @@ package com.simplechat.app.memory
 import android.content.SharedPreferences
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.SplashBirthday
 import java.lang.reflect.Proxy
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -18,6 +21,33 @@ import org.junit.Test
 class MemoryStoreCacheTest {
     private val entry = MemoryEntry(id = "memory", content = "喜欢读科幻小说", updatedAt = 1)
     private val remembered = MemoryState(entries = listOf(entry))
+
+    @Test
+    fun `birthday follows chat and voice memory permissions without creating an entry`() = runBlocking {
+        val fixture = Fixture(MemoryState())
+        val today = LocalDate.of(2026, 2, 17)
+        val engine = MemoryEngine(fixture.store, nowMs = { today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() })
+        val birthday = SplashBirthday(1, 1, lunar = true)
+        val greeting = birthdayMemory(birthday, today)
+        assertTrue("生日祝福" in greeting)
+
+        suspend fun checkContext(id: String, setting: SplashBirthday?, expected: String) {
+            val chat = engine.contextWithSources("你好", conversationId = id, birthday = setting)
+            assertEquals(expected, chat.systemMemory)
+            assertTrue(chat.text.isEmpty() && chat.entries.isEmpty() && chat.aliases.isEmpty())
+            assertEquals(expected, engine.voiceContext(id, birthday = setting))
+        }
+
+        checkContext("first", birthday, greeting)
+        checkContext("first", null, "")
+        assertEquals(0, fixture.commits)
+        fixture.store.setConversationPaused("first", true)
+        checkContext("first", birthday, "")
+        checkContext("second", birthday, greeting)
+        fixture.store.setEnabled(false)
+        checkContext("second", birthday, "")
+        assertTrue(fixture.store.read().entries.isEmpty())
+    }
 
     @Test
     fun `new flow collectors reuse the parsed state for the same ciphertext`() = runBlocking {

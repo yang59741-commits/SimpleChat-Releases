@@ -55,8 +55,9 @@ class ChatApi(
         memoryTools: MemoryTools? = null,
         credentials: GatewayCredentials? = null,
         uploads: ChatUploads? = null,
+        progress: ChatStreamProgress? = null,
     ): Flow<StreamEvent> {
-        val effectiveCredentials = credentials ?: GatewayCredentials.single(apiKey)
+        val effectiveCredentials = credentials ?: GatewayCredentials.single(apiKey, baseUrl = baseUrl)
         return anthropicApi.streamMessage(
             url = anthropicMessagesUrl(baseUrl),
             credentials = effectiveCredentials,
@@ -65,6 +66,7 @@ class ChatApi(
             extraHeaders = extraHeaders,
             memoryTools = memoryTools,
             uploads = uploads,
+            progress = progress,
         )
     }
 
@@ -98,6 +100,7 @@ class ChatApi(
         credentials: GatewayCredentials? = null,
         uploads: ChatUploads? = null,
         requireTerminalEvent: Boolean = false,
+        progress: ChatStreamProgress? = null,
     ): Flow<StreamEvent> {
         val request = buildChatRequest(
             model = model,
@@ -110,7 +113,7 @@ class ChatApi(
             topP = topP,
             baseUrl = baseUrl,
         )
-        val effectiveCredentials = credentials ?: GatewayCredentials.single(apiKey)
+        val effectiveCredentials = credentials ?: GatewayCredentials.single(apiKey, baseUrl = baseUrl)
         val url = chatCompletionsUrl(baseUrl)
 
         if (search != null || historySearch != null || memoryTools != null) {
@@ -128,6 +131,8 @@ class ChatApi(
                                 sseClient.streamAttempt(
                                     url, key, next, extraHeaders, uploads, onHttpFailure,
                                     requireTerminalEvent = requireTerminalEvent,
+                                    progress = progress,
+                                    poolControlsRetry = effectiveCredentials.retryFirstKeyOnly,
                                 )
                             }
                         },
@@ -149,6 +154,8 @@ class ChatApi(
                 uploads = uploads,
                 failureSink = onHttpFailure,
                 requireTerminalEvent = requireTerminalEvent,
+                progress = progress,
+                poolControlsRetry = effectiveCredentials.retryFirstKeyOnly,
             )
         }
     }
@@ -327,7 +334,7 @@ class ChatApi(
          * 本地 OkHttpClient。
          *
          * 流式响应不能设 readTimeout —— 模型思考时可能几十秒不吐一个字节，
-         * 设了会被误判断线。只保留连接与写超时。
+         * 交互式对话的首次有效响应由 ChatStreamAttempt 单独计时，不限制整个回复的时长。
          */
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)

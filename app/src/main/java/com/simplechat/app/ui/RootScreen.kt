@@ -43,11 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -113,6 +115,8 @@ import com.simplechat.app.zine.seenKey
 import com.simplechat.app.zine.ZineGenerateScreen
 import com.simplechat.app.zine.ZinePosterScreen
 import com.simplechat.app.zine.ZineReaderScreen
+import com.simplechat.app.zine.ZineMagazinePreview
+import com.simplechat.app.zine.zineReaderEntrance
 import com.simplechat.app.zine.ZineSettingsScreen
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -144,7 +148,7 @@ private val DrawerRestingShape = RoundedCornerShape(topEnd = DrawerCorner, botto
  * 它的搜索框、它的列表，都在同一块面板上。
  */
 private sealed interface ZineRoute : java.io.Serializable {
-    data class Reader(val issueId: String) : ZineRoute
+    data class Reader(val issueId: String, val initialPage: Int = 0) : ZineRoute
     data class Poster(val issueId: String) : ZineRoute
     data class Journal(val date: String, val weekly: Boolean) : ZineRoute
     data class Sample(val fromSettings: Boolean = false) : ZineRoute
@@ -268,7 +272,10 @@ private fun RootNavigation(
             mcpClient = container.mcpClient,
             tokenLedgerStore = container.tokenLedgerStore,
             visualVaultStore = container.visualVaultStore,
-            characterLoader = { com.simplechat.app.ui.common.CharacterKitStore.get(application).loadOverrideAttachment() },
+            characterLoader = {
+                val kit = com.simplechat.app.ui.common.CharacterKitStore.get(application)
+                kit.loadOverrideAttachment() ?: kit.loadReferenceAttachment()
+            },
             stickerLoader = { id, asPng -> com.simplechat.app.media.loadChatStickerReference(application.assets, id, asPng) },
             weatherNoteProvider = {
                 val place = container.rewardStore.read().settings.place ?: return@factory null
@@ -326,6 +333,19 @@ private fun RootNavigation(
     var scrollMemoryToTop by remember { mutableStateOf(false) }
     /** 每周手账周刊沉浸全屏页（阅读器 / 导出长图 / 装订进度 / 设置）。 */
     var zineRoute by rememberSaveable { mutableStateOf<ZineRoute?>(null) }
+    var previewIssueId by rememberSaveable(tab) { mutableStateOf<String?>(null) }
+    var previewOrigin by remember { mutableStateOf<Rect?>(null) }
+    val pageTurn = remember(previewIssueId) { Animatable(0f) }
+    var coverPreviewReady by remember(previewIssueId) { mutableStateOf(false) }
+    fun openIssue(id: String, origin: Rect? = null) {
+        val issue = container.zineStore.flow.value.issues.firstOrNull { it.id == id }
+        if (issue?.isFinalized() == true) {
+            previewOrigin = origin
+            previewIssueId = id
+        } else {
+            zineRoute = ZineRoute.Reader(id)
+        }
+    }
     /** 便签板全屏管理页（从顶栏 `… → 便签板` 或侧边便签板进入）。 */
     var stickyNotesManageOpen by rememberSaveable { mutableStateOf(false) }
     var stickyNoteFocusId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -404,6 +424,7 @@ private fun RootNavigation(
         settingsAssistantOpen = false
     }
     fun dismissFullscreenOverlays() {
+        previewIssueId = null
         tourTab = null
         requestedRewardPage = null
         showGuide = false
@@ -536,8 +557,10 @@ private fun RootNavigation(
 
     LaunchedEffect(openZineIssueId) {
         val issueId = openZineIssueId ?: return@LaunchedEffect
+        // 通知冷启动时，等本地周刊载入后再决定预览或直接阅读。
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.zineStore.read() }
         dismissFullscreenOverlays()
-        zineRoute = ZineRoute.Reader(issueId)
+        openIssue(issueId)
         onOpenZineIssueHandled()
     }
 
@@ -792,7 +815,7 @@ private fun RootNavigation(
                                 onVoiceCallRequestHandled = { openVoiceCallRequested = false },
                                 incomingShare = pendingChatShare,
                                 onIncomingShareConsumed = { pendingChatShare = null },
-                                onOpenZineIssue = { issueId -> zineRoute = ZineRoute.Reader(issueId) },
+                                onOpenZineIssue = { openIssue(it) },
                                 memoryCheckIn = activeMemoryCheckIn,
                                 onMemoryCheckInDismissed = { activeMemoryCheckIn = null },
                             )
@@ -843,7 +866,8 @@ private fun RootNavigation(
                                 tab = RootTab.CHAT
                                 chatViewModel.openConversation(conversationId, messageId)
                             },
-                            onOpenZineIssue = { issueId -> zineRoute = ZineRoute.Reader(issueId) },
+                            onOpenZineIssue = { openIssue(it) },
+                            onOpenIssueAt = ::openIssue,
                             onOpenZineGenerate = openZineBinding,
                             onOpenZineSettings = { zineRoute = ZineRoute.Settings },
                             focusMemoryId = focusMemoryId,
@@ -901,7 +925,7 @@ private fun RootNavigation(
                         weekly = route.weekly,
                         onBack = { zineRoute = null },
                         onOpenShelf = ::showShelf,
-                        onOpenIssue = { zineRoute = ZineRoute.Reader(it) },
+                        onOpenIssue = { openIssue(it) },
                         onBind = { lastWeek -> openBinding(lastWeek) },
                         onMemory = { id ->
                             zineRoute = null
@@ -923,8 +947,31 @@ private fun RootNavigation(
                             tab = RootTab.CHAT
                         },
                     )
-                    is ZineRoute.Reader -> key(route.issueId) {
-                        LaunchedEffect(route.issueId) {
+                    is ZineRoute.Reader -> Unit
+                    is ZineRoute.Poster -> ZinePosterScreen(
+                        issueId = route.issueId,
+                        onBack = { zineRoute = ZineRoute.Reader(route.issueId) },
+                    )
+                    is ZineRoute.Generate -> ZineGenerateScreen(
+                        initialLastWeek = route.lastWeek,
+                        onBack = { zineRoute = null },
+                        onOpenIssue = { openIssue(it) },
+                        onRequestGenerate = { week -> requestedWeek = week.toString() },
+                    )
+                    ZineRoute.Settings -> ZineSettingsScreen(
+                        onBack = { zineRoute = null },
+                        onOpenGenerate = openZineBinding,
+                        onOpenSample = { zineRoute = ZineRoute.Sample(fromSettings = true) },
+                    )
+                    null -> Unit
+                }
+
+                val reading = zineRoute as? ZineRoute.Reader
+                val staged = if (coverPreviewReady) previewIssueId?.let { ZineRoute.Reader(it) } else null
+                (reading ?: staged)?.let { route ->
+                    val preparing = reading == null
+                    key(route.issueId, route.initialPage) {
+                        if (!preparing) LaunchedEffect(route.issueId) {
                             val publication = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                 journalForDate(
                                     java.time.LocalDate.now(), container.zineStore.read(), container.medicationStore.read(),
@@ -934,36 +981,41 @@ private fun RootNavigation(
                                 journalPrefs.edit().putString("seen_issue", publication.seenKey()).apply()
                             }
                         }
-                        ZineReaderScreen(
-                            issueId = route.issueId,
-                            onOpenIssue = { id -> zineRoute = ZineRoute.Reader(id) },
-                            onBack = { zineRoute = null },
-                            onExportPoster = { id -> zineRoute = ZineRoute.Poster(id) },
-                            onChat = ::openJournalSource,
-                            onOpenMemory = { memoryId ->
-                                zineRoute = null
-                                tab = RootTab.MEMORY
-                                focusMemoryId = memoryId
-                                focusMemoryToken++
-                            },
-                        )
+                        // 翻起的纸页下直接显示实际阅读器，翻完后保留同一份分页状态。
+                        val entrance = if (previewIssueId == route.issueId) {
+                            Modifier.zineReaderEntrance { pageTurn.value }
+                        } else Modifier
+                        Box(if (preparing) entrance.clearAndSetSemantics {} else entrance) {
+                            ZineReaderScreen(
+                                issueId = route.issueId,
+                                initialPage = route.initialPage,
+                                openingFromPreview = previewIssueId == route.issueId,
+                                preparing = preparing,
+                                onOpenIssue = { id -> zineRoute = ZineRoute.Reader(id) },
+                                onBack = { zineRoute = null },
+                                onExportPoster = { id -> zineRoute = ZineRoute.Poster(id) },
+                                onChat = ::openJournalSource,
+                                onOpenMemory = { memoryId ->
+                                    zineRoute = null
+                                    tab = RootTab.MEMORY
+                                    focusMemoryId = memoryId
+                                    focusMemoryToken++
+                                },
+                            )
+                        }
                     }
-                    is ZineRoute.Poster -> ZinePosterScreen(
-                        issueId = route.issueId,
-                        onBack = { zineRoute = ZineRoute.Reader(route.issueId) },
+                }
+
+                previewIssueId?.let { id ->
+                    ZineMagazinePreview(
+                        store = container.zineStore,
+                        issueId = id,
+                        origin = previewOrigin,
+                        pageTurn = pageTurn,
+                        onCoverSettled = { coverPreviewReady = true },
+                        onDismiss = { previewIssueId = null },
+                        onRead = { page -> zineRoute = ZineRoute.Reader(id, page) },
                     )
-                    is ZineRoute.Generate -> ZineGenerateScreen(
-                        initialLastWeek = route.lastWeek,
-                        onBack = { zineRoute = null },
-                        onOpenIssue = { id -> zineRoute = ZineRoute.Reader(id) },
-                        onRequestGenerate = { week -> requestedWeek = week.toString() },
-                    )
-                    ZineRoute.Settings -> ZineSettingsScreen(
-                        onBack = { zineRoute = null },
-                        onOpenGenerate = openZineBinding,
-                        onOpenSample = { zineRoute = ZineRoute.Sample(fromSettings = true) },
-                    )
-                    null -> Unit
                 }
 
                 if (stickyNotesManageOpen) {

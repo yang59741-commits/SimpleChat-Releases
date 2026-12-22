@@ -34,8 +34,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.3.1-public"
+        versionCode = 6
+        versionName = "1.4.0-public"
         vectorDrawables { useSupportLibrary = true }
     }
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
@@ -148,6 +148,7 @@ composeCompiler {
 
 dependencies {
     implementation(libs.androidx.profileinstaller)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)

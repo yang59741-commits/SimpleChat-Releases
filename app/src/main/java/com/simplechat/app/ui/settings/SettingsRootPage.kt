@@ -50,6 +50,7 @@ import com.simplechat.app.balance.DeepSeekCurrencyMode
 import com.simplechat.app.data.AppLanguage
 import com.simplechat.app.data.ContextBudget
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.auxiliaryConnection
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.NetworkPreferences
@@ -61,7 +62,6 @@ import com.simplechat.app.ui.chat.CompactionPromptMode
 import com.simplechat.app.ui.chat.ReasoningLevel
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
-import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
@@ -95,6 +95,7 @@ internal fun SettingsRootPage(
     onToggleRecentDirectory: (Boolean) -> Unit,
     onToggleAutoCompact: (Boolean) -> Unit,
     onContextCapChange: (Int) -> Unit,
+    onAuxiliaryModelChange: (String, String) -> Unit,
     onCompactModelChange: (String, String) -> Unit = { _, _ -> },
     onCompactionModeChange: (String) -> Unit = {},
     onToggleLiveUpdates: (Boolean) -> Unit = {},
@@ -111,7 +112,6 @@ internal fun SettingsRootPage(
     onNavigateSettingRoute: (AppSettingRoute, String?) -> Unit = { _, _ -> },
 ) {
     var capMenuOpen by remember { mutableStateOf(false) }
-    var compactModelMenuOpen by remember { mutableStateOf(false) }
     var compactionModeMenuOpen by remember { mutableStateOf(false) }
     var themeMenuOpen by remember { mutableStateOf(false) }
     var accentMenuOpen by remember { mutableStateOf(false) }
@@ -226,92 +226,17 @@ internal fun SettingsRootPage(
 
         RowDivider()
 
-        // 压缩专用模型：留空则跟随当前会话模型
-        val compactModelFollow = stored.compactModelProfileId.isBlank() || stored.compactModelId.isBlank()
-        val matchedCompactProfile = if (compactModelFollow) {
-            null
-        } else {
-            stored.providerProfiles.firstOrNull { it.id == stored.compactModelProfileId }
-        }
-        val compactModelValue = if (matchedCompactProfile != null) {
-            val profileName = matchedCompactProfile.name.ifBlank { matchedCompactProfile.kind.displayName }
-            "$profileName · ${stored.compactModelId}"
-        } else {
-            stringResource(R.string.settings_compact_model_follow)
-        }
-        Box {
-            SettingsNavRow(
-                icon = AppIcons.Brain,
-                modifier = Modifier.guideAnchor(GuideTarget.ContextModel),
-                settingKey = "chat.compact_model",
-                label = stringResource(R.string.settings_compact_model),
-                value = compactModelValue,
-                onClick = { compactModelMenuOpen = true },
-            )
-            AppMenu(
-                expanded = compactModelMenuOpen,
-                onDismissRequest = { compactModelMenuOpen = false },
-                width = 296.dp,
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_compact_model_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                )
-                AppMenuDivider()
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    AppMenuItem(
-                        label = stringResource(R.string.settings_compact_model_follow),
-                        selected = compactModelFollow || matchedCompactProfile == null,
-                        onClick = {
-                            compactModelMenuOpen = false
-                            onCompactModelChange("", "")
-                        },
-                    )
-                    val compactModelOptions = remember(
-                        stored.providerProfiles,
-                        stored.compactModelProfileId,
-                        stored.compactModelId,
-                    ) {
-                        stored.providerProfiles
-                            .filter { profile ->
-                                profile.showInModelPicker || profile.id == stored.compactModelProfileId
-                            }
-                            .flatMap { profile ->
-                                val profileName = profile.name.ifBlank { profile.kind.displayName }
-                                val alwaysInclude = if (profile.id == stored.compactModelProfileId) {
-                                    stored.compactModelId.takeIf { it.isNotBlank() }
-                                } else {
-                                    null
-                                }
-                                val picked = profile.pickerModels(alwaysIncludeId = alwaysInclude)
-                                val ids = buildList {
-                                    picked.forEach { add(it.id) }
-                                    if (alwaysInclude != null && none { it == alwaysInclude }) add(alwaysInclude)
-                                }.filter(String::isNotBlank).distinct()
-                                ids.map { modelId -> Triple(profile.id, modelId, "$profileName · $modelId") }
-                            }
-                    }
-                    compactModelOptions.forEach { (profileId, modelId, label) ->
-                        AppMenuItem(
-                            label = label,
-                            selected = !compactModelFollow &&
-                                stored.compactModelProfileId == profileId &&
-                                stored.compactModelId == modelId,
-                            onClick = {
-                                compactModelMenuOpen = false
-                                onCompactModelChange(profileId, modelId)
-                            },
-                        )
-                    }
-                }
-            }
-        }
+        TaskModelPicker(
+            profiles = stored.providerProfiles,
+            profileId = stored.compactModelProfileId,
+            modelId = stored.compactModelId,
+            settingKey = "chat.compact_model",
+            label = stringResource(R.string.settings_compact_model),
+            defaultLabel = stringResource(R.string.settings_compact_model_follow),
+            hint = stringResource(R.string.settings_compact_model_hint),
+            onChange = onCompactModelChange,
+            modifier = Modifier.guideAnchor(GuideTarget.ContextModel),
+        )
 
         RowDivider()
 
@@ -375,6 +300,18 @@ internal fun SettingsRootPage(
             label = stringResource(R.string.settings_api),
             value = listOfNotNull(stored.activeProfile?.name ?: activeKind.displayName, stored.modelId, if (allKeysCooling) stringResource(R.string.sw_keys_cooling) else null).joinToString(" · "),
             onClick = { onOpen(SettingsPage.API) },
+        )
+        RowDivider()
+        TaskModelPicker(
+            profiles = stored.providerProfiles,
+            profileId = stored.auxiliaryProfileId,
+            modelId = stored.auxiliaryModelId,
+            settingKey = "api.auxiliary_model",
+            label = stringResource(R.string.auxiliary_model),
+            defaultLabel = stringResource(R.string.auxiliary_default),
+            hint = stringResource(R.string.auxiliary_hint),
+            onChange = onAuxiliaryModelChange,
+            unavailable = remember(stored) { stored.auxiliaryConnection() == null },
         )
         RowDivider()
         SettingsNavRow(
@@ -566,8 +503,9 @@ internal fun SettingsRootPage(
 
         SettingsNavRow(
             icon = AppIcons.Palette,
-            label = stringResource(R.string.fu_studio_title),
-            value = stringResource(R.string.fu_studio_entry_subtitle),
+            settingKey = "appearance.character_studio",
+            label = stringResource(R.string.fu_studio_section),
+            value = null,
             onClick = { onOpen(SettingsPage.CHARACTER_STUDIO) },
         )
         RowDivider()
@@ -579,7 +517,7 @@ internal fun SettingsRootPage(
         RowDivider()
 
         SettingsNavRow(
-            icon = AppIcons.Sparkles,
+            icon = AppIcons.Cake,
             label = stringResource(R.string.birthday_title),
             value = stored.splashBirthday?.let { birthdayLabel(it) } ?: stringResource(R.string.birthday_unset),
             modifier = Modifier.guideAnchor(GuideTarget.SettingsBirthday),

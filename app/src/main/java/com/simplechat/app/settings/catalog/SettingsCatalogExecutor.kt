@@ -20,6 +20,7 @@ import com.simplechat.app.data.ConversationModelLock
 import com.simplechat.app.data.GatewayKeyStrategy
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.auxiliaryConnection
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.withConnection
 import com.simplechat.app.embedding.SemanticIndexer
@@ -1022,8 +1023,8 @@ class SettingsCatalogExecutor(
 
             Keys.CHAT_COMPACT_MODEL -> {
                 val trimmed = rawValue.trim()
-                if (trimmed.isEmpty() || trimmed.lowercase(Locale.ROOT) in setOf("follow", "auto", "跟随当前", "跟随当前会话模型", "默认")) {
-                    return SettingsCatalogLogic.ValueValidation.Valid("FOLLOW", "跟随当前会话模型")
+                if (trimmed.isEmpty() || trimmed.lowercase(Locale.ROOT) in setOf("follow", "auto", "跟随当前", "跟随当前会话模型", "跟随辅助模型", "默认")) {
+                    return SettingsCatalogLogic.ValueValidation.Valid("FOLLOW", "跟随辅助模型")
                 }
                 val pid = if ("::" in trimmed) trimmed.substringBefore("::").trim() else env.stored.activeProfileId
                 val mid = if ("::" in trimmed) trimmed.substringAfter("::").trim() else trimmed
@@ -1100,7 +1101,7 @@ class SettingsCatalogExecutor(
             Keys.ZINE_MODEL_ID -> {
                 val trimmed = rawValue.trim()
                 if (trimmed.isEmpty() || trimmed.lowercase(Locale.ROOT) in setOf("auto", "自动", "默认")) {
-                    SettingsCatalogLogic.ValueValidation.Valid("AUTO", "自动选择低成本 Flash 模型")
+                    SettingsCatalogLogic.ValueValidation.Valid("AUTO", "跟随辅助模型")
                 } else if (trimmed.length > 120 || trimmed.any { it.isWhitespace() }) {
                     SettingsCatalogLogic.ValueValidation.Invalid("周刊模型 ID 不能包含空白字符且不超过 120 字。")
                 } else {
@@ -1195,7 +1196,7 @@ class SettingsCatalogExecutor(
             Keys.CHAT_AUTO_COMPACT -> stored.autoCompact.toString() to SettingsCatalogLogic.formatBool(stored.autoCompact)
             Keys.CHAT_COMPACT_MODEL -> {
                 if (stored.compactModelProfileId.isBlank() || stored.compactModelId.isBlank()) {
-                    "FOLLOW" to "跟随当前会话模型"
+                    "FOLLOW" to "跟随辅助模型"
                 } else {
                     val pName = stored.providerProfiles.firstOrNull { it.id == stored.compactModelProfileId }?.name
                         ?: stored.compactModelProfileId
@@ -1305,7 +1306,7 @@ class SettingsCatalogExecutor(
             }
             Keys.ZINE_MODEL_ID -> {
                 val m = env.zine.settings.modelId
-                if (m.isBlank()) "AUTO" to "自动选择低成本 Flash 模型" else m to m
+                if (m.isBlank()) "AUTO" to "跟随辅助模型" else m to m
             }
 
             Keys.BALANCE_DEEPSEEK_CURRENCY -> stored.deepSeekCurrencyId to SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, stored.deepSeekCurrencyId)
@@ -1447,6 +1448,7 @@ class SettingsCatalogExecutor(
             Keys.API_API_KEYS -> if (stored.hasKey) "已配置（${SettingsCatalogLogic.maskSecret(stored.apiKey)}）· 需手动编辑" else "未配置 · 需手动编辑"
             Keys.API_BASE_URL -> SettingsCatalogLogic.sanitizeUrl(stored.baseUrl).ifBlank { "默认地址" } + " · 需手动编辑"
             Keys.API_PROFILE_LIFECYCLE -> "共 ${stored.providerProfiles.size} 个连接 · 需手动管理"
+            Keys.API_AUXILIARY_MODEL -> stored.auxiliaryConnection()?.modelId ?: "请配置辅助模型连接"
             Keys.API_MODEL_CURATION -> "需前往模型管理页"
 
             Keys.CHAT_REASONING_LEVEL -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, stored.reasoningLevelId)
@@ -1462,7 +1464,7 @@ class SettingsCatalogExecutor(
                 else SettingsCatalogLogic.formatContextCap(stored.contextCapTokens)
             }
             Keys.CHAT_AUTO_COMPACT -> SettingsCatalogLogic.formatBool(stored.autoCompact)
-            Keys.CHAT_COMPACT_MODEL -> stored.compactModelId.ifBlank { "跟随当前会话模型" }
+            Keys.CHAT_COMPACT_MODEL -> stored.compactModelId.ifBlank { "跟随辅助模型" }
             Keys.CHAT_COMPACTION_MODE -> {
                 val ov = convId?.let { branchLabelStore.conversationCompactionModes.value[it] }
                 if (ov != null) "${SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, ov)}（本会话）"
@@ -1569,12 +1571,17 @@ class SettingsCatalogExecutor(
             Keys.ZINE_DELIVERY_TIME -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, zine.settings.deliveryTime)
             Keys.ZINE_ALLOW_BACKGROUND_CLOUD -> SettingsCatalogLogic.formatBool(zine.settings.allowBackgroundCloud)
             Keys.ZINE_AUTO_COVER -> SettingsCatalogLogic.formatBool(zine.settings.autoCover)
-            Keys.ZINE_COVER_MODEL -> media.monetwlCover?.model ?: "未启用"
+            Keys.ZINE_COVER_MODEL -> listOfNotNull(
+                media.monetwlCover?.model,
+                if (media.seedreamCoverEnabled) {
+                    if (media.seedreamCoverAvailable) "豆包 Seedream 5.5" else "豆包 Seedream 5.5（待配置）"
+                } else null,
+            ).joinToString(" → ").ifEmpty { "未启用" }
             Keys.ZINE_PRIVACY_DEFAULT -> SettingsCatalogLogic.formatBool(zine.settings.privacyDefault)
             Keys.ZINE_STAMP_MODE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, zine.settings.stampMode.name)
             Keys.ZINE_STAMP_TONE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, zine.settings.stampTone.name)
             Keys.ZINE_SEASON_OVERRIDE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, zine.settings.seasonOverride?.id ?: "AUTO")
-            Keys.ZINE_MODEL_ID -> zine.settings.modelId.ifBlank { "自动 Flash" }
+            Keys.ZINE_MODEL_ID -> zine.settings.modelId.ifBlank { "跟随辅助模型" }
             Keys.ZINE_DIAG_STATUS -> "已装订 ${zine.issues.size} 期"
             Keys.ZINE_CUSTOM_PAW_AND_DELETE -> "需前往周刊设置页"
 

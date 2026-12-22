@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
 /** Android 音频回调和分段队列之间的边界，所有回调与队列操作都在主线程。 */
 internal interface SpeechPlayer {
     val isPlaying: Boolean
+    val currentPositionMs: Int
+    fun seekTo(positionMs: Int, onComplete: () -> Unit)
     fun prepare(
         file: File,
         onPrepared: () -> Unit,
@@ -40,6 +42,15 @@ private val SpeechAudioAttributes by lazy {
 private class AndroidSpeechPlayer : SpeechPlayer {
     private val media = MediaPlayer()
     override val isPlaying: Boolean get() = media.isPlaying
+    override val currentPositionMs: Int get() = media.currentPosition
+
+    override fun seekTo(positionMs: Int, onComplete: () -> Unit) {
+        media.setOnSeekCompleteListener {
+            it.setOnSeekCompleteListener(null)
+            onComplete()
+        }
+        media.seekTo(positionMs.toLong(), MediaPlayer.SEEK_CLOSEST)
+    }
 
     override fun prepare(
         file: File,
@@ -101,6 +112,15 @@ internal class CloudPlayback(
     private var completedAhead: ByteArray? = null
     private var focusRequest: AudioFocusRequest? = null
 
+    fun currentPositionMs(): Int {
+        val player = current?.takeIf { it.started }?.player ?: return 0
+        return try {
+            player.currentPositionMs.coerceAtLeast(0)
+        } catch (_: IllegalStateException) {
+            0
+        }
+    }
+
     fun setPaused(value: Boolean) {
         if (paused == value) return
         paused = value
@@ -149,6 +169,16 @@ internal class CloudPlayback(
 
     suspend fun play(bytes: ByteArray, onFinished: (Boolean) -> Unit) {
         startFreshTrack(bytes, onFinished = onFinished)
+    }
+
+    suspend fun playSegmentFrom(bytes: ByteArray, positionMs: Int): Boolean {
+        val track = startFreshTrack(bytes, onFinished = null, positionMs = positionMs)
+        try {
+            return track.completedSignal.await()
+        } catch (cancelled: CancellationException) {
+            if (current === track) stopSegment()
+            throw cancelled
+        }
     }
 
     /**
@@ -224,6 +254,7 @@ internal class CloudPlayback(
     private suspend fun startFreshTrack(
         bytes: ByteArray,
         onFinished: ((Boolean) -> Unit)?,
+        positionMs: Int = 0,
     ): Track {
         stopSegment()
         val startGen = generation
@@ -247,7 +278,7 @@ internal class CloudPlayback(
             )
             current = track
             startingCurrent = false
-            configureMediaPlayer(media, track)
+            configureMediaPlayer(media, track, positionMs)
             return track
         } catch (error: Throwable) {
             startingCurrent = false
@@ -260,15 +291,27 @@ internal class CloudPlayback(
         }
     }
 
-    private fun configureMediaPlayer(media: SpeechPlayer, track: Track) {
+    private fun configureMediaPlayer(media: SpeechPlayer, track: Track, positionMs: Int = 0) {
+        fun ready() {
+            if (current !== track && next !== track) return
+            track.prepared = true
+            track.preparedSignal.complete(true)
+            if (current === track) startIfReady(track)
+            tryChainNext()
+        }
+
         media.prepare(
             file = track.file,
             onPrepared = {
-                if (current === track || next === track) {
-                    track.prepared = true
-                    track.preparedSignal.complete(true)
-                    if (current === track) startIfReady(track)
-                    tryChainNext()
+                if (positionMs <= 0) {
+                    ready()
+                } else if (current === track) {
+                    // 跳转是异步的，完成前不能让恢复播放或分段衔接启动片头。
+                    try {
+                        media.seekTo(positionMs, ::ready)
+                    } catch (_: IllegalStateException) {
+                        onTrackError(track)
+                    }
                 }
             },
             onStartedAsNext = {

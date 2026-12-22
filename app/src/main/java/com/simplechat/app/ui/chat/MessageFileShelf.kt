@@ -26,9 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -49,11 +51,13 @@ import java.util.Locale
 
 @Composable
 internal fun MessageFileShelf(
-    files: List<IndexedValue<Attachment>>,
+    slots: ChatAttachmentSlots,
     onOpen: (Attachment) -> Unit,
+    onOpenImageAt: (Int) -> Unit,
     onLongClick: (() -> Unit)?,
 ) {
-    val gap = 2.dp
+    val files = slots.shelf
+    val gap = 4.dp
     val rowHeight = 136.dp
     val inset = 9.dp
     val margin = 4.dp
@@ -84,7 +88,13 @@ internal fun MessageFileShelf(
                 ) {
                     for (i in start until end) {
                         val (index, file) = files[i]
-                        ShelfItem(file, index, onOpen, onLongClick)
+                        if (file.isImage) {
+                            // 同一张图可以重复添加，原始附件位置决定预览页码。
+                            val ordinal = slots.images.indexOfFirst { it.index == index }
+                            ShelfPhotoFrame(file, ordinal, onOpenImageAt, onLongClick)
+                        } else {
+                            ShelfItem(file, index, onOpen, onLongClick)
+                        }
                     }
                 }
             }
@@ -112,9 +122,35 @@ internal fun shelfSplit(widths: List<Int>, available: Int, gap: Int): Int {
 }
 
 private fun Attachment.shelfWidth() = when {
+    isImage -> 54.dp
     isOriginal && mime.startsWith("audio/") -> 94.dp
     isOriginal && mime.startsWith("video/") -> 38.dp
     else -> 40.dp
+}
+
+@Composable
+private fun ShelfPhotoFrame(
+    image: Attachment,
+    ordinal: Int,
+    onOpen: (Int) -> Unit,
+    onLongClick: (() -> Unit)?,
+) {
+    val label = stringResource(R.string.chat_image_position, ordinal + 1, image.name)
+    val frame = painterResource(R.drawable.chat_shelf_photo_frame)
+    val target = with(LocalDensity.current) { 88.dp.roundToPx() }
+    Box(
+        Modifier.width(image.shelfWidth()).height(88.dp)
+            .combinedClickable(role = Role.Button, onClick = { onOpen(ordinal) }, onLongClick = onLongClick)
+            .semantics { contentDescription = label },
+    ) {
+        Box(
+            Modifier.matchParentSize().shelfPhotoPlane().background(Color(0xFFFFF1CD)),
+            contentAlignment = Alignment.Center,
+        ) {
+            ChatImageContent(image, target, ContentScale.Crop, label = null)
+        }
+        Image(frame, null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
+    }
 }
 
 @Composable

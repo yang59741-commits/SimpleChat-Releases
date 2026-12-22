@@ -1,0 +1,607 @@
+package com.simplechat.app.memory
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.simplechat.app.R
+import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.hardShadow
+import com.simplechat.app.ui.common.rememberMotionEnabled
+import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
+import com.simplechat.app.ui.theme.TabularNumbers
+import com.simplechat.app.ui.theme.TextPrimaryLight
+import kotlin.math.roundToInt
+
+private val BrainTopPadding = 12.dp
+private val BrainHeadroom = 18.dp
+private val LobeLift = 14.dp
+private val HeroBottomPadding = 36.dp
+private val MinBranchGap = 24.dp
+
+/** 小屏仍保留可读的拼图尺寸，只在半屏遮住拼图时滚动到所选区域。 */
+internal fun MemoryZone.brainScrollOffset(brainHeight: Dp, visibleHeight: Dp): Dp {
+    val center = BrainHeadroom + brainHeight * anchorY - LobeLift / 2
+    val overflow = (BrainHeadroom + brainHeight - visibleHeight).coerceAtLeast(0.dp)
+    return (center - visibleHeight / 2).coerceIn(0.dp, overflow)
+}
+
+/**
+ * 2.5D storybook diorama for the memory library:
+ * - First screen fold: full-size centered 6-lobe brain puzzle + bright fresh-green crayon tidy leaf
+ *   at lower-left (pointing down-left) + generous gap + living 3-leaf history branch.
+ * - Below the fold (revealed by scrolling down): autumn ground leaves & sideways single-drawer archive box.
+ */
+@Composable
+internal fun MemoryBrainMap(
+    entries: List<MemoryEntry>,
+    warehouseState: MemoryWarehouseState,
+    selectedZone: MemoryZone?,
+    sheetExpanded: Boolean,
+    staleGoalCount: Int,
+    compressingWarehouse: Boolean,
+    capacityMessage: String?,
+    history: List<MemoryUndoSnapshot>,
+    canUndo: Boolean,
+    onUndo: (MemoryUndoSnapshot) -> Unit,
+    canConsolidate: Boolean,
+    consolidating: Boolean,
+    onConsolidate: () -> Unit,
+    scrollState: ScrollState,
+    onSelectZone: (MemoryZone) -> Unit,
+    onClearSelection: () -> Unit,
+    modifier: Modifier = Modifier,
+    artwork: MemoryArtwork = rememberMemoryArtwork(),
+) {
+    val colors = LocalChatColors.current
+    val dark = LocalIsDarkTheme.current
+    val motion = rememberMotionEnabled()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val counts = remember(entries, warehouseState) {
+        MemoryZone.entries.associateWith { MemoryZone.countFor(it, entries, warehouseState) }
+    }
+    val warehouseCount = counts[MemoryZone.WAREHOUSE] ?: 0
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val availW = maxWidth
+        val availH = maxHeight
+        val halfOpen = selectedZone != null && !sheetExpanded
+        val timelineHeight = memoryTimelineHeight(history.size)
+
+        val heroPadding = BrainTopPadding + BrainHeadroom + HeroBottomPadding
+        val availableBrainH = availH - heroPadding - timelineHeight - MinBranchGap - 12.dp
+        val idleBrainW = minOf(
+            (availW - 44.dp).coerceIn(248.dp, 356.dp),
+            availableBrainH.coerceAtLeast(164.dp) * MemoryZone.BRAIN_ASPECT_RATIO,
+        )
+        val halfHeight = memoryZoneHalfHeight(availH)
+        val visibleHeight = availH - halfHeight
+        val halfBrainW = minOf(
+            idleBrainW,
+            (visibleHeight - BrainTopPadding - BrainHeadroom - 8.dp).coerceAtLeast(164.dp) * MemoryZone.BRAIN_ASPECT_RATIO,
+        )
+        val brainWidth = animateDpAsState(
+            targetValue = if (halfOpen && selectedZone.isBrainLobe) halfBrainW else idleBrainW,
+            animationSpec = if (motion) spring(dampingRatio = 0.78f, stiffness = 360f) else snap(),
+            label = "brainWidth",
+        )
+        val freeHeight = availH - heroPadding - idleBrainW / MemoryZone.BRAIN_ASPECT_RATIO - timelineHeight
+        val brainToBranchGap = (freeHeight * 0.45f).coerceIn(MinBranchGap, 72.dp)
+        // 先补齐首屏，再留出一段卷动距离。落叶和抽屉一起从屏幕下方进入。
+        val drawerRevealGap = (freeHeight - brainToBranchGap).coerceAtLeast(48.dp) + 112.dp
+
+        var cabinetTopPx by remember { mutableIntStateOf(0) }
+        var cabinetHeightPx by remember { mutableIntStateOf(0) }
+        val target = with(density) {
+            when {
+                !halfOpen -> 0
+                selectedZone == MemoryZone.WAREHOUSE ->
+                    (cabinetTopPx - (visibleHeight.toPx() - cabinetHeightPx) * 0.5f).roundToInt().coerceAtLeast(0)
+                else -> {
+                    val lobeOffset = selectedZone.brainScrollOffset(
+                        halfBrainW / MemoryZone.BRAIN_ASPECT_RATIO,
+                        visibleHeight,
+                    )
+                    if (lobeOffset > 0.dp) (BrainTopPadding + lobeOffset).roundToPx() else 0
+                }
+            }
+        }
+        LaunchedEffect(selectedZone, sheetExpanded, target) {
+            if (scrollState.value != target) {
+                if (motion) scrollState.animateScrollTo(target) else scrollState.scrollTo(target)
+            }
+        }
+
+        val groundWidth = availW.coerceAtMost(420.dp)
+        val bottomPad = if (halfOpen) halfHeight + 12.dp else 28.dp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .drawWithContent { if (artwork.ready) drawContent() }
+                .clickable(interactionSource = null, indication = null, enabled = selectedZone != null, onClick = onClearSelection),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BrainHeroStage(
+                artwork = artwork,
+                animatedWidth = brainWidth,
+                counts = counts,
+                selectedZone = selectedZone,
+                staleGoalCount = staleGoalCount,
+                showTidyLeaf = selectedZone == null && entries.size >= 2,
+                canConsolidate = canConsolidate,
+                consolidating = consolidating,
+                onConsolidate = onConsolidate,
+                dark = dark,
+                motion = motion,
+                onSelectZone = onSelectZone,
+                onTapEmpty = { if (selectedZone != null) onClearSelection() },
+            )
+            Spacer(Modifier.height(brainToBranchGap))
+            MemoryHistoryTimeline(
+                artwork = artwork,
+                history = history,
+                enabled = canUndo,
+                onUndo = onUndo,
+                modifier = Modifier.padding(end = 6.dp),
+            )
+            Spacer(Modifier.height(drawerRevealGap))
+            ArchiveDrawerStage(
+                artwork = artwork.drawer,
+                groundWidth = groundWidth,
+                count = warehouseCount,
+                selected = selectedZone == MemoryZone.WAREHOUSE,
+                dimmed = selectedZone != null && selectedZone != MemoryZone.WAREHOUSE,
+                showActivityDot = warehouseState.pending.isNotEmpty() || compressingWarehouse,
+                dark = dark,
+                motion = motion,
+                onSelect = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectZone(MemoryZone.WAREHOUSE)
+                },
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    cabinetTopPx = coords.positionInParent().y.roundToInt()
+                    cabinetHeightPx = coords.size.height
+                },
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.memory_zone_capacity_line, entries.size, MemoryRules.MAX_ENTRIES, warehouseCount),
+                style = MaterialTheme.typography.labelSmall.merge(TabularNumbers).copy(fontFamily = FontFamily.Monospace),
+                color = colors.processText,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                modifier = Modifier.padding(horizontal = 14.dp),
+            )
+            if (selectedZone == null) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = capacityMessage ?: stringResource(R.string.memory_zone_tap_hint),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = if (capacityMessage == null) colors.placeholder else colors.warningText,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                )
+            }
+            Spacer(Modifier.height(bottomPad))
+        }
+    }
+}
+
+@Composable
+private fun BrainHeroStage(
+    artwork: MemoryArtwork,
+    animatedWidth: State<Dp>,
+    counts: Map<MemoryZone, Int>,
+    selectedZone: MemoryZone?,
+    staleGoalCount: Int,
+    showTidyLeaf: Boolean,
+    canConsolidate: Boolean,
+    consolidating: Boolean,
+    onConsolidate: () -> Unit,
+    dark: Boolean,
+    motion: Boolean,
+    onSelectZone: (MemoryZone) -> Unit,
+    onTapEmpty: () -> Unit,
+) {
+    val brainWidth = animatedWidth.value
+    val brainH = brainWidth / MemoryZone.BRAIN_ASPECT_RATIO
+    val heroH = BrainTopPadding + BrainHeadroom + brainH + HeroBottomPadding
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heroH),
+    ) {
+        // Full-size interactive 2.5D brain puzzle centered horizontally on clean paper
+        BrainClayStage(
+            artwork = artwork,
+            brainWidth = brainWidth,
+            counts = counts,
+            selectedZone = selectedZone,
+            staleGoalCount = staleGoalCount,
+            dark = dark,
+            motion = motion,
+            onSelectZone = onSelectZone,
+            onTapEmpty = onTapEmpty,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = BrainTopPadding),
+        )
+        // Fresh bright-green wax-crayon tidy leaf tucked into the bottom-left corner (pointing down-left)
+        if (showTidyLeaf) {
+            val leafSize = (brainWidth * 0.18f).coerceIn(56.dp, 64.dp)
+            BrainTidyLeafButton(
+                leafPainter = artwork[R.drawable.memory_tidy_leaf_btn],
+                size = leafSize,
+                enabled = canConsolidate && !consolidating,
+                consolidating = consolidating,
+                dark = dark,
+                motion = motion,
+                onClick = onConsolidate,
+                modifier = Modifier
+                    .align(AbsoluteAlignment.BottomLeft)
+                    .absolutePadding(left = 12.dp, bottom = 6.dp)
+                    .zIndex(25f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BrainClayStage(
+    artwork: MemoryArtwork,
+    brainWidth: Dp,
+    counts: Map<MemoryZone, Int>,
+    selectedZone: MemoryZone?,
+    staleGoalCount: Int,
+    dark: Boolean,
+    motion: Boolean,
+    onSelectZone: (MemoryZone) -> Unit,
+    onTapEmpty: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalChatColors.current
+    val haptic = LocalHapticFeedback.current
+    val lifts = MemoryZone.BRAIN_DRAW_ORDER.associateWith { zone ->
+        animateFloatAsState(
+            targetValue = if (selectedZone == zone) 1f else 0f,
+            animationSpec = if (motion) spring(dampingRatio = 0.62f, stiffness = 360f) else snap(),
+            label = "lobeLift_${zone.id}",
+        )
+    }
+    val latestOnSelect by rememberUpdatedState(onSelectZone)
+    val latestOnTapEmpty by rememberUpdatedState(onTapEmpty)
+    val compactLabels = brainWidth < 260.dp || LocalDensity.current.fontScale > 1.15f
+
+    Box(
+        modifier = modifier
+            .width(brainWidth)
+            .pointerInput(selectedZone) {
+                val top = BrainHeadroom.roundToPx()
+                detectTapGestures { offset ->
+                    val w = size.width.toFloat()
+                    val h = (size.height - top).toFloat()
+                    if (w <= 0f || h <= 0f) return@detectTapGestures
+                    val hit = MemoryZone.hitTestDisplayedBrain(
+                        offset.x / w, (offset.y - top) / h, LobeLift.toPx() / h, selectedZone,
+                    ) { lifts.getValue(it).value }
+                    if (hit != null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestOnSelect(hit)
+                    } else latestOnTapEmpty()
+                }
+            }
+            .padding(top = BrainHeadroom)
+            .aspectRatio(MemoryZone.BRAIN_ASPECT_RATIO),
+    ) {
+        MemoryZone.BRAIN_DRAW_ORDER.forEachIndexed { index, zone ->
+            val selected = selectedZone == zone
+            val lift = lifts.getValue(zone)
+            val pieceAlpha = animateFloatAsState(
+                targetValue = if (selectedZone != null && !selected) 0.82f else 1f,
+                animationSpec = if (motion) tween(160) else snap(),
+                label = "lobeAlpha_${zone.id}",
+            )
+            // 只在层级越过阈值时重组，逐帧位移和透明度留在图层内读取。
+            val pieceZ by remember(zone, selectedZone, lift) {
+                derivedStateOf { zone.layerZ(selectedZone, lift.value) }
+            }
+            ClaySpriteWithShadow(
+                painter = artwork[zone.clayDrawableRes],
+                contentDescription = null,
+                lift = lift,
+                liftDp = LobeLift,
+                shadowDropDp = 7.dp,
+                opacity = pieceAlpha,
+                dark = dark,
+                shadowZ = if (selected) 9.5f else pieceZ - 0.1f,
+                spriteZ = pieceZ,
+            )
+            AnchoredOverlay(zone, lift, Modifier.fillMaxSize().zIndex(if (selected) 20f else 12f + index)) {
+                BrainZonePill(
+                    zone = zone,
+                    compact = compactLabels,
+                    count = counts[zone] ?: 0,
+                    selected = selected,
+                    showDot = zone == MemoryZone.GOAL && staleGoalCount > 0,
+                    dotColor = colors.warning,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectZone(zone)
+                    },
+                    modifier = Modifier.graphicsLayer {
+                        alpha = if (selectedZone != null && !selected) 0.88f else 1f
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrainTidyLeafButton(
+    leafPainter: Painter,
+    size: Dp,
+    enabled: Boolean,
+    consolidating: Boolean,
+    dark: Boolean,
+    motion: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = if (motion) spring(dampingRatio = 0.65f, stiffness = 480f) else snap(),
+        label = "tidyLeafScale",
+    )
+    val activeAlpha = if (enabled || consolidating) 1f else 0.56f
+    val ink = TextPrimaryLight
+    val shadowColor = if (dark) Color.Black else Color(0xFF2D2119)
+    val shadowAlpha = (if (dark) 0.42f else 0.18f) * activeAlpha
+    val accessibilityLabel = stringResource(R.string.memory_consolidate)
+    val label = stringResource(R.string.memory_timeline_consolidate)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(
+        fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
+    )
+    val textSize = rememberTextMeasurer().measure(label, labelStyle, softWrap = false).size
+    val showLabel = with(LocalDensity.current) {
+        textSize.width.toDp() <= size * 0.50f && textSize.height.toDp() <= size * 0.29f
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = activeAlpha
+            }
+            .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel }
+            .clickable(
+                interactionSource = interactions,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Subtle hand-drawn drop shadow behind the fresh-green crayon leaf sprite
+        Image(
+            painter = leafPainter,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            colorFilter = ColorFilter.tint(shadowColor),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = 2.dp.toPx()
+                    translationY = 3.dp.toPx()
+                    alpha = shadowAlpha
+                },
+        )
+        Image(
+            painter = leafPainter,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Aligned to the measured visual center (0.454, 0.569) of the down-left pointing green leaf blade
+        Column(
+            modifier = Modifier.padding(end = 5.dp, top = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+        ) {
+            val iconSize = if (showLabel) (size * 0.22f).coerceIn(12.dp, 14.dp) else 18.dp
+            if (consolidating) {
+                CircularProgressIndicator(Modifier.size(iconSize), color = ink, strokeWidth = 1.8.dp)
+            } else {
+                Icon(AppIcons.NotePen, null, Modifier.size(iconSize), tint = ink)
+            }
+            if (showLabel) Text(label, style = labelStyle, color = ink, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+@Composable
+private fun ClaySpriteWithShadow(
+    painter: Painter,
+    contentDescription: String?,
+    lift: State<Float>,
+    liftDp: Dp,
+    shadowDropDp: Dp,
+    opacity: State<Float>,
+    dark: Boolean,
+    shadowZ: Float = 0f,
+    spriteZ: Float = 1f,
+) {
+    val shadowColor = if (dark) Color.Black else Color(0xFF2D2119)
+    val baseShadowAlpha = if (dark) 0.44f else 0.20f
+    Image(
+        painter = painter,
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        colorFilter = ColorFilter.tint(shadowColor),
+        modifier = Modifier.fillMaxSize().zIndex(shadowZ).graphicsLayer {
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            val progress = lift.value
+            translationX = (2.dp + 2.dp * progress).toPx()
+            translationY = (5.dp + shadowDropDp * progress).toPx()
+            scaleX = 1f + 0.02f * progress
+            scaleY = scaleX
+            this.alpha = baseShadowAlpha * (1f - 0.12f * progress)
+        },
+    )
+    Image(
+        painter = painter,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.FillBounds,
+        modifier = Modifier.fillMaxSize().zIndex(spriteZ).graphicsLayer {
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            translationY = -(liftDp.toPx() * lift.value)
+            scaleX = MemoryZone.lobeScale(lift.value)
+            scaleY = scaleX
+            alpha = opacity.value
+        },
+    )
+}
+
+@Composable
+internal fun BrainZonePill(
+    zone: MemoryZone,
+    count: Int,
+    selected: Boolean,
+    showDot: Boolean,
+    dotColor: Color,
+    onClick: () -> Unit,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalChatColors.current
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = modifier
+            .hardShadow(ChipShape, offsetX = 1.dp, offsetY = 1.5.dp, cacheMask = false)
+            .clip(ChipShape)
+            .background(if (selected) colors.capsuleSelected else colors.card.copy(alpha = 0.93f), ChipShape)
+            .border(1.dp, if (selected) primary else colors.outline, ChipShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (compact) 4.dp else 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
+    ) {
+        if (!compact) MemoryZoneIcon(zone = zone, modifier = Modifier.size(13.dp))
+        Text(
+            text = stringResource(zone.shortLabelRes),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            color = if (selected) primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelSmall.merge(TabularNumbers).copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
+            color = when {
+                selected -> primary
+                count == 0 -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (showDot) Box(Modifier.size(6.dp).background(dotColor, CircleShape))
+    }
+}
+
+@Composable
+private fun AnchoredOverlay(zone: MemoryZone, lift: State<Float>, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val label = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val risePx = LobeLift.toPx()
+        layout(width, height) {
+            val transform = zone.labelTransform(width, height, label.width, label.height, lift.value, risePx)
+            label.placeWithLayer(
+                x = (zone.anchorX * width - label.width / 2f).roundToInt(),
+                y = (zone.anchorY * height - label.height / 2f - transform.rise).roundToInt(),
+            ) {
+                scaleX = transform.scale
+                scaleY = transform.scale
+            }
+        }
+    }
+}

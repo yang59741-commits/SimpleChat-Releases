@@ -2,9 +2,8 @@ package com.simplechat.app.media
 
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.net.ChatApi
-import com.simplechat.app.net.ModelCatalog
-import com.simplechat.app.net.ModelInfo
-import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.data.auxiliaryConnection
+import com.simplechat.app.data.auxiliaryModel
 import com.simplechat.app.net.requestPlainText
 import com.simplechat.app.ui.chat.SpeechBlock
 import com.simplechat.app.ui.chat.cleanTableCellForSpeech
@@ -32,7 +31,7 @@ internal val LocalFallbackTableSummarizer = SpeechTableSummarizer { block, _ ->
 }
 
 /**
- * 复用当前服务商的 Flash 档模型把复杂 Markdown 表格改写成自然口语纯文本，
+ * 使用辅助模型把复杂 Markdown 表格改写成自然口语纯文本，
  * 简单小表直接本地零延迟拼句，缓存命中直接复用，失败/超时平滑回退到本地规则。
  */
 internal class FlashSpeechTableSummarizer(
@@ -100,33 +99,16 @@ internal class FlashSpeechTableSummarizer(
             systemPrompt: String,
             userPrompt: String,
         ): String? {
-            val providerKind = runCatching { ProviderKind.valueOf(stored.providerId) }
-                .getOrDefault(ProviderKind.DEEPSEEK)
-            val model = selectFlashModel(stored, providerKind) ?: return null
+            val connection = stored.auxiliaryConnection() ?: return null
             return chatApi.requestPlainText(
-                stored = stored,
-                model = model,
+                stored = connection,
+                model = connection.auxiliaryModel(),
                 openCodeSessionId = openCodeSessionId,
                 systemPrompt = systemPrompt,
                 userPrompt = userPrompt,
                 maxTokens = TABLE_SUMMARY_MAX_TOKENS,
                 temperature = 0.2,
             )
-        }
-
-        /**
-         * 选模型策略与会话起标题/摘要一致：优先挑当前服务商目录里的 Flash 档模型，
-         * 没有时回退到当前选中的主模型。
-         */
-        internal fun selectFlashModel(stored: StoredSettings, providerKind: ProviderKind): ModelInfo? {
-            val profile = stored.activeProfile
-            val catalog = profile?.pickerModels(alwaysIncludeId = stored.modelId)
-                ?.takeIf { it.isNotEmpty() }
-                ?: ModelCatalog.knownModels(providerKind)
-            val chosen = catalog.firstOrNull { it.id.contains("flash", ignoreCase = true) }
-                ?: stored.modelId.takeIf { it.isNotBlank() }?.let { ModelCatalog.find(providerKind, it) }
-                ?: return null
-            return profile?.applyOverrides(chosen) ?: chosen
         }
 
         internal fun buildUserPrompt(block: SpeechBlock.Table, cjk: Boolean): String? {

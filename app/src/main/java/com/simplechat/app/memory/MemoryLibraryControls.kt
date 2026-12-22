@@ -50,7 +50,7 @@ import com.simplechat.app.ui.settings.SettingsSwitchRow
 import com.simplechat.app.ui.theme.LocalChatColors
 
 internal val ChipShape = SketchShape(11.dp to 11.dp, 13.dp to 13.dp, 10.dp to 10.dp, 12.dp to 12.dp)
-private val SearchBoxShape = SketchShape(14.dp to 14.dp, 16.dp to 16.dp, 13.dp to 13.dp, 15.dp to 15.dp)
+internal val SearchBoxShape = SketchShape(14.dp to 14.dp, 16.dp to 16.dp, 13.dp to 13.dp, 15.dp to 15.dp)
 
 @Composable
 internal fun StaleGoalsBannerCard(
@@ -161,6 +161,7 @@ internal fun MemoryFilterBar(
         add("profile" to stringResource(R.string.memory_category_profile))
         add("goal" to stringResource(R.string.memory_category_goal))
         add("agreement" to stringResource(R.string.memory_category_agreement))
+        add("daily" to stringResource(R.string.memory_category_daily_filter))
     }
     val selectedLabel = filters.firstOrNull { it.first == selectedFilter }?.second
         ?: stringResource(R.string.memory_category_all)
@@ -254,6 +255,62 @@ internal fun MemoryFilterBar(
                         onSelectFilter(key)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MemorySearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .background(colors.fieldBackground, SearchBoxShape)
+            .crayonBorder(SearchBoxShape, seed = 23)
+            .padding(start = 12.dp, end = 6.dp, top = FieldThickness - 6.dp, bottom = FieldThickness - 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(AppIcons.Search, contentDescription = null, tint = colors.placeholder, modifier = Modifier.size(16.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.memory_search_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.placeholder,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                singleLine = true,
+            )
+        }
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable { onQueryChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    AppIcons.Close,
+                    contentDescription = stringResource(R.string.action_clear),
+                    tint = colors.placeholder,
+                    modifier = Modifier.size(14.dp),
+                )
             }
         }
     }

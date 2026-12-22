@@ -145,7 +145,7 @@ class JournalRewardVisibilityTest {
     fun aLockedCoverNeverPicksAnotherPhotoWhenRewardsArriveOrAreRetracted() {
         val checked = MedicationState(records = mapOf(day to MedicationRecord(afterMidnight, "proof.jpg")))
         val raw = ZineCompiler.collectWeekData(window, emptyList(), emptyList(), MemoryState(), checked, rewards, "", zone)
-        val locked = ZineCompiler.assembleIssue(raw, 1, null, "阿烈", null, nowMs = 1L)
+        val locked = ZineCompiler.assembleIssue(raw, 1, null, "阿烈", null).copy(coverLockedByUser = true)
         val clip = ClippedZinePolaroid(
             weekId = window.id, day = "周五", date = "12.11", title = "My photo", imageFile = "clip.jpg",
         )
@@ -155,6 +155,23 @@ class JournalRewardVisibilityTest {
         val restored = ZineCompiler.syncIssueWithMedication(undone, checked, rewards, listOf(clip), zone)
         assertTrue(restored.polaroids.any { it.imageFile == reward.file })
         assertNull(restored.coverFile)
+    }
+
+    @Test
+    fun finalizedIssueWithdrawsInvalidImagesWithoutAddingNewPhotosOrRewritingTheIssue() {
+        val checked = MedicationState(records = mapOf(day to MedicationRecord(afterMidnight, "proof.jpg")))
+        val raw = ZineCompiler.collectWeekData(window, emptyList(), emptyList(), MemoryState(), checked, rewards, "", zone)
+        val finalized = ZineCompiler.assembleIssue(raw, 1, null, "阿烈", null, nowMs = 1L)
+        val clip = ClippedZinePolaroid(
+            weekId = window.id, day = "周五", date = "12.11", title = "My photo", imageFile = "clip.jpg",
+        )
+        val undone = ZineCompiler.syncIssueWithMedication(finalized, MedicationState(), rewards, listOf(clip), zone)
+        assertNull(undone.coverFile)
+        assertTrue(undone.polaroids.isEmpty())
+        assertTrue(undone.days.none { it.photoFile != null || it.rewardFile != null })
+        assertEquals(finalized.letter, undone.letter)
+        assertEquals(finalized.epigraph, undone.epigraph)
+        assertEquals(undone, ZineCompiler.syncIssueWithMedication(undone, checked, rewards, listOf(clip), zone))
     }
 
     @Test
@@ -177,7 +194,7 @@ class JournalRewardVisibilityTest {
     }
 
     @Test
-    fun afterMidnightPhotoAndItsArchiveUnlockOnlyTheRecordedCheckInDay() {
+    fun afterMidnightPhotoAndItsArchiveUnlockOnlyTheRecordedDoseDay() {
         val next = day.plusDays(1)
         val both = RewardState(images = mapOf(day to reward, next to reward.copy(file = "next.jpg")))
         for (photo in listOf("proof.jpg", MedicationRetention.DEFAULT_PILL_PLACEHOLDER)) {

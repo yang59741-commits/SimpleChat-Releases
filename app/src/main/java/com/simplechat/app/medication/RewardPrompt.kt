@@ -207,8 +207,12 @@ internal object RewardPrompt {
         }
         if (hasStyle) {
             val reference = if (hasCharacter) "Image ${characterImages + 1}" else "The reference image"
-            val colours = if (hasCharacter) "the character reference's inherent colours" else "the described character's inherent colours"
-            add("$reference is the style reference: borrow rendering techniques, line work, brushwork, textures and shading only; do not copy its character or composition, or override $colours. Follow the lighting specified below.")
+            val identity = when {
+                hasCharacter -> ", or override the character reference's inherent colours."
+                characterNote.isNotBlank() -> ", or override the described character's inherent colours."
+                else -> ". Create an original character suited to the scene."
+            }
+            add("$reference is the style reference: borrow rendering techniques, line work, brushwork, textures and shading only; do not copy its character or composition$identity Follow the lighting specified below.")
         }
         characterNote.trim().takeIf { it.isNotEmpty() }?.let { add("Character: $it") }
         styleNote.trim().takeIf { it.isNotEmpty() }?.let { add("Style notes: $it") }
@@ -269,8 +273,7 @@ internal enum class RewardReadiness {
         fun of(settings: RewardSettings, imageApiKey: String): RewardReadiness = when {
             !settings.enabled -> OFF
             imageApiKey.isBlank() -> NO_KEY
-            settings.characterRefs.isEmpty() && settings.styles.none { it.ref != null } &&
-                settings.characterNote.isBlank() -> NO_SUBJECT
+            settings.characterRefs.isEmpty() && settings.styles.none { it.ref != null } -> NO_SUBJECT
             else -> READY
         }
     }

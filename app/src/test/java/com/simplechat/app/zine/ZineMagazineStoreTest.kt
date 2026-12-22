@@ -30,7 +30,8 @@ class ZineMagazineStoreTest {
     @Test fun lockedBackIssueKeepsItsOriginalAndBothImagesAreBackedUp() {
         val source = cover(1)
         val magazine = cover(2)
-        val old = store.saveIssue(issue(source.name).copy(createdAt = 1, coverLockedByUser = true))
+        val old = store.saveIssue(issue(source.name).copy(coverLockedByUser = true))
+        assertFalse(old.isFinalized())
         assertTrue(store.attachMagazineCover(id, source.name, magazine.name))
         val duplicate = cover(3)
         assertFalse(store.attachMagazineCover(id, source.name, duplicate.name))
@@ -44,6 +45,27 @@ class ZineMagazineStoreTest {
         val entries = PersonalArchive.zineEntries(BackupZine(issues = listOf(rebound)))
         assertEquals(setOf(source.name, magazine.name), entries.map { it.second }.toSet())
         assertTrue(source.isFile && magazine.isFile)
+    }
+
+    @Test fun finalizedIssueRejectsLateBackfillOrRedrawAndKeepsTheArchivedCover() {
+        val source = cover(1)
+        val frozen = issue(source.name).copy(firstBoundAt = 1)
+        store.restore(listOf(frozen), null)
+        val backfill = cover(2)
+        assertFalse(store.attachMagazineCover(id, source.name, backfill.name))
+        assertFalse(backfill.exists())
+        assertEquals(frozen, store.read().issues.single())
+
+        val previous = cover(3)
+        val archived = frozen.copy(id = "2026-W50", magazineCoverFile = previous.name, magazineCoverIsFull = true)
+        store.restore(listOf(archived), null)
+        val redraw = cover(4)
+        assertFalse(store.attachMagazineCover(archived.id, source.name, redraw.name, replaceExisting = true))
+        assertFalse(redraw.exists())
+        assertTrue(source.isFile && previous.isFile)
+        val unchanged = ZineStore(temporary.root).read().issues.single { it.id == archived.id }
+        assertEquals(archived, unchanged)
+        assertEquals(setOf(source.name, previous.name), PersonalArchive.zineEntries(BackupZine(issues = listOf(unchanged))).map { it.second }.toSet())
     }
 
     @Test fun replacingOrDeletingSourceDiscardsDerivedAndLateImages() {
@@ -86,9 +108,11 @@ class ZineMagazineStoreTest {
     @Test fun withdrawingCheckInRemovesItsMagazineEvenAfterFinalization() {
         val source = "reward.jpg"
         val stamp = ZineDayStamp("周一", "11.30", "2026-11-30", done = true, rewardFile = source)
-        store.saveIssue(issue(source).copy(createdAt = 1, days = listOf(stamp)))
         val magazine = cover(2)
-        assertTrue(store.attachMagazineCover(id, source, magazine.name))
+        val archived = issue(source).copy(createdAt = 1, days = listOf(stamp), magazineCoverFile = magazine.name)
+        store.restore(listOf(archived), null)
+        assertEquals(archived, store.read().issues.single())
+        assertTrue(archived.isFinalized())
         assertTrue(store.syncMedication(MedicationState(), RewardState(), LocalDate.parse(stamp.isoDate)))
         val updated = store.read().issues.single()
         assertNull(updated.coverFile)
@@ -114,14 +138,14 @@ class ZineMagazineStoreTest {
         val externalFile = temporary.newFile(rewardName).apply { writeText("reward-bytes") }
         val stamp = ZineDayStamp("周一", "11.30", "2026-11-30", done = true, rewardFile = rewardName, photoFile = null)
         val magazine = cover(2)
-        store.saveIssue(
-            issue(rewardName).copy(
-                createdAt = 1,
-                days = listOf(stamp),
-                polaroids = listOf(ZinePolaroid("周一", "11.30", "奖励", imageFile = rewardName, isReward = true)),
-            ),
+        val frozen = issue(rewardName).copy(
+            createdAt = 1,
+            days = listOf(stamp),
+            polaroids = listOf(ZinePolaroid("周一", "11.30", "奖励", imageFile = rewardName, isReward = true)),
+            magazineCoverFile = magazine.name,
         )
-        assertTrue(store.attachMagazineCover(id, rewardName, magazine.name))
+        store.restore(listOf(frozen), null)
+        assertEquals(frozen, store.read().issues.single())
 
         assertTrue(store.preserveExternalImage(rewardName, externalFile))
         val archived = store.read().issues.single()
@@ -382,7 +406,7 @@ class ZineMagazineStoreTest {
         val legacyMag = cover(2)
         val fullMag1 = cover(3)
         val fullMag2 = cover(4)
-        val created = 10_000L
+        val created = System.currentTimeMillis()
         val original = store.saveIssue(
             issue(source.name).copy(
                 createdAt = created,

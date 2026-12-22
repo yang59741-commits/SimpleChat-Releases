@@ -20,7 +20,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * 公共记忆仓库与可逆遗忘压缩层的 Keystore 加密文件存储（`filesDir/memory/warehouse.enc`）。
+ * 公共记忆仓库与待提炼队列的 Keystore 加密文件存储（`filesDir/memory/warehouse.enc`）。
  *
  * - 使用 [SecretBox.encryptBytes] / [SecretBox.decryptBytes] 直接落二进制 AES-256-GCM 密文，避免 Base64 体积膨胀与解密 LRU 抖动；
  * - 写入走同目录临时文件 + 原子替换；
@@ -61,7 +61,7 @@ class MemoryWarehouseStore internal constructor(
         mutex.withLock { readLocked() }
     }
 
-    /** 崩溃恢复「Active 优先」读视图：忽略任何 ID 已在活跃层存在的仓库条目或压缩快照。 */
+    /** 崩溃恢复时忽略 ID 已在活跃层存在的仓库简记和待提炼项。 */
     suspend fun readDeduplicated(activeIds: Set<String>): MemoryWarehouseState = withContext(Dispatchers.IO) {
         val state = mutex.withLock { readLocked() }
         deduplicateAgainstActive(state, activeIds)
@@ -78,53 +78,27 @@ class MemoryWarehouseStore internal constructor(
             }
         }
 
-    /** 批量写入/更新冷记忆条目（目的端先行）；自动去除压缩簇里的同 ID 旧副本并维护 400 条上限。 */
-    suspend fun upsertEntries(incoming: List<WarehouseEntry>): MemoryWarehouseState =
-        withContext(Dispatchers.IO) {
-            if (incoming.isEmpty()) return@withContext mutex.withLock { readLocked() }
-            mutex.withLock {
-                val state = readLocked()
-                val uniqueIncoming = incoming.associateBy { it.entry.id }
-                val base = withoutIds(state, uniqueIncoming.keys, reservedSlots = uniqueIncoming.size)
-                val next = base.copy(entries = base.entries + uniqueIncoming.values)
-                if (next != state) writeLocked(next)
-                next
-            }
-        }
-
-    /** 查找目标 ID 位于未压缩条目（返回 `entry to null`）还是某个压缩簇原始快照（返回 `entry to clusterId`）。 */
-    suspend fun findEntryOrSnapshot(entryId: String): Pair<MemoryEntry, String?>? =
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val state = readLocked()
-                state.entries.firstOrNull { it.entry.id == entryId }?.let { return@withLock it.entry to null }
-                for (cluster in state.clusters) {
-                    cluster.rawSnapshots.firstOrNull { it.id == entryId }?.let { return@withLock it to cluster.id }
-                }
-                null
-            }
-        }
-
-    /**
-     * 移除已恢复回活跃层的条目或原始快照，同时顺带清理任何与 [activeIds] 重复的崩溃残留。
-     * 剩下单条快照时优先拆回未压缩列表，满仓时保留单条组。
-     */
-    internal suspend fun removeEntryOrSnapshot(
-        entryId: String,
-        activeIds: Set<String> = emptySet(),
-    ): MemoryEntry? = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val state = readLocked()
-            val found = state.entries.firstOrNull { it.entry.id == entryId }?.entry
-                ?: state.clusters.firstNotNullOfOrNull { c -> c.rawSnapshots.firstOrNull { it.id == entryId } }
-            val removeIds = activeIds + entryId
-            val next = withoutIds(state, removeIds)
-            if (next != state) writeLocked(next)
-            found
-        }
+    /** 先安全暂存，活跃区提交成功后才允许异步提炼。 */
+    internal suspend fun enqueue(incoming: List<WarehouseEntry>) = restore { state ->
+        val unique = incoming.associateBy { it.entry.id }
+        val base = withoutIds(state, unique.keys)
+        base.copy(pending = base.pending + unique.values) to Unit
     }
 
-    /** 清理崩溃残留：移除所有已存在于活跃层的仓库条目与快照。 */
+    internal suspend fun commitBriefs(batch: List<WarehouseEntry>, briefs: List<WarehouseEntry>): Boolean =
+        restore { state ->
+            val current = state.pending.associateBy { it.entry.id }
+            if (batch.any { current[it.entry.id] != it }) return@restore state to false
+            val attempted = batch.mapTo(HashSet()) { it.entry.id }
+            val completed = briefs.mapTo(HashSet()) { it.entry.id }
+            state.copy(
+                entries = state.entries + briefs,
+                // 只重排未能提炼的行，以免它们挡住后面的整批记忆。
+                pending = state.pending.filterNot { it.entry.id in attempted } + batch.filterNot { it.entry.id in completed },
+                lastDistillationFailedAt = 0,
+            ) to true
+        }
+
     suspend fun pruneActiveDuplicates(activeIds: Set<String>): Boolean = withContext(Dispatchers.IO) {
         if (activeIds.isEmpty()) return@withContext false
         mutex.withLock {
@@ -142,12 +116,9 @@ class MemoryWarehouseStore internal constructor(
     suspend fun deleteEntry(entryId: String): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
             val state = readLocked()
-            val nextEntries = state.entries.filterNot { it.entry.id == entryId }
-            if (nextEntries.size == state.entries.size) return@withLock false
-            val nextUndo = state.compressionUndo?.let { undo ->
-                undo.copy(replacedEntries = undo.replacedEntries.filterNot { it.entry.id == entryId })
-            }
-            writeLocked(state.copy(entries = nextEntries, compressionUndo = nextUndo))
+            val next = withoutIds(state, setOf(entryId))
+            if (next == state) return@withLock false
+            writeLocked(next)
             true
         }
     }
@@ -159,7 +130,7 @@ class MemoryWarehouseStore internal constructor(
             if (index < 0) return@withLock false
             val content = MemoryRules.clean(entry.content)
             val topic = MemoryRules.cleanTopic(entry.topic)
-            val category = entry.category.takeIf { it in MemoryRules.CATEGORIES }.orEmpty()
+            val category = entry.category.takeIf { it in MemoryRules.CATEGORIES || it == "daily" }.orEmpty()
             val key = MemoryRules.key(content)
             if (state.entries.any { it.entry.id != entry.id && MemoryRules.key(it.entry.content) == key }) {
                 throw AppTextException(R.string.err_memory_duplicate)
@@ -167,6 +138,7 @@ class MemoryWarehouseStore internal constructor(
             val now = nowMs()
             val current = state.entries[index]
             val updated = current.copy(
+                keywords = if (content == current.entry.content && topic == current.entry.topic) current.keywords else emptyList(),
                 entry = entry.copy(
                     content = content,
                     topic = topic,
@@ -188,54 +160,11 @@ class MemoryWarehouseStore internal constructor(
         }
     }
 
-    /** 非破坏性拆回：把压缩簇下全部原始快照恢复为未压缩仓库条目并移除该簇。 */
-    suspend fun unwrapCluster(clusterId: String): Boolean = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val state = readLocked()
-            val cluster = state.clusters.firstOrNull { it.id == clusterId } ?: return@withLock false
-            val existingIds = state.entries.mapTo(HashSet()) { it.entry.id }
-            val restored = cluster.rawSnapshots
-                .filterNot { it.id in existingIds }
-                .map { snapshot ->
-                    WarehouseEntry(
-                        entry = snapshot,
-                        archivedAt = cluster.compressedAt,
-                        archivedAtTurn = cluster.compressedAtTurn,
-                        reason = cluster.snapshotReasons[snapshot.id] ?: WarehouseReason.STALE_UNREFERENCED,
-                    )
-                }
-            val nextEntries = state.entries + restored
-            val nextClusters = state.clusters.filterNot { it.id == clusterId }
-            val nextUndo = state.compressionUndo?.takeUnless { clusterId in it.createdClusterIds }
-            writeLocked(state.copy(entries = nextEntries, clusters = nextClusters, compressionUndo = nextUndo))
-            true
-        }
+    suspend fun deleteCluster(clusterId: String): Boolean = restore { state ->
+        val retained = state.clusters.filterNot { it.id == clusterId }
+        state.copy(clusters = retained) to (retained.size != state.clusters.size)
     }
 
-    /** 彻底删除指定压缩簇及其底层原始快照。 */
-    suspend fun deleteCluster(clusterId: String): Boolean = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val state = readLocked()
-            val nextClusters = state.clusters.filterNot { it.id == clusterId }
-            if (nextClusters.size == state.clusters.size) return@withLock false
-            val nextUndo = state.compressionUndo?.takeUnless { clusterId in it.createdClusterIds }
-            writeLocked(state.copy(clusters = nextClusters, compressionUndo = nextUndo))
-            true
-        }
-    }
-
-    /** 删除单条原始快照，同时清除包含其内容的检索信息和撤销副本。 */
-    suspend fun deleteRawSnapshot(clusterId: String, entryId: String): Boolean = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val state = readLocked()
-            val cluster = state.clusters.firstOrNull { it.id == clusterId } ?: return@withLock false
-            if (cluster.rawSnapshots.none { it.id == entryId }) return@withLock false
-            writeLocked(withoutIds(state, setOf(entryId)))
-            true
-        }
-    }
-
-    /** 修改压缩簇的主题与粗粒度摘要，不改动其底层无损 [CompressedCluster.rawSnapshots]。 */
     suspend fun editClusterSummary(clusterId: String, topic: String, summary: String): Boolean =
         withContext(Dispatchers.IO) {
             mutex.withLock {
@@ -253,101 +182,38 @@ class MemoryWarehouseStore internal constructor(
                     throw AppTextException(R.string.err_memory_entry_length)
                 }
                 val nextClusters = state.clusters.toMutableList()
-                nextClusters[index] = nextClusters[index].copy(topic = cleanedTopic, summary = cleanedSummary)
+                nextClusters[index] = nextClusters[index].copy(topic = cleanedTopic, summary = cleanedSummary, keywords = emptyList())
                 writeLocked(state.copy(clusters = nextClusters))
                 true
             }
         }
 
-    /** 单步撤销上一次仓库压缩：自动过滤已晋升回活跃层或已存在的条目，移除新生成的压缩簇。 */
-    suspend fun undoCompression(activeIds: Set<String> = emptySet()): Boolean = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val state = readLocked()
-            val undo = state.compressionUndo ?: return@withLock false
-            val createdIds = undo.createdClusterIds.toSet()
-            val remainingClusters = state.clusters.filterNot { it.id in createdIds }
-            val occupiedIds = buildSet {
-                addAll(activeIds)
-                state.entries.forEach { add(it.entry.id) }
-                remainingClusters.forEach { cluster -> cluster.rawSnapshots.forEach { add(it.id) } }
-            }
-            // 旧版撤销记录可能还包含后来已被删除的成员，不能将其重新写回。
-            val liveIds = state.clusters.filter { it.id in createdIds }
-                .flatMapTo(HashSet()) { cluster -> cluster.rawSnapshots.map { it.id } }
-            val restored = undo.replacedEntries.filter { it.entry.id in liveIds && it.entry.id !in occupiedIds }
-            val nextEntries = state.entries + restored
-            writeLocked(
-                state.copy(
-                    entries = nextEntries,
-                    clusters = remainingClusters,
-                    compressionUndo = null,
-                ),
-            )
-            true
-        }
-    }
-
+    /** 模型调用在锁外进行。提交时重新核对原条目，过期的结果不能覆盖用户修改。 */
     internal suspend fun applyCompressionPlan(
         plan: MemoryWarehouseCompression.Plan,
         nowMs: Long = this.nowMs(),
-    ): Boolean = withContext(Dispatchers.IO) {
-        if (plan.isEmpty) return@withContext false
-        mutex.withLock {
-            val state = readLocked()
-            val currentById = state.entries.associateBy { it.entry.id }
-            // 模型请求期间可能修改了同 ID 的正文，提交前在写锁内比对整个候选条目。
-            if (plan.replacedEntries.any { currentById[it.entry.id] != it }) return@withLock false
-            val replacedSet = plan.replacedEntries.mapTo(HashSet()) { it.entry.id }
-            val remainingEntries = state.entries.filterNot { it.entry.id in replacedSet }
-            val nextClusters = state.clusters + plan.clusters
-            val undo = WarehouseCompressionUndo(
-                createdAt = nowMs,
-                replacedEntries = plan.replacedEntries,
-                createdClusterIds = plan.clusters.map { it.id },
-            )
-            writeLocked(
-                state.copy(
-                    entries = remainingEntries,
-                    clusters = nextClusters,
-                    compressionUndo = undo,
-                    lastCompressionFailedAt = 0L,
-                    lastEmptyCompressionAt = 0L,
-                ),
-            )
-            true
-        }
+    ): Boolean = restore { state ->
+        if (plan.isEmpty) return@restore state.copy(
+            lastEmptyCompressionAt = nowMs, lastBatchEndId = plan.lastBatchEndId,
+        ) to true
+        val sources = MemoryWarehouseCompression.sources(state).associateBy { it.id }
+        if (plan.replaced.any { sources[it.id] != it }) return@restore state to false
+        val removed = plan.replaced.mapTo(HashSet()) { it.id }
+        state.copy(
+            entries = state.entries.filterNot { it.entry.id in removed },
+            clusters = state.clusters.filterNot { "summary:" + it.id in removed } + plan.clusters,
+            lastCompressionFailedAt = 0L,
+            lastEmptyCompressionAt = 0L,
+            lastBatchEndId = plan.lastBatchEndId,
+        ) to true
     }
 
-    internal suspend fun recordCompressionFailure(nowMs: Long = this.nowMs()) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val state = readLocked()
-            writeLocked(state.copy(lastCompressionFailedAt = nowMs))
-        }
-    }
+    internal suspend fun recordCompressionFailure(nowMs: Long = this.nowMs()) =
+        restore { it.copy(lastCompressionFailedAt = nowMs) to Unit }
 
-    internal suspend fun recordEmptyCompression(nowMs: Long) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val state = readLocked()
-            writeLocked(state.copy(lastEmptyCompressionAt = nowMs))
-        }
-    }
-
-    internal suspend fun incrementClusterRecall(clusterIds: Collection<String>) = withContext(Dispatchers.IO) {
-        if (clusterIds.isEmpty()) return@withContext
-        val targets = clusterIds.toSet()
-        mutex.withLock {
-            val state = readLocked()
-            if (state.clusters.none { it.id in targets }) return@withLock
-            val nextClusters = state.clusters.map { cluster ->
-                if (cluster.id in targets) cluster.copy(recallCount = cluster.recallCount + 1) else cluster
-            }
-            writeLocked(state.copy(clusters = nextClusters))
-        }
-    }
-
-    suspend fun clear() = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            writeLocked(MemoryWarehouseState())
+    suspend fun clear() {
+        withContext(Dispatchers.IO) {
+            mutex.withLock { writeLocked(MemoryWarehouseState()) }
         }
     }
 
@@ -377,17 +243,27 @@ class MemoryWarehouseStore internal constructor(
         } catch (_: Exception) {
             throw AppTextException(R.string.err_memory_read_failed)
         }
+        if (state.schemaVersion !in 1..2) throw AppTextException(R.string.err_memory_read_failed)
+        // 旧版可能省略默认版本号。保留已归档原文，避免升级时只剩摘要，或将旧快照重新发送给模型。
+        if (state.schemaVersion == 1 || state.clusters.any { it.rawSnapshots.isNotEmpty() }) {
+            val pending = state.pending + state.entries
+            val occupied = pending.mapTo(HashSet()) { it.entry.id }
+            val originals = state.clusters.flatMap { it.legacyEntries() }.filter { occupied.add(it.entry.id) }
+            return writeLocked(state.copy(
+                schemaVersion = 2,
+                pending = pending,
+                entries = originals,
+                clusters = state.clusters.map { it.copy(rawSnapshots = emptyList(), snapshotReasons = emptyMap()) },
+            ))
+        }
         cachedState = digest to state
         return state
     }
 
-    private fun writeLocked(state: MemoryWarehouseState) {
-        // 拆回、撤销、迁入和压缩都不能靠静默淘汰其他记忆来腾出位置。
-        if (state.entries.size > MemoryTiering.MAX_WAREHOUSE_ENTRIES ||
-            state.clusters.size > MemoryTiering.MAX_COMPRESSED_CLUSTERS
-        ) {
-            throw AppTextException(R.string.memory_warehouse_full)
-        }
+    private fun writeLocked(next: MemoryWarehouseState): MemoryWarehouseState {
+        val compress = next.textLength > (if (next.compressionPending) MemoryTiering.WAREHOUSE_COMPRESS_TARGET_CHARS
+            else MemoryTiering.WAREHOUSE_COMPRESS_THRESHOLD_CHARS)
+        val state = if (compress == next.compressionPending) next else next.copy(compressionPending = compress)
         val plainBytes = json.encodeToString(state).toByteArray(Charsets.UTF_8)
         val cipherBytes = encrypt(plainBytes) ?: throw AppTextException(R.string.err_memory_encrypt_failed)
         val parent = file.parentFile
@@ -407,6 +283,7 @@ class MemoryWarehouseStore internal constructor(
         }
         cachedState = sha256(cipherBytes) to state
         changes.value += 1L
+        return state
     }
 
     private fun moveAtomically(source: File, target: File) {
@@ -431,45 +308,12 @@ class MemoryWarehouseStore internal constructor(
             activeIds: Set<String>,
         ): MemoryWarehouseState = withoutIds(state, activeIds)
 
-        private fun withoutIds(
-            state: MemoryWarehouseState,
-            removeIds: Set<String>,
-            reservedSlots: Int = 0,
-        ): MemoryWarehouseState {
+        private fun withoutIds(state: MemoryWarehouseState, removeIds: Set<String>): MemoryWarehouseState {
             if (removeIds.isEmpty()) return state
-            val entries = state.entries.filterNotTo(mutableListOf()) { it.entry.id in removeIds }
-            val existing = entries.mapTo(HashSet()) { it.entry.id }
-            val clusters = state.clusters.mapNotNull { cluster ->
-                val kept = cluster.rawSnapshots.filterNot { it.id in removeIds }
-                when {
-                    kept.size == cluster.rawSnapshots.size -> cluster
-                    kept.isEmpty() -> null
-                    kept.size == 1 && kept.single().id in existing -> null
-                    kept.size == 1 && entries.size + reservedSlots < MemoryTiering.MAX_WAREHOUSE_ENTRIES -> {
-                        val survivor = kept.single()
-                        entries += WarehouseEntry(
-                            entry = survivor,
-                            archivedAt = cluster.compressedAt,
-                            archivedAtTurn = cluster.compressedAtTurn,
-                            reason = cluster.snapshotReasons[survivor.id] ?: WarehouseReason.STALE_UNREFERENCED,
-                        )
-                        existing += survivor.id
-                        null
-                    }
-                    // 仓库已满时保留单条组，仍允许用户删除或晋升其余成员。
-                    else -> cluster.withRemainingSnapshots(kept)
-                }
-            }
-            val undo = state.compressionUndo?.let { last ->
-                val created = clusters.filter { it.id in last.createdClusterIds }
-                if (created.isEmpty()) return@let null
-                val ids = created.flatMapTo(HashSet()) { cluster -> cluster.rawSnapshots.map { it.id } }
-                last.copy(
-                    replacedEntries = last.replacedEntries.filter { it.entry.id in ids },
-                    createdClusterIds = created.map { it.id },
-                )
-            }
-            return state.copy(entries = entries, clusters = clusters, compressionUndo = undo)
+            return state.copy(
+                entries = state.entries.filterNot { it.entry.id in removeIds },
+                pending = state.pending.filterNot { it.entry.id in removeIds },
+            )
         }
 
         private fun sha256(bytes: ByteArray): ByteArray =

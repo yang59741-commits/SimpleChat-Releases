@@ -2,7 +2,9 @@
     <string name="zine_locks">锁定本期内容</string>
     <string name="zine_locks_hint">重新装订和 AI 润色会保留锁定的内容。你仍可直接编辑文字，自动装订也会保留手改的文字。</string>
     <string name="zine_lock_cover">封面</string>
-    <string name="zine_lock_cover_hint">锁定后不能重画或换图。首次出刊 48 小时后，封面自动定稿。</string>
+    <string name="zine_lock_cover_hint">锁定后不能重画或换图。首次装订满 24 小时后，整期周刊自动定稿。</string>
+    <string name="zine_issue_finalized">首次装订已满 24 小时，本期周刊已定稿，不能再修改。</string>
+    <string name="zine_open_magazine">开始阅读本期周刊</string>
     <string name="zine_cover_manual">封面已锁定</string>
     <string name="zine_cover_manual_hint">封面已锁定，可在周刊的「锁定本期内容」中解锁。</string>
     <string name="zine_text_locked">本期文字已全部锁定</string>

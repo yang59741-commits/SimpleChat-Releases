@@ -62,6 +62,9 @@ private val MemoryPrefixNoise = Regex("""^(?:记忆|编号|ref_id|memory_id|id)\
 private val ConversationPrefixNoise = Regex("""^(?:会话|消息|ref_id|message_id|id)\s*[：:=]?\s*""", RegexOption.IGNORE_CASE)
 private val ParentheticalNoise = Regex("""[（(][^）()\r\n]*[）)]""")
 private val CompoundSeparator = Regex("""\s*[,，、;；/|]+\s*""")
+private val WordSeparator = Regex("""\s+""")
+private val AliasSeparator = Regex("""[\s,，、;；/]+""")
+private val SpacedCitationSeparator = Regex("""[\s,，、;；/|]+""")
 private val BareAliasToken = Regex("""^[MmCc]\d+$""")
 private val TitleNoisePattern = Regex("[\\s\\p{Z}\"'“”‘’《》<>【】\\[\\]()（）….,，。:：;；!！?？·•-]+")
 
@@ -204,8 +207,10 @@ private fun isProtectedLocalMatch(
     if (close == "]") {
         val next = markdown.getOrNull(match.range.last + 1)
         if (next == '(') return true
-        val inner = markdown.substring(match.range.first + 1, match.range.last).trim().lowercase(Locale.ROOT)
-        if (open == "[" && inner in defined) return true
+        if (open == "[" && defined.isNotEmpty()) {
+            val inner = markdown.substring(match.range.first + 1, match.range.last).trim().lowercase(Locale.ROOT)
+            if (inner in defined) return true
+        }
     }
     return false
 }
@@ -249,7 +254,7 @@ private fun matchMemoryReceipts(rawValue: String, available: List<LocalReference
     lookupReceipt("memory", rawValue, available)?.let { return listOf(it) }
     val stripped = ParentheticalNoise.replace(rawValue, " ").trim()
     val parts = stripped.split(CompoundSeparator).flatMap { part ->
-        val tokens = part.trim().split(Regex("""\s+"""))
+        val tokens = part.trim().split(WordSeparator)
         if (tokens.size > 1 && tokens.all { lookupReceipt("memory", it, available) != null }) tokens else listOf(part)
     }
     if (parts.size > 1) {
@@ -313,7 +318,7 @@ private fun matchConversationReceipts(rawValue: String, available: List<LocalRef
         if (resolved.all { it != null }) return resolved.filterNotNull().distinctBy { it.kind to it.id }
         return emptyList()
     }
-    val words = stripped.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val words = stripped.trim().split(WordSeparator).filter { it.isNotEmpty() }
     if (words.size > 1) {
         val resolved = words.map { lookupReceipt("conversation", it, available) }
         if (resolved.all { it != null }) return resolved.filterNotNull().distinctBy { it.kind to it.id }
@@ -323,7 +328,7 @@ private fun matchConversationReceipts(rawValue: String, available: List<LocalRef
 
 private fun matchBareAliasReceipts(rawBody: String, available: List<LocalReference>): List<LocalReference> {
     if (available.isEmpty()) return emptyList()
-    val tokens = rawBody.split(Regex("""[\s,，、;；/]+""")).map { normalizeId(it) }.filter { it.isNotEmpty() }
+    val tokens = rawBody.split(AliasSeparator).map { normalizeId(it) }.filter { it.isNotEmpty() }
     if (tokens.isEmpty()) return emptyList()
     val resolved = tokens.map { token ->
         if (!BareAliasToken.matches(token)) return emptyList()
@@ -342,7 +347,7 @@ private fun looksLikeSpacedCitationBody(body: String): Boolean {
     val stripped = ParentheticalNoise.replace(body, " ").trim()
     if (stripped.isEmpty()) return false
     if (MessageIdPattern.containsMatchIn(stripped)) return true
-    val parts = stripped.split(Regex("""[\s,，、;；/|]+""")).map { normalizeId(it) }.filter { it.isNotEmpty() }
+    val parts = stripped.split(SpacedCitationSeparator).map { normalizeId(it) }.filter { it.isNotEmpty() }
     return parts.isNotEmpty() && parts.all { BareAliasToken.matches(it) }
 }
 
@@ -396,62 +401,63 @@ internal fun referencedLocalSources(markdown: String, available: List<LocalRefer
     }.distinctBy { it.kind to it.id }.toList()
 }
 
-/** 为已核验的本地引用生成稳定的展示编号（M1/M2 与 C1/C2），正文角标与底部卡片共用同一套编号。 */
+private class LocalBadgeCounter {
+    private var memories = 0
+    private var chats = 0
+
+    fun next(kind: String): String = if (kind == "memory") "M${++memories}" else "C${++chats}"
+}
+
+/** 行内角标与底部卡片共用同一套编号。 */
 internal fun localSourceBadgeLabels(cited: List<LocalReference>): Map<Pair<String, String>, String> {
-    var memCount = 0
-    var chatCount = 0
+    val counter = LocalBadgeCounter()
     val labels = linkedMapOf<Pair<String, String>, String>()
-    cited.forEach { source ->
-        val key = source.kind to source.id
-        if (key !in labels) {
-            labels[key] = if (source.kind == "memory") "M${++memCount}" else "C${++chatCount}"
-        }
-    }
+    for (source in cited) labels.getOrPut(source.kind to source.id) { counter.next(source.kind) }
     return labels
 }
 
-/**
- * 将正文里已核验的 `【记忆：...】` / `[记忆：...]` / `【会话：...】` / `[M1]` / `[C1]` 替换为行内可点击角标链接
- * （`[ M1 ](simplechat-local://memory/0)` / `[ C1 ](simplechat-local://conversation/1)`）；
- * 流式阶段或未核验的显式假标记直接剥除，代码块与普通链接保持原样不误改。
- */
+private fun localBadgeLink(kind: String, label: String, index: Int): String {
+    val prefix = if (kind == "memory") LocalMemoryCitationUrlPrefix else LocalConversationCitationUrlPrefix
+    return "[\u202F$label\u202F]($prefix$index)"
+}
+
+internal data class LocalCitationDisplay(val markdown: String, val sources: List<LocalReference>)
+
+/** 定稿时按正文首次出现的顺序分配链接，正文和卡片仅核验一次回执。 */
+internal fun localCitationDisplay(
+    markdown: String,
+    available: List<LocalReference>,
+    streaming: Boolean = false,
+): LocalCitationDisplay {
+    if (streaming || available.isEmpty() || ('【' !in markdown && '[' !in markdown)) {
+        return LocalCitationDisplay(withoutLocalCitationMarkers(markdown, streaming, available), emptyList())
+    }
+    val sources = mutableListOf<LocalReference>()
+    val links = mutableMapOf<Pair<String, String>, String>()
+    val counter = LocalBadgeCounter()
+    val text = rewriteLocalMarkers(markdown, available, streaming = false) { receipt ->
+        links.getOrPut(receipt.kind to receipt.id) {
+            sources.add(receipt)
+            localBadgeLink(receipt.kind, counter.next(receipt.kind), sources.lastIndex)
+        }
+    }
+    return LocalCitationDisplay(text, sources)
+}
+
+/** 已有来源列表的调用者保留传入的编号顺序。 */
 internal fun resolveLocalCitationLinks(
     markdown: String,
     cited: List<LocalReference>,
     streaming: Boolean = false,
     available: List<LocalReference> = cited,
 ): String {
-    if ('【' !in markdown && '[' !in markdown) return markdown
     if (streaming || cited.isEmpty()) return withoutLocalCitationMarkers(markdown, streaming, available)
-    val matches = LocalCitationTokenPattern.findAll(markdown).toList()
-    if (matches.isEmpty()) return markdown
-    val anyActionable = matches.any { match ->
-        val kindLabel = match.groupValues[2]
-        val separator = match.groupValues[3]
-        matchTokenReceipts(match, available).isNotEmpty() ||
-            (kindLabel.isNotEmpty() && (separator.any { it == '：' || it == ':' || it == '=' } || looksLikeSpacedCitationBody(match.groupValues[4])))
-    }
-    if (!anyActionable) return markdown
     val indexByKey = cited.withIndex().associate { (i, src) -> (src.kind to src.id) to i }
     val labels = localSourceBadgeLabels(cited)
-    val (protected, defined) = protectedLocalRanges(markdown)
-    return LocalCitationTokenPattern.replace(markdown) { match ->
-        if (isProtectedLocalMatch(markdown, match, protected, defined)) return@replace match.value
-        val kindLabel = match.groupValues[2]
-        val separator = match.groupValues[3]
-        val receipts = matchTokenReceipts(match, available)
-        if (receipts.isNotEmpty()) {
-            return@replace receipts.mapNotNull { receipt ->
-                val key = receipt.kind to receipt.id
-                val index = indexByKey[key] ?: return@mapNotNull null
-                val label = labels[key] ?: return@mapNotNull null
-                val prefix = if (receipt.kind == "memory") LocalMemoryCitationUrlPrefix else LocalConversationCitationUrlPrefix
-                "[\u202F$label\u202F]($prefix$index)"
-            }.joinToString("")
-        }
-        val explicitColon = kindLabel.isNotEmpty() && separator.any { it == '：' || it == ':' || it == '=' }
-        val spacedId = kindLabel.isNotEmpty() && looksLikeSpacedCitationBody(match.groupValues[4])
-        if (explicitColon || spacedId) "" else match.value
+    return rewriteLocalMarkers(markdown, available, streaming = false) { receipt ->
+        val key = receipt.kind to receipt.id
+        val index = indexByKey[key] ?: return@rewriteLocalMarkers ""
+        localBadgeLink(receipt.kind, labels.getValue(key), index)
     }
 }
 
@@ -477,50 +483,45 @@ internal fun withoutLocalCitationMarkers(
     markdown: String,
     streaming: Boolean = false,
     available: List<LocalReference> = emptyList(),
+): String = rewriteLocalMarkers(markdown, available, streaming, link = null)
+
+/** 只在有可操作标记时解析保护区，首个实际替换前不复制正文。流式阶段不收集匹配列表。 */
+private fun rewriteLocalMarkers(
+    markdown: String,
+    available: List<LocalReference>,
+    streaming: Boolean,
+    link: ((LocalReference) -> String)?,
 ): String {
     if ('【' !in markdown && '[' !in markdown) return markdown
-    val hasKindLabel = "记忆" in markdown || "会话" in markdown
-    val hasStreamingPrefixChar = streaming && ('记' in markdown || '会' in markdown)
-    if (available.isEmpty() && !hasKindLabel && !hasStreamingPrefixChar) return markdown
-    val incomplete = if (hasStreamingPrefixChar) StreamingIncompleteCitationPattern.find(markdown) else null
-    if (incomplete == null) {
-        if (available.isEmpty() && !hasKindLabel) return markdown
-        val matches = LocalCitationTokenPattern.findAll(markdown).toList()
-        if (matches.isEmpty()) return markdown
-        val anyRemovable = matches.any { match ->
-            val kindLabel = match.groupValues[2]
-            if (kindLabel.isNotEmpty()) {
-                val separator = match.groupValues[3]
-                separator.any { it == '：' || it == ':' || it == '=' } ||
-                    looksLikeSpacedCitationBody(match.groupValues[4]) ||
-                    matchTokenReceipts(match, available).isNotEmpty()
-            } else {
-                val bare = match.groupValues[5]
-                bare.isNotEmpty() && available.isNotEmpty() && matchBareAliasReceipts(bare, available).isNotEmpty()
-            }
-        }
-        if (!anyRemovable) return markdown
-    }
-    val (protected, defined) = protectedLocalRanges(markdown)
+    val incomplete = if (streaming && ('记' in markdown || '会' in markdown)) {
+        StreamingIncompleteCitationPattern.find(markdown)
+    } else null
+    if (incomplete == null && available.isEmpty() && "记忆" !in markdown && "会话" !in markdown) return markdown
+
+    var protection: LocalMarkdownProtection? = null
+    fun protectedRanges() = protection ?: protectedLocalRanges(markdown).also { protection = it }
     val end = incomplete?.range?.first?.takeUnless { offset ->
-        protected.any { offset in it } || isEscapedBracket(markdown, offset)
+        protectedRanges().ranges.any { offset in it } || isEscapedBracket(markdown, offset)
     } ?: markdown.length
-    return LocalCitationTokenPattern.replace(markdown.substring(0, end)) { match ->
-        if (isProtectedLocalMatch(markdown, match, protected, defined)) return@replace match.value
-        val kindLabel = match.groupValues[2]
-        val separator = match.groupValues[3]
-        if (kindLabel.isNotEmpty()) {
-            val explicitColon = separator.any { it == '：' || it == ':' || it == '=' }
-            if (explicitColon || looksLikeSpacedCitationBody(match.groupValues[4]) ||
-                matchTokenReceipts(match, available).isNotEmpty()
-            ) "" else match.value
-        } else {
-            val bare = match.groupValues[5]
-            if (bare.isNotEmpty() && available.isNotEmpty() && matchBareAliasReceipts(bare, available).isNotEmpty()) {
-                ""
-            } else match.value
-        }
+    var output: StringBuilder? = null
+    var copied = 0
+    for (match in LocalCitationTokenPattern.findAll(markdown)) {
+        if (match.range.last >= end) break
+        val explicit = match.groupValues[2].isNotEmpty() &&
+            (match.groupValues[3].any { it == '：' || it == ':' || it == '=' } ||
+                looksLikeSpacedCitationBody(match.groupValues[4]))
+        val receipts = if (available.isEmpty() || (link == null && explicit)) emptyList()
+            else matchTokenReceipts(match, available)
+        if (!explicit && receipts.isEmpty()) continue
+        val (protected, defined) = protectedRanges()
+        if (isProtectedLocalMatch(markdown, match, protected, defined)) continue
+
+        val out = output ?: StringBuilder(markdown.length).also { output = it }
+        out.append(markdown, copied, match.range.first)
+        if (link != null) for (receipt in receipts) out.append(link(receipt))
+        copied = match.range.last + 1
     }
+    return output?.append(markdown, copied, end)?.toString() ?: markdown.substring(0, end)
 }
 
 /** demo `.lref` 的 `border-radius: 12px 14px 11px 15px`。 */
@@ -529,7 +530,7 @@ private val LocalRefShape = SketchShape(12.dp to 12.dp, 14.dp to 14.dp, 11.dp to
 @Composable
 private fun memoryAccentColor(): Color = if (LocalIsDarkTheme.current) CrayonGrapeDark else CrayonGrapeLight
 
-/** 单条回复末尾记忆/本地引用卡片超过此阈值时自动折叠多余项，避免长尾卡片霸屏。 */
+/** 记忆变动提示超过此阈值时自动折叠多余项。 */
 internal const val LocalTailFoldThreshold = 3
 
 /** 触发折叠时默认直接展示的前置条数（保留 2 条核心项 + 折叠开关）。 */
@@ -546,10 +547,13 @@ internal fun <T> foldedTailItems(
     return items.take(shown) to (items.size - shown)
 }
 
+internal fun collapsedLocalReferences(sources: List<LocalReference>): List<LocalReference> =
+    sources.distinctBy { it.kind }
+
 /**
  * 回答下方的本地引用卡片（demo `.lref`）：卡片底 + 一圈淡蜡笔边，左边 30dp 的彩色圆标
  * （记忆紫 / 会话橙），中间标题 + 两行摘要，右边一个「›」。
- * 数量超过 [LocalTailFoldThreshold] 时默认折叠多余项，点击底部虚线开关即可原地展开/收起。
+ * 按正文引用顺序，各保留首条记忆和跨对话引用。外层已处理折叠时传入 [showAll]。
  */
 @Composable
 internal fun LocalReferenceCards(
@@ -565,8 +569,9 @@ internal fun LocalReferenceCards(
     val badgeLabels = localSourceBadgeLabels(sources)
     val foldKey = sources.joinToString("|") { "${it.kind}:${it.id}" }
     var expanded by rememberSaveable(foldKey) { mutableStateOf(false) }
-    val (visibleSources, hiddenCount) = foldedTailItems(sources, showAll || expanded)
-    val needsFoldToggle = !showAll && sources.size > LocalTailFoldThreshold
+    val collapsed = if (showAll) sources else collapsedLocalReferences(sources)
+    val visibleSources = if (expanded) sources else collapsed
+    val hiddenCount = sources.size - collapsed.size
 
     Column(
         modifier = Modifier
@@ -640,7 +645,7 @@ internal fun LocalReferenceCards(
                 )
             }
         }
-        if (needsFoldToggle) {
+        if (hiddenCount > 0) {
             TailFoldToggleChip(
                 expanded = expanded,
                 label = if (expanded) {

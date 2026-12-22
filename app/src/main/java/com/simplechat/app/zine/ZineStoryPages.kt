@@ -11,6 +11,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,7 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
@@ -76,6 +80,9 @@ import com.simplechat.app.ui.theme.CrayonSkyDark
 import com.simplechat.app.ui.theme.CrayonSkyLight
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
+import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 @Composable
@@ -97,8 +104,9 @@ internal fun ZinePageTopicsMemories(
 
     val scroll = rememberScrollState()
     var memoryTop by remember { mutableIntStateOf(0) }
-    LaunchedEffect(showMemorySection, memoryTop) {
-        if (showMemorySection && memoryTop > 0) scroll.scrollTo(memoryTop)
+    val targetTop = if (showMemorySection) memoryTop else 0
+    LaunchedEffect(showMemorySection, targetTop) {
+        if (showMemorySection && targetTop > 0) scroll.scrollTo(targetTop)
         else if (!showMemorySection) scroll.scrollTo(0)
     }
     Column(
@@ -236,31 +244,52 @@ internal fun ZinePageTopicsMemories(
 internal fun ZinePageVoice(
     issue: ZineIssue,
     stickyBoard: ZineStickyBoard = issue.stickyBoard,
+    weeklyCost: ZineWeeklyCost? = null,
+    weeklyCostLoading: Boolean = false,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val halfPage = maxHeight / 2
+        val voice = issue.voiceClips.isNotEmpty()
+        val completed = remember(stickyBoard) { stickyBoard.completedForReading() }
+        val hasNotes = completed.notes.isNotEmpty()
+        val compact = !voice && maxHeight < 540.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 22.dp, end = 15.dp, top = 13.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .then(if (voice) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(
+                    start = 22.dp, end = 15.dp,
+                    top = if (compact) 8.dp else 13.dp,
+                    bottom = if (compact) 6.dp else 28.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 10.dp),
         ) {
-            val completed = remember(stickyBoard) { stickyBoard.completedForReading() }
-            // 没有完成记录就不画空夹板，短回放时把整摞夹板留在下半页。
-            val reserve = if (completed.notes.isEmpty()) 0.dp else (halfPage - 68.dp).coerceAtLeast(0.dp)
-            VoiceReplay(issue, Modifier.heightIn(min = reserve))
-            if (completed.notes.isNotEmpty()) {
+            if (voice) {
+                val reserve = if (hasNotes) (halfPage - 68.dp).coerceAtLeast(0.dp) else 0.dp
+                VoiceReplay(issue, Modifier.heightIn(min = reserve))
+            } else {
+                // 简图和便签摘录同页摆放，短屏给下方夹板留足高度。
+                val chartHeight = if (hasNotes) (halfPage - 88.dp).coerceIn(104.dp, 230.dp)
+                    else halfPage.coerceAtMost(248.dp)
+                ZineWeeklyCostSection(
+                    cost = weeklyCost,
+                    loading = weeklyCostLoading,
+                    modifier = Modifier.heightIn(max = chartHeight),
+                )
+            }
+            if (hasNotes) {
                 DashedDivider(modifier = Modifier.padding(top = 4.dp))
                 val saved = completed.notes.size
-                val minor = if (saved < completed.doneCount) {
+                val minor = if (voice && saved < completed.doneCount) {
                     stringResource(R.string.zine_sticky_saved_count, completed.doneCount, saved)
-                } else stringResource(R.string.zine_sticky_section_done_only, saved)
+                } else stringResource(R.string.zine_sticky_section_done_only, completed.doneCount)
                 ZineSectionHeader(stringResource(R.string.zine_sticky_section_title), minor)
                 ZineStickyBoardDeskSection(
                     issueId = issue.id,
                     stickyBoard = completed,
-                    modifier = Modifier.heightIn(min = (halfPage - 36.dp).coerceAtLeast(0.dp)),
+                    modifier = if (voice) Modifier.heightIn(min = (halfPage - 36.dp).coerceAtLeast(0.dp))
+                        else Modifier.weight(1f),
+                    highlightsOnly = !voice,
                 )
             }
         }
@@ -288,35 +317,16 @@ private fun VoiceReplay(issue: ZineIssue, modifier: Modifier) {
             minor = stringResource(R.string.zine_page4_voice_minor, issue.stats.voiceMinutes),
         )
 
-        if (issue.voiceClips.isEmpty()) {
-            val calmSticker = remember { AlieStickers.byId["alie_sleepy"] ?: AlieStickers.all.first() }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                StickerArt(calmSticker, modifier = Modifier.size(72.dp))
-                Text(
-                    text = stringResource(R.string.zine_page4_voice_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        } else {
-            issue.voiceClips.forEach { clip ->
-                val playing = playingId == clip.id
-                VoiceClipCard(
-                    clip = clip,
-                    playing = playing,
-                    activeLineIdx = if (playing) activeLineIdx else -1,
-                    onTogglePlay = {
-                        playingId = if (playing) null else clip.id
-                    },
-                )
-            }
+        issue.voiceClips.forEach { clip ->
+            val playing = playingId == clip.id
+            VoiceClipCard(
+                clip = clip,
+                playing = playing,
+                activeLineIdx = if (playing) activeLineIdx else -1,
+                onTogglePlay = {
+                    playingId = if (playing) null else clip.id
+                },
+            )
         }
     }
 }
@@ -330,12 +340,6 @@ private fun VoiceClipCard(
 ) {
     val colors = LocalChatColors.current
     val sticker = remember(clip.stickerId) { AlieStickers.byId[clip.stickerId] ?: AlieStickers.all.first() }
-    val wavePhase = if (playing && rememberMotionEnabled()) rememberInfiniteTransition(label = "wave").animateFloat(
-        initialValue = 0f,
-        targetValue = 6.283f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
-        label = "wavePhase",
-    ).value else 0f
 
     Column(
         modifier = Modifier
@@ -382,36 +386,7 @@ private fun VoiceClipCard(
             }
         }
 
-        // Cassette waveform bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(30.dp)
-                .background(colors.fieldBackground, RoundedCornerShape(10.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val bars = clip.bars.ifEmpty { ZineVoiceClip.DEFAULT_WAVE_BARS }
-            bars.forEachIndexed { idx, h ->
-                val mod = if (playing) {
-                    val osc = (0.72f + 0.28f * kotlin.math.sin(wavePhase + idx * 0.55f))
-                    (h / 100f * osc).coerceIn(0.2f, 1f)
-                } else {
-                    (h / 100f).coerceIn(0.2f, 1f)
-                }
-                val lit = playing || idx < 10
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(mod)
-                        .background(
-                            if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
-                            RoundedCornerShape(3.dp),
-                        ),
-                )
-            }
-        }
+        VoiceWaveform(clip.bars.ifEmpty { ZineVoiceClip.DEFAULT_WAVE_BARS }, playing)
 
         // Quote
         Row(
@@ -478,12 +453,60 @@ private fun VoiceClipCard(
 }
 
 @Composable
+private fun VoiceWaveform(bars: List<Int>, playing: Boolean) {
+    val colors = LocalChatColors.current
+    val lit = MaterialTheme.colorScheme.primary
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+    val wavePhase = if (playing && rememberMotionEnabled()) rememberInfiniteTransition(label = "wave").animateFloat(
+        initialValue = 0f,
+        targetValue = 6.283f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "wavePhase",
+    ) else null
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .background(colors.fieldBackground, RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .graphicsLayer(),
+    ) {
+        // 相位只在绘制时读取，避免每帧重组卡片、重新测量所有波形柱。
+        val phase = wavePhase?.value ?: 0f
+        val gap = 3.dp.roundToPx()
+        val radius = 3.dp.toPx()
+        val available = size.width.roundToInt() - gap * (bars.size - 1)
+        if (available <= 0) return@Canvas
+        // 沿用等权 Row 的像素舍入顺序，余量从起始端逐柱分配。
+        val baseWidth = (available.toFloat() / bars.size).roundToInt()
+        var remainder = available - baseWidth * bars.size
+        var start = 0f
+        bars.forEachIndexed { index, level ->
+            val adjustment = remainder.sign
+            remainder -= adjustment
+            val width = (baseWidth + adjustment).toFloat()
+            val amplitude = if (playing) 0.72f + 0.28f * sin(phase + index * 0.55f) else 1f
+            val height = (size.height * (level / 100f * amplitude).coerceIn(0.2f, 1f)).roundToInt().toFloat()
+            val left = if (layoutDirection == LayoutDirection.Rtl) size.width - start - width else start
+            drawRoundRect(
+                color = if (playing || index < 10) lit else dim,
+                topLeft = Offset(left, ((size.height - height) / 2f).roundToInt().toFloat()),
+                size = Size(width, height),
+                cornerRadius = CornerRadius(minOf(radius, width / 2f, height / 2f)),
+            )
+            start += width + gap
+        }
+    }
+}
+
+@Composable
 internal fun ZinePageLetter(
     issue: ZineIssue,
     settings: ZineSettings,
     dipTrigger: Int,
     onSampleStart: (() -> Unit)?,
-    onSealCapsule: () -> Unit,
+    onSealCapsule: (() -> Unit)?,
 ) {
     val colors = LocalChatColors.current
     val profile = if (onSampleStart != null) sampleProfile() else rememberAssistantProfile()
@@ -577,14 +600,16 @@ internal fun ZinePageLetter(
                     color = colors.sayText,
                     modifier = Modifier.padding(end = 6.dp),
                 )
-                ZineCapsuleSeal(
-                    vol = issue.vol,
-                    animal = sealAnimal,
-                    tone = settings.stampTone,
-                    sealed = issue.capsuleSealed,
-                    onStamp = onSealCapsule,
-                    customStampFile = if (onSampleStart == null) settings.seasonBadge(sealAnimal) else null,
-                )
+                if (issue.capsuleSealed || onSealCapsule != null) {
+                    ZineCapsuleSeal(
+                        vol = issue.vol,
+                        animal = sealAnimal,
+                        tone = settings.stampTone,
+                        sealed = issue.capsuleSealed,
+                        onStamp = onSealCapsule ?: {},
+                        customStampFile = if (onSampleStart == null) settings.seasonBadge(sealAnimal) else null,
+                    )
+                }
             }
         }
 

@@ -91,8 +91,7 @@ enum class TokenizerFamily(
 /**
  * 是否为闭源模型（OpenAI GPT/o 系列、Claude、Gemini、Grok 或对应官方端点）。
  *
- * 这类模型开启思考时往往不在流里返回思维链正文（或仅返回加密块）；客户端在请求发出后即展示
- * 思考动画与计时，若始终未收到思维链正文则只保留不可展开的思考摘要，不展示思考内容。
+ * 部分模型仅返回加密思考块。收到实际思考块后可展示不可展开的计时摘要。
  */
 internal fun isClosedSourceThinkingModel(modelId: String, baseUrl: String = ""): Boolean {
     if (ChatApi.isNativeOpenAiEndpoint(baseUrl) ||

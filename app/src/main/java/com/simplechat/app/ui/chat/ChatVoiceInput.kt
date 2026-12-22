@@ -221,12 +221,8 @@ internal fun rememberChatVoiceInput(
             voice.consumeError()
         }
     }
-    LaunchedEffect(speaker.error) {
-        speaker.error?.takeUnless { speaker.needsConfiguration }?.let {
-            speechError = it
-            speaker.consumeError()
-        }
-    }
+    // 重新朗读时播放器会清掉上次错误，避免在输入栏再留一份旧提示。
+    val playbackError = speaker.error?.takeUnless { speaker.needsConfiguration }
 
     return ChatVoiceInput(
         voice = voice,
@@ -259,8 +255,8 @@ internal fun rememberChatVoiceInput(
                 onRelease = { recording?.stop() },
             )
         },
-        error = speechError,
-        dismissError = { speechError = null },
+        error = playbackError ?: speechError,
+        dismissError = { if (playbackError != null) speaker.consumeError() else speechError = null },
     )
 }
 

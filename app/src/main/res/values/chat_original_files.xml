@@ -1,8 +1,4 @@
 <resources>
     <string name="chat_original_deepseek_pdf">DeepSeek 的 PDF 需单独上传、保存和计费。请用「文件」提取文字或转为页图，也可切换到支持 PDF 直传的连接。</string>
-    <string name="chat_original_endpoint_unsupported">此连接不支持原文件直传。请切换到支持该文件的模型或网关。</string>
-    <string name="chat_original_pdf_only">当前消息协议只支持直传 PDF。音视频请使用支持相应格式的 OpenAI 兼容网关。</string>
-    <string name="chat_original_video_gateway">当前接口不接收视频，请切换到支持视频输入的兼容网关。</string>
-    <string name="chat_original_audio_format">当前接口仅支持 WAV 和 MP3 音频。请换用对应格式或其他兼容网关。</string>
     <string name="chat_original_history">（此前附件：%1$s，本轮未重发原文件）</string>
 </resources>

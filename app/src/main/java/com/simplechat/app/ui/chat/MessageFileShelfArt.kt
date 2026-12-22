@@ -14,8 +14,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.withMatrix
 import com.simplechat.app.ui.common.PaperGrain
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonBorder
@@ -122,6 +124,21 @@ internal fun Modifier.shelfFrame(scroll: ScrollState, divider: Dp?): Modifier {
                 }
             }
         }
+}
+
+// chat_shelf_photo_frame 的左上、右上、左下角。照片四周压进卡纸约 1 dp，避免高密度屏漏缝。
+internal fun Modifier.shelfPhotoPlane() = drawWithCache {
+    val x = size.width / 54f
+    val y = size.height / 88f
+    val plane = android.graphics.Matrix().apply {
+        setPolyToPoly(
+            floatArrayOf(0f, 0f, size.width, 0f, 0f, size.height), 0,
+            floatArrayOf(12.6f * x, 10.8f * y, 41.7f * x, 16.8f * y, 6.7f * x, 72.4f * y), 0, 3,
+        )
+    }
+    onDrawWithContent {
+        drawContext.canvas.nativeCanvas.withMatrix(plane) { this@onDrawWithContent.drawContent() }
+    }
 }
 
 private val Cloth = listOf(Color(0xFFF19D80), Color(0xFF92C8B4), Color(0xFF9EBEDC), Color(0xFFD4ADD0))

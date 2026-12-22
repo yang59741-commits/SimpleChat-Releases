@@ -218,11 +218,6 @@ internal fun MarkdownBody(
     completedProse: MathPart.Prose?,
 ) {
     val answerTokens = remember(formulas) { formulas.filterValues(::isAnswerFormula).keys }
-    val quillPhase = if (streaming && cursor && rememberMotionEnabled()) {
-        rememberLoopPhase(QuillLoopMs)
-    } else {
-        null
-    }
     // Keep the theme provider skippable as new tokens arrive. All blocks share its configuration.
     val render by rememberUpdatedState<@Composable (MarkdownAppearance) -> Unit> { appearance ->
         val revealed = if (streaming && !LocalStreamPresentation.current)
@@ -254,7 +249,7 @@ internal fun MarkdownBody(
                     streamingTail = tail,
                     hasStreamingCursor = hasStreamingCursor,
                     formulas = blockFormulas,
-                    quillPhase = if (hasStreamingCursor) quillPhase else null,
+                    quillPhase = if (hasStreamingCursor && rememberMotionEnabled()) rememberLoopPhase(QuillLoopMs) else null,
                     appearance = appearance,
                 )
             }
@@ -492,6 +487,8 @@ private fun buildMarkdownComponents(hasFormulas: Boolean, streamingTail: Boolean
         )
     }
 
+private val LocalFenceContinuation = compositionLocalOf<String?> { null }
+
 private val PlainComponentsSettled: MarkdownComponents by lazy { buildMarkdownComponents(hasFormulas = false, streamingTail = false) }
 private val PlainComponentsStreaming: MarkdownComponents by lazy { buildMarkdownComponents(hasFormulas = false, streamingTail = true) }
 private val FormulaComponentsSettled: MarkdownComponents by lazy { buildMarkdownComponents(hasFormulas = true, streamingTail = false) }
@@ -669,9 +666,12 @@ private fun MarkdownBlockView(
 
     // 同步解析（见 MarkdownStateCache 的说明）：高度第一次测量就是真实的。
     val lastTailStateRef = remember { arrayOfNulls<Pair<String, State>>(1) }
-    val state = remember(text, streamingTail) {
+    // 仅复用结构稳定的单个开围栏。渲染、行数、复制、展开仍读取当前批次的完整文本。
+    val head = if (streamingTail && formulaMap.isEmpty()) streamingFenceHead(text) else null
+    val parsedText = head ?: text
+    val state = remember(parsedText, streamingTail) {
         if (streamingTail) {
-            parseMarkdown(text).also { lastTailStateRef[0] = text to it }
+            parseMarkdown(parsedText).also { lastTailStateRef[0] = parsedText to it }
         } else {
             val previousTail = lastTailStateRef[0]
             lastTailStateRef[0] = null
@@ -734,20 +734,22 @@ private fun MarkdownBlockView(
         else -> FormulaComponentsSettled
     }
 
-    Markdown(
-        state,
-        modifier = modifier,
-        colors = appearance.colors,
-        // The reveal already paces the tail. A second size animation would remeasure
-        // the previous batch between packets and postpone its actual bottom position.
-        animations = if (streamingTail) StreamingNoOpAnimations else appearance.defaultAnimations,
-        padding = appearance.padding,
-        extendedSpans = appearance.extendedSpans,
-        typography = appearance.typography,
-        annotator = annotator,
-        inlineContent = inlineContent,
-        components = components,
-    )
+    CompositionLocalProvider(LocalFenceContinuation provides if (head == null) null else text) {
+        Markdown(
+            state,
+            modifier = modifier,
+            colors = appearance.colors,
+            // The reveal already paces the tail. A second size animation would remeasure
+            // the previous batch between packets and postpone its actual bottom position.
+            animations = if (streamingTail) StreamingNoOpAnimations else appearance.defaultAnimations,
+            padding = appearance.padding,
+            extendedSpans = appearance.extendedSpans,
+            typography = appearance.typography,
+            annotator = annotator,
+            inlineContent = inlineContent,
+            components = components,
+        )
+    }
 }
 
 internal fun emphasizedFormulaTokens(
@@ -1179,7 +1181,10 @@ private val messageCodeBlock: MarkdownComponent = { model ->
 @Composable
 private fun CollapsibleCodeFence(model: MarkdownComponentModel, streamingTail: Boolean) {
     MarkMessageBlock()
-    val fence = remember(model.content, model.node) { FenceSource(model.content, model.node) }
+    val continuation = LocalFenceContinuation.current
+    val fence = remember(model.content, model.node, continuation) {
+        FenceSource(continuation ?: model.content, model.node, continued = continuation != null)
+    }
     if (fence.language.equals("mermaid", ignoreCase = true) && (fence.closed || !streamingTail)) {
         val diagram = remember(fence) { fence.fullSource().trim() }
         MermaidBlock(code = diagram, modifier = Modifier.fillMaxWidth())
@@ -1390,6 +1395,7 @@ private const val StreamingCursorInlineId = "streaming_quill_cursor"
  * 在正文末尾接上流式光标。代码块没收口、或停在表格行上时不加 —— 那里的 ▍ 会被当成代码 / 表格内容。
  */
 internal fun withStreamingCursor(text: String, answerTokens: Set<Char> = emptySet()): String {
+    if (isSingleOpenFence(text)) return text
     val body = text.trimEnd('\n', '\r')
     if (body.isBlank()) return text
     // A completed answer already occupies the whole last line.

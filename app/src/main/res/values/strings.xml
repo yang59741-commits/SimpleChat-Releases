@@ -104,8 +104,13 @@
     <string name="context_cap_model_max_option">模型上限 · %1$s（%2$s 压缩）</string>
     <string name="context_cap_follow_global">跟随全局</string>
     <string name="context_cap_conversation">本对话上限</string>
+    <string name="auxiliary_model">辅助模型</string>
+    <string name="auxiliary_default">DeepSeek Flash · 官方直连</string>
+    <string name="auxiliary_hint">用于标题、摘要、记忆整理、朗读精简、设置助手和周刊文稿。选择其他连接后，相关内容会发给该服务商。单独指定的压缩和周刊模型优先。</string>
+    <string name="auxiliary_unavailable">请配置官方 DeepSeek 密钥，或在设置中另选可用的辅助模型。</string>
+    <string name="task_model_removed">原连接已移除</string>
     <string name="settings_compact_model">压缩专用模型</string>
-    <string name="settings_compact_model_follow">跟随当前模型</string>
+    <string name="settings_compact_model_follow">跟随辅助模型</string>
     <string name="settings_compact_model_hint">自动与手动压缩上下文时使用；可选便宜快速的模型以降低成本与耗时。</string>
     <string name="compact_mode_label">压缩风格</string>
     <string name="compact_mode_auto">自动识别</string>
@@ -232,15 +237,15 @@
     <string name="err_not_plain_text">看起来不是纯文本文件</string>
     <string name="err_text_too_long">文本太长（%1$d 字，上限 %2$d）</string>
     <string name="err_file_empty">文件是空的</string>
-    <string name="err_doc_legacy">不支持旧版 .doc / .xls 格式，请先另存为 .docx</string>
+    <string name="err_doc_legacy">请将旧版 Word、Excel 或 PowerPoint 文件分别另存为 .docx、.xlsx 或 .pptx 再导入。</string>
     <string name="err_pdf_too_big">PDF 超过 40MB，请先拆分</string>
     <string name="err_pdf_open">无法打开这个 PDF</string>
     <string name="err_pdf_no_pages">这个 PDF 没有页面</string>
     <string name="pdf_page_name">%1$s · 第 %2$d 页</string>
     <string name="warn_pdf_truncated">PDF 共 %1$d 页，只带了前 %2$d 页（每页约 1024 token，再多会挤爆上下文）</string>
-    <string name="err_docx_not_zip">这是压缩包，但不是 .docx 文档（没找到 word/document.xml）</string>
+    <string name="err_docx_not_zip">无法识别此压缩文档，请选择 .docx、.xlsx、.pptx 或 .epub 文件。</string>
     <string name="err_docx_too_big">文件超过 40MB，请先精简</string>
-    <string name="err_docx_empty">这份 docx 里没有可读的文字</string>
+    <string name="err_docx_empty">这份文档没有可读取的文字或表格内容。</string>
     <string name="err_docx_too_long">文档太长（%1$d 字，上限 %2$d）</string>
 
     <!-- ── 模型列表 / 统计 / 压缩（ViewModel 侧） ───────── -->
@@ -716,7 +721,7 @@
     <string name="memory_consolidate_empty">当前记忆已足够精炼，暂无需要合并或清理的条目。</string>
     <string name="memory_consolidate_summary">预计保留 %1$d 条（原 %2$d 条），确认后才写入本机</string>
     <string name="memory_consolidate_apply">应用整理</string>
-    <string name="memory_consolidate_need_key">请先在设置中配置 API Key 后再使用 AI 整理。</string>
+    <string name="memory_consolidate_need_key">请先在设置中配置辅助模型，再使用 AI 整理。</string>
     <string name="memory_consolidate_failed">未能生成整理建议，已有记忆未做任何改动。</string>
     <string name="memory_consolidate_done">记忆整理完成</string>
     <string name="memory_consolidate_conflict">记忆在预览期间发生了变化。请重新整理并确认。</string>
@@ -818,7 +823,7 @@
     <string name="services_tts_filter_stage">跳过简短动作描写</string>
     <string name="services_tts_filter_stage_hint">朗读时略过括号内的微笑、点头等简短动作，保留时间、数量和其他说明。</string>
     <string name="services_tts_silent_condense">语音自动口语精简</string>
-    <string name="services_tts_silent_condense_hint">回复完成后在后台用当前模型提炼自然口语版，300 字以上（不含括号）朗读时仅合成精简版</string>
+    <string name="services_tts_silent_condense_hint">回复正文满 300 字（不含括号）时，后台用辅助模型生成口语版。朗读时只合成精简内容。</string>
     <string name="services_tts_hint">推荐「稳定自然 + 平稳清晰」减少复刻音色无故变轻或气声；朗读音频会本地缓存 7 天，长按消息可随时重新合成。</string>
     <string name="services_image_preferred_account">优先账号</string>
     <string name="services_image_account_1">账号 1</string>
@@ -1179,10 +1184,10 @@
     <string name="med_gate_label">聊天联动</string>
     <string name="med_gate_off">关闭</string>
     <string name="med_gate_remind">只提醒</string>
-    <string name="med_gate_strict">发消息前拦截</string>
+    <string name="med_gate_strict">先打卡</string>
     <string name="med_gate_hint_off">聊天不受每日打卡影响。</string>
     <string name="med_gate_hint_remind">过了提醒时间还没打卡：聊天和语音对话的输入栏上方挂一条提示，模型会先用你这轮说的语言提醒一句再回答。</string>
-    <string name="med_gate_hint_strict">聊天里发消息前先弹窗让你拍照打卡，打完卡消息自动发出；也可以选「这次先回答」，15 分钟内不再拦。语音对话不弹窗，只挂提示条、朗读时先提醒。</string>
+    <string name="med_gate_hint_strict">到时间还没打卡时，先拍照打卡再自动发出消息。选「这次先回答」可跳过 15 分钟。语音对话只显示提示条并在回答前提醒。</string>
     <string name="med_gate_needs_reminder">联动需要先打开上面的提醒开关。</string>
     <string name="med_section_link">联动</string>
     <string name="med_link_chat">聊天</string>
@@ -1203,7 +1208,7 @@
     <string name="med_reward_regenerate">重新生成奖励图</string>
     <string name="med_reward_cd">今天的奖励图</string>
     <string name="med_reward_unset_key">奖励图还缺生图 API Key：设置 → 模型与密钥 → 图像生成</string>
-    <string name="med_reward_unset_subject">奖励图还缺参考图：点下面「每日奖励图」放一张角色图，或写一句角色描述</string>
+    <string name="med_reward_unset_subject">奖励图还缺参考图：需在「每日奖励图」上传至少一张角色或画风参考图</string>
     <string name="med_check_in_hint">完成每日打卡后拍一张照片才算打卡</string>
     <string name="med_reward_photo_cd">这天的打卡照片</string>
     <string name="med_day_title">M 月 d 日</string>
@@ -1223,7 +1228,7 @@
     <string name="reward_style_add">添加画风</string>
     <string name="reward_style_note_only">只写描述</string>
     <string name="reward_style_delete">删除这套画风</string>
-    <string name="reward_styles_hint">每套画风是一张画风图和 / 或一段描述。每天的图从里面随机挑一套，只借它的笔触、配色和质感，不会把画风图里的角色画进来。一套也不放，就沿用角色图本身的画风。</string>
+    <string name="reward_styles_hint">每套画风可用图片、文字或两者一起定义。每天随机抽取一套，只参考笔触、配色和质感。没有角色图时，只会抽取带参考图的画风。没有设置画风时，沿用角色图的画风。</string>
     <string name="reward_character_note">角色描述</string>
     <string name="reward_character_note_placeholder">例如：一只蓝白配色的狼兽人，戴红色围巾</string>
     <string name="reward_style_note">画风补充</string>
@@ -1419,7 +1424,7 @@
     <string name="zine_generate_now">立即整理本周周刊</string>
     <string name="zine_bind_this_week">装订本周</string>
     <string name="zine_generate_confirm_title">现在整理所选周刊？</string>
-    <string name="zine_generate_confirm_message">将使用所选周的记录整理周刊。调用已配置的模型和生成封面可能产生费用。已装订过的周刊会更新同一期。</string>
+    <string name="zine_generate_confirm_message">将整理所选周的记录，已有周刊会更新。绘制封面时，打卡奖励或角色工坊的绘图参考图会发给生图服务。文字和绘图服务可能收费。</string>
     <string name="zine_generate_confirm_start">开始整理</string>
     <string name="zine_chronicle_title">足迹</string>
     <string name="zine_chronicle_since">从 %1$s 开始记录</string>
@@ -1446,10 +1451,11 @@
     <string name="zine_prev_page">上一页</string>
     <string name="zine_next_page">下一页</string>
     <string name="zine_cover_badge">本周封面插画</string>
+    <string name="zine_cover_redraw_confirm">重画会把封面描述和打卡奖励或角色工坊的绘图参考图发给生图服务，成图后替换当前插画。如已启用杂志封面，也会重新绘制。两项绘制均可能收费。</string>
     <string name="zine_cover_redraw">换一张画风</string>
     <string name="zine_cover_locked">封面已定稿</string>
-    <string name="zine_cover_lock_hint">出刊已满 48 小时，封面已定稿</string>
-    <string name="zine_cover_redraw_hint">换一张画风，出刊 48 小时后封面定稿</string>
+    <string name="zine_cover_lock_hint">首次装订已满 24 小时，本期封面已定稿</string>
+    <string name="zine_cover_redraw_hint">换一张画风，首次装订满 24 小时后整期定稿</string>
     <string name="zine_cover_drawing">正在用蜡笔细细排线…</string>
     <string name="zine_cover_redrawn">已换好一张新封面插画</string>
     <string name="zine_cover_redraw_failed">重画封面失败，请稍后再试</string>
@@ -1516,7 +1522,7 @@
     <string name="zine_gen_step1_title">1. 整理本周记录</string>
     <string name="zine_gen_step1_desc">读取本周 7 天对话主题、新增记忆、打卡天气与语音碎片</string>
     <string name="zine_gen_step2_title">2. 写本周摘要与寄语</string>
-    <string name="zine_gen_step2_desc">使用低成本 Flash 模型一次性编排标题、引言与周尾手写信</string>
+    <string name="zine_gen_step2_desc">编排本期标题、引言和周末来信</string>
     <string name="zine_gen_step3_title">3. 绘制 4:3 封面插画</string>
     <string name="zine_gen_step3_desc">结合本周情绪与角色画风绘制手账封面</string>
     <string name="zine_gen_step3_fallback">未配置生图或已关闭自动封面，使用本周留念明信片封面</string>
@@ -1525,7 +1531,7 @@
     <string name="zine_gen_done_desc">VOL.%1$02d 已装订完毕，快拆封看看吧！</string>
     <string name="zine_gen_failed">周刊生成失败，请稍后重试</string>
     <string name="zine_gen_cost_label">排版模型</string>
-    <string name="zine_model_auto_flash">自动选择 Flash 低成本档</string>
+    <string name="zine_model_auto_flash">跟随辅助模型</string>
     <string name="zine_model_local_fallback">本地离线编排</string>
     <string name="zine_gen_running">正在细心装订中…</string>
     <string name="zine_gen_start_btn">开始装订所选周刊</string>
@@ -1567,7 +1573,7 @@
     <string name="zine_custom_paw_failed">导入印章图片失败</string>
     <string name="zine_custom_paw_reset_done">已恢复默认%1$s狼爪</string>
     <string name="zine_set_autocover">自动绘制周刊封面</string>
-    <string name="zine_set_autocover_desc">关闭后会使用本周打卡图或明信片封面，不消耗生图额度。每期首次装订 48 小时后，封面就不能再更换了。</string>
+    <string name="zine_set_autocover_desc">自动绘制会把打卡奖励或角色工坊的绘图参考图发给生图服务，可能收费。关闭后使用打卡奖励图或明信片封面。首次装订满 24 小时后整期定稿。</string>
     <string name="zine_set_privacy_default">导出长图默认开启脱敏</string>
     <string name="zine_set_privacy_default_desc">默认仅导出周次、统计和习惯星章</string>
     <string name="zine_set_advanced_model">高级 · 排版摘要模型</string>
@@ -1832,4 +1838,40 @@
     <string name="models_search_placeholder">筛选模型…</string>
     <string name="models_search_empty">没有找到匹配的模型</string>
     <string name="zine_stamp_alie_label">满勤徽章</string>
+    <string name="memory_zone_short_goal">目标</string>
+    <string name="memory_zone_short_agreement">约定</string>
+    <string name="memory_zone_short_profile">资料</string>
+    <string name="memory_zone_short_preference">偏好</string>
+    <string name="memory_zone_short_daily">日常</string>
+    <string name="memory_zone_short_pinned">置顶</string>
+    <string name="memory_zone_short_warehouse">档案柜</string>
+    <string name="memory_zone_warehouse_title">长期档案柜</string>
+    <string name="memory_zone_tap_hint">轻点大脑拼图块或下方档案抽屉展开对应记忆</string>
+    <string name="memory_zone_empty">这个分区还没有记录</string>
+    <string name="memory_zone_pinned_empty">还没有核心置顶记忆，点开任意条目可置顶</string>
+    <string name="memory_zone_capacity_line">活跃 %1$d/%2$d · 档案柜 %3$d</string>
+    <string name="memory_view_list">列表</string>
+    <string name="memory_view_brain">脑图</string>
+    <string name="memory_sheet_expand">展开抽屉</string>
+    <string name="memory_sheet_collapse">半屏抽屉</string>
+    <string name="memory_sheet_close">收起抽屉</string>
+    <string name="memory_zone_add_here">记一条</string>
+    <string name="zine_tab_cost">费用</string>
+    <string name="zine_page4_cost_title">这周的花销</string>
+    <string name="zine_page4_cost_loading">正在整理…</string>
+    <string name="zine_page4_cost_empty">这周还没有记录</string>
+    <string name="zine_page4_cost_summary_only">这期只留下了合计</string>
+    <string name="zine_page4_cost_activity">这周的足迹</string>
+    <string name="zine_page4_cost_approx_cny">约 ¥%1$s</string>
+    <string name="zine_page4_cost_images_count">%1$d 张画</string>
+    <string name="zine_page4_cost_turns">%1$d 轮对话</string>
+    <string-array name="zine_chart_weekdays">
+        <item>周一</item>
+        <item>周二</item>
+        <item>周三</item>
+        <item>周四</item>
+        <item>周五</item>
+        <item>周六</item>
+        <item>周日</item>
+    </string-array>
 </resources>

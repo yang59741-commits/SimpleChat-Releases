@@ -70,13 +70,11 @@ class SentContextTest {
                 image, audio.copy(name = "missing.wav", data = ""), audio, video, pdf, pdf.copy(name = "not-sent.pdf"),
             )),
         )
-        val request = userContent("check", listOf(
-            image, audio, video, pdf.copy(name = "https://private.example/wire-label"),
-        ))
+        val request = userContent("check", listOf(image, pdf.copy(name = "https://private.example/wire-label")))
         val context = sentContext("reply", "model", null, prepared, 1, listOf("user" to request))
         assertEquals(1, context.imageCount)
-        assertEquals(3, context.originalFileCount)
-        assertEquals(listOf(SentMessage(true, "check", listOf(image.name), listOf(audio.name, video.name, pdf.name))), context.messages)
+        assertEquals(1, context.originalFileCount)
+        assertEquals(listOf(SentMessage(true, "check", listOf(image.name), listOf(pdf.name))), context.messages)
         assertFalse(context.messages.toString().contains("private"))
     }
 

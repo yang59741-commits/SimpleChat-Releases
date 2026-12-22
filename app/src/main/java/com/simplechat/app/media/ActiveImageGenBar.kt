@@ -111,7 +111,7 @@ internal fun ActiveImageGenBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = if (failed) AppIcons.Info else if (isDone) AppIcons.Sparkles else AppIcons.Image,
+            imageVector = if (failed) AppIcons.Info else if (isDone) AppIcons.CircleCheck else AppIcons.Image,
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(18.dp),

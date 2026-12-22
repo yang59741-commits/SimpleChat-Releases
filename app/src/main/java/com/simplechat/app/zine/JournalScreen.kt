@@ -2,6 +2,7 @@ package com.simplechat.app.zine
 
 import android.database.sqlite.SQLiteException
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -120,6 +121,11 @@ internal fun JournalScreen(
         messages.orEmpty().filter { includes(it.createdAt) && it.role.equals("user", true) }
     }
     val topics = remember(turns) { turns.asReversed().distinctBy { it.conversationId } }
+    val issue = state.issues.find { it.id == week.id }
+    val finalized = rememberIssueFinalized(issue)
+    val frozenExcerpts = remember(finalized, issue?.excerpts) {
+        if (finalized) issue?.excerpts.orEmpty().mapTo(hashSetOf()) { it.id } else emptySet()
+    }
     val weekClips = state.excerptsFor(week.id)
     val clips = remember(page, weekly, weekClips, privateCheckIns) {
         weekClips.filter { weekly || includes(it.createdAt) }.map { if (privateCheckIns) it.checkInCopy() else it }
@@ -142,7 +148,7 @@ internal fun JournalScreen(
             progress.days.filter { weekly || it.date == page }
                 .mapNotNull { slot -> slot.rewardFile?.let { it to rewardLabel } }
     }
-    var removing by remember { mutableStateOf<ZineExcerpt?>(null) }
+    var removing by remember(week.id, finalized) { mutableStateOf<ZineExcerpt?>(null) }
     var picture by remember(art) { mutableStateOf<Pair<String, String>?>(null) }
     val stamped = progress.days.any { it.hasMed && (weekly || it.date == page) }
     val hasItems = turns.isNotEmpty() || entries.isNotEmpty() || clips.isNotEmpty() || art.isNotEmpty() || stickyNotes.isNotEmpty()
@@ -180,7 +186,6 @@ internal fun JournalScreen(
                     item { DailyPostcard(page, page == day, summary) }
                     item { DailyWeek(progress, state.settings, page, scrapDates, onPage = { page = it }) }
                 } else item {
-                    val issue = state.issues.find { it.id == week.id }
                     val schedule = zineDeliveryScheduleLabel(state.settings, medication.enabled)
                     val lastWeek = week.end < LocalDate.now(zone)
                     val caption = when {
@@ -222,9 +227,14 @@ internal fun JournalScreen(
                 }
                 if (clips.isNotEmpty()) {
                     item { JournalHeading(weekly, R.string.journal_notes, clips.size) }
+                    if (clips.any { it.id in frozenExcerpts }) item {
+                        Text(stringResource(R.string.zine_issue_finalized), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     items(clips, key = { "note-" + it.id }) { clip ->
+                        val remove: (() -> Unit)? = if (clip.id in frozenExcerpts) null else ({ removing = clip })
                         if (!weekly) {
-                            ScrapNote(clip, onChat) { removing = clip }
+                            ScrapNote(clip, onChat, remove)
                             return@items
                         }
                         val paper = listOf(0xFFFFE7AA, 0xFFFFD7E1, 0xFFD2E9FF, 0xFFDAF1D7)
@@ -237,7 +247,7 @@ internal fun JournalScreen(
                                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                                 JournalExcerptSource(clip.source, ink, onChat)
                             }
-                            IconButton(onClick = { removing = clip }) {
+                            if (remove != null) IconButton(onClick = remove) {
                                 Icon(AppIcons.Trash, stringResource(R.string.action_delete), Modifier.size(18.dp), tint = ink)
                             }
                         }
@@ -314,6 +324,9 @@ internal fun JournalScreen(
                             removing = null
                         } catch (cancelled: CancellationException) {
                             throw cancelled
+                        } catch (_: ZineFinalizedException) {
+                            removing = null
+                            Toast.makeText(context, R.string.zine_issue_finalized, Toast.LENGTH_SHORT).show()
                         } catch (error: Exception) {
                             Log.w("Journal", "Could not remove excerpt", error)
                             failed = true

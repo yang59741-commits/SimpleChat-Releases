@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.simplechat.app.BuildConfig
 import com.simplechat.app.R
 import com.simplechat.app.ui.BottomTabInsetState
 import com.simplechat.app.ui.ImeSuppressedState
@@ -264,8 +263,11 @@ fun ChatScreen(
         appContainer.isVoiceCallSessionInitialized && appContainer.voiceCallSession.isLiveCall
     val draftScope = key(composer, editId) { rememberCoroutineScope() }
     val lifecycleOwner = LocalLifecycleOwner.current
-    // 音色来自设置：设置里换一个，回到对话页立即生效（见 SpeechOutput 的 applyVoice）
+    // 消息使用设置中的云端合成音色，系统音色试听不影响这里。
     val speaker = rememberCloudSpeechOutput()
+    val speechNotes = appContainer.speechNotes
+    val speechActions = remember(vm, speaker, speechNotes) { ChatSpeechActions(vm, speaker, speechNotes) }
+    val speechNoteIds = rememberSpeechNoteIds(vm, speaker, speechNotes)
     val voiceInput = rememberChatVoiceInput(vm, composer, editId, draftScope, appContainer, speaker)
     var startNewCallOnEntry by remember { mutableStateOf(false) }
     var voiceCallConfirmOpen by remember { mutableStateOf(false) }
@@ -477,11 +479,6 @@ fun ChatScreen(
         LazyListState(firstVisibleItemIndex = Int.MAX_VALUE)
     }
 
-    /*
-     * 消息索引的内容（§34.3）—— **快照**：只在会话或条数变化时重建，不在流式期间
-     * 反复重算（§34.5）。预览文本在这里算完，别在组合里现算（每次重组跑一遍
-     * `take(N)` 是白烧）。
-     */
     val messageCount by remember(vm) { derivedStateOf { vm.messages.size } }
     val lastMessageId by remember(vm) { derivedStateOf { vm.messages.lastOrNull()?.id } }
     val arrivals = remember(vm) { MessageArrivals() }
@@ -490,19 +487,24 @@ fun ChatScreen(
             arrivals.update(vm.currentConversationId, vm.switching, messageCount, lastMessageId) { vm.messages[it].id }
         }
     }
-    val messageIndexEntries = remember(vm.currentConversationId, vm.switching, vm.pathRevision, messageCount) {
-        if (vm.switching) emptyList() else Snapshot.withoutReadObservation { buildMessageIndexEntries(vm.messages) }
+    // 只在索引露出时取当前路径快照，拖动每帧和流式尾部更新都不重建。
+    val indexVisible by remember(messageIndex) { derivedStateOf { messageIndex.revealed > 0f } }
+    val messageIndexEntries = remember(indexVisible, vm.currentConversationId, vm.switching, vm.pathRevision, messageCount) {
+        if (!indexVisible || vm.switching) emptyList()
+        else Snapshot.withoutReadObservation { buildMessageIndexEntries(vm.messages) }
     }
     val speechClockNowState = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000L)
+            speechNotes.prune()
             speechClockNowState.longValue = System.currentTimeMillis()
         }
     }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                speechNotes.prune()
                 speechClockNowState.longValue = System.currentTimeMillis()
             }
         }
@@ -625,7 +627,7 @@ fun ChatScreen(
         }
     }
 
-    ChatMarkdownWarmup(vm, listState)
+    ChatMarkdownWarmup(vm, listState, covered = overlayOpen)
 
     /** 追加新消息后跟到底部（用户没离开时）。 */
     val replacingMessages = switchingConversation || vm.switching
@@ -1378,37 +1380,13 @@ fun ChatScreen(
                                 },
                                 // 回复正文使用英语阅读项目相同的云端音色。
                                 canSpeak = canSpeakMessage,
-                                speakingId = if (ReadAloudEnabled) speaker.speakingId else null,
-                                hasSpeechCache = { message ->
-                                    speaker.hasCachedAudio(
-                                        id = message.id,
-                                        raw = message.withoutAssistantCitations(message.visibleStickerText()),
-                                        createdAt = message.createdAt,
-                                    )
-                                },
-                                speechLoadingId = if (ReadAloudEnabled) speaker.loadingId else null,
+                                speakingId = speaker.speakingId.takeIf { ReadAloudEnabled && !speaker.paused },
+                                speechNoteIds = speechNoteIds,
+                                onResumeSpeech = speechActions::resume,
+                                onForgetSpeech = speechActions::forget,
                                 autoCollapseThinking = vm.autoCollapseThinking,
-                                onSpeak = { message ->
-                                    // 朗读正文（不是时间线里的过程文字）：用户要听的是回答本身
-                                    if (ReadAloudEnabled) {
-                                        speaker.toggle(
-                                            id = message.id,
-                                            raw = message.withoutAssistantCitations(message.visibleStickerText()),
-                                            createdAt = message.createdAt,
-                                            stored = vm.speechSettingsFor(message),
-                                        )
-                                    }
-                                },
-                                onRespeak = { message ->
-                                    if (ReadAloudEnabled) {
-                                        speaker.regenerate(
-                                            id = message.id,
-                                            raw = message.withoutAssistantCitations(message.visibleStickerText()),
-                                            createdAt = message.createdAt,
-                                            stored = vm.speechSettingsFor(message),
-                                        )
-                                    }
-                                },
+                                onSpeak = speechActions::toggle,
+                                onRespeak = speechActions::regenerate,
                                 onOpenBookmark = { request ->
                                     dismissInput()
                                     pendingPanel = null
@@ -1698,14 +1676,8 @@ fun ChatScreen(
                         ChatComposerArea(
                             compact = compactComposer.value,
                             vm = vm,
-                            speechControls = {
-                                if (speaker.speakingId != null) {
-                                    SpeechPlaybackBar(
-                                        loading = speaker.loadingId != null, paused = speaker.paused,
-                                        position = if (BuildConfig.DEBUG) speaker.position else null,
-                                        onTogglePause = speaker::togglePause, onStop = speaker::stop,
-                                    )
-                                } else if (speaker.needsConfiguration) {
+                            speechConfiguration = {
+                                if (speaker.needsConfiguration) {
                                     SpeechConfigurationBar(
                                         onConfigure = { speaker.consumeError(); onOpenSpeechSettings() },
                                         onClose = speaker::consumeError,
@@ -1770,7 +1742,7 @@ fun ChatScreen(
                             onReviewStickyNoteProposals = { noteProposalsDialogOpen = true },
                             onDismissAllStickyNoteProposals = {
                                 noteProposalsDialogOpen = false
-                                vm.dismissAllStickyNoteProposals()
+                                vm.dismissAllStickyNoteProposals(noteProposals)
                             },
                             onUndoNoteDeleteBatch = vm::undoStickyNoteDeleteBatch,
                             onDismissNoteDeleteUndo = vm::dismissStickyNoteDeleteUndo,
@@ -2107,7 +2079,7 @@ fun ChatScreen(
             title = stringResource(R.string.memory_voice_suggest_title),
             hint = stringResource(R.string.memory_voice_suggest_hint),
             candidates = voiceSuggestions,
-            onDismiss = vm::dismissVoiceMemorySuggestions,
+            onDismiss = { vm.dismissVoiceMemorySuggestions(voiceSuggestions) },
             onSave = { vm.saveVoiceMemorySuggestions(it, voiceSuggestions) },
         )
     } else if (reviewingChatSuggestions && chatSuggestions.isNotEmpty() && !voiceChatOpen) {
@@ -2118,7 +2090,7 @@ fun ChatScreen(
             onDismiss = { reviewingChatSuggestions = false },
             onDismissAll = {
                 reviewingChatSuggestions = false
-                vm.dismissAllPendingMemorySuggestions()
+                vm.dismissAllPendingMemorySuggestions(chatSuggestions)
             },
             onDismissOne = vm::dismissPendingMemorySuggestion,
             onSave = { selected ->
@@ -2140,7 +2112,7 @@ fun ChatScreen(
             onDismissOne = vm::dismissStickyNoteProposal,
             onDismissAll = {
                 noteProposalsDialogOpen = false
-                vm.dismissAllStickyNoteProposals()
+                vm.dismissAllStickyNoteProposals(noteProposals)
             },
         )
     }

@@ -137,16 +137,11 @@ private fun sortJournalStickyNotes(notes: List<StickyNote>): List<StickyNote> = 
 )
 
 @Composable
-internal fun rememberCoverLocked(issue: ZineIssue?): Boolean {
+internal fun rememberIssueFinalized(issue: ZineIssue?): Boolean {
     if (issue == null) return false
-    return issue.coverLockedByUser || rememberCoverFinalized(issue)
-}
-
-@Composable
-internal fun rememberCoverFinalized(issue: ZineIssue): Boolean {
-    val deadline = issue.coverLockAt
+    val deadline = issue.finalizedAt
     val owner = LocalLifecycleOwner.current
-    var locked by remember(deadline) { mutableStateOf(System.currentTimeMillis() >= deadline) }
+    var locked by remember(deadline) { mutableStateOf(issue.isFinalized()) }
     if (!locked) LaunchedEffect(owner, deadline) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             delay((deadline - System.currentTimeMillis()).coerceAtLeast(0L))
@@ -218,8 +213,7 @@ internal fun rememberJournalEntry(container: AppContainer): JournalEntry {
             try {
                 chatted = false
                 container.database.invalidationTracker.createFlow("messages").conflate().first {
-                    val rows = container.database.messageDao().zineMessagesBetween(start, end)
-                    rows.any { row -> row.role.equals("user", true) }
+                    container.database.messageDao().hasZineUserMessageBetween(start, end)
                 }
                 chatted = true
             } catch (error: SQLiteException) {

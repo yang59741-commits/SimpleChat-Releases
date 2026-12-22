@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -63,6 +64,7 @@ import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.common.JournalDialogAction
+import com.simplechat.app.ui.common.ModelVendorBadge
 import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.SoftShape
@@ -700,13 +702,26 @@ private fun ModelManageRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Text(
-                text = model.displayName,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (visible) MaterialTheme.colorScheme.onSurface else colors.placeholder,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ModelVendorBadge(
+                    modelId = model.id,
+                    selected = isDefault && visible,
+                    size = 20.dp,
+                    iconSize = 13.dp,
+                    modifier = Modifier.alpha(if (visible) 1f else 0.55f),
+                )
+                Text(
+                    text = model.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (visible) MaterialTheme.colorScheme.onSurface else colors.placeholder,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
             if (model.displayName != model.id) {
                 Text(
                     text = model.id,

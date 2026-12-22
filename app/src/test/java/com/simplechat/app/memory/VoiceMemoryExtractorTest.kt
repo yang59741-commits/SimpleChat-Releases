@@ -62,4 +62,11 @@ class VoiceMemoryExtractorTest {
         assertEquals("b", VoiceMemoryExtractor.parseCandidates(raw, emptyList(), "c", turns).single().sourceMessageId)
         assertTrue(VoiceMemoryExtractor.parseCandidates(raw, emptyList(), "c", turns + VoiceMemoryExtractor.Turn("user", "刚才聊的不要记住")).isEmpty())
     }
+
+    @Test fun `system prompt routes roughly half-year plans to sticky notes instead of long-term goal`() {
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("大约半年以内"))
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("超过半年左右"))
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("便签板"))
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("并非硬性界限"))
+    }
 }

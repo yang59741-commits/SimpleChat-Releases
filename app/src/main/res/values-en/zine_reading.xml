@@ -38,5 +38,5 @@
     <string name="zp_turns">%1$d turns</string>
     <string name="zp_letter">A weekly letter from %1$s</string>
     <string name="zp_written">Written on Sunday evening</string>
-    <string name="zp_foot">Furry chat · CRAYON JOURNAL VOL.%1$02d · %2$s</string>
+    <string name="zp_foot">Fu chat · CRAYON JOURNAL VOL.%1$02d · %2$s</string>
 </resources>

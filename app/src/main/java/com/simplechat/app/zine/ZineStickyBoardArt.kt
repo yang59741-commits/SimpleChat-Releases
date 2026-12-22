@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
@@ -59,6 +60,7 @@ internal fun ZineStickyBoardDeskSection(
     issueId: String,
     stickyBoard: ZineStickyBoard,
     modifier: Modifier = Modifier,
+    highlightsOnly: Boolean = false,
 ) {
     val ink = if (LocalIsDarkTheme.current) Color(0xFFF9ECD5) else Color(0xFF413229)
     val accent = if (LocalIsDarkTheme.current) Color(0xFFFFBA91) else Color(0xFF924329)
@@ -73,6 +75,33 @@ internal fun ZineStickyBoardDeskSection(
     ) {
         BoxWithConstraints(Modifier.widthIn(max = 508.dp).fillMaxWidth()) {
             val desk = ZineClipboardLayout(stickyBoard, maxWidth, LocalDensity.current.fontScale)
+            if (highlightsOnly) {
+                val highlights = remember(stickyBoard) { stickyBoard.highlights() }
+                val first = highlights.firstOrNull() ?: return@BoxWithConstraints
+                val height = maxHeight.coerceAtMost(240.dp)
+                val margin = (maxWidth * .26f).coerceIn(64.dp, 106.dp)
+                val paper = height - desk.clipHeight - desk.frame - 24.dp
+                val line = with(LocalDensity.current) { 22.sp.toDp() }.coerceAtLeast(18.dp)
+                val shown = highlights.take((paper / line).toInt().coerceAtLeast(1))
+                val label = stringResource(R.string.zine_sticky_a11y_board, shown.size)
+                Row(Modifier.fillMaxWidth().semantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).height(height).padding(5.dp).rotate(-2f)) {
+                        TaskClipboard(
+                            first, desk, seed + first.tiltSeed, ink, accent, front = true,
+                            highlights = shown, showStamp = paper >= line * shown.size + line + 22.dp,
+                        )
+                    }
+                    Column(
+                        Modifier.width(margin).padding(horizontal = 3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        DeskRemark(remark, accent)
+                        Spacer(Modifier.height(10.dp))
+                        ZineDeskStationery(Modifier.size(58.dp, 82.dp))
+                    }
+                }
+                return@BoxWithConstraints
+            }
             val label = stringResource(R.string.zine_sticky_a11y_board, desk.notes.size)
             Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -148,6 +177,8 @@ private fun TaskClipboard(
     ink: Color,
     accent: Color,
     front: Boolean,
+    highlights: List<ZineStickyNoteItem>? = null,
+    showStamp: Boolean = true,
 ) {
     val dark = LocalIsDarkTheme.current
     val colors = LocalChatColors.current
@@ -167,7 +198,7 @@ private fun TaskClipboard(
                 .padding(top = desk.paperInsetTop, bottom = desk.frame + 1.dp),
         ) {
             val paper = if (dark) Color(0xFF392F28) else Color(0xFFFFF6DB)
-            val scroll = rememberScrollState()
+            val scroll = if (highlights == null) rememberScrollState() else null
             Column(
                 Modifier
                     .fillMaxSize()
@@ -188,19 +219,23 @@ private fun TaskClipboard(
                     .padding(top = desk.paperHeadroom, bottom = 6.dp)
                     .drawWithContent {
                         drawContent()
-                        if (front && scroll.maxValue > 0) {
+                        if (front && scroll != null && scroll.maxValue > 0) {
                             val thumb = size.height * size.height / (size.height + scroll.maxValue)
                             val y = (size.height - thumb) * scroll.value / scroll.maxValue
                             val x = size.width - 2.dp.toPx()
                             drawLine(ink.copy(alpha = .45f), Offset(x, y), Offset(x, y + thumb), 2.dp.toPx(), StrokeCap.Round)
                         }
                     }
-                    .verticalScroll(scroll, enabled = front),
+                    .then(if (scroll == null) Modifier else Modifier.verticalScroll(scroll, enabled = front)),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                ClipboardTask(note, desk, ink, accent, dark)
+                if (highlights == null) {
+                    ClipboardTask(note, desk, ink, accent, dark)
+                } else {
+                    highlights.forEach { ClipboardTask(it, desk, ink, accent, dark, singleLine = true) }
+                }
                 val stamp = if (dark) Color(0xFF98DDB5) else Color(0xFF28735F)
-                Text(
+                if (showStamp) Text(
                     stringResource(R.string.sticky_proposal_status_done),
                     modifier = Modifier.align(Alignment.End)
                         .padding(top = 11.dp, end = 11.dp, bottom = 6.dp)
@@ -228,7 +263,14 @@ private fun TaskClipboard(
 }
 
 @Composable
-private fun ClipboardTask(note: ZineStickyNoteItem, desk: ZineClipboardLayout, ink: Color, accent: Color, dark: Boolean) {
+private fun ClipboardTask(
+    note: ZineStickyNoteItem,
+    desk: ZineClipboardLayout,
+    ink: Color,
+    accent: Color,
+    dark: Boolean,
+    singleLine: Boolean = false,
+) {
     val status = stringResource(R.string.sticky_proposal_status_done)
     val content = remember(note.content) { ZineCompiler.sanitizeDisplayText(note.content).trim() }
     val shortStyle = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading)
@@ -258,7 +300,10 @@ private fun ClipboardTask(note: ZineStickyNoteItem, desk: ZineClipboardLayout, i
                 lineHeight = 22.sp,
                 color = ink.copy(alpha = .86f),
                 textDecoration = TextDecoration.LineThrough,
+                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip,
             )
+            if (singleLine) return@Column
             val locked = if (note.locked) stringResource(R.string.sticky_board_locked_badge) else null
             val due = if (note.dueLabel.isNotBlank()) stringResource(R.string.sticky_board_due_label, note.dueLabel) else null
             if (locked != null || due != null) {
