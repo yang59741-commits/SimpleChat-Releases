@@ -62,7 +62,9 @@ import com.simplechat.app.ui.theme.CrayonSkyLight
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
+import com.simplechat.app.ui.common.softLine
 import kotlin.math.roundToInt
 
 // ══════════════════════════════════════════════════════════
@@ -644,7 +646,7 @@ private fun UsageBar(
             Modifier
                 .fillMaxWidth()
                 .height(12.dp)
-                .crayonBorder(track, width = 1.6.dp, seed = 21),
+                .crayonBorder(track, color = colors.softLine, width = SoftLineWidth, seed = 21),
         )
         // 自动压缩线：一道细竖线，用户一眼看出离压缩还有多远
         if (markRatio != null && markRatio > 0f) {

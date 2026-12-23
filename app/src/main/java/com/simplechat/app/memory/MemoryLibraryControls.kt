@@ -1,5 +1,9 @@
 package com.simplechat.app.memory
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,22 +20,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
@@ -42,12 +57,15 @@ import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
+import com.simplechat.app.ui.common.hardShadow
+import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.settings.RowDivider
 import com.simplechat.app.ui.settings.SettingsActionRow
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsSectionLabel
 import com.simplechat.app.ui.settings.SettingsSwitchRow
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
 
 internal val ChipShape = SketchShape(11.dp to 11.dp, 13.dp to 13.dp, 10.dp to 10.dp, 12.dp to 12.dp)
 internal val SearchBoxShape = SketchShape(14.dp to 14.dp, 16.dp to 16.dp, 13.dp to 13.dp, 15.dp to 15.dp)
@@ -173,7 +191,7 @@ internal fun MemoryFilterBar(
             .fillMaxWidth()
             .heightIn(min = 42.dp)
             .background(colors.fieldBackground, SearchBoxShape)
-            .crayonBorder(SearchBoxShape, seed = 23)
+            .crayonBorder(SearchBoxShape, color = colors.outline, width = 1.2.dp, seed = 23)
             .padding(start = 12.dp, end = 6.dp, top = FieldThickness - 5.dp, bottom = FieldThickness - 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -264,54 +282,108 @@ internal fun MemoryFilterBar(
 internal fun MemorySearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    leafPainter: Painter,
     modifier: Modifier = Modifier,
+    autoFocus: Boolean = true,
+    animateEnter: Boolean = true,
 ) {
     val colors = LocalChatColors.current
+    val motion = rememberMotionEnabled()
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val shouldAnimateEnter = animateEnter && motion
+    val enterProgress = remember { Animatable(if (shouldAnimateEnter) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (shouldAnimateEnter) {
+            enterProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 280,
+                    easing = CubicBezierEasing(0.3f, 1.4f, 0.5f, 1f),
+                ),
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (autoFocus) {
+            withFrameNanos { }
+            if (focusRequester.requestFocus()) keyboardController?.show()
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .background(colors.fieldBackground, SearchBoxShape)
-            .crayonBorder(SearchBoxShape, seed = 23)
-            .padding(start = 12.dp, end = 6.dp, top = FieldThickness - 6.dp, bottom = FieldThickness - 6.dp),
+            .graphicsLayer {
+                val p = enterProgress.value
+                translationY = (-10.dp).toPx() * (1f - p)
+                rotationZ = -1.2f * (1f - p)
+                alpha = p.coerceIn(0f, 1f)
+            }
+            .heightIn(min = 44.dp)
+            .hardShadow(SearchBoxShape, offsetX = 1.5.dp, offsetY = 2.5.dp)
+            .background(colors.card, SearchBoxShape)
+            .crayonBorder(SearchBoxShape, color = colors.outline, width = 1.2.dp, seed = 23)
+            .padding(start = 6.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(AppIcons.Search, contentDescription = null, tint = colors.placeholder, modifier = Modifier.size(16.dp))
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.memory_search_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.placeholder,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                modifier = Modifier.fillMaxWidth(),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                singleLine = true,
+        Image(
+            painter = leafPainter,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            colorFilter = memoryNightArtworkFilter(LocalIsDarkTheme.current),
+            modifier = Modifier
+                .size(34.dp)
+                .graphicsLayer {
+                    scaleX = -1f
+                    rotationZ = 8f
+                },
+        )
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+            decorationBox = { innerTextField ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.memory_search_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.placeholder,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = AppIcons.Close,
+                contentDescription = stringResource(R.string.memory_search_close),
+                tint = colors.placeholder,
+                modifier = Modifier.size(16.dp),
             )
-        }
-        if (query.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable { onQueryChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    AppIcons.Close,
-                    contentDescription = stringResource(R.string.action_clear),
-                    tint = colors.placeholder,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
         }
     }
 }

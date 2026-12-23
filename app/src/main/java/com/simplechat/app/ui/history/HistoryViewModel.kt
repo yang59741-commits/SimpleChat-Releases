@@ -260,7 +260,7 @@ class HistoryViewModel(
 }
 
 /** 列表分组：置顶 / 今天 / 昨天 / 7 天内 / 更早。文案随界面语言取（`group_*`）。 */
-enum class HistoryGroup(@StringRes private val labelRes: Int) {
+enum class HistoryGroup(@StringRes val labelRes: Int) {
     PINNED(R.string.group_pinned),
     TODAY(R.string.group_today),
     YESTERDAY(R.string.group_yesterday),

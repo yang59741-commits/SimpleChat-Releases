@@ -54,6 +54,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -689,6 +690,7 @@ fun AssistantCardSheet(
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val promptLabel = stringResource(R.string.assistant_global_prompt)
+    var promptFocused by remember { mutableStateOf(false) }
     var pendingDestination by rememberSaveable { mutableStateOf<CardDestination?>(null) }
     val dirty = editedPrompt != null && prompt != stored?.globalSystemPrompt
     fun leave(destination: CardDestination) {
@@ -802,8 +804,9 @@ fun AssistantCardSheet(
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier.fillMaxWidth().guideAnchor(GuideTarget.GlobalPrompt).semantics { contentDescription = promptLabel }
+                        .onFocusChanged { promptFocused = it.isFocused }
                         .background(colors.fieldBackground, SketchShapes.Small)
-                        .crayonBorder(SketchShapes.Small, width = 1.6.dp)
+                        .crayonBorder(SketchShapes.Small, color = if (promptFocused) colors.softLine else colors.outline, width = 1.2.dp)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     decorationBox = { inner ->
                         Box {
@@ -882,6 +885,7 @@ fun AssistantProfileSheet(
 
     // 名字框里放用户自己起的名字；没起过就留空、灰字提示默认名
     var name by remember(stored == null) { mutableStateOf(stored?.assistantName.orEmpty()) }
+    var nameFocused by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Bitmap?>(null) }
     var resetToDefault by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -986,7 +990,7 @@ fun AssistantProfileSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.fieldBackground, SketchShapes.Small)
-                .crayonBorder(SketchShapes.Small, width = 1.6.dp)
+                .crayonBorder(SketchShapes.Small, color = if (nameFocused) colors.softLine else colors.outline, width = 1.2.dp)
                 .padding(horizontal = 12.dp, vertical = 11.dp),
         ) {
             BasicTextField(
@@ -998,7 +1002,8 @@ fun AssistantProfileSheet(
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { saveProfile() }),
-                modifier = Modifier.fillMaxWidth().guideAnchor(GuideTarget.ProfileName),
+                modifier = Modifier.fillMaxWidth().guideAnchor(GuideTarget.ProfileName)
+                    .onFocusChanged { nameFocused = it.isFocused },
                 decorationBox = { inner ->
                     Box {
                         if (name.isEmpty()) {

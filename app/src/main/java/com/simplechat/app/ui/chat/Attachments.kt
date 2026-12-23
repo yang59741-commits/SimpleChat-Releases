@@ -83,7 +83,9 @@ import com.simplechat.app.ui.common.LoadedImage
 import com.simplechat.app.ui.common.asLoadedImage
 import com.simplechat.app.ui.common.JournalImageViewer
 import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.SoftShape
+import com.simplechat.app.ui.common.selectedEdge
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -583,7 +585,12 @@ private fun AttachmentTile(
             modifier = Modifier
                 .size(52.dp)
                 .background(if (hot) colors.capsuleSelected else colors.fieldBackground, TileIconShape)
-                .crayonBorder(TileIconShape, width = 1.8.dp, seed = seed),
+                .crayonBorder(
+                    shape = TileIconShape,
+                    color = if (hot) colors.selectedEdge(MaterialTheme.colorScheme.primary) else colors.outline,
+                    width = if (hot) SoftLineWidth else 1.2.dp,
+                    seed = seed,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))

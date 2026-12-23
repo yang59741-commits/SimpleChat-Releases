@@ -147,7 +147,7 @@ fun ConversationSettingsPanelContent(
     presets: List<Preset>,
     /** 当前会话 id；未落库的新对话为 null。 */
     conversationId: String?,
-    /** 当前标题。**从库来**（见 `ChatViewModel.observeTitle`），不是本地副本。 */
+    /** 当前标题。**从库来**（见 `ConversationController.observeTitle`），不是本地副本。 */
     title: String,
     /** 改名回调；未落库的新对话传 null（还没有会话可改）。 */
     onTitleChange: ((String) -> Unit)?,

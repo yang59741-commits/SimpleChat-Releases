@@ -4,7 +4,7 @@
 
 **中文 | [English](README.en.md)**
 
-[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.4.0-public/Fu-chat-1.4.0-public.apk) · [v1.4.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.4.0-public)
+[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.5.0-public/Fu-chat-1.5.0-public.apk) · [v1.5.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.5.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## 简介
@@ -105,6 +105,14 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 未配置可用的辅助连接时，相关功能使用本地处理或暂停。生图、视觉、语音和向量检索仍需各自配置。杂志封面的付费备用渠道须单独开启。
 
+### 1.5.0-public 升级说明
+
+- 从 1.4.0-public 升级时可直接覆盖安装。建议先在设置里导出备份，保留原应用和数据。
+- 离开长对话后再回来，点输入栏上方的爪爪书签可以回到上次读到的消息。空间不足时，阅读入口会收进输入栏。聊天和画室的顶栏仍可新建对话。
+- 在记忆脑图上点叶片搜索，切换到列表后可以继续使用同一个关键词。历史记录和档案柜沿着树干排列，切换条和输入框的描边也做了调整。
+- 每日奖励图开关移至设置页标题栏。重画请在打卡页点「更多操作 → 重新生成奖励图」，核对日期和费用提示再确认。新图生成成功后会替换原图，已保存到相册的图片不受影响。生成奖励仍需至少一张角色或画风参考图。
+- 开发者可在 `ui/chat` 查看会话切换、回复生成和阅读位置各自的实现。设置目录、会话仓库和记忆存储也已按职责拆分。
+
 ### 1.4.0-public 升级说明
 
 - 角色工坊和周刊徽章支持本地上传。用 AI 绘制时，先选参考图并配置生图服务。确认后才发送参考图和提示词，批量绘制按张调用。
@@ -124,7 +132,7 @@ keyAlias=...
 keyPassword=...
 ```
 
-缺少该文件时使用本机调试签名。发布覆盖更新前，运行 `gradlew :app:signingReport` 并核对 release 证书。GitHub 上 `v1.3.1-public` 的证书 SHA-256 为 `3be8a7df0b949cb258de2c2fe4021ee093e5bf5ebfef13f5a54aff2ac3e2df11`。保留包名 `com.simplechat.app.publicedition`，递增版本码，打包后用 `apksigner verify --print-certs` 复核。
+缺少该文件时使用本机调试签名。发布覆盖更新前，运行 `gradlew :app:signingReport` 并核对 release 证书。GitHub 上 `v1.4.0-public` 的证书 SHA-256 为 `3be8a7df0b949cb258de2c2fe4021ee093e5bf5ebfef13f5a54aff2ac3e2df11`。保留包名 `com.simplechat.app.publicedition`，递增版本码，打包后用 `apksigner verify --print-certs` 复核。
 
 ## 开发
 

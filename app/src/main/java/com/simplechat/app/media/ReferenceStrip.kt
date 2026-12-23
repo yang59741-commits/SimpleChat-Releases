@@ -71,6 +71,7 @@ import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.SimpleChatTheme
 
@@ -360,7 +361,7 @@ private fun StripThumb(
                     .hardShadow(shape, offsetX = 2.dp, offsetY = 2.dp)
                     .clip(shape)
                     .background(colors.fieldBackground)
-                    .crayonBorder(shape, colors.crayonLine, width = 1.dp, wobble = 0.5f)
+                    .crayonBorder(shape, colors.softLine, width = 1.dp, wobble = 0.5f)
                     .clickable(onClickLabel = stringResource(R.string.imagegen_reference_preview), onClick = onOpen),
             ) {
                 if (bitmap != null) {
@@ -387,7 +388,7 @@ private fun StripThumb(
                     .hardShadow(CircleShape, offsetX = 1.dp, offsetY = 1.5.dp)
                     .clip(CircleShape)
                     .background(colors.card)
-                    .crayonBorder(CircleShape, colors.crayonLine, width = 1.dp, wobble = 0.4f)
+                    .crayonBorder(CircleShape, colors.softLine, width = 1.dp, wobble = 0.4f)
                     .clickable(enabled = enabled, role = Role.Button, onClick = onRemove),
                 contentAlignment = Alignment.Center,
             ) {

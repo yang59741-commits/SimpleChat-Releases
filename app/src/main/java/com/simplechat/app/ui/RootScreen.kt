@@ -706,15 +706,6 @@ private fun RootNavigation(
                     closeDrawer()
                     tab = RootTab.MORE
                 },
-                onNewConversation = {
-                    closeDrawer()
-                    chatViewModel.newConversation()
-                },
-                onNewImageConversation = {
-                    closeDrawer()
-                    chatViewModel.newConversation()
-                    visitTab(RootTab.IMAGE)
-                },
                 onCloseDrawer = { closeDrawer() },
                 onRename = { renameTarget = it },
                 onDelete = { deleteTarget = it },
@@ -1425,8 +1416,6 @@ private fun DrawerSheetHost(
     onSearchModeChange: (Boolean) -> Unit,
     onOpenConversation: (conversation: ConversationEntity, messageId: String?) -> Unit,
     onOpenSettings: () -> Unit,
-    onNewConversation: () -> Unit,
-    onNewImageConversation: () -> Unit,
     onCloseDrawer: () -> Unit,
     onRename: (ConversationEntity) -> Unit,
     onDelete: (ConversationEntity) -> Unit,
@@ -1617,7 +1606,6 @@ private fun DrawerSheetHost(
                         onPinSelected = { pinned -> historyViewModel.pinSelected(pinned) },
                         onDeleteSelected = onBatchDelete,
                         onOpenSettings = onOpenSettings,
-                        onNewConversation = if (imageChats) onNewImageConversation else onNewConversation,
                         onClose = onCloseDrawer,
                     )
                 }

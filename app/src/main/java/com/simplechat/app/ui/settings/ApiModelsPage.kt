@@ -67,9 +67,11 @@ import com.simplechat.app.ui.common.JournalDialogAction
 import com.simplechat.app.ui.common.ModelVendorBadge
 import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 
 private enum class ModelVisibilityTab { ALL, VISIBLE, HIDDEN }
@@ -354,6 +356,7 @@ internal fun ApiModelsPage(
                                     ModelVisibilityMode.ONLY_SELECTED,
                                 ),
                                 selected = visibilityMode,
+                                enabled = activeProfile != null,
                                 onSelect = { nextMode ->
                                     if (nextMode != visibilityMode && activeProfile != null) {
                                         localNotice = null
@@ -1070,7 +1073,7 @@ private fun ModelManageActionTile(
     val borderColor = when {
         !enabled -> colors.outline.copy(alpha = 0.65f)
         accent -> MaterialTheme.colorScheme.primary
-        emphasized -> colors.crayonLine.copy(alpha = 0.72f)
+        emphasized -> colors.softLine
         else -> colors.outline
     }
     val contentColor = when {
@@ -1087,7 +1090,7 @@ private fun ModelManageActionTile(
                 onClick = onClick,
                 enabled = enabled,
                 shadow = emphasized && enabled,
-                borderWidth = if (accent) 1.35.dp else if (emphasized) 1.2.dp else 1.dp,
+                borderWidth = if (accent || emphasized) SoftLineWidth else 1.dp,
                 borderColor = borderColor,
                 seed = seed,
             )

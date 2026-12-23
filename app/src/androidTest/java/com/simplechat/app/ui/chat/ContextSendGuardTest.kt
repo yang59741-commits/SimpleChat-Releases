@@ -83,7 +83,7 @@ class ContextSendGuardTest {
     }
 
     @Test
-    fun alternateModelRewriteBudgetsThePreviousImageAnswer() = withFixture {
+    fun alternateModelRewriteBudgetsThePreviousImageAnswer() = withFixture(ProviderKind.DEEPSEEK) {
         val question = repo.appendUserMessage(conversation, "Describe this image.", listOf(image))
         val original = repo.beginAssistantMessage(conversation, question.id, model = "original-vision-model")
         val text = "图".repeat(32_000)
@@ -92,14 +92,14 @@ class ContextSendGuardTest {
             timeline = listOf(ReplyBlock.Text(text)), conversationId = conversation, unseen = false,
         )
         openAt16k()
-        vm.regenerateWithModel(vm.messages.last(), profile, ModelCatalog.find(ProviderKind.CUSTOM, MODEL))
+        vm.regenerateWithModel(vm.messages.last(), profile, ModelCatalog.find(ProviderKind.DEEPSEEK, MODEL))
         awaitRejection()
         assertEquals(0, visionRequests.get())
         assertEquals(text, db.messageDao().findById(original)?.content)
     }
 
     @Test
-    fun relayDescriptionIsBudgetedBeforeContactingTheChatModel() = withFixture {
+    fun relayDescriptionIsBudgetedBeforeContactingTheChatModel() = withFixture(ProviderKind.DEEPSEEK) {
         media.save(MediaConfig(visionBaseUrl = "https://vision.invalid/v1", visionApiKey = "fixture"))
         openAt16k()
         vm.send("Describe this image.", listOf(image))
@@ -133,7 +133,11 @@ class ContextSendGuardTest {
         }
     }
 
-    private fun withFixture(test: suspend Fixture.() -> Unit) = runBlocking {
+    // Custom gateways accept original images. The two description-budget tests need a text-only route.
+    private fun withFixture(
+        provider: ProviderKind = ProviderKind.CUSTOM,
+        test: suspend Fixture.() -> Unit,
+    ) = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as App
         val name = "guard-${UUID.randomUUID()}"
         val files = File(app.cacheDir, name).apply { mkdirs() }
@@ -150,7 +154,7 @@ class ContextSendGuardTest {
         val settings = app.container.settingsStore
         val previous = settings.flow.first()
         val route = NetworkRouting.flow.first()
-        val profile = settings.addProfile("Context guard fixture", ProviderKind.CUSTOM)
+        val profile = settings.addProfile("Context guard fixture", provider)
         val sent = CopyOnWriteArrayList<String>()
         val visionRequests = AtomicInteger()
         val clientBuilder = OkHttpClient.Builder().addInterceptor { chain ->
@@ -188,7 +192,7 @@ class ContextSendGuardTest {
             settings.setAutoCompact(false)
             settings.setConversationSummaries(false)
             settings.setMaxTokens(4_096)
-            val conversation = repo.createConversation(ConversationMode.CREATIVE, "CUSTOM", MODEL, title = "Fixture")
+            val conversation = repo.createConversation(ConversationMode.CREATIVE, provider.name, MODEL, title = "Fixture")
             withContext(Dispatchers.Main) {
                 val vm = ChatViewModel(
                     api, settings, repo, "fixture", media, MemoryEngine(MemoryStore(sandbox)),

@@ -1,0 +1,164 @@
+package com.simplechat.app.ui.chat
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.simplechat.app.R
+import com.simplechat.app.data.Attachment
+import com.simplechat.app.media.VisionDescriptions
+import com.simplechat.app.settings.assistant.SettingsTriggerParser
+import com.simplechat.app.ui.common.VoiceInputEnabled
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
+import com.simplechat.app.ui.settings.ChatSlashSettingBanner
+
+/**
+ * 击键热路径隔离作用域：仅负责待发附件 / 贴纸与 [InputBar]。
+ * 逐字输入时不会触发上方横幅与五个 [InputPanel] 重组。
+ */
+@Composable
+internal fun ChatInputBarSection(
+    compact: Boolean,
+    vm: ChatViewModel,
+    composer: ChatComposer,
+    panel: InputPanelState,
+    onPanelChange: (InputPanelState) -> Unit,
+    onOpenPanel: (InputPanelState) -> Unit,
+    onOpenPendingAttachment: (Attachment, Int?) -> Unit,
+    onCancelEdit: () -> Unit,
+    onRequestVoiceChat: () -> Unit,
+    voice: VoiceInputController?,
+    hasMicrophonePermission: Boolean,
+    onVoiceHoldStart: () -> Unit,
+    onVoiceHoldEnd: () -> Unit,
+    onVoiceHoldCancel: () -> Unit,
+    voiceSendSignal: Int,
+    offlineAsrManager: com.simplechat.app.media.offline.OfflineAsrModelManager,
+    offlineControl: @Composable () -> Unit,
+    onOpenSettingsAssistant: (initialPrompt: String?) -> Unit = {},
+    onSlashSettingActiveChange: (Boolean) -> Unit = {},
+    onStatsChipPositioned: ((Rect) -> Unit)? = null,
+    onResumeReading: (() -> Unit)? = null,
+    onSend: () -> Unit,
+) {
+    val offlineAsrState by offlineAsrManager.state.collectAsStateWithLifecycle()
+    val offlineAsrPrefs by offlineAsrManager.preferences.collectAsStateWithLifecycle()
+
+    val rawInput = composer.input.value
+    val pending = composer.pending.value
+    val editingMessage = composer.editing.value
+    val (typedDraft, selectedSticker) = remember(rawInput) { splitDraft(rawInput) }
+
+    val showSlashSetting = editingMessage == null &&
+        pending.isEmpty() &&
+        selectedSticker == null &&
+        SettingsTriggerParser.shouldShowSlashBanner(typedDraft)
+    SideEffect {
+        onSlashSettingActiveChange(showSlashSetting)
+    }
+    if (showSlashSetting && !compact) {
+        val extractedPrompt = remember(typedDraft) {
+            SettingsTriggerParser.matchSubmitTrigger(typedDraft)?.initialPrompt
+        }
+        ChatSlashSettingBanner(
+            extractedPrompt = extractedPrompt,
+            onOpenAssistant = {
+                composer.input.value = ""
+                vm.flushComposer(composer)
+                onOpenSettingsAssistant(extractedPrompt)
+            },
+            onDismiss = {
+                composer.input.value = ""
+                vm.flushComposer(composer)
+            },
+        )
+    }
+
+    // 待发送附件排在输入栏**上面**：先看到"我挂了什么"，再看到输入框
+    if (!compact) {
+        // 发送清空或批量导入后，重组前的旧点击仍携带上一份附件列表的位置。
+        PendingAttachmentsRow(
+            attachments = pending,
+            onRemove = { position ->
+                if (composer.pending.value !== pending) return@PendingAttachmentsRow
+                val next = pending.toMutableList().apply { removeAt(position) }
+                composer.pending.value = VisionDescriptions.afterEdit(pending, next)
+                if (pending[position].isOriginal) vm.flushComposer(composer, listOf(pending[position]))
+            },
+            onOpen = { position ->
+                if (composer.pending.value !== pending) return@PendingAttachmentsRow
+                val attachment = pending[position]
+                val ordinal = if (attachment.isImage) pending.subList(0, position).count { it.isImage } else null
+                onOpenPendingAttachment(attachment, ordinal)
+            },
+        )
+
+        selectedSticker?.let { sticker ->
+            PendingSticker(
+                sticker = sticker,
+                onRemove = { composer.input.value = splitDraft(composer.input.value).first },
+            )
+        }
+    }
+
+    InputBar(
+        modifier = Modifier.guideAnchor(GuideTarget.Composer),
+        compact = compact,
+        text = typedDraft,
+        onTextChange = { nextText ->
+            val (_, currentSticker) = splitDraft(composer.input.value)
+            composer.input.value = withDraftSticker(nextText, currentSticker)
+            if (panel != InputPanelState.NONE) onPanelChange(InputPanelState.NONE)
+        },
+        editingLabel = if (editingMessage != null) stringResource(R.string.msg_edit_input) else null,
+        onCancelEdit = onCancelEdit,
+        // 面板展开时输入栏投影淡出，两块合看成一体
+        panelExpanded = panel != InputPanelState.NONE,
+        contextStats = vm.contextStats,
+        compacting = vm.compacting,
+        statsPanelOpen = panel == InputPanelState.STATS,
+        onOpenStatsPanel = { onOpenPanel(InputPanelState.STATS) },
+        /*
+         * 麦克风进入专用语音聊天页，原系统长按识别保持关闭。
+         */
+        showVoice = true,
+        voiceListening = false,
+        onToggleVoice = onRequestVoiceChat,
+        holdToTalkEnabled = VoiceInputEnabled && voice?.state?.available == true && hasMicrophonePermission,
+        onVoiceHoldStart = onVoiceHoldStart,
+        onVoiceHoldEnd = onVoiceHoldEnd,
+        onVoiceHoldCancel = onVoiceHoldCancel,
+        sendSignal = voiceSendSignal,
+        onStatsChipPositioned = onStatsChipPositioned,
+        onResumeReading = onResumeReading,
+        reasoningLevel = vm.settings.reasoningLevel,
+        supportsThinking = vm.settings.model.supportsThinking,
+        offThinkingAsLow = vm.offThinkingAsLow,
+        showWebSearch = vm.supportsWebSearch,
+        onToggleWebSearch = { vm.toggleWebSearch() },
+        webSearchEnabled = vm.supportsWebSearch && vm.webSearch,
+        showMcpTools = vm.mcpAvailableToolCount > 0,
+        mcpToolsEnabled = vm.mcpToolsEnabled,
+        onToggleMcpTools = { vm.toggleMcpTools() },
+        showOfflineVoice = offlineAsrState is com.simplechat.app.media.offline.OfflineAsrModelState.Ready && offlineAsrPrefs.enabled,
+        offlineControl = offlineControl,
+        thinkingPanelOpen = panel == InputPanelState.THINKING,
+        onOpenThinkingPanel = { onOpenPanel(InputPanelState.THINKING) },
+        streaming = vm.isStreaming,
+        onSend = onSend,
+        onStop = { vm.stop() },
+        // ⊕ 真的能用了：展开与其它面板同一个容器（浮在输入栏上方的卡片）
+        canAttach = true,
+        onAttachClick = { onOpenPanel(InputPanelState.ATTACH) },
+        attachPanelOpen = panel == InputPanelState.ATTACH,
+        pendingCount = pending.size + if (selectedSticker == null) 0 else 1,
+        stickerPanelOpen = panel == InputPanelState.STICKERS,
+        onOpenStickers = { onOpenPanel(InputPanelState.STICKERS) },
+        onTextFieldFocused = { onPanelChange(InputPanelState.NONE) },
+    )
+}

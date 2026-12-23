@@ -23,6 +23,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +55,9 @@ import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
+import com.simplechat.app.ui.common.AppSwitch
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.dashedBorder
@@ -175,6 +179,16 @@ internal fun RewardSettingsScreen(
             .paper(),
     ) {
         SettingsTopBar(title = stringResource(R.string.reward_settings_title), onBack = onBack) {
+            val switchLabel = stringResource(R.string.reward_enable)
+            AppSwitch(
+                checked = settings.enabled,
+                onCheckedChange = { on ->
+                    store.setEnabled(on)
+                    container.rewardEngine.clearFailures()
+                    RewardPrefetch.sync(context)
+                },
+                modifier = Modifier.minimumInteractiveComponentSize().semantics { contentDescription = switchLabel },
+            )
             TourReplayButton { replay = true }
         }
         Column(
@@ -186,20 +200,6 @@ internal fun RewardSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
-            Spacer(Modifier.size(8.dp))
-            SettingsCard {
-                SettingsSwitchRow(
-                    label = stringResource(R.string.reward_enable),
-                    hint = stringResource(R.string.reward_enable_hint),
-                    icon = AppIcons.Palette,
-                    checked = settings.enabled,
-                    onCheckedChange = { on ->
-                        store.setEnabled(on)
-                        container.rewardEngine.clearFailures()
-                        RewardPrefetch.sync(context)
-                    },
-                )
-            }
             when (readiness) {
                 RewardReadiness.NO_KEY -> SettingsFootnote(stringResource(R.string.med_reward_unset_key), colors.warningText)
                 RewardReadiness.NO_SUBJECT -> SettingsFootnote(stringResource(R.string.med_reward_unset_subject), colors.warningText)
@@ -324,7 +324,9 @@ internal fun RewardSettingsScreen(
                 stringResource(R.string.reward_privacy, it.imageModel, host)
             }
             val storageHelp = stringResource(R.string.v3_med_reward_storage_hint)
-            val otherHelp = listOfNotNull(sceneHelp, storageHelp, privacyHelp).joinToString("\n\n")
+            val otherHelp = listOfNotNull(
+                stringResource(R.string.reward_enable_hint), sceneHelp, storageHelp, privacyHelp,
+            ).joinToString("\n\n")
             SettingsSectionLabel(
                 text = stringResource(R.string.reward_section_other),
                 help = otherHelp,
@@ -510,7 +512,7 @@ private fun ReferenceThumb(
                 .then(
                     if (file == null) Modifier.dashedBorder(shape, colors.actionText, width = 1.3.dp)
                     else Modifier.hardShadow(shape, offsetX = 2.dp, offsetY = 2.dp)
-                        .crayonBorder(shape, colors.crayonLine, width = 1.25.dp, seed = 78),
+                        .crayonBorder(shape, colors.softLine, width = SoftLineWidth, seed = 78),
                 )
                 .clip(shape)
                 .paper(colors.fieldBackground)

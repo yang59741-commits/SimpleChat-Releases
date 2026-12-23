@@ -2,6 +2,8 @@ package com.simplechat.app.memory
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import com.simplechat.app.R
 
 /**
@@ -18,6 +20,7 @@ internal enum class MemoryZone(
     @DrawableRes val clayDrawableRes: Int,
     val anchorX: Float,
     val anchorY: Float,
+    val pieceColor: Color,
 ) {
     GOAL(
         id = "goal",
@@ -27,6 +30,7 @@ internal enum class MemoryZone(
         clayDrawableRes = R.drawable.memory_brain_goal,
         anchorX = 0.3238f,
         anchorY = 0.2407f,
+        pieceColor = Color(0xFFF4C27E),
     ),
     AGREEMENT(
         id = "agreement",
@@ -36,6 +40,7 @@ internal enum class MemoryZone(
         clayDrawableRes = R.drawable.memory_brain_agreement,
         anchorX = 0.1624f,
         anchorY = 0.5149f,
+        pieceColor = Color(0xFFADCA91),
     ),
     PROFILE(
         id = "profile",
@@ -45,6 +50,7 @@ internal enum class MemoryZone(
         clayDrawableRes = R.drawable.memory_brain_profile,
         anchorX = 0.6204f,
         anchorY = 0.2382f,
+        pieceColor = Color(0xFF93BFD2),
     ),
     PREFERENCE(
         id = "preference",
@@ -54,6 +60,7 @@ internal enum class MemoryZone(
         clayDrawableRes = R.drawable.memory_brain_preference,
         anchorX = 0.5103f,
         anchorY = 0.6405f,
+        pieceColor = Color(0xFFF0977C),
     ),
     DAILY(
         id = "daily",
@@ -63,6 +70,7 @@ internal enum class MemoryZone(
         clayDrawableRes = R.drawable.memory_brain_daily,
         anchorX = 0.8573f,
         anchorY = 0.4510f,
+        pieceColor = Color(0xFFC3A7D3),
     ),
     PINNED(
         id = "pinned",
@@ -72,6 +80,7 @@ internal enum class MemoryZone(
         clayDrawableRes = R.drawable.memory_brain_pinned,
         anchorX = 0.7416f,
         anchorY = 0.8338f,
+        pieceColor = Color(0xFFE6C49E),
     ),
     WAREHOUSE(
         id = "warehouse",
@@ -81,6 +90,7 @@ internal enum class MemoryZone(
         clayDrawableRes = R.drawable.memory_warehouse_drawer_box_lip,
         anchorX = 0.5f,
         anchorY = 0.5f,
+        pieceColor = Color(0xFFCEA47C),
     ),
     ;
 
@@ -88,6 +98,9 @@ internal enum class MemoryZone(
 
     // 活跃区的日常记忆以空分类存储，只有仓库使用 "daily"。
     val newEntryCategory: String get() = id.takeIf { it in MemoryRules.CATEGORIES }.orEmpty()
+
+    /** 未选中时标签描边：拼图块主色 55% 叠在卡片底色上。 */
+    fun pillBorderColor(card: Color): Color = pieceColor.copy(alpha = 0.55f).compositeOver(card)
 
     fun layerZ(selectedZone: MemoryZone?, lift: Float): Float = when {
         this == selectedZone -> 10f

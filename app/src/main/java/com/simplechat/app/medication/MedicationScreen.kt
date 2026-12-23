@@ -114,6 +114,9 @@ import com.simplechat.app.ui.common.LoadedImage
 import com.simplechat.app.ui.common.asLoadedImage
 import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
+import com.simplechat.app.ui.common.selectedEdge
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.TopBarCircleButton
 import com.simplechat.app.ui.common.crayonBorder
@@ -228,6 +231,15 @@ fun MedicationScreen(
     }
     /** 打开了哪一天的「奖励图 + 打卡照」大图。 */
     var viewingDay by remember { mutableStateOf<LocalDate?>(null) }
+    val redraw = remember(today, viewingDay, rewardSettingsOpen) {
+        RewardRedrawConfirmation { day ->
+            viewingDay = null
+            rewardEngine.prepare(day, manual = true, replace = true)
+        }
+    }
+    fun canRedraw(day: LocalDate) =
+        readiness == RewardReadiness.READY && rewardStatus[day] != RewardStatus.Generating
+
     /** 存在未保存的年度待清理奖励图时弹出的警告计划。 */
     var pendingCleanupPlan by remember { mutableStateOf<MedicationRetention.AnnualRewardCleanupPlan?>(null) }
     var cleanupDismissed by rememberSaveable { mutableStateOf(false) }
@@ -418,7 +430,7 @@ fun MedicationScreen(
         val pageReady = LocalGuideReady.current && !intro && !projectDialog &&
             !autoCapture && !rewardSettingsOpen && !menuOpen && !capture.saving && !graceDialog &&
             pendingCleanupPlan == null && pendingRevealDay == null && revealDay == null &&
-            previewDay == null && viewingDay == null
+            previewDay == null && viewingDay == null && redraw.pendingDay == null
         val visiting = LocalTabTourRequested.current
         // 教学弹窗已淡出，且打卡页转场已完成。跟随奖励链接时，等回到打卡页再询问。
         val offerGoal = pageReady && visiting && dailyTourDone && !replayTour && !state.privacyEnabled
@@ -456,12 +468,10 @@ fun MedicationScreen(
                                 if (!capture.saving) takePhoto()
                             }
                         }
-                        if (reward.settings.enabled && readiness == RewardReadiness.READY &&
-                            rewardStatus[today] != RewardStatus.Generating
-                        ) {
+                        if (canRedraw(today)) {
                             AppMenuItem(stringResource(R.string.med_reward_regenerate), AppIcons.Refresh) {
                                 menuOpen = false
-                                rewardEngine.prepare(today, manual = true, replace = true)
+                                redraw.request(today)
                             }
                         }
                         AppMenuItem(stringResource(R.string.med_test), AppIcons.Bell) {
@@ -737,10 +747,21 @@ fun MedicationScreen(
                 onDismiss = { viewingDay = null },
                 downloaded = day in reward.downloadedDays,
                 onDownloaded = { rewardStore.markDownloaded(day) },
+                canRegenerate = canRedraw(day),
+                onRegenerate = { redraw.request(day) },
             )
         } else {
             SideEffect { viewingDay = null }
         }
+    }
+
+    redraw.pendingDay?.let { day ->
+        RewardRedrawDialog(
+            day = day,
+            replacing = day in reward.images,
+            onDismiss = redraw::dismiss,
+            onConfirm = redraw::confirm,
+        )
     }
 
     pendingCleanupPlan?.let { plan ->
@@ -983,7 +1004,7 @@ private fun CelebrateBar(text: String) {
             .fillMaxWidth()
             .padding(top = 12.dp)
             .hardShadow(SketchShapes.CardNeat, offsetX = 2.dp, offsetY = 3.dp)
-            .crayonBorder(SketchShapes.CardNeat, colors.crayonLine, width = 1.3.dp, seed = 47)
+            .crayonBorder(SketchShapes.CardNeat, colors.selectedEdge(MaterialTheme.colorScheme.primary), width = SoftLineWidth, seed = 47)
             .clip(SketchShapes.CardNeat)
             .paper(colors.capsuleSelected)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1139,7 +1160,7 @@ private fun TodayCard(
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(colors.card)
-                            .crayonBorder(CircleShape, colors.crayonLine, width = 1.3.dp, seed = 28)
+                            .crayonBorder(CircleShape, colors.softLine, width = SoftLineWidth, seed = 28)
                             .padding(3.dp)
                             .clip(CircleShape)
                             .background(accent),

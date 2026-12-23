@@ -61,6 +61,10 @@ import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.CrayonHatch
 import com.simplechat.app.ui.common.JournalImageViewer
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
+import com.simplechat.app.ui.common.softLine
+import com.simplechat.app.ui.common.solidEdge
+import com.simplechat.app.ui.common.LoadedImage
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
@@ -68,6 +72,7 @@ import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -102,7 +107,8 @@ internal fun RewardCard(
     val motion = rememberMotionEnabled()
     val revealClock = remember(dose.day, reveal) { Animatable(0f) }
     val tearing = reveal && motion && image != null && record != null
-    val sharp = rememberPhoto(image?.takeIf { record != null }, maxSide = 960)
+    val sharpState = rememberPhotoState(image?.takeIf { record != null }, maxSide = 960)
+    val sharp = sharpState.bitmapOrNull
     val latestSharp by rememberUpdatedState(sharp)
     val finishReveal by rememberUpdatedState(onRevealFinished)
     LaunchedEffect(reveal, motion, image, record != null) {
@@ -144,6 +150,9 @@ internal fun RewardCard(
                                     .fillMaxSize()
                                     .then(if (tearing) Modifier else Modifier.clickable(role = Role.Image, onClick = onOpenReward)),
                             )
+                        }
+                        if (sharpState == LoadedImage.Missing) {
+                            CapsuleButton(text = stringResource(R.string.viewer_image_missing), onClick = onOpenReward)
                         }
                         if (!tearing) {
                             milestone?.let {
@@ -297,7 +306,7 @@ private fun PhotoBubble(
         modifier = modifier
             .size(size.dp)
             .hardShadow(CircleShape, color = Color.Black.copy(alpha = 0.45f), offsetX = 2.dp, offsetY = 3.dp)
-            .crayonBorder(CircleShape, colors.crayonLine, width = 1.5.dp, seed = 91)
+            .crayonBorder(CircleShape, colors.softLine, width = SoftLineWidth, seed = 91)
             .clip(CircleShape)
             .background(if (isPlaceholder) colors.capsuleSelected else colors.card)
             .clickable(role = Role.Image, onClick = onClick)
@@ -428,8 +437,8 @@ internal fun MedicationAction(
                 onClick = onClick,
                 enabled = enabled,
                 shadow = enabled,
-                borderColor = if (enabled) colors.crayonLine else colors.outline,
-                borderWidth = 1.3.dp,
+                borderColor = if (enabled) colors.solidEdge(scheme.primary, LocalIsDarkTheme.current) else colors.outline,
+                borderWidth = SoftLineWidth,
                 seed = 41,
             )
             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -456,6 +465,8 @@ internal fun RewardDialog(
     onDismiss: () -> Unit,
     downloaded: Boolean = false,
     onDownloaded: () -> Unit = {},
+    canRegenerate: Boolean,
+    onRegenerate: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -561,7 +572,13 @@ internal fun RewardDialog(
         },
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Picture(image, stringResource(R.string.v3_med_reward_cd))
+            Picture(image, stringResource(R.string.v3_med_reward_cd), missingAction = {
+                CapsuleButton(
+                    text = stringResource(R.string.med_reward_regenerate),
+                    enabled = canRegenerate,
+                    onClick = onRegenerate,
+                )
+            })
             info.milestone?.let { MilestoneBadge(it, Modifier.align(Alignment.TopStart).padding(14.dp)) }
             PhotoBubble(
                 thumb = thumb,

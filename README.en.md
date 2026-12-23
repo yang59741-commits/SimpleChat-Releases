@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.4.0-public/Fu-chat-1.4.0-public.apk) · [v1.4.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.4.0-public)
+[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.5.0-public/Fu-chat-1.5.0-public.apk) · [v1.5.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.5.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -105,6 +105,14 @@ Chat and helper tasks default to DeepSeek Flash at `https://api.deepseek.com`. C
 
 If the helper connection is unavailable, tasks run locally where possible or pause. Image generation, vision, voice and embeddings have separate settings. Paid backup cover generation requires an explicit opt-in.
 
+### Upgrading to 1.5.0-public
+
+- Install over 1.4.0-public without uninstalling it. We recommend exporting a backup in Settings first.
+- When you reopen a long conversation, tap the paw bookmark above the composer to resume reading. On smaller screens the action moves into the composer. Start new conversations from the top bar in Chat or Image Studio.
+- Tap the search leaf on the memory map. Switching to the list keeps your search terms. The timeline and archive now sit along a tree trunk. Updated outlines make selected controls and focused fields easier to see.
+- The daily reward switch now sits in the settings header. To redraw, open the check-in page, choose **More options → Regenerate reward picture**, and review the date and possible charges before confirming. The original is replaced only after generation succeeds. Copies in your gallery stay intact. Rewards still require at least one character or style reference image.
+- For contributors, conversation switching, reply generation, and reading position now have separate implementations under `ui/chat`. The settings catalog, chat repository, and memory store are also organized by responsibility.
+
 ### Upgrading to 1.4.0-public
 
 - Upload custom images locally in Character Studio or the weekly badge editor. AI drawing requires a reference and an image service. The app asks before sending the prompt and reference. Batches make one request per image.
@@ -124,7 +132,7 @@ keyAlias=...
 keyPassword=...
 ```
 
-Without that file, Gradle uses the local debug signing key. For an in-place update, run `gradlew :app:signingReport` and check the release certificate against GitHub release `v1.3.1-public`. Its SHA-256 fingerprint is `3be8a7df0b949cb258de2c2fe4021ee093e5bf5ebfef13f5a54aff2ac3e2df11`. Keep `com.simplechat.app.publicedition`, increment the version code and verify the resulting APK with `apksigner verify --print-certs`.
+Without that file, Gradle uses the local debug signing key. For an in-place update, run `gradlew :app:signingReport` and check the release certificate against GitHub release `v1.4.0-public`. Its SHA-256 fingerprint is `3be8a7df0b949cb258de2c2fe4021ee093e5bf5ebfef13f5a54aff2ac3e2df11`. Keep `com.simplechat.app.publicedition`, increment the version code and verify the resulting APK with `apksigner verify --print-certs`.
 
 ## Development
 

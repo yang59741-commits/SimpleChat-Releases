@@ -148,7 +148,7 @@ internal fun ConversationSearchPage(
                 modifier = Modifier
                     .weight(1f)
                     .background(colors.fieldBackground, SearchFieldShape)
-                    .crayonBorder(SearchFieldShape, seed = 9)
+                    .crayonBorder(SearchFieldShape, color = colors.outline, width = 1.2.dp, seed = 9)
                     .padding(horizontal = 14.dp, vertical = FieldThickness),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

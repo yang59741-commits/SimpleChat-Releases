@@ -29,8 +29,10 @@ import com.simplechat.app.ui.guide.LocalGuideReady
 import com.simplechat.app.ui.common.DashedDivider
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.hardShadow
+import com.simplechat.app.ui.common.softLine
 
 /** 输入栏上方的面板容器；展开时由输入区统一测高，为消息列表留出空间。 */
 @Composable
@@ -58,7 +60,7 @@ fun InputPanel(
                 .padding(start = 14.dp, end = 14.dp, bottom = 4.dp)
                 .hardShadow(shape, cacheMask = false)
                 .background(colors.card, shape)
-                .crayonBorder(shape, seed = 11, growing = true)
+                .crayonBorder(shape, color = colors.softLine, width = SoftLineWidth, seed = 11, growing = true)
                 .heightIn(max = 360.dp)
                 .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),

@@ -37,7 +37,7 @@ import androidx.compose.ui.zIndex
 import com.simplechat.app.R
 
 private const val DrawerTravelFraction = 0.28f
-private const val GroundAspectRatio = 960f / 540f
+internal const val ArchiveGroundAspectRatio = 960f / 540f
 private const val DrawerWidthRatioInGround = 600f / 960f
 private const val DrawerLeftRatioInGround = 180f / 960f
 private const val DrawerTopRatioInGround = 108f / 540f
@@ -98,6 +98,7 @@ internal fun ArchiveDrawerStage(
         animationSpec = if (motion) tween(160) else snap(),
         label = "drawerAlpha",
     )
+    val artworkFilter = memoryNightArtworkFilter(dark)
     val shadowColor = if (dark) Color.Black else Color(0xFF2D2119)
     val shadowAlpha = if (dark) 0.42f else 0.18f
 
@@ -111,7 +112,7 @@ internal fun ArchiveDrawerStage(
     val trayFrontPainter = artwork?.trayFront ?: blank
     val autumnTopPainter = artwork?.autumnTop ?: blank
 
-    val groundHeight = groundWidth / GroundAspectRatio
+    val groundHeight = groundWidth / ArchiveGroundAspectRatio
     val drawerWidth = groundWidth * DrawerWidthRatioInGround
     val drawerHeight = drawerWidth / MemoryZone.CABINET_ASPECT_RATIO
 
@@ -123,7 +124,7 @@ internal fun ArchiveDrawerStage(
         Box(
             modifier = Modifier
                 .width(groundWidth)
-                .aspectRatio(GroundAspectRatio)
+                .aspectRatio(ArchiveGroundAspectRatio)
                 .graphicsLayer {
                     alpha = contentAlpha
                     compositingStrategy = if (contentAlpha < 0.99f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
@@ -135,6 +136,7 @@ internal fun ArchiveDrawerStage(
                 painter = groundLeavesPainter,
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
+                colorFilter = artworkFilter,
                 modifier = Modifier.fillMaxSize().zIndex(0f),
             )
             // Sideways single-drawer wooden box nested inside the fallen-leaf clearing
@@ -170,6 +172,7 @@ internal fun ArchiveDrawerStage(
                     painter = recessPainter,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
+                    colorFilter = artworkFilter,
                     modifier = Modifier.fillMaxSize().zIndex(1f),
                 )
                 // 2. Stationary outer honey-oak box base
@@ -177,6 +180,7 @@ internal fun ArchiveDrawerStage(
                     painter = boxLipPainter,
                     contentDescription = stringResource(MemoryZone.WAREHOUSE.sheetTitleRes),
                     contentScale = ContentScale.FillBounds,
+                    colorFilter = artworkFilter,
                     modifier = Modifier.fillMaxSize().zIndex(2f),
                 )
                 // 3. Clipped right-hand emerging viewport for the sliding tray & popping folders
@@ -210,12 +214,14 @@ internal fun ArchiveDrawerStage(
                             painter = trayBackPainter,
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
+                            colorFilter = artworkFilter,
                             modifier = Modifier.fillMaxSize(),
                         )
                         Image(
                             painter = foldersPainter,
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
+                            colorFilter = artworkFilter,
                             modifier = Modifier.fillMaxSize().graphicsLayer {
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                                 translationY = size.height * (0.11f * (1f - folderPop) - 0.025f * folderPop)
@@ -226,6 +232,7 @@ internal fun ArchiveDrawerStage(
                             painter = trayFrontPainter,
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
+                            colorFilter = artworkFilter,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -235,6 +242,7 @@ internal fun ArchiveDrawerStage(
                     painter = boxLipPainter,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
+                    colorFilter = artworkFilter,
                     modifier = Modifier.fillMaxSize().zIndex(4f),
                 )
                 // 5. Dry autumn twig with withered yellow leaves & fallen petals resting flush on top lid
@@ -242,6 +250,7 @@ internal fun ArchiveDrawerStage(
                     painter = autumnTopPainter,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
+                    colorFilter = artworkFilter,
                     modifier = Modifier.fillMaxSize().zIndex(5f),
                 )
             }

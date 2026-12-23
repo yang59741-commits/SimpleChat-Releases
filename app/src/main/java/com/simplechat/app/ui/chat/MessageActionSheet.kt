@@ -49,10 +49,13 @@ import com.simplechat.app.ui.common.DashedDivider
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.common.solidEdge
 import com.simplechat.app.ui.markdown.SharedGfmFlavour
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.intellij.markdown.html.HtmlGenerator
@@ -165,8 +168,8 @@ internal fun SelectTextDialog(
                             .crayonPressable(
                                 shape = SketchShapes.Chip,
                                 background = if (ready) primary else colors.fieldBackground,
-                                borderWidth = 1.6.dp,
-                                borderColor = colors.crayonLine,
+                                borderWidth = SoftLineWidth,
+                                borderColor = if (ready) colors.solidEdge(primary, LocalIsDarkTheme.current) else colors.outline,
                                 shadow = ready,
                                 shadowX = 2.dp,
                                 shadowY = 3.dp,

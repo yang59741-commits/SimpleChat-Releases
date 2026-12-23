@@ -73,6 +73,14 @@ internal object CrayonToothTiles {
     private val bitmaps = arrayOfNulls<Bitmap>(CrayonTooth.entries.size)
     private val brushes = HashMap<Long, ShaderBrush>()
 
+    /** 启动后在后台线程预生成纸齿高度场与各档遮罩图，避免首次打开抽屉或手账时在主线程同步算噪声。 */
+    fun warmAll() {
+        // 先预热切换条在日夜模式用到的两档，再补齐其余档位。
+        bitmap(CrayonTooth.Medium)
+        bitmap(CrayonTooth.Heavy)
+        for (kind in CrayonTooth.entries) bitmap(kind)
+    }
+
     @Synchronized
     fun brush(kind: CrayonTooth, density: Float, angleDeg: Float): ShaderBrush {
         val angle = ((angleDeg % 360f + 360f) % 360f).roundToInt()
@@ -95,6 +103,7 @@ internal object CrayonToothTiles {
         }.also { brushes[key] = it }
     }
 
+    @Synchronized
     private fun bitmap(kind: CrayonTooth): Bitmap {
         bitmaps[kind.ordinal]?.let { return it }
         val f = field ?: buildField().also { field = it }

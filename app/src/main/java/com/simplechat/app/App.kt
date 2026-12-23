@@ -99,9 +99,10 @@ class App : Application() {
             container.chatRepository.draftStore.cleanOrphanOriginals()
             runThrottledDailyCleanup()
         }
-        // 后台预生成日夜两张 96×96 纸纹小图，避免首次切换深浅色时在主线程同步计算噪声。
+        // 后台预生成纸纹与蜡笔纸齿小图，避免首次切换深浅色或打开抽屉时在主线程同步计算噪声。
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             com.simplechat.app.ui.common.PaperGrain.warmAll()
+            com.simplechat.app.zine.CrayonToothTiles.warmAll()
         }
     }
 

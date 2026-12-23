@@ -8,9 +8,10 @@
     <string name="med_keep_streak">Count toward streak</string>
     <string name="med_supplement_confirm">Completed without a photo</string>
     <string name="med_view_reference">View full image</string>
-    <string name="med_test_draw">Generate today’s reward now</string>
-    <string name="med_draw_ready">Reward image ready</string>
-    <string name="med_draw_generating">Drawing…</string>
+    <string name="med_reward_redraw_title">Redraw reward picture?</string>
+    <string name="med_reward_redraw_replace">Redrawing the reward for %1$s uses image credits and may incur charges. If successful, the new picture will replace the original. Copies in your gallery will stay intact.</string>
+    <string name="med_reward_redraw_cost">Redrawing the reward for %1$s uses image credits and may incur charges.</string>
+    <string name="med_reward_redraw_confirm">Redraw</string>
     <string name="med_wallpaper_system">Adjust in system wallpaper editor</string>
     <string name="med_period_pending">%1$s · Check-in pending</string>
     <string name="med_period_done">%1$s · Checked in</string>

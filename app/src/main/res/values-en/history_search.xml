@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="history_new_image_chat">New image chat</string>
     <string name="history_search_all">All</string>
     <string name="history_search_hint">Search all conversations…</string>
     <string name="history_searching">Searching…</string>

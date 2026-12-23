@@ -54,7 +54,9 @@ import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.CrayonSheet
 import com.simplechat.app.ui.common.SheetButton
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.Dispatchers
@@ -210,7 +212,7 @@ fun StickerPreview(
                 StickerArt(
                     sticker = sticker,
                     modifier = Modifier.size(176.dp).background(colors.pageBackground, SketchShapes.Card)
-                        .crayonBorder(SketchShapes.Card, width = 1.6.dp, seed = 6).padding(10.dp),
+                        .crayonBorder(SketchShapes.Card, color = colors.softLine, width = SoftLineWidth, seed = 6).padding(10.dp),
                     sizeHint = 156.dp,
                 )
                 if (onDelete != null) {

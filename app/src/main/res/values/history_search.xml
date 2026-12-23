@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="history_new_image_chat">新建生图对话</string>
     <string name="history_search_all">全部</string>
     <string name="history_search_hint">搜索所有对话…</string>
     <string name="history_searching">正在搜索…</string>

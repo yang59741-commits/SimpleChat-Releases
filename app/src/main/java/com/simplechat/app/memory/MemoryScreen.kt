@@ -3,9 +3,14 @@ package com.simplechat.app.memory
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,15 +53,22 @@ import java.time.LocalDate
 import java.time.ZoneId
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
 import com.simplechat.app.ui.LocalTabActive
+import com.simplechat.app.ui.rememberKeyboardVisible
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.LocalTabTourRequested
 import com.simplechat.app.ui.guide.PageGuide
@@ -79,6 +91,7 @@ import com.simplechat.app.ui.common.CrayonSheet
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.TopBarCircleButton
 import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.settings.SettingsFootnote
 import com.simplechat.app.ui.settings.SettingsSectionLabel
 import com.simplechat.app.ui.settings.SettingsTopBar
@@ -101,7 +114,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-private enum class MemorySegment { LIBRARY, ZINE }
+internal enum class MemorySegment { LIBRARY, ZINE }
 
 @Composable
 fun MemoryScreen(
@@ -192,6 +205,7 @@ fun MemoryScreen(
     var undoHistoryOpen by remember { mutableStateOf(false) }
 
     var searchQuery by remember { mutableStateOf("") }
+    var searchOpen by remember { mutableStateOf(false) }
     var filterKey by remember { mutableStateOf("all") }
     var warehouseSubFilter by remember { mutableStateOf("all") }
     var preferenceOpen by rememberSaveable { mutableStateOf(false) }
@@ -201,12 +215,37 @@ fun MemoryScreen(
     var sheetScrollTargetId by remember { mutableStateOf<String?>(null) }
     var sheetScrollToken by remember { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     fun showZone(zone: MemoryZone?, targetId: String? = null) {
         if (zone != null) focusManager.clearFocus()
         selectedZone = zone
         sheetExpanded = false
         sheetScrollTargetId = targetId
         if (targetId != null) sheetScrollToken++
+    }
+    fun dismissSearchInput() {
+        searchOpen = false
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+    fun closeSearch() {
+        dismissSearchInput()
+        searchQuery = ""
+    }
+    fun openSearch() {
+        showZone(null)
+        filterKey = "all"
+        searchOpen = true
+    }
+    fun selectSegment(next: MemorySegment) {
+        if (segment == next) return
+        if (next == MemorySegment.ZINE) dismissSearchInput()
+        segment = next
+    }
+    val searchVisible = segment == MemorySegment.LIBRARY && !listViewMode &&
+        (searchOpen || searchQuery.isNotBlank())
+    BackHandler(enabled = searchVisible) {
+        closeSearch()
     }
 
     var semanticScores by remember { mutableStateOf(emptyMap<String, Float>()) }
@@ -230,7 +269,7 @@ fun MemoryScreen(
     LaunchedEffect(focusMemoryId, focusMemoryToken) {
         if (focusMemoryId != null) {
             segment = MemorySegment.LIBRARY
-            searchQuery = ""
+            closeSearch()
             filterKey = "all"
             warehouseSubFilter = "all"
         }
@@ -540,7 +579,7 @@ fun MemoryScreen(
 
     LaunchedEffect(openShelf) {
         if (openShelf) {
-            segment = MemorySegment.ZINE
+            selectSegment(MemorySegment.ZINE)
             onShelfShown()
         }
     }
@@ -560,25 +599,30 @@ fun MemoryScreen(
         ready = (LocalTabTourRequested.current || replayTour) && segment == MemorySegment.LIBRARY &&
             ready && !readError && !busy && !editing && !managing && !openShelf &&
             draftText == null && focusMemoryId == null && !scrollToTopRequested &&
-            !preferenceOpen && !sheetExpanded,
+            !preferenceOpen && !sheetExpanded && !searchVisible,
         replay = replayTour,
     ) { link ->
         replayTour = false
         if (link == TourLink.ZINE) {
-            segment = MemorySegment.ZINE
+            selectSegment(MemorySegment.ZINE)
             onOpenZineSettings()
         }
     }
     MemoryJournalFrame(
         modifier = modifier,
-        onReplayTour = { replayTour = true },
+        onReplayTour = {
+            if (searchVisible) closeSearch()
+            replayTour = true
+        },
         segment = segment,
-        onSegmentChange = { segment = it },
+        onSegmentChange = ::selectSegment,
         memoryCount = entries.size + warehouseTotalCount,
         canManage = writable && entries.isNotEmpty(),
         listViewMode = listViewMode,
         onOpenPreference = { preferenceOpen = true },
         onToggleView = {
+            // 列表和脑图共用查询词，切换时只收起键盘。
+            dismissSearchInput()
             showZone(null)
             filterKey = "all"
             listViewMode = !listViewMode
@@ -704,9 +748,8 @@ fun MemoryScreen(
                         // 内层列表可能仍在屏幕外，等它布局时再回到首项。
                         activeInnerListState.requestScrollToItem(0)
                     } else {
-                        focusManager.clearFocus()
+                        closeSearch()
                         showZone(null)
-                        searchQuery = ""
                         brainScrollState.scrollTo(0)
                     }
                     onScrolledToTop()
@@ -854,22 +897,37 @@ fun MemoryScreen(
             } else null
 
             if (!listViewMode) {
+                val motion = rememberMotionEnabled()
+                val waitingForSearchInput = searchVisible && searchQuery.isBlank()
+                val keyboardVisible = rememberKeyboardVisible()
+                val freezeBrainHeight = searchVisible || keyboardVisible
+                val restingBrainSize = remember {
+                    object {
+                        var widthPx = 0
+                        var heightPx = 0
+                    }
+                }
                 Column(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp),
                     ) {
-                        if (showFilterBar) {
+                        if (searchVisible) {
                             MemorySearchBar(
                                 query = searchQuery,
                                 onQueryChange = { next ->
+                                    searchOpen = true
                                     searchQuery = next
                                     if (next.isNotBlank()) {
                                         filterKey = "all"
                                         showZone(null)
                                     }
                                 },
+                                onClose = ::closeSearch,
+                                leafPainter = artwork[R.drawable.memory_tidy_leaf_btn],
+                                autoFocus = searchOpen,
+                                animateEnter = searchOpen,
                                 modifier = Modifier.padding(top = 4.dp),
                             )
                         }
@@ -1020,6 +1078,11 @@ fun MemoryScreen(
                                 .weight(1f)
                                 .fillMaxWidth(),
                         ) {
+                            val mapAlpha = animateFloatAsState(
+                                targetValue = if (waitingForSearchInput) 0.45f else 1f,
+                                animationSpec = if (motion) tween(200) else snap(),
+                                label = "brainMapSearchDim",
+                            )
                             MemoryBrainMap(
                                 artwork = artwork,
                                 scrollState = brainScrollState,
@@ -1036,9 +1099,54 @@ fun MemoryScreen(
                                 canConsolidate = canConsolidate,
                                 consolidating = consolidating,
                                 onConsolidate = { runConsolidation() },
+                                showSearchLeaf = entries.isNotEmpty() || hasWarehouseItems,
+                                searchOpen = searchVisible,
+                                onOpenSearch = ::openSearch,
                                 onSelectZone = { zone -> showZone(zone.takeUnless { it == selectedZone }) },
                                 onClearSelection = { showZone(null) },
+                                modifier = Modifier
+                                    .then(
+                                        if (waitingForSearchInput) {
+                                            Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }
+                                        } else Modifier,
+                                    )
+                                    .clipToBounds()
+                                    .graphicsLayer { alpha = mapAlpha.value }
+                                    .layout { measurable, constraints ->
+                                        val maxW = constraints.maxWidth
+                                        val maxH = constraints.maxHeight
+                                        if (constraints.hasBoundedHeight) {
+                                            if (!freezeBrainHeight || restingBrainSize.widthPx != maxW || restingBrainSize.heightPx <= 0) {
+                                                restingBrainSize.widthPx = maxW
+                                                restingBrainSize.heightPx = maxH
+                                            }
+                                            val targetH = if (freezeBrainHeight) restingBrainSize.heightPx else maxH
+                                            val placeable = measurable.measure(
+                                                constraints.copy(minHeight = targetH, maxHeight = targetH),
+                                            )
+                                            layout(maxW, maxH) {
+                                                placeable.placeRelative(0, 0)
+                                            }
+                                        } else {
+                                            val placeable = measurable.measure(constraints)
+                                            layout(placeable.width, placeable.height) {
+                                                placeable.placeRelative(0, 0)
+                                            }
+                                        }
+                                    },
                             )
+                            if (waitingForSearchInput) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClickLabel = stringResource(R.string.memory_search_close),
+                                            onClick = ::closeSearch,
+                                        ),
+                                )
+                            }
                             MemoryZoneSheet(
                                 containerHeight = maxHeight,
                                 selectedZone = selectedZone,
@@ -1560,7 +1668,7 @@ fun MemoryScreen(
 }
 
 @Composable
-private fun MemoryJournalFrame(
+internal fun MemoryJournalFrame(
     modifier: Modifier,
     segment: MemorySegment,
     onSegmentChange: (MemorySegment) -> Unit,

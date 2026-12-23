@@ -54,7 +54,9 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.CodeTextStyle
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
@@ -297,7 +299,7 @@ internal fun ArtifactSandboxDialog(
                     modifier = Modifier
                         .clip(PillShape)
                         .background(colors.fieldBackground)
-                        .crayonBorder(PillShape, seed = 11, wobble = 0.35f)
+                        .crayonBorder(PillShape, color = colors.softLine, width = SoftLineWidth, seed = 11, wobble = 0.35f)
                         .clickable { showSource = !showSource }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
@@ -359,7 +361,7 @@ internal fun ArtifactSandboxDialog(
                     .padding(horizontal = 12.dp, vertical = 4.dp)
                     .clip(SketchShapes.Card)
                     .background(colors.card)
-                    .crayonBorder(SketchShapes.Card, seed = 17, wobble = 0.4f),
+                    .crayonBorder(SketchShapes.Card, color = colors.softLine, width = SoftLineWidth, seed = 17, wobble = 0.4f),
             ) {
                 val bgArgb = colors.card.toArgb()
                 if (rememberWebViewReady()) AndroidView(

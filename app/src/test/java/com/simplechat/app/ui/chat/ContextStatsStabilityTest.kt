@@ -6,6 +6,7 @@ import com.simplechat.app.data.TokenCalibration
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.memory.MemoryEntry
 import com.simplechat.app.memory.MemorySelection
+import com.simplechat.app.net.HistoryToolRunner
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.TokenizerFamily
 import org.junit.Assert.assertEquals
@@ -43,6 +44,27 @@ class ContextStatsStabilityTest {
         attachments = attachments,
         model = if (role == MessageRole.ASSISTANT) "claude-sonnet-4-6" else null,
     )
+
+    @Test
+    fun `两个协议对同一套历史工具只计一次预算`() {
+        val family = TokenizerFamily.DEEPSEEK
+        val history = HistoryToolRunner(search = { "" }, read = { "" })
+        val nativeTools = checkNotNull(history.asClientTools { })
+        val anthropic = estimateRequestToolTokens(
+            nativeTools, family, anthropic = true, historyAuthorized = true, searchEnabled = false,
+        )
+        val openAi = estimateRequestToolTokens(
+            null, family, anthropic = false, historyAuthorized = true, searchEnabled = false,
+        )
+        assertTrue(anthropic > 0)
+        assertEquals(anthropic, openAi)
+        assertEquals(
+            0,
+            estimateRequestToolTokens(
+                null, family, anthropic = false, historyAuthorized = false, searchEnabled = false,
+            ),
+        )
+    }
 
     // ── TurnCalibrationSampler ────────────────────────────
 

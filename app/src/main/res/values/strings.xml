@@ -704,6 +704,9 @@
     <string name="memory_unpin_action">取消置顶</string>
     <string name="memory_search_hint">搜索记忆话题或内容</string>
     <string name="memory_search_empty">没有匹配的记忆条目</string>
+    <string name="memory_leaf_search">搜索</string>
+    <string name="memory_leaf_search_cd">搜索记忆</string>
+    <string name="memory_search_close">收起搜索</string>
     <string name="memory_open_source">查看来源对话</string>
     <string name="memory_mutation_saved">已记住：%1$s</string>
     <string name="memory_mutation_updated">已更新记忆：%1$s</string>
@@ -1846,7 +1849,7 @@
     <string name="memory_zone_short_pinned">置顶</string>
     <string name="memory_zone_short_warehouse">档案柜</string>
     <string name="memory_zone_warehouse_title">长期档案柜</string>
-    <string name="memory_zone_tap_hint">轻点大脑拼图块或下方档案抽屉展开对应记忆</string>
+    <string name="memory_zone_tap_hint">轻点拼图看记忆，往下翻是档案柜</string>
     <string name="memory_zone_empty">这个分区还没有记录</string>
     <string name="memory_zone_pinned_empty">还没有核心置顶记忆，点开任意条目可置顶</string>
     <string name="memory_zone_capacity_line">活跃 %1$d/%2$d · 档案柜 %3$d</string>

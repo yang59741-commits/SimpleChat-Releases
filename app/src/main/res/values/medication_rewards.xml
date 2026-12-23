@@ -8,9 +8,10 @@
     <string name="med_keep_streak">计入连续打卡</string>
     <string name="med_supplement_confirm">完成了，忘记拍照</string>
     <string name="med_view_reference">查看大图</string>
-    <string name="med_test_draw">立即试画当日奖励</string>
-    <string name="med_draw_ready">奖励图已就绪</string>
-    <string name="med_draw_generating">正在画图…</string>
+    <string name="med_reward_redraw_title">重画奖励图？</string>
+    <string name="med_reward_redraw_replace">重画 %1$s 的奖励图会消耗生图额度，可能收费。新图生成后会替换原图，不影响已保存到相册的图片。</string>
+    <string name="med_reward_redraw_cost">重画 %1$s 的奖励图会消耗生图额度，可能产生费用。</string>
+    <string name="med_reward_redraw_confirm">确认重画</string>
     <string name="med_wallpaper_system">在系统壁纸中调整</string>
     <string name="med_period_pending">%1$s尚未打卡</string>
     <string name="med_period_done">%1$s已打卡</string>

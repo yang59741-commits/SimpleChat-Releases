@@ -77,6 +77,7 @@ import com.simplechat.app.ui.common.JournalDialogAction
 import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.TopBarCircleButton
 import com.simplechat.app.ui.common.crayonBorder
@@ -86,6 +87,7 @@ import com.simplechat.app.ui.common.dashedBorder
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.performToggle
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.settings.FieldBox
 import com.simplechat.app.ui.settings.SettingsTopBar
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -551,8 +553,8 @@ private fun StickyManageLiveCard(
             .crayonFill(style.background, SketchShapes.CardNeat)
             .crayonBorder(
                 shape = SketchShapes.CardNeat,
-                color = colors.crayonLine.copy(alpha = if (isDone) 0.45f else 0.72f),
-                width = 1.4.dp,
+                color = if (isDone) colors.crayonLine.copy(alpha = 0.45f) else colors.softLine,
+                width = SoftLineWidth,
                 seed = cardSeed,
             )
             .clip(SketchShapes.CardNeat)

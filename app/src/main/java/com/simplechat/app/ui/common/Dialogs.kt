@@ -57,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.ThemeMode
 
@@ -79,7 +80,7 @@ internal fun JournalDialog(
                 .padding(5.dp)
                 .hardShadow(shape, cacheMask = false)
                 .background(colors.menuBackground, shape)
-                .crayonBorder(shape, width = 1.7.dp, seed = 17, growing = true)
+                .crayonBorder(shape, color = colors.softLine, width = SoftLineWidth, seed = 17, growing = true)
                 .padding(18.dp),
             content = content,
         )
@@ -372,8 +373,8 @@ internal fun JournalDialogAction(
             onClick = onClick,
             enabled = enabled,
             shadow = enabled,
-            borderColor = if (destructive) colors.danger else colors.crayonLine,
-            borderWidth = if (enabled) 1.3.dp else 0.dp,
+            borderColor = if (destructive) colors.dangerEdge else colors.solidEdge(scheme.primary, LocalIsDarkTheme.current),
+            borderWidth = if (enabled) SoftLineWidth else 0.dp,
             shadowX = 2.dp,
             shadowY = 3.dp,
         )

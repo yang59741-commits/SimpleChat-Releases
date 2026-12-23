@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M40.0,31.2 L68.0,31.2 C74.6,31.2 80.0,36.6 80.0,43.2 L80.0,56.2 C80.0,62.8 74.6,68.2 68.0,68.2 L43.0,68.2 L33.3,75.4 C32.0,76.3 30.5,75.2 30.9,73.7 L33.1,66.8 C29.9,64.6 28.0,60.7 28.0,56.2 L28.0,43.2 C28.0,36.6 33.4,31.2 40.0,31.2 Z" />
+
+    <!-- 居中柔和圆润 "Fu" 手写字标 -->
+    <!-- 字母 F -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="4.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M40.2,58.2 L40.2,41.6 Q45.2,41.0 50.6,41.6 M40.2,49.8 Q44.6,49.4 48.6,49.8" />
+    <!-- 字母 u -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="4.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M56.6,46.6 L56.6,53.8 C56.6,57.4 59.4,58.8 62.2,58.6 C64.8,58.4 66.8,56.5 67.2,53.8 L67.2,46.6 M67.2,53.6 L67.6,58.2" />
+</vector>

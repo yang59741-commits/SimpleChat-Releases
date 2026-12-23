@@ -1,7 +1,15 @@
 package com.simplechat.app.memory
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import com.simplechat.app.ui.theme.CardDark
+import com.simplechat.app.ui.theme.CardLight
+import java.util.Locale
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -226,5 +234,103 @@ class MemoryBrainZonesTest {
         assertEquals(MemoryZone.WAREHOUSE, MemoryZone.zoneForMemoryId("w-cluster", entries, warehouseState))
         assertNull(MemoryZone.zoneForMemoryId("missing-id", entries, warehouseState))
         assertNull(MemoryZone.zoneForMemoryId("", entries, warehouseState))
+    }
+
+    @Test
+    fun `pillBorderColor composites each zone pieceColor at 55 percent over light and dark card`() {
+        val spec = mapOf(
+            MemoryZone.GOAL to ("#F9DDB5" to "#997A52"),
+            MemoryZone.PROFILE to ("#C4DBE3" to "#637881"),
+            MemoryZone.DAILY to ("#DECEE4" to "#7E6B81"),
+            MemoryZone.AGREEMENT to ("#D2E1BF" to "#727E5D"),
+            MemoryZone.PREFERENCE to ("#F7C5B4" to "#966251"),
+            MemoryZone.PINNED to ("#F1DEC6" to "#917B64"),
+            MemoryZone.WAREHOUSE to ("#E4CCB4" to "#846A51"),
+        )
+        assertEquals(MemoryZone.entries.size, spec.size)
+
+        for ((zone, expectedPair) in spec) {
+            val (lightHex, darkHex) = expectedPair
+            val lightActual = zone.pillBorderColor(CardLight)
+            val darkActual = zone.pillBorderColor(CardDark)
+
+            assertEquals(zone.pieceColor.copy(alpha = 0.55f).compositeOver(CardLight), lightActual)
+            assertEquals(zone.pieceColor.copy(alpha = 0.55f).compositeOver(CardDark), darkActual)
+            assertRgbWithin("${zone.id} light pill border", lightHex, lightActual, maxChannelDelta = 1)
+            assertRgbWithin("${zone.id} dark pill border", darkHex, darkActual, maxChannelDelta = 1)
+        }
+    }
+
+    @Test
+    fun `memoryTimelineHeight follows branch aspect ratio on phone and capped tablet widths`() {
+        val branchAspect = 840f / 289f
+
+        // Phone width (384dp screen minus 6dp right padding = 378dp): branchW = stageW + 10dp = 388dp.
+        val phoneEmpty = memoryTimelineHeight(count = 0, stageWidth = 378.dp)
+        val phoneFilled = memoryTimelineHeight(count = 3, stageWidth = 378.dp)
+        val expectedPhoneBranchH = 388f / branchAspect
+        assertEquals(expectedPhoneBranchH + 22f, phoneEmpty.value, 0.01f)
+        assertEquals(expectedPhoneBranchH + 40f, phoneFilled.value, 0.01f)
+        assertEquals(18f, (phoneFilled - phoneEmpty).value, 0.01f)
+
+        // Wider phone grows taller monotonically.
+        val widerPhoneFilled = memoryTimelineHeight(count = 1, stageWidth = 412.dp)
+        assertTrue(widerPhoneFilled > phoneFilled)
+
+        // Tablet/landscape at 448dp cap minus 6dp padding (442dp): keeps feathered cutoff, branchW = stageW - 6dp = 436dp.
+        val cappedEmpty = memoryTimelineHeight(count = 0, stageWidth = 442.dp)
+        val cappedFilled = memoryTimelineHeight(count = 2, stageWidth = 442.dp)
+        val expectedCappedBranchH = 436f / branchAspect
+        assertEquals(expectedCappedBranchH + 22f, cappedEmpty.value, 0.01f)
+        assertEquals(expectedCappedBranchH + 40f, cappedFilled.value, 0.01f)
+
+        // Narrow stage clamps branch width to 180dp minimum.
+        val minBranchH = 180f / branchAspect
+        assertEquals(minBranchH + 22f, memoryTimelineHeight(count = 0, stageWidth = 100.dp).value, 0.01f)
+        assertEquals(minBranchH + 40f, memoryTimelineHeight(count = 1, stageWidth = 100.dp).value, 0.01f)
+    }
+
+    @Test
+    fun `applyMemoryNightDim is identity in day mode and uniformly dims while preserving leaf age hierarchy`() {
+        val freshGreen = Color(0xFF9BE063)
+        val branchLeaf = Color(0xFF7EB458)
+        val autumnDrawer = Color(0xFFAD7D50)
+
+        assertEquals(freshGreen, freshGreen.applyMemoryNightDim(dark = false))
+        assertEquals(branchLeaf, branchLeaf.applyMemoryNightDim(dark = false))
+        assertEquals(autumnDrawer, autumnDrawer.applyMemoryNightDim(dark = false))
+        assertNull(memoryNightArtworkFilter(dark = false))
+        assertEquals(MemoryNightArtworkFilter, memoryNightArtworkFilter(dark = true))
+
+        val dimWhite = Color.White.applyMemoryNightDim(dark = true)
+        assertEquals(0.78f, dimWhite.red, 0.01f)
+        assertEquals(0.76f, dimWhite.green, 0.01f)
+        assertEquals(0.73f, dimWhite.blue, 0.01f)
+        assertEquals(1f, dimWhite.alpha, 0.001f)
+
+        val dimFresh = freshGreen.applyMemoryNightDim(dark = true)
+        val dimBranch = branchLeaf.applyMemoryNightDim(dark = true)
+        val dimAutumn = autumnDrawer.applyMemoryNightDim(dark = true)
+
+        assertTrue(dimFresh.luminance() < freshGreen.luminance())
+        assertTrue(dimBranch.luminance() < branchLeaf.luminance())
+        assertTrue(dimAutumn.luminance() < autumnDrawer.luminance())
+        assertTrue(
+            "Night dimming must preserve leaf-age brightness hierarchy (fresh > branch > autumn)",
+            dimFresh.luminance() > dimBranch.luminance() && dimBranch.luminance() > dimAutumn.luminance(),
+        )
+    }
+
+    private fun assertRgbWithin(message: String, expectedHex: String, actual: Color, maxChannelDelta: Int) {
+        val argb = actual.toArgb()
+        assertEquals("$message must be opaque", 0xFF, argb ushr 24)
+        val expectedRgb = expectedHex.removePrefix("#").toInt(16)
+        val actualRgb = argb and 0x00FFFFFF
+        val actualHex = String.format(Locale.ROOT, "#%06X", actualRgb)
+        for (shift in intArrayOf(16, 8, 0)) {
+            val e = (expectedRgb ushr shift) and 0xFF
+            val a = (actualRgb ushr shift) and 0xFF
+            assertTrue("$message expected=$expectedHex actual=$actualHex", abs(e - a) <= maxChannelDelta)
+        }
     }
 }

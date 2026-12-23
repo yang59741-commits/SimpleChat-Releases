@@ -1,3 +1,4 @@
 <resources>
     <string name="chat_resume_reading">回到上次阅读</string>
+    <string name="chat_resume_reading_short">上次阅读</string>
 </resources>

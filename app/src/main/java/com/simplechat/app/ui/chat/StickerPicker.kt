@@ -38,6 +38,7 @@ import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonized
 import com.simplechat.app.ui.common.rememberAssistantProfile
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 
 internal val StickerSmileIcon by lazy {
@@ -191,7 +192,7 @@ internal fun PendingSticker(sticker: AlieSticker, onRemove: () -> Unit) {
     val label = stickerArtLabel(sticker)
     Row(
         Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
-            .background(colors.card, SketchShapes.Small).crayonBorder(SketchShapes.Small, width = 1.dp)
+            .background(colors.card, SketchShapes.Small).crayonBorder(SketchShapes.Small, color = colors.softLine, width = 1.dp)
             .padding(start = 7.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

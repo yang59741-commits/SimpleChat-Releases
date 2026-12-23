@@ -159,6 +159,7 @@ internal fun IncomingShareSheet(
             SegmentedSwitch(
                 options = listOf(true, false),
                 selected = startNewChat,
+                enabled = !submitting,
                 onSelect = { if (!submitting) startNewChat = it },
                 label = { isNew -> if (isNew) newLabel else currentLabel },
                 modifier = Modifier.fillMaxWidth(),

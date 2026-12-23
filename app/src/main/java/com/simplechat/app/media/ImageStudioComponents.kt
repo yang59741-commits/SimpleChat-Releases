@@ -106,6 +106,7 @@ import com.simplechat.app.ui.common.DashedDivider
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.TopBarCircleButton
 import com.simplechat.app.ui.common.WobblyCircleShape
 import com.simplechat.app.ui.common.crayonBorder
@@ -113,6 +114,7 @@ import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.performToggle
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.TabularNumbers
@@ -796,8 +798,8 @@ private fun StudioMiniCircleAction(
                 background = colors.card,
                 onClick = onClick,
                 shadow = false,
-                borderWidth = 1.4.dp,
-                borderColor = if (enabled) colors.crayonLine else colors.divider,
+                borderWidth = SoftLineWidth,
+                borderColor = if (enabled) colors.softLine else colors.divider,
                 seed = seed,
                 enabled = enabled,
             ),
@@ -1229,8 +1231,8 @@ internal fun StudioFloatingToast(
                 .background(colors.card, shape)
                 .crayonBorder(
                     shape = shape,
-                    color = if (error) colors.danger else colors.crayonLine.copy(alpha = 0.65f),
-                    width = 1.3.dp,
+                    color = if (error) colors.danger else colors.softLine,
+                    width = SoftLineWidth,
                     wobble = 0.45f,
                     seed = 41,
                 )

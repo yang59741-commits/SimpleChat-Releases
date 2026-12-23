@@ -3,6 +3,8 @@
 package com.simplechat.app.memory
 
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
@@ -41,6 +43,71 @@ class MemoryFocusNavigationTest {
     @Test
     fun focusingAnUncategorizedMemorySwitchesFromPinnedToDailyAndExpandsTheTarget() {
         checkFocusFromPinned(listView = false)
+    }
+
+    @Test
+    fun searchHidesBrainActionsAndKeepsQueryWhenSwitchingViews() {
+        val activity = instrument.startActivitySync(
+            Intent(instrument.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as MainActivity
+        val container = (activity.application as App).container
+        val store = container.memoryStore
+        val target = MemoryEntry(content = "Apricot fixture")
+        val other = MemoryEntry(content = "Pear fixture")
+        val search = activity.getString(R.string.memory_leaf_search_cd)
+        val close = activity.getString(R.string.memory_search_close)
+        val tidy = activity.getString(R.string.memory_consolidate)
+        val actions = activity.getString(R.string.memory_actions)
+        val query = "Apricot"
+        try {
+            runBlocking { store.restore { it.copy(entries = it.entries + target + other) to Unit } }
+            instrument.runOnMainSync {
+                activity.setContent {
+                    SimpleChatTheme { MemoryScreen(modifier = Modifier.statusBarsPadding()) }
+                }
+            }
+            await("both action leaves") { label(search) != null && label(tidy) != null }
+            click(search)
+            await("focused search without underlying actions") {
+                label(close) != null && label(tidy) == null && find { it.isEditable && it.isFocused } != null
+            }
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
+            }
+            assertTrue(find { it.isEditable }!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+            fun hasResult() = find { it.isEditable && it.text?.toString() == query } != null &&
+                label(target.content) != null && label(other.content) == null
+            await("filtered brain results") { hasResult() }
+            click(activity.getString(R.string.memory_seg_zine, container.zineStore.read().issues.size))
+            await("weekly shelf without the search field") {
+                label(activity.getString(R.string.zine_settings_title)) != null &&
+                    find { it.isEditable && it.text?.toString() == query } == null
+            }
+            val memoryCount = runBlocking {
+                val active = store.read().entries
+                val activeIds = active.mapTo(mutableSetOf()) { it.id }
+                active.size + container.memoryWarehouseStore.readDeduplicated(activeIds).totalEntryCount
+            }
+            click(activity.getString(R.string.memory_seg_library, memoryCount))
+            await("return from weekly shelf with query but no keyboard focus") {
+                label(close) != null && hasResult() && find { it.isEditable && it.isFocused } == null
+            }
+            click(actions)
+            click(activity.getString(R.string.memory_view_list))
+            await("filtered list") { label(activity.getString(R.string.memory_category_filter)) != null && hasResult() }
+            click(actions)
+            click(activity.getString(R.string.memory_view_brain))
+            await("return to filtered brain results") { label(close) != null && hasResult() }
+            click(close)
+            await("back to the puzzle") { label(search) != null && label(tidy) != null && label(close) == null }
+        } finally {
+            instrument.runOnMainSync { activity.finish() }
+            runBlocking {
+                store.restore { state ->
+                    state.copy(entries = state.entries.filterNot { it.id == target.id || it.id == other.id }) to Unit
+                }
+            }
+        }
     }
 
     @Test
@@ -280,7 +347,10 @@ class MemoryFocusNavigationTest {
             if (node.isVisibleToUser && matches(node)) return node
             return (0 until node.childCount).firstNotNullOfOrNull { visit(node.getChild(it)) }
         }
-        return visit(instrument.uiAutomation.rootInActiveWindow)
+        // 抽屉切换分区会复用同一标题节点，读取新标题和列表前刷新无障碍缓存。
+        val automation = instrument.uiAutomation
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return visit(automation.rootInActiveWindow)
     }
 
     private fun label(text: String) = find { it.text?.toString() == text || it.contentDescription?.toString() == text }

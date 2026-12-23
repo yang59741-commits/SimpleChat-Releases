@@ -24,10 +24,12 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.dashedBorder
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.common.selectedEdge
 import com.simplechat.app.ui.theme.LocalChatColors
 
 /**
@@ -115,7 +117,7 @@ fun MedicationGateDialog(
         ) {
             Box(
                 modifier = Modifier.size(50.dp)
-                    .crayonBorder(SketchShapes.Small, colors.crayonLine, width = 1.4.dp, seed = 55)
+                    .crayonBorder(SketchShapes.Small, colors.selectedEdge(scheme.primary), width = SoftLineWidth, seed = 55)
                     .clip(SketchShapes.Small)
                     .paper(colors.capsuleSelected),
                 contentAlignment = Alignment.Center,

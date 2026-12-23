@@ -37,6 +37,7 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.rememberMotionEnabled
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.delay
 
@@ -77,6 +78,7 @@ internal fun BoxScope.MemoryStatusBanner(
                     shape = ChipShape,
                     background = colors.card,
                     borderWidth = 1.dp,
+                    borderColor = colors.softLine,
                     shadowX = 1.dp,
                     shadowY = 2.dp,
                     enabled = showing,

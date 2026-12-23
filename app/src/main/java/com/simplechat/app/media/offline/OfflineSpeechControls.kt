@@ -20,7 +20,10 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
+import com.simplechat.app.ui.common.selectedEdge
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 
 @Composable
@@ -57,7 +60,12 @@ internal fun OfflineSpeechButton(
             }
         Text(label, Modifier.heightIn(min = 30.dp)
             .background(if (recording != null) colors.capsuleSelected else colors.card, SketchShapes.Chip)
-            .crayonBorder(SketchShapes.Chip, seed = 24).then(gesture)
+            .crayonBorder(
+                shape = SketchShapes.Chip,
+                color = if (recording != null) colors.selectedEdge(MaterialTheme.colorScheme.primary) else colors.softLine,
+                width = SoftLineWidth,
+                seed = 24,
+            ).then(gesture)
             .padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium)
         if (recording != null) IconCircleButton(
             icon = AppIcons.Close, contentDescription = stringResource(R.string.action_cancel),

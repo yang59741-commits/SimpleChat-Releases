@@ -55,8 +55,10 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.common.JournalDialogAction
 import com.simplechat.app.ui.common.LoadedImage
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.hardShadow
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -123,7 +125,7 @@ private fun MagazineBrushButton(label: String, drawing: Boolean, onClick: () -> 
             Modifier.size(29.dp)
                 .hardShadow(CircleShape, offsetX = 1.dp, offsetY = 1.5.dp)
                 .background(colors.card, CircleShape)
-                .crayonBorder(CircleShape, colors.crayonLine, width = 1.3.dp, wobble = 0.35f),
+                .crayonBorder(CircleShape, colors.softLine, width = SoftLineWidth, wobble = 0.35f),
             contentAlignment = Alignment.Center,
         ) {
             if (drawing) {

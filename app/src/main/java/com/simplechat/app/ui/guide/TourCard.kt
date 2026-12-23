@@ -62,10 +62,12 @@ import com.simplechat.app.R
 import com.simplechat.app.medication.LocalMedicationPrivacy
 import com.simplechat.app.ui.common.DarkAvatarFilterSoft
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.rememberAssistantProfile
 import com.simplechat.app.ui.common.rememberMotionEnabled
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.delay
@@ -112,7 +114,7 @@ internal fun TourOverlay(
                         translationY = (if (above) -1 else 1) * (1f - enter.value) * 12.dp.toPx()
                     }
                     .hardShadow(shape).background(LocalChatColors.current.card, shape)
-                    .crayonBorder(shape, seed = 13).padding(horizontal = 16.dp, vertical = 10.dp),
+                    .crayonBorder(shape, color = LocalChatColors.current.softLine, width = SoftLineWidth, seed = 13).padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (contents) {

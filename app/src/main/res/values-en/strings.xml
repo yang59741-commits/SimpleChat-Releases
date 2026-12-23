@@ -704,6 +704,9 @@
     <string name="memory_unpin_action">Unpin</string>
     <string name="memory_search_hint">Search memory topics or content</string>
     <string name="memory_search_empty">No matching memories</string>
+    <string name="memory_leaf_search">Search</string>
+    <string name="memory_leaf_search_cd">Search memories</string>
+    <string name="memory_search_close">Close search</string>
     <string name="memory_open_source">Open source chat</string>
     <string name="memory_mutation_saved">Remembered: %1$s</string>
     <string name="memory_mutation_updated">Updated memory: %1$s</string>
@@ -1850,7 +1853,7 @@
     <string name="memory_zone_short_pinned">Pinned</string>
     <string name="memory_zone_short_warehouse">Vault</string>
     <string name="memory_zone_warehouse_title">Memory Archive</string>
-    <string name="memory_zone_tap_hint">Tap any brain puzzle block or the archive drawer to browse</string>
+    <string name="memory_zone_tap_hint">Tap a puzzle piece to browse. Scroll down for the archive.</string>
     <string name="memory_zone_empty">No memories in this region yet</string>
     <string name="memory_zone_pinned_empty">No pinned memories yet; pin any item to keep it here</string>
     <string name="memory_zone_capacity_line">Active %1$d/%2$d · Archive %3$d</string>

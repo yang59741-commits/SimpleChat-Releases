@@ -47,8 +47,10 @@ import com.simplechat.app.ui.chat.preferHorizontalScroll
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.ApplyDialogSystemBars
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.CrayonMossLight
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.delay
@@ -239,7 +241,8 @@ private fun TableCopySticker(onCopy: (asMarkdown: Boolean) -> Unit) {
             .crayonPressable(
                 shape = SketchShapes.Chip,
                 background = fill.compositeOver(colors.card),
-                borderWidth = 1.4.dp,
+                borderWidth = SoftLineWidth,
+                borderColor = colors.softLine,
                 shadowX = 1.5.dp,
                 shadowY = 2.dp,
                 wobble = .4f,

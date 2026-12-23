@@ -133,7 +133,6 @@ private val DrawerTabOptions = listOf(false, true)
  * ```
  * 历史对话                    ✕
  * [ 🔍 搜索对话 ]              ← 点击进入全屏搜索页
- * [ ✎ 新建对话 ]              ← 浮起的卡片按钮
  * [ 普通聊天 | 生图聊天 ]
  * 置顶
  *   (头像) 会话 A
@@ -165,7 +164,6 @@ fun HistoryDrawerContent(
     onPinSelected: (Boolean) -> Unit,
     onDeleteSelected: () -> Unit,
     onOpenSettings: () -> Unit,
-    onNewConversation: () -> Unit = {},
     onClose: () -> Unit = {},
     imageChatCovers: Map<String, Attachment> = emptyMap(),
     statusFor: (String) -> ConversationActivity = { ConversationActivity.IDLE },
@@ -212,9 +210,6 @@ fun HistoryDrawerContent(
         // ── 搜索框：点击进入全屏搜索页 ────────────────────
         SearchBox(hint = searchHint, onClick = onSearchClick)
 
-        // ── 新建对话 ─────────────────────────────────────
-        NewChatButton(imageChats, onClick = onNewConversation)
-
         // 分段控件的 label 不是 @Composable：文案先在外面取好
         val chatsLabel = stringResource(R.string.hist_tab_chats)
         val imageChatsLabel = stringResource(R.string.hist_tab_image_chats)
@@ -223,8 +218,9 @@ fun HistoryDrawerContent(
             selected = imageChats,
             onSelect = { images -> if (imageChats != images) onImageChatsChange(images) },
             label = { images -> if (images) imageChatsLabel else chatsLabel },
-            modifier = Modifier.padding(horizontal = DrawerInset).padding(top = 4.dp),
-            height = 36.dp,
+            modifier = Modifier.padding(horizontal = DrawerInset).padding(top = 14.dp),
+            icon = { images -> if (images) AppIcons.Image else AppIcons.MessageCircle },
+            height = 42.dp,
         )
 
         if (selectionMode) {
@@ -268,7 +264,7 @@ fun HistoryDrawerContent(
             ) {
                 grouped.forEach { (group, items) ->
                     item(key = "header-${group.name}", contentType = "header") {
-                        GroupHeader(label = group.label)
+                        GroupHeader(label = stringResource(group.labelRes))
                     }
                     items(items = items, key = { it.id }, contentType = { "conversation" }) { conversation ->
                         ConversationRow(
@@ -451,38 +447,6 @@ internal fun ConversationBadge(
     }
 }
 
-/** demo `.newbtn`：卡片色、`--r` 手绘圆角、硬投影，粗体字。 */
-@Composable
-private fun NewChatButton(imageChats: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .padding(start = DrawerInset, end = DrawerInset, top = 12.dp, bottom = 8.dp)
-            .fillMaxWidth()
-            .crayonPressable(
-                shape = SketchShapes.CardNeat,
-                background = LocalChatColors.current.card,
-                onClick = onClick,
-                seed = 5,
-                wobble = 0.4f,
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = AppIcons.MessageSquarePlus,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            text = stringResource(if (imageChats) R.string.history_new_image_chat else R.string.topbar_new_chat),
-            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
 /** demo `.drawer .foot`：用户色的「我」圆 + 「我的」+ 设置钮。整行都能点。 */
 @Composable
 private fun DrawerFoot(onClick: () -> Unit) {
@@ -634,6 +598,8 @@ private fun SearchBox(hint: String, onClick: () -> Unit) {
                 background = colors.fieldBackground,
                 onClick = onClick,
                 shadow = false,
+                borderWidth = 1.2.dp,
+                borderColor = colors.outline,
                 seed = 9,
             )
             .padding(horizontal = 14.dp, vertical = FieldThickness),

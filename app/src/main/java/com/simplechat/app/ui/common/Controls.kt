@@ -206,7 +206,7 @@ fun AppSlider(
     val idleColor = colors.outline
     val thumbFill = colors.card
     // 手账风：滑块是一枚描了蜡笔边、带硬投影的小纸片
-    val thumbLine = colors.crayonLine
+    val thumbLine = colors.softLine
     val thumbShadow = colors.hardShadow
     val tickColor = colors.processText
 
@@ -312,13 +312,14 @@ fun AppSlider(
                 cap = StrokeCap.Round,
             )
 
+            val thumbStroke = SoftLineWidth.toPx()
             drawCircle(color = thumbShadow, radius = radius, center = Offset(thumbX, cy) + shadowOffset)
             drawCircle(color = thumbFill, radius = radius, center = Offset(thumbX, cy))
             drawCircle(
                 color = if (enabled) thumbLine else idleColor,
-                radius = radius - 1.dp.toPx(),
+                radius = radius - thumbStroke / 2f,
                 center = Offset(thumbX, cy),
-                style = Stroke(width = 2.dp.toPx()),
+                style = Stroke(width = thumbStroke),
             )
             if (enabled) {
                 drawCircle(color = activeColor, radius = radius * 0.36f, center = Offset(thumbX, cy))
@@ -623,7 +624,8 @@ fun TopBarCircleButton(
                 shape = WobblyCircleShape,
                 background = colors.card,
                 onClick = onClick,
-                borderColor = if (enabled) colors.crayonLine else colors.outline,
+                borderWidth = SoftLineWidth,
+                borderColor = if (enabled) colors.softLine else colors.outline,
                 seed = seed,
                 enabled = enabled,
             ),
@@ -666,8 +668,8 @@ fun CapsuleButton(
     // demo `.chip`：手绘小胶囊 + 细蜡笔边；选中时铺淡品牌色（`.on`），按下往右下压一点
     val borderColor = when {
         !enabled -> colors.divider
-        selected -> MaterialTheme.colorScheme.primary
-        else -> colors.crayonLine
+        selected || tintedPaper -> colors.selectedEdge(MaterialTheme.colorScheme.primary)
+        else -> colors.softLine
     }
 
     Row(
@@ -677,7 +679,7 @@ fun CapsuleButton(
                 background = if (selected || (enabled && tintedPaper)) colors.capsuleSelected else colors.card,
                 onClick = onClick,
                 shadow = false,
-                borderWidth = if (outlined) 1.6.dp else 0.dp,
+                borderWidth = if (outlined) SoftLineWidth else 0.dp,
                 borderColor = borderColor,
                 seed = 17,
                 enabled = enabled,
@@ -1049,7 +1051,7 @@ fun AppMenu(
                 // 手账卡片（demo 的 `.pop.sk`）：硬投影 + 纸色底 + 蜡笔描边
                 .hardShadow(SketchShapes.Card)
                 .background(colors.menuBackground, SketchShapes.Card)
-                .crayonBorder(SketchShapes.Card, seed = 13)
+                .crayonBorder(SketchShapes.Card, color = colors.softLine, width = SoftLineWidth, seed = 13)
                 .padding(vertical = 4.dp, horizontal = 2.dp),
             content = content,
         )

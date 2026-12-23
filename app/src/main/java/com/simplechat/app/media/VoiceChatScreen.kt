@@ -93,12 +93,14 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AssistantAvatar
 import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.performToggle
 import com.simplechat.app.ui.common.rememberAssistantProfile
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 import java.util.Locale
 
@@ -512,7 +514,7 @@ fun VoiceChatScreen(
                         .widthIn(max = 316.dp)
                         .hardShadow(SketchShapes.Card, offsetX = 2.dp, offsetY = 3.dp)
                         .background(colors.card, SketchShapes.Card)
-                        .crayonBorder(SketchShapes.Card, width = 1.4.dp, seed = 67)
+                        .crayonBorder(SketchShapes.Card, color = colors.softLine, width = SoftLineWidth, seed = 67)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

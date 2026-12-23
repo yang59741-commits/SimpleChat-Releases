@@ -11,30 +11,29 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -42,7 +41,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,32 +59,30 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.simplechat.app.R
-import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.TabularNumbers
-import com.simplechat.app.ui.theme.TextPrimaryLight
 import kotlin.math.roundToInt
 
 private val BrainTopPadding = 12.dp
 private val BrainHeadroom = 18.dp
 private val LobeLift = 14.dp
-private val HeroBottomPadding = 36.dp
-private val MinBranchGap = 24.dp
+private val HeroBottomPadding = 38.dp
+private val MinBranchGap = 22.dp
+
+private class StableDp(var value: Dp)
 
 /** 小屏仍保留可读的拼图尺寸，只在半屏遮住拼图时滚动到所选区域。 */
 internal fun MemoryZone.brainScrollOffset(brainHeight: Dp, visibleHeight: Dp): Dp {
@@ -97,8 +93,8 @@ internal fun MemoryZone.brainScrollOffset(brainHeight: Dp, visibleHeight: Dp): D
 
 /**
  * 2.5D storybook diorama for the memory library:
- * - First screen fold: full-size centered 6-lobe brain puzzle + bright fresh-green crayon tidy leaf
- *   at lower-left (pointing down-left) + generous gap + living 3-leaf history branch.
+ * - First screen fold: full-size centered 6-lobe brain puzzle + bright fresh-green crayon action leaves
+ *   (tidy & search) at lower-left + generous gap + living 3-leaf history branch.
  * - Below the fold (revealed by scrolling down): autumn ground leaves & sideways single-drawer archive box.
  */
 @Composable
@@ -121,6 +117,10 @@ internal fun MemoryBrainMap(
     onClearSelection: () -> Unit,
     modifier: Modifier = Modifier,
     artwork: MemoryArtwork = rememberMemoryArtwork(),
+    showSearchLeaf: Boolean = false,
+    searchOpen: Boolean = false,
+    onOpenSearch: () -> Unit = {},
+    foldHeightOverride: Dp? = null,
 ) {
     val colors = LocalChatColors.current
     val dark = LocalIsDarkTheme.current
@@ -133,13 +133,25 @@ internal fun MemoryBrainMap(
     val warehouseCount = counts[MemoryZone.WAREHOUSE] ?: 0
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val availW = maxWidth
-        val availH = maxHeight
+        val availW = maxWidth.coerceAtMost(448.dp)
+        val availH = foldHeightOverride ?: maxHeight
+        val imeOpen = WindowInsets.ime.getBottom(density) > 0
+        val stableAvailH = remember(availW) { StableDp(0.dp) }
+        val effectiveAvailH = when {
+            !searchOpen && !imeOpen -> availH
+            stableAvailH.value > 0.dp -> stableAvailH.value
+            else -> availH
+        }
+        if (!searchOpen && !imeOpen) {
+            SideEffect { stableAvailH.value = availH }
+        }
+
         val halfOpen = selectedZone != null && !sheetExpanded
-        val timelineHeight = memoryTimelineHeight(history.size)
+        val timelineStageW = (availW - 6.dp).coerceAtLeast(0.dp)
+        val timelineHeight = memoryTimelineHeight(history.size, timelineStageW)
 
         val heroPadding = BrainTopPadding + BrainHeadroom + HeroBottomPadding
-        val availableBrainH = availH - heroPadding - timelineHeight - MinBranchGap - 12.dp
+        val availableBrainH = effectiveAvailH - heroPadding - timelineHeight - MinBranchGap - 12.dp
         val idleBrainW = minOf(
             (availW - 44.dp).coerceIn(248.dp, 356.dp),
             availableBrainH.coerceAtLeast(164.dp) * MemoryZone.BRAIN_ASPECT_RATIO,
@@ -155,10 +167,11 @@ internal fun MemoryBrainMap(
             animationSpec = if (motion) spring(dampingRatio = 0.78f, stiffness = 360f) else snap(),
             label = "brainWidth",
         )
-        val freeHeight = availH - heroPadding - idleBrainW / MemoryZone.BRAIN_ASPECT_RATIO - timelineHeight
+        val freeHeight = effectiveAvailH - heroPadding - idleBrainW / MemoryZone.BRAIN_ASPECT_RATIO - timelineHeight
         val brainToBranchGap = (freeHeight * 0.45f).coerceIn(MinBranchGap, 72.dp)
         // 先补齐首屏，再留出一段卷动距离。落叶和抽屉一起从屏幕下方进入。
         val drawerRevealGap = (freeHeight - brainToBranchGap).coerceAtLeast(48.dp) + 112.dp
+        val hintTop = freeHeight - brainToBranchGap - 24.dp
 
         var cabinetTopPx by remember { mutableIntStateOf(0) }
         var cabinetHeightPx by remember { mutableIntStateOf(0) }
@@ -184,76 +197,152 @@ internal fun MemoryBrainMap(
 
         val groundWidth = availW.coerceAtMost(420.dp)
         val bottomPad = if (halfOpen) halfHeight + 12.dp else 28.dp
-        Column(
+        val currentBrainW = brainWidth.value
+        val currentBrainH = currentBrainW / MemoryZone.BRAIN_ASPECT_RATIO
+        val brainTop = BrainTopPadding + BrainHeadroom
+        val heroH = brainTop + currentBrainH + HeroBottomPadding
+        val showTidyLeaf = selectedZone == null && entries.size >= 2
+        val showSearchLeafButton = showSearchLeaf && selectedZone == null && !searchOpen
+        val treeLayout = computeMemoryTreeLayout(
+            availWidth = availW,
+            brainTop = brainTop,
+            brainWidth = currentBrainW,
+            brainHeight = currentBrainH,
+            heroHeight = heroH,
+            brainToBranchGap = brainToBranchGap,
+            timelineHeight = timelineHeight,
+            drawerRevealGap = drawerRevealGap,
+            groundWidth = groundWidth,
+            showTidyLeaf = showTidyLeaf,
+            showSearchLeaf = showSearchLeafButton,
+        )
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
                 .drawWithContent { if (artwork.ready) drawContent() }
-                .clickable(interactionSource = null, indication = null, enabled = selectedZone != null, onClick = onClearSelection),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .clickable(interactionSource = null, indication = null, enabled = selectedZone != null, onClick = onClearSelection)
+                // 保留整行滚动和空白点按，树干、树枝与抽屉共用居中的场景坐标。
+                .wrapContentWidth(Alignment.CenterHorizontally)
+                .width(availW),
         ) {
-            BrainHeroStage(
+            MemoryTreeTrunk(
                 artwork = artwork,
-                animatedWidth = brainWidth,
-                counts = counts,
-                selectedZone = selectedZone,
-                staleGoalCount = staleGoalCount,
-                showTidyLeaf = selectedZone == null && entries.size >= 2,
-                canConsolidate = canConsolidate,
-                consolidating = consolidating,
-                onConsolidate = onConsolidate,
+                layout = treeLayout,
                 dark = dark,
-                motion = motion,
-                onSelectZone = onSelectZone,
-                onTapEmpty = { if (selectedZone != null) onClearSelection() },
+                modifier = Modifier
+                    .matchParentSize()
+                    .zIndex(0f),
             )
-            Spacer(Modifier.height(brainToBranchGap))
-            MemoryHistoryTimeline(
-                artwork = artwork,
-                history = history,
-                enabled = canUndo,
-                onUndo = onUndo,
-                modifier = Modifier.padding(end = 6.dp),
-            )
-            Spacer(Modifier.height(drawerRevealGap))
-            ArchiveDrawerStage(
-                artwork = artwork.drawer,
-                groundWidth = groundWidth,
-                count = warehouseCount,
-                selected = selectedZone == MemoryZone.WAREHOUSE,
-                dimmed = selectedZone != null && selectedZone != MemoryZone.WAREHOUSE,
-                showActivityDot = warehouseState.pending.isNotEmpty() || compressingWarehouse,
-                dark = dark,
-                motion = motion,
-                onSelect = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSelectZone(MemoryZone.WAREHOUSE)
-                },
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    cabinetTopPx = coords.positionInParent().y.roundToInt()
-                    cabinetHeightPx = coords.size.height
-                },
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.memory_zone_capacity_line, entries.size, MemoryRules.MAX_ENTRIES, warehouseCount),
-                style = MaterialTheme.typography.labelSmall.merge(TabularNumbers).copy(fontFamily = FontFamily.Monospace),
-                color = colors.processText,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                modifier = Modifier.padding(horizontal = 14.dp),
-            )
-            if (selectedZone == null) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = capacityMessage ?: stringResource(R.string.memory_zone_tap_hint),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = if (capacityMessage == null) colors.placeholder else colors.warningText,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 18.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BrainHeroStage(
+                    artwork = artwork,
+                    brainWidth = currentBrainW,
+                    heroHeight = heroH,
+                    leafLayout = treeLayout.leaves,
+                    counts = counts,
+                    selectedZone = selectedZone,
+                    staleGoalCount = staleGoalCount,
+                    showTidyLeaf = showTidyLeaf,
+                    canConsolidate = canConsolidate,
+                    consolidating = consolidating,
+                    onConsolidate = onConsolidate,
+                    showSearchLeaf = showSearchLeafButton,
+                    onOpenSearch = onOpenSearch,
+                    dark = dark,
+                    motion = motion,
+                    onSelectZone = onSelectZone,
+                    onTapEmpty = { if (selectedZone != null) onClearSelection() },
                 )
+                Spacer(Modifier.height(brainToBranchGap))
+                MemoryHistoryTimeline(
+                    artwork = artwork,
+                    history = history,
+                    enabled = canUndo,
+                    onUndo = onUndo,
+                    modifier = Modifier.padding(end = 6.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(drawerRevealGap),
+                ) {
+                    val firstScreenBottom = (freeHeight - brainToBranchGap).coerceAtLeast(0.dp)
+                    if (selectedZone == null && !searchOpen && hintTop >= 4.dp) {
+                        val hintText = stringResource(R.string.memory_zone_tap_hint)
+                        val hintStyle = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                        val hintMaxW = with(density) { (availW - 36.dp).coerceAtLeast(1.dp).roundToPx() }
+                        val hintHeightDp = with(density) {
+                            rememberTextMeasurer()
+                                .measure(hintText, hintStyle, constraints = Constraints(maxWidth = hintMaxW))
+                                .size.height.toDp()
+                        }
+                        if (hintHeightDp + 12.dp <= firstScreenBottom) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(firstScreenBottom),
+                            ) {
+                                Text(
+                                    text = hintText,
+                                    style = hintStyle,
+                                    color = colors.placeholder,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                ArchiveDrawerStage(
+                    artwork = artwork.drawer,
+                    groundWidth = groundWidth,
+                    count = warehouseCount,
+                    selected = selectedZone == MemoryZone.WAREHOUSE,
+                    dimmed = selectedZone != null && selectedZone != MemoryZone.WAREHOUSE,
+                    showActivityDot = warehouseState.pending.isNotEmpty() || compressingWarehouse,
+                    dark = dark,
+                    motion = motion,
+                    onSelect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectZone(MemoryZone.WAREHOUSE)
+                    },
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        cabinetTopPx = coords.positionInParent().y.roundToInt()
+                        cabinetHeightPx = coords.size.height
+                    },
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.memory_zone_capacity_line, entries.size, MemoryRules.MAX_ENTRIES, warehouseCount),
+                    style = MaterialTheme.typography.labelSmall.merge(TabularNumbers).copy(fontFamily = FontFamily.Monospace),
+                    color = colors.processText,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
+                if (selectedZone == null && capacityMessage != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = capacityMessage,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = colors.warningText,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 18.dp),
+                    )
+                }
+                Spacer(Modifier.height(bottomPad))
             }
-            Spacer(Modifier.height(bottomPad))
         }
     }
 }
@@ -261,7 +350,9 @@ internal fun MemoryBrainMap(
 @Composable
 private fun BrainHeroStage(
     artwork: MemoryArtwork,
-    animatedWidth: State<Dp>,
+    brainWidth: Dp,
+    heroHeight: Dp,
+    leafLayout: BrainLeafLayout,
     counts: Map<MemoryZone, Int>,
     selectedZone: MemoryZone?,
     staleGoalCount: Int,
@@ -269,19 +360,17 @@ private fun BrainHeroStage(
     canConsolidate: Boolean,
     consolidating: Boolean,
     onConsolidate: () -> Unit,
+    showSearchLeaf: Boolean,
+    onOpenSearch: () -> Unit,
     dark: Boolean,
     motion: Boolean,
     onSelectZone: (MemoryZone) -> Unit,
     onTapEmpty: () -> Unit,
 ) {
-    val brainWidth = animatedWidth.value
-    val brainH = brainWidth / MemoryZone.BRAIN_ASPECT_RATIO
-    val heroH = BrainTopPadding + BrainHeadroom + brainH + HeroBottomPadding
-
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(heroH),
+            .height(heroHeight),
     ) {
         // Full-size interactive 2.5D brain puzzle centered horizontally on clean paper
         BrainClayStage(
@@ -296,25 +385,21 @@ private fun BrainHeroStage(
             onTapEmpty = onTapEmpty,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = BrainTopPadding),
+                .padding(top = BrainTopPadding)
+                .zIndex(1f),
         )
-        // Fresh bright-green wax-crayon tidy leaf tucked into the bottom-left corner (pointing down-left)
-        if (showTidyLeaf) {
-            val leafSize = (brainWidth * 0.18f).coerceIn(56.dp, 64.dp)
-            BrainTidyLeafButton(
-                leafPainter = artwork[R.drawable.memory_tidy_leaf_btn],
-                size = leafSize,
-                enabled = canConsolidate && !consolidating,
-                consolidating = consolidating,
-                dark = dark,
-                motion = motion,
-                onClick = onConsolidate,
-                modifier = Modifier
-                    .align(AbsoluteAlignment.BottomLeft)
-                    .absolutePadding(left = 12.dp, bottom = 6.dp)
-                    .zIndex(25f),
-            )
-        }
+        BrainActionLeaves(
+            leafPainter = artwork[R.drawable.memory_tidy_leaf_btn],
+            layout = leafLayout,
+            showTidyLeaf = showTidyLeaf,
+            canConsolidate = canConsolidate,
+            consolidating = consolidating,
+            onConsolidate = onConsolidate,
+            showSearchLeaf = showSearchLeaf,
+            onOpenSearch = onOpenSearch,
+            dark = dark,
+            motion = motion,
+        )
     }
 }
 
@@ -410,93 +495,6 @@ private fun BrainClayStage(
 }
 
 @Composable
-private fun BrainTidyLeafButton(
-    leafPainter: Painter,
-    size: Dp,
-    enabled: Boolean,
-    consolidating: Boolean,
-    dark: Boolean,
-    motion: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.92f else 1f,
-        animationSpec = if (motion) spring(dampingRatio = 0.65f, stiffness = 480f) else snap(),
-        label = "tidyLeafScale",
-    )
-    val activeAlpha = if (enabled || consolidating) 1f else 0.56f
-    val ink = TextPrimaryLight
-    val shadowColor = if (dark) Color.Black else Color(0xFF2D2119)
-    val shadowAlpha = (if (dark) 0.42f else 0.18f) * activeAlpha
-    val accessibilityLabel = stringResource(R.string.memory_consolidate)
-    val label = stringResource(R.string.memory_timeline_consolidate)
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
-    )
-    val textSize = rememberTextMeasurer().measure(label, labelStyle, softWrap = false).size
-    val showLabel = with(LocalDensity.current) {
-        textSize.width.toDp() <= size * 0.50f && textSize.height.toDp() <= size * 0.29f
-    }
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = activeAlpha
-            }
-            .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel }
-            .clickable(
-                interactionSource = interactions,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Subtle hand-drawn drop shadow behind the fresh-green crayon leaf sprite
-        Image(
-            painter = leafPainter,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            colorFilter = ColorFilter.tint(shadowColor),
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationX = 2.dp.toPx()
-                    translationY = 3.dp.toPx()
-                    alpha = shadowAlpha
-                },
-        )
-        Image(
-            painter = leafPainter,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
-        )
-        // Aligned to the measured visual center (0.454, 0.569) of the down-left pointing green leaf blade
-        Column(
-            modifier = Modifier.padding(end = 5.dp, top = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
-        ) {
-            val iconSize = if (showLabel) (size * 0.22f).coerceIn(12.dp, 14.dp) else 18.dp
-            if (consolidating) {
-                CircularProgressIndicator(Modifier.size(iconSize), color = ink, strokeWidth = 1.8.dp)
-            } else {
-                Icon(AppIcons.NotePen, null, Modifier.size(iconSize), tint = ink)
-            }
-            if (showLabel) Text(label, style = labelStyle, color = ink, maxLines = 1, softWrap = false)
-        }
-    }
-}
-
-@Composable
 private fun ClaySpriteWithShadow(
     painter: Painter,
     contentDescription: String?,
@@ -529,6 +527,7 @@ private fun ClaySpriteWithShadow(
         painter = painter,
         contentDescription = contentDescription,
         contentScale = ContentScale.FillBounds,
+        colorFilter = memoryNightArtworkFilter(dark),
         modifier = Modifier.fillMaxSize().zIndex(spriteZ).graphicsLayer {
             compositingStrategy = CompositingStrategy.ModulateAlpha
             translationY = -(liftDp.toPx() * lift.value)
@@ -557,7 +556,11 @@ internal fun BrainZonePill(
             .hardShadow(ChipShape, offsetX = 1.dp, offsetY = 1.5.dp, cacheMask = false)
             .clip(ChipShape)
             .background(if (selected) colors.capsuleSelected else colors.card.copy(alpha = 0.93f), ChipShape)
-            .border(1.dp, if (selected) primary else colors.outline, ChipShape)
+            .border(
+                width = if (selected) 1.dp else 1.3.dp,
+                color = if (selected) primary else zone.pillBorderColor(colors.card),
+                shape = ChipShape,
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = if (compact) 4.dp else 6.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,

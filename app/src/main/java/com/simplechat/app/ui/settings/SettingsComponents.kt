@@ -56,11 +56,13 @@ import com.simplechat.app.ui.common.AppSwitch
 import com.simplechat.app.ui.common.HelpInfoButton
 import com.simplechat.app.ui.common.JournalDialogAction
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.performToggle
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.ThemeMode
@@ -114,7 +116,7 @@ fun SettingsTopBar(title: String, onBack: (() -> Unit)? = null, action: (@Compos
                             .size(36.dp)
                             .hardShadow(CircleShape, offsetX = 2.dp, offsetY = 2.dp)
                             .background(colors.card, CircleShape)
-                            .crayonBorder(CircleShape, width = 1.25.dp),
+                            .crayonBorder(CircleShape, color = colors.softLine, width = SoftLineWidth),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(AppIcons.ChevronLeft, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -168,7 +170,7 @@ fun SettingsCard(modifier: Modifier = Modifier, content: @Composable () -> Unit)
         modifier = modifier
             .fillMaxWidth()
             .hardShadow(SketchShapes.Card)
-            .crayonBorder(SketchShapes.Card, color = colors.crayonLine.copy(alpha = 0.50f), width = 1.35.dp)
+            .crayonBorder(SketchShapes.Card, color = colors.softLine, width = SoftLineWidth)
             .clip(SketchShapes.Card)
             .background(colors.card),
     ) {

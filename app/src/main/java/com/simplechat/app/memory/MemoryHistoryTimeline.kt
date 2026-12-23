@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +29,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,6 +58,8 @@ import java.time.format.DateTimeFormatter
 
 private val timelineTime = DateTimeFormatter.ofPattern("MM/dd HH:mm")
 private const val BranchAspectRatio = 840f / 289f
+private val MaxTimelineWidth = 448.dp
+private val CappedTimelineStageWidth = MaxTimelineWidth - 6.dp
 
 private data class LeafSlot(
     @DrawableRes val leafRes: Int,
@@ -116,7 +121,23 @@ private val BranchLeafSlots = listOf(
     ),
 )
 
-internal fun memoryTimelineHeight(count: Int): Dp = if (count <= 0) 114.dp else 158.dp
+private data class BranchMetrics(
+    val left: Dp,
+    val width: Dp,
+    val height: Dp,
+)
+
+private fun branchMetrics(stageWidth: Dp): BranchMetrics {
+    val capped = stageWidth >= CappedTimelineStageWidth
+    val left = if (capped) 0.dp else (-18).dp
+    val width = (if (capped) stageWidth - 6.dp else stageWidth + 10.dp).coerceAtLeast(180.dp)
+    return BranchMetrics(left = left, width = width, height = width / BranchAspectRatio)
+}
+
+internal fun memoryTimelineHeight(count: Int, stageWidth: Dp): Dp {
+    val branchH = branchMetrics(stageWidth).height
+    return if (count <= 0) branchH + 22.dp else branchH + 40.dp
+}
 
 @Composable
 internal fun MemoryHistoryTimeline(
@@ -130,6 +151,7 @@ internal fun MemoryHistoryTimeline(
     val nodes = history.take(MemoryRules.MAX_UNDO_HISTORY).asReversed()
     var confirmFrom by remember(history) { mutableIntStateOf(-1) }
     val dark = LocalIsDarkTheme.current
+    val artworkFilter = memoryNightArtworkFilter(dark)
     val shadowColor = if (dark) Color.Black else Color(0xFF2D2119)
     val shadowAlpha = if (dark) 0.40f else 0.16f
 
@@ -137,107 +159,122 @@ internal fun MemoryHistoryTimeline(
     val activeSlots = BranchLeafSlots.takeLast(nodes.size)
 
     BoxWithConstraints(
-        modifier = modifier
-            .widthIn(max = 448.dp)
-            .fillMaxWidth()
-            .height(memoryTimelineHeight(nodes.size)),
+        modifier = Modifier
+            .widthIn(max = MaxTimelineWidth)
+            .then(modifier)
+            .fillMaxWidth(),
     ) {
         val stageW = maxWidth
-        val stageH = maxHeight
-        val branchW = (stageW - 6.dp).coerceAtLeast(180.dp)
-        val branchH = (branchW / BranchAspectRatio).coerceAtMost(stageH * 0.74f)
-        val branchTop = if (nodes.isEmpty()) ((stageH - branchH) * 0.40f).coerceAtLeast(4.dp)
-        else (stageH * 0.23f).coerceAtLeast(30.dp)
+        val stageH = memoryTimelineHeight(nodes.size, stageW)
+        val branch = branchMetrics(stageW)
+        val branchLeft = branch.left
+        val branchW = branch.width
+        val branchH = branch.height
+        val branchTop = if (nodes.isEmpty()) 0.dp else 28.dp
 
-        // Subtle branch shadow + bare hand-drawn storybook tree branch emerging from left margin
-        val branchPainter = artwork[R.drawable.memory_history_branch]
-        Image(
-            painter = branchPainter,
-            contentDescription = null,
-            contentScale = ContentScale.FillBounds,
-            colorFilter = ColorFilter.tint(shadowColor),
+        Box(
             modifier = Modifier
-                .align(AbsoluteAlignment.TopLeft)
-                .absolutePadding(top = branchTop)
-                .size(branchW, branchH)
-                .graphicsLayer {
-                    translationX = 1.5.dp.toPx()
-                    translationY = 3.5.dp.toPx()
-                    alpha = shadowAlpha
-                },
-        )
-        Image(
-            painter = branchPainter,
-            contentDescription = stringResource(R.string.memory_undo_history_btn),
-            contentScale = ContentScale.FillBounds,
-            modifier = Modifier
-                .align(AbsoluteAlignment.TopLeft)
-                .absolutePadding(top = branchTop)
-                .size(branchW, branchH)
-                .zIndex(1f),
-        )
-
-        if (nodes.isEmpty()) {
-            Text(
-                text = stringResource(R.string.memory_timeline_empty_short),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                textAlign = TextAlign.Center,
+                .fillMaxWidth()
+                .height(stageH)
+                .clipToBounds(),
+        ) {
+            // Subtle branch shadow + bare hand-drawn storybook tree branch emerging from left margin
+            val branchPainter = artwork[R.drawable.memory_history_branch]
+            Image(
+                painter = branchPainter,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                colorFilter = ColorFilter.tint(shadowColor),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
+                    .align(AbsoluteAlignment.TopLeft)
+                    .absoluteOffset(x = branchLeft, y = branchTop)
+                    .wrapContentSize(align = AbsoluteAlignment.TopLeft, unbounded = true)
+                    .size(branchW, branchH)
+                    .graphicsLayer {
+                        translationX = 1.5.dp.toPx()
+                        translationY = 3.5.dp.toPx()
+                        alpha = shadowAlpha
+                    },
             )
-        } else {
-            nodes.forEachIndexed { index, step ->
-                val slot = activeSlots[index]
-                val leafW = (branchW * slot.leafWidthRatio).coerceIn(48.dp, 74.dp)
-                val leafH = leafW / slot.leafAspect
-                val leafLeft = (branchW * slot.attachX - leafW * slot.stemX).coerceIn(4.dp, (stageW - leafW - 4.dp).coerceAtLeast(4.dp))
-                val leafTop = (branchTop + branchH * slot.attachY - leafH * slot.stemY).coerceIn(2.dp, (stageH - leafH - 2.dp).coerceAtLeast(2.dp))
-                val leafPainter = artwork[slot.leafRes]
+            Image(
+                painter = branchPainter,
+                contentDescription = stringResource(R.string.memory_undo_history_btn),
+                contentScale = ContentScale.FillBounds,
+                colorFilter = artworkFilter,
+                modifier = Modifier
+                    .align(AbsoluteAlignment.TopLeft)
+                    .absoluteOffset(x = branchLeft, y = branchTop)
+                    .wrapContentSize(align = AbsoluteAlignment.TopLeft, unbounded = true)
+                    .size(branchW, branchH)
+                    .zIndex(1f),
+            )
 
-                // Cutout generated green / yellow-green leaf attached directly to the branch bark
-                Image(
-                    painter = leafPainter,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    colorFilter = ColorFilter.tint(shadowColor),
+            if (nodes.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.memory_timeline_empty_short),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
                     modifier = Modifier
-                        .align(AbsoluteAlignment.TopLeft)
-                        .absolutePadding(left = leafLeft, top = leafTop)
-                        .size(leafW, leafH)
-                        .zIndex(if (slot.above) 0.5f else 1.5f)
-                        .graphicsLayer {
-                            translationX = 1.dp.toPx()
-                            translationY = 2.5.dp.toPx()
-                            alpha = shadowAlpha
-                        },
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 0.dp),
                 )
-                Image(
-                    painter = leafPainter,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier
-                        .align(AbsoluteAlignment.TopLeft)
-                        .absolutePadding(left = leafLeft, top = leafTop)
-                        .size(leafW, leafH)
-                        .zIndex(if (slot.above) 0.8f else 2f),
-                )
+            } else {
+                nodes.forEachIndexed { index, step ->
+                    val slot = activeSlots[index]
+                    val leafW = (branchW * slot.leafWidthRatio).coerceIn(48.dp, 74.dp)
+                    val leafH = leafW / slot.leafAspect
+                    val leafLeft = (branchLeft + branchW * slot.attachX - leafW * slot.stemX)
+                        .coerceIn(4.dp, (stageW - leafW - 4.dp).coerceAtLeast(4.dp))
+                    val leafTop = (branchTop + branchH * slot.attachY - leafH * slot.stemY)
+                        .coerceIn(2.dp, (stageH - leafH - 2.dp).coerceAtLeast(2.dp))
+                    val leafPainter = artwork[slot.leafRes]
 
-                val hitSize = (leafW * 0.8f).coerceIn(48.dp, 56.dp)
-                HistoryLeafButton(
-                    step = step,
-                    enabled = enabled,
-                    onClick = { confirmFrom = index },
-                    modifier = Modifier
-                        .align(AbsoluteAlignment.TopLeft)
-                        .absolutePadding(
-                            left = leafLeft + leafW * slot.bladeX - hitSize / 2,
-                            top = leafTop + leafH * slot.bladeY - hitSize / 2,
-                        )
-                        .size(hitSize)
-                        .zIndex(3f),
-                )
+                    // Cutout generated green / yellow-green leaf attached directly to the branch bark
+                    Image(
+                        painter = leafPainter,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        colorFilter = ColorFilter.tint(shadowColor),
+                        modifier = Modifier
+                            .align(AbsoluteAlignment.TopLeft)
+                            .absolutePadding(left = leafLeft, top = leafTop)
+                            .size(leafW, leafH)
+                            .zIndex(if (slot.above) 0.5f else 1.5f)
+                            .graphicsLayer {
+                                translationX = 1.dp.toPx()
+                                translationY = 2.5.dp.toPx()
+                                alpha = shadowAlpha
+                            },
+                    )
+                    Image(
+                        painter = leafPainter,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        colorFilter = artworkFilter,
+                        modifier = Modifier
+                            .align(AbsoluteAlignment.TopLeft)
+                            .absolutePadding(left = leafLeft, top = leafTop)
+                            .size(leafW, leafH)
+                            .zIndex(if (slot.above) 0.8f else 2f),
+                    )
+
+                    val hitSize = (leafW * 0.8f).coerceIn(48.dp, 56.dp)
+                    HistoryLeafButton(
+                        step = step,
+                        enabled = enabled,
+                        dark = dark,
+                        onClick = { confirmFrom = index },
+                        modifier = Modifier
+                            .align(AbsoluteAlignment.TopLeft)
+                            .absolutePadding(
+                                left = leafLeft + leafW * slot.bladeX - hitSize / 2,
+                                top = leafTop + leafH * slot.bladeY - hitSize / 2,
+                            )
+                            .size(hitSize)
+                            .zIndex(3f),
+                    )
+                }
             }
         }
     }
@@ -326,11 +363,13 @@ private fun leafDescription(step: MemoryUndoSnapshot): String {
 private fun HistoryLeafButton(
     step: MemoryUndoSnapshot,
     enabled: Boolean,
+    dark: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val description = leafDescription(step)
     val ink = Color(0xFF323A23)
+    val wash = Color(0xFFE6F2AD).applyMemoryNightDim(dark)
     Box(
         modifier = modifier
             .clip(CircleShape)
@@ -343,7 +382,6 @@ private fun HistoryLeafButton(
             )
             .drawWithCache {
                 // 仅在笔画下淡化叶脉，保留叶片本身的轮廓和颜色。
-                val wash = Color(0xFFE6F2AD)
                 val radius = 15.dp.toPx()
                 val light = Brush.radialGradient(
                     0f to wash.copy(alpha = 0.90f),

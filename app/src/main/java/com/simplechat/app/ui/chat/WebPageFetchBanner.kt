@@ -24,8 +24,10 @@ import com.simplechat.app.data.WebPageExtractor
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.rememberMotionEnabled
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 
 internal fun shouldKeepFetchingWebUrl(fetchingUrl: String?, draftUrls: List<String>): Boolean =
@@ -61,7 +63,7 @@ internal fun WebPageFetchBanner(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(SketchShapes.PillNeat)
             .background(colors.card)
-            .crayonBorder(SketchShapes.PillNeat, seed = 29, wobble = 0.35f)
+            .crayonBorder(SketchShapes.PillNeat, color = colors.softLine, width = SoftLineWidth, seed = 29, wobble = 0.35f)
             .clickable(enabled = !fetching, onClick = onFetch)
             .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
     ) {
