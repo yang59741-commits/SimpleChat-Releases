@@ -136,6 +136,7 @@ internal fun ApiModelsPage(
     onSetDefault: (String) -> Unit = {},
     onSetMaxOutput: (String, Int?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
+    fetchFailed: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     val activeProfile = stored.activeProfile
@@ -465,6 +466,7 @@ internal fun ApiModelsPage(
                                 )
                             }
 
+                            val required = stored.directoryRequirement(provider)
                             // 第二行：模型来源操作（拉取远端 / 手动添加，主次分明且等宽成对）
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -475,7 +477,7 @@ internal fun ApiModelsPage(
                                         if (fetching) R.string.models_refreshing else R.string.api_models_fetch_remote,
                                     ),
                                     icon = AppIcons.Refresh,
-                                    enabled = !fetching,
+                                    enabled = !fetching && required == null,
                                     emphasized = true,
                                     accent = false,
                                     seed = 107,
@@ -496,13 +498,21 @@ internal fun ApiModelsPage(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                            val feedback = when {
+                                fetching -> stringResource(R.string.models_refreshing)
+                                required != null -> stringResource(required)
+                                else -> fetchMessage
+                            }
+                            if (!feedback.isNullOrBlank()) {
+                                Text(
+                                    text = feedback,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (fetchFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
-
-                    val banner = localNotice ?: fetchMessage
-                    if (!banner.isNullOrBlank()) {
-                        SettingsFootnote(text = banner, color = MaterialTheme.colorScheme.primary)
-                    }
+                    localNotice?.let { SettingsFootnote(text = it, color = MaterialTheme.colorScheme.primary) }
                 }
             }
 

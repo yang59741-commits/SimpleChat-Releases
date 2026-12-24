@@ -17,8 +17,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -32,8 +35,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -43,9 +46,7 @@ import androidx.compose.material3.Text
 import com.simplechat.app.ui.settings.pulseSettingIntoView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +62,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -69,6 +70,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -76,7 +79,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simplechat.app.ui.common.transparencyGrid
@@ -94,8 +96,6 @@ import com.simplechat.app.ui.chat.InputPanel
 import com.simplechat.app.ui.chat.PanelSectionTitle
 import com.simplechat.app.ui.chat.rememberAttachmentImage
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.AppMenu
-import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.AppSwitch
 import com.simplechat.app.ui.common.AssistantAvatar
 import com.simplechat.app.ui.common.CapsuleButton
@@ -107,8 +107,8 @@ import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.SoftLineWidth
+import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.TopBarCircleButton
-import com.simplechat.app.ui.common.WobblyCircleShape
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
@@ -395,7 +395,7 @@ private fun StudioInspirationCard(
 
 /**
  * 用户本轮生图提示气泡：复用主聊天同款团扇蓝手账气泡，并在气泡内整齐呈现画幅/透明/素材卡小签；
- * 气泡下方收拢成安静的一行「复用 + ⋯」，不再裸露大胶囊和易误触的垃圾桶。
+ * 过往轮次轻点气泡展开/收起下方作品操作栏，与主聊天历史消息一致，气泡下方不再单挂快捷行。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -405,17 +405,60 @@ internal fun StudioUserTurnBubble(
     vaultLabels: List<String>,
     referenceNote: String?,
     referenceImages: List<Attachment>,
-    enabled: Boolean,
     onOpenReferences: (List<Attachment>, Attachment) -> Unit,
-    onReuse: () -> Unit,
-    onCopyPrompt: () -> Unit,
-    onDelete: () -> Unit,
+    isLatest: Boolean = true,
+    peeked: Boolean = false,
+    onTogglePeek: (() -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
-    var menuOpen by remember { mutableStateOf(false) }
+    val shape = SketchShapes.UserBubble
+    val canToggle = !isLatest && onTogglePeek != null
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val fill = if (canToggle && pressed) lerp(colors.userBubble, colors.onUserBubble, 0.07f) else colors.userBubble
+    val toggleLabel = if (canToggle) {
+        stringResource(if (peeked) R.string.studio_hide_actions else R.string.studio_show_actions)
+    } else {
+        null
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ConversationMessage(user = true, text = text) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .wrapContentWidth()
+            .widthIn(max = Space.ContentMaxWidth)
+            .fillMaxWidth(),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = maxWidth * 0.82f)
+                .hardShadow(shape)
+                .background(fill, shape)
+                .crayonBorder(shape, colors.userBubbleLine)
+                .then(
+                    if (canToggle) {
+                        Modifier.clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = toggleLabel,
+                            onClick = onTogglePeek,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (text.isNotEmpty()) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onUserBubble,
+                )
+            }
             val pills = buildList {
                 if (options.aspectRatio.isNotBlank()) add(options.aspectRatio)
                 if (options.transparent) add("PNG")
@@ -464,70 +507,14 @@ internal fun StudioUserTurnBubble(
                 )
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(SketchShapes.Chip)
-                    .clickable(enabled = enabled, role = Role.Button, onClick = onReuse)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = AppIcons.Copy,
-                    contentDescription = null,
-                    tint = if (enabled) colors.processText else colors.placeholder,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = stringResource(R.string.imagegen_action_reuse_short),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (enabled) colors.processText else colors.placeholder,
-                )
-            }
-            Box {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = enabled, role = Role.Button, onClick = { menuOpen = true }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = AppIcons.More,
-                        contentDescription = stringResource(R.string.imagegen_history_actions),
-                        tint = if (enabled) colors.processText else colors.placeholder,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                AppMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    AppMenuItem(stringResource(R.string.imagegen_history_reuse), AppIcons.Copy) {
-                        menuOpen = false
-                        onReuse()
-                    }
-                    AppMenuItem(stringResource(R.string.imagegen_copy_prompt), AppIcons.FileText) {
-                        menuOpen = false
-                        onCopyPrompt()
-                    }
-                    AppMenuItem(stringResource(R.string.action_delete), AppIcons.Trash, destructive = true) {
-                        menuOpen = false
-                        onDelete()
-                    }
-                }
-            }
-        }
     }
 }
 
 /**
  * 统一后的 V3 手账拍立得作品卡：
  * - 与主聊天页 `PolaroidGeneratedCard` 共用同款纸卡白边、手绘不对称圆角、硬投影与蜡笔细边；
- * - 画面右上角直接提供 1 键星标收藏，右下角安静标注画幅/格式与耗时；
- * - 拍立得下留白区展示像素尺寸 / 素材卡标签与看图提示，告别旧版裸图贴边。
+ * - 画面保持干净，仅在已收藏时于右上角展示一枚静默星标；
+ * - 拍立得下留白区左置画幅/格式与耗时（及素材卡标签），右置手势轻提示（仅最新一轮展示）。
  */
 @Composable
 internal fun StudioPolaroidCard(
@@ -539,8 +526,8 @@ internal fun StudioPolaroidCard(
     hasOriginal: Boolean,
     reveal: Boolean,
     onOpen: () -> Unit,
-    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
+    isLatest: Boolean = true,
     variantGroup: StudioTurnGroup? = null,
     variantIndex: Int = 0,
     onVariantChange: (Int) -> Unit = {},
@@ -561,6 +548,7 @@ internal fun StudioPolaroidCard(
     }.coerceIn(0.46f, 2.2f)
     val cardWidthFraction = if (ratio < 0.72f) 0.70f else 0.80f
     val shape = SketchShapes.CardNeat
+    val starPop = Modifier.favoritePop(favorite)
 
     CrayonReveal(play = reveal) {
         Column(
@@ -597,50 +585,28 @@ internal fun StudioPolaroidCard(
                         contentScale = ContentScale.Crop,
                     )
                 }
-                // 右上角 1 键星标收藏
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(7.dp)
-                        .clip(SketchShapes.Chip)
-                        .background(Color(0x9E14161E))
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = stringResource(if (favorite) R.string.gallery_unfavorite else R.string.gallery_favorite),
-                            onClick = onToggleFavorite,
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (favorite) "★" else "☆",
-                        modifier = Modifier.favoritePop(favorite),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (favorite) Color(0xFFFFD166) else Color.White,
-                    )
-                }
-                // 右下角轻量格式/画幅 + 耗时角标
-                val badgeParts = buildList {
-                    if (options.transparent) add("PNG")
-                    else if (options.aspectRatio.isNotBlank()) add(options.aspectRatio)
-                    else add("2K")
-                    if (seconds > 0) add("${seconds}s")
-                }
-                if (badgeParts.isNotEmpty()) {
-                    Text(
-                        text = badgeParts.joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall.merge(TabularNumbers),
-                        color = Color.White,
+                if (favorite) {
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(7.dp)
-                            .background(Color(0xA614161E), SketchShapes.Chip)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(26.dp)
+                            .background(Color(0x9914161E), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.StarFilled,
+                            contentDescription = stringResource(R.string.gallery_unfavorite),
+                            tint = Color(0xFFFFD166),
+                            modifier = Modifier
+                                .size(15.dp)
+                                .then(starPop),
+                        )
+                    }
                 }
             }
 
-            // 拍立得下白边留白区：左尺寸/素材卡，右轻提示
+            // 拍立得下白边留白区：左画幅/格式与耗时（及素材卡），右轻提示仅在最新一轮显示
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -648,8 +614,14 @@ internal fun StudioPolaroidCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val secondsText = if (seconds > 0) stringResource(R.string.studio_seconds, seconds) else null
                 val leftMeta = buildList {
-                    if (image.width > 0 && image.height > 0) add("${image.width}×${image.height}")
+                    when {
+                        options.transparent -> add("PNG")
+                        options.aspectRatio.isNotBlank() -> add(options.aspectRatio)
+                        else -> add("2K")
+                    }
+                    if (secondsText != null) add(secondsText)
                     if (vaultLabels.isNotEmpty()) add(vaultLabels.joinToString(" ") { "#$it" })
                 }.joinToString(" · ")
                 Text(
@@ -660,189 +632,46 @@ internal fun StudioPolaroidCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = when {
-                        previousIndex != null -> stringResource(R.string.studio_variant_hold, previousIndex + 1)
-                        versions != null -> stringResource(R.string.studio_variant_swipe)
-                        hasOriginal -> stringResource(R.string.studio_peek_hint)
-                        else -> stringResource(R.string.imagegen_polaroid_tap_hint)
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.placeholder,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-/**
- * 作品卡下方的精简 1 排 V3 胶囊动作栏（告别旧版 5 颗大圆钮堆砌）：
- * `[圈改]` · `[作参考]` · `[重画]` · `[↓ 保存]` · `[⋯ 加入聊天 / 周刊 / 贴纸 / 素材卡 / 复制 / 删除]`
- */
-@Composable
-internal fun StudioArtworkActionRow(
-    referenced: Boolean,
-    attachedToChat: Boolean,
-    canEditDraft: Boolean,
-    canSubmit: Boolean,
-    submitting: Boolean,
-    onCircleEdit: () -> Unit,
-    onToggleReference: () -> Unit,
-    onRedraw: () -> Unit,
-    onSave: () -> Unit,
-    onSaveAs: (() -> Unit)? = null,
-    onAttachToChat: () -> Unit,
-    onClipToZine: () -> Unit,
-    onMintSticker: () -> Unit,
-    onSaveToVault: () -> Unit,
-    onCopyPrompt: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    var moreOpen by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        CapsuleButton(
-            text = stringResource(R.string.imagegen_action_circle_short),
-            leadingIcon = AppIcons.Edit,
-            tintedPaper = true,
-            enabled = canSubmit,
-            onClick = onCircleEdit,
-        )
-        CapsuleButton(
-            text = stringResource(if (referenced) R.string.imagegen_as_reference_added else R.string.imagegen_as_reference),
-            leadingIcon = if (referenced) AppIcons.Check else AppIcons.Image,
-            selected = referenced,
-            enabled = canEditDraft,
-            onClick = onToggleReference,
-        )
-        CapsuleButton(
-            text = stringResource(R.string.imagegen_redo),
-            leadingIcon = AppIcons.Refresh,
-            enabled = canSubmit,
-            onClick = onRedraw,
-        )
-
-        Spacer(Modifier.width(2.dp))
-        StudioMiniCircleAction(
-            icon = AppIcons.Download,
-            contentDescription = stringResource(R.string.imagegen_save),
-            enabled = canEditDraft,
-            seed = 31,
-            onClick = onSave,
-        )
-        Box {
-            StudioMiniCircleAction(
-                icon = AppIcons.More,
-                contentDescription = stringResource(R.string.imagegen_history_actions),
-                enabled = canEditDraft || !submitting,
-                seed = 37,
-                onClick = { moreOpen = true },
-            )
-            AppMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
-                if (onSaveAs != null) AppMenuItem(stringResource(R.string.studio_save_as), AppIcons.Download) {
-                    moreOpen = false
-                    onSaveAs()
-                }
-                AppMenuItem(
-                    label = stringResource(if (attachedToChat) R.string.imagegen_attach_done else R.string.imagegen_attach),
-                    icon = if (attachedToChat) AppIcons.Check else AppIcons.PlusCircle,
-                    onClick = {
-                        moreOpen = false
-                        if (!attachedToChat && !submitting) onAttachToChat()
-                    },
-                )
-                AppMenuItem(stringResource(R.string.zine_clip_action), AppIcons.Feather) {
-                    moreOpen = false
-                    onClipToZine()
-                }
-                AppMenuItem(stringResource(R.string.sticker_mint_action), AppIcons.Sticker) {
-                    moreOpen = false
-                    onMintSticker()
-                }
-                AppMenuItem(stringResource(R.string.vault_save_as_char), AppIcons.Users) {
-                    moreOpen = false
-                    onSaveToVault()
-                }
-                AppMenuItem(stringResource(R.string.imagegen_copy_prompt), AppIcons.Copy) {
-                    moreOpen = false
-                    onCopyPrompt()
-                }
-                AppMenuItem(stringResource(R.string.action_delete), AppIcons.Trash, destructive = true) {
-                    moreOpen = false
-                    onDelete()
+                if (isLatest) {
+                    Text(
+                        text = when {
+                            previousIndex != null -> stringResource(R.string.studio_variant_hold, previousIndex + 1)
+                            versions != null -> stringResource(R.string.studio_variant_swipe)
+                            hasOriginal -> stringResource(R.string.studio_peek_hint)
+                            else -> stringResource(R.string.imagegen_polaroid_tap_hint)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.placeholder,
+                        maxLines = 1,
+                    )
                 }
             }
         }
     }
 }
 
-@Composable
-private fun StudioMiniCircleAction(
-    icon: ImageVector,
-    contentDescription: String,
-    enabled: Boolean,
-    seed: Int,
-    onClick: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .crayonPressable(
-                shape = WobblyCircleShape,
-                background = colors.card,
-                onClick = onClick,
-                shadow = false,
-                borderWidth = SoftLineWidth,
-                borderColor = if (enabled) colors.softLine else colors.divider,
-                seed = seed,
-                enabled = enabled,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (enabled) MaterialTheme.colorScheme.onSurface else colors.placeholder,
-            modifier = Modifier.size(17.dp),
-        )
-    }
-}
-
-/** 生成中排线占位卡 + 卡下独立「停止」胶囊，避免与编辑下一轮草稿时的发送位混淆。 */
+/** 生成中排线占位卡（停止入口收拢到输入栏发送位或上方状态条，与主聊天一致）。 */
 @Composable
 internal fun StudioGeneratingCard(
     startedAt: Long,
     aspectRatio: Float,
     sketchNote: String?,
-    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        CrayonImageWaiting(
-            startedAt = startedAt,
-            sketchNote = sketchNote,
-            modifier = Modifier
-                .fillMaxWidth(0.76f)
-                .heightIn(max = StudioPolaroidMaxHeight)
-                .aspectRatio(aspectRatio.coerceIn(0.5f, 2.0f)),
-        )
-        CapsuleButton(
-            text = stringResource(R.string.input_stop),
-            leadingIcon = AppIcons.Stop,
-            onClick = onStop,
-        )
-    }
+    CrayonImageWaiting(
+        startedAt = startedAt,
+        sketchNote = sketchNote,
+        modifier = modifier
+            .fillMaxWidth(0.76f)
+            .heightIn(max = StudioPolaroidMaxHeight)
+            .aspectRatio(aspectRatio.coerceIn(0.5f, 2.0f)),
+    )
 }
 
 /**
  * 底部精简单行工具条（与主聊天 `InputBar` 顶部签行完全对齐）：
  * 左边是高频小签（可横滑兜底超大字体）：`[画幅/设置 ⌄]` · `[素材卡]` · *(可选)* `[上一张]`；
- * 右边固定钉住 `约 ¥0.xx` 预估费用，再也不会被裁切到屏幕外。
+ * 右边固定钉住 `¥0.xx` 预估费用，再也不会被裁切到屏幕外。
  */
 @Composable
 internal fun StudioComposerToolbar(
@@ -874,14 +703,14 @@ internal fun StudioComposerToolbar(
             .fillMaxWidth()
             .padding(start = 18.dp, end = 18.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
                 .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ComposerChip(
                 on = canvasPanelOpen || hasCustomOptions,
@@ -964,14 +793,24 @@ internal fun StudioComposerToolbar(
             }
         }
 
-        // 右端常驻预估费用
-        Text(
-            text = if (estimatedFen < 0) stringResource(R.string.image_cost_unknown)
-            else stringResource(R.string.imagegen_est_cost, estimatedFen / 100.0),
-            style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
-            color = colors.processText,
-            maxLines = 1,
-        )
+        // 右端常驻预估费用（界面只显金额，读屏仍完整播报预估文案）
+        if (estimatedFen < 0) {
+            Text(
+                text = stringResource(R.string.image_cost_unknown),
+                style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
+                color = colors.processText,
+                maxLines = 1,
+            )
+        } else {
+            val estCostLabel = stringResource(R.string.imagegen_est_cost, estimatedFen / 100.0)
+            Text(
+                text = stringResource(R.string.studio_cost_amount, estimatedFen / 100.0),
+                style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
+                color = colors.processText,
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = estCostLabel },
+            )
+        }
     }
 }
 
@@ -1297,7 +1136,7 @@ private fun ImageStudioEmptyPreview() {
     SimpleChatTheme {
         val painter = rememberPreviewDrawableBitmap(R.drawable.assistant_avatar_painter)
         val inspirations = listOf(
-            StudioInspiration("画「阿烈」在暖黄台灯下的窗边喝热可可，手账蜡笔水彩风", ImageAspectPreset.PORTRAIT_3_4, PostcardScene.Cocoa, "阿烈"),
+            StudioInspiration("画「示例角色」在暖黄台灯下的窗边喝热可可，手账蜡笔水彩风", ImageAspectPreset.PORTRAIT_3_4, PostcardScene.Cocoa, "示例角色"),
             StudioInspiration("为本周手账周刊画一张雨后森林小屋的温暖封面插画", ImageAspectPreset.LANDSCAPE_4_3, PostcardScene.Cover, "雨后森林"),
             StudioInspiration("雨夜霓虹街头，一只橘猫安静地坐在透明雨伞下", ImageAspectPreset.SQUARE_1_1, PostcardScene.Cat),
         )
@@ -1312,7 +1151,7 @@ private fun ImageStudioEmptyPreview() {
             }
             ImageStudioTopBar(
                 painterAvatar = painter,
-                studioLabel = "阿烈画室",
+                studioLabel = "示例画室",
                 artworkCount = 0,
                 onBack = {},
                 onOpenHistory = {},
@@ -1371,37 +1210,39 @@ private fun ImageStudioActivePreview() {
                 StudioUserTurnBubble(
                     text = "把图1画成趴在木桌上打盹的夜间手账水彩风",
                     options = ImageOptions.fromPreset(ImageAspectPreset.SQUARE_1_1, watermark = false),
-                    vaultLabels = listOf("阿烈"),
+                    vaultLabels = listOf("示例角色"),
                     referenceNote = "参考了附件图",
                     referenceImages = listOf(sampleRef),
-                    enabled = true,
                     onOpenReferences = { _, _ -> },
-                    onReuse = {},
-                    onCopyPrompt = {},
-                    onDelete = {},
+                    isLatest = true,
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     StudioPolaroidCard(
                         image = sampleArt,
                         options = ImageOptions.fromPreset(ImageAspectPreset.SQUARE_1_1, watermark = false),
                         seconds = 11,
-                        vaultLabels = listOf("阿烈"),
+                        vaultLabels = listOf("示例角色"),
                         favorite = true,
                         hasOriginal = true,
                         reveal = false,
+                        isLatest = true,
                         onOpen = {},
-                        onToggleFavorite = {},
                     )
                     StudioArtworkActionRow(
+                        showActions = true,
+                        favorite = true,
                         referenced = false,
                         attachedToChat = false,
                         canEditDraft = true,
                         canSubmit = true,
                         submitting = false,
                         onCircleEdit = {},
-                        onToggleReference = {},
                         onRedraw = {},
+                        onReuse = {},
                         onSave = {},
+                        onSaveAs = {},
+                        onToggleFavorite = {},
+                        onToggleReference = {},
                         onAttachToChat = {},
                         onClipToZine = {},
                         onMintSticker = {},
@@ -1413,7 +1254,7 @@ private fun ImageStudioActivePreview() {
             }
             ImageStudioTopBar(
                 painterAvatar = painter,
-                studioLabel = "阿烈画室",
+                studioLabel = "示例画室",
                 artworkCount = 2,
                 onBack = {},
                 onOpenHistory = {},
@@ -1461,11 +1302,11 @@ private fun ImageStudioControlsPreview() {
         val painter = rememberPreviewDrawableBitmap(R.drawable.assistant_avatar_painter)
         val ref1 = rememberPreviewAttachment(R.drawable.assistant_avatar_1, "ref-1.webp")
         val ref2 = rememberPreviewAttachment(R.drawable.assistant_avatar_2, "ref-2.webp")
-        val sampleCard = VaultCard(id = "v1", kind = VaultCardKind.CHARACTER, name = "阿烈", note = "暖棕狼")
+        val sampleCard = VaultCard(id = "v1", kind = VaultCardKind.CHARACTER, name = "示例角色", note = "暖棕狼")
         Box(Modifier.fillMaxSize().paper()) {
             ImageStudioTopBar(
                 painterAvatar = painter,
-                studioLabel = "阿烈画室",
+                studioLabel = "示例画室",
                 artworkCount = 0,
                 onBack = {},
                 onOpenHistory = {},

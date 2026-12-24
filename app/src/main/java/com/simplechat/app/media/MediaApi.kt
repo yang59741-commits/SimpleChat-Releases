@@ -27,6 +27,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -191,22 +192,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         withContext(Dispatchers.Default) {
             try {
                 mediaRequire(MonetwlCoverConfig.isValidKey(apiKey), R.string.media_err_key_format)
-                val request = Request.Builder()
-                    .url(endpoint(baseUrl, "models"))
-                    .header("Authorization", "Bearer $apiKey")
-                    .get()
-                    .build()
-                val bytes = exchange(request, MAX_MODELS_RESPONSE, service = "chat", httpClient = directoryClient)
-                val root = try {
-                    Json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject
-                } catch (_: Exception) {
-                    mediaError(R.string.media_err_bad_json)
-                }
-                val data = root["data"] as? JsonArray ?: mediaError(R.string.media_err_empty_response)
-                val ids = data.mapNotNull { entry ->
-                    ((entry as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                }
-                Result.success(ids)
+                Result.success(fetchDirectoryIds(endpoint(baseUrl, "models"), apiKey, "chat"))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -277,14 +263,38 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         throw lastError ?: AppTextException(R.string.media_err_key_missing)
     }
 
-    internal suspend fun checkModelDirectory(url: String, key: String, service: String): Int {
-        mediaRequire(key.isNotBlank(), R.string.media_err_key_missing)
-        validateKey(key)
-        val request = Request.Builder().url(secureUrl(url).trimEnd('/') + "/models")
-            .header("Authorization", "Bearer $key").build()
-        val models = requestJson(request, service)["data"] as? kotlinx.serialization.json.JsonArray
-            ?: mediaError(R.string.media_err_empty_response)
-        return models.size
+    internal suspend fun checkModelDirectory(url: String, key: String, service: String): List<String> =
+        withContext(Dispatchers.Default) {
+            mediaRequire(key.isNotBlank(), R.string.media_err_key_missing)
+            validateKey(key)
+            val base = secureUrl(url).toHttpUrl()
+            val path = base.encodedPath.trimEnd('/')
+            val prefix = when {
+                path.endsWith("/models") -> path.removeSuffix("/models")
+                service == "image" -> path.removeSuffix("/images/generations")
+                service == "vision" -> path.removeSuffix("/chat/completions")
+                service == "embedding" -> path.removeSuffix("/embeddings")
+                else -> path
+            }
+            val directory = base.newBuilder().encodedPath("$prefix/models").build()
+            val ids = fetchDirectoryIds(directory.toString(), key, service).distinct()
+            mediaRequire(ids.isNotEmpty(), R.string.media_err_empty_response)
+            ids
+        }
+
+    private suspend fun fetchDirectoryIds(url: String, key: String, service: String): List<String> {
+        val request = Request.Builder().url(url).header("Authorization", "Bearer $key").get().build()
+        val bytes = exchange(request, MAX_MODELS_RESPONSE, service, directoryClient)
+        val root = try {
+            Json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject
+        } catch (_: Exception) {
+            mediaError(R.string.media_err_bad_json)
+        }
+        val data = root["data"] as? JsonArray ?: mediaError(R.string.media_err_empty_response)
+        return data.mapNotNull { entry ->
+            val id = (entry as? JsonObject)?.get("id") as? JsonPrimitive
+            id?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+        }
     }
 
     suspend fun recognize(config: MediaConfig, wav: ByteArray): String {

@@ -9,10 +9,13 @@ import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.userMessage
+import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.media.ImageGeneration
 import com.simplechat.app.media.ImageGenerationStatus
 import com.simplechat.app.media.MediaApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /** 聊天中的图片提案、画室版本和消息回填。生图任务仍由 ImageGenerationController 管理。 */
@@ -28,6 +31,9 @@ internal class ChatImageController(private val chat: ChatSession) {
 
     val imageGenerations get() = imageGenerationController.state
     private var submittingImage by mutableStateOf(false)
+    // 只覆盖首轮建会话和提交。实际绘制由 ImageGenerationController 在后台继续。
+    var firstStudioSubmission: Job? = null
+        private set
 
     val isSubmittingImage: Boolean get() = submittingImage
 
@@ -228,6 +234,7 @@ internal class ChatImageController(private val chat: ChatSession) {
         onSubmitted: () -> Unit = {},
         onSubmissionError: (String) -> Unit = {},
         effectivePrompt: String = prompt,
+        fromStudio: Boolean = false,
     ): Boolean {
         if (prompt.isBlank() || !canGenerateImage) return false
         val sourceConversationId = currentConversationId
@@ -245,17 +252,26 @@ internal class ChatImageController(private val chat: ChatSession) {
 
         submittingImage = true
         chat.scope.launch {
+            if (fromStudio && sourceConversationId == null) firstStudioSubmission = coroutineContext.job
             try {
                 chat.conversations.switchJob?.join()
                 imageGenerationController.awaitReady()
                 checkSource(sourceConversationId)
-                val conversationId = chat.conversations.ensureConversation { created ->
+                val conversationId = chat.conversations.ensureConversation(fromStudio = fromStudio) { created ->
                     checkSource(sourceConversationId)
                     onConversationCreated(created)
                 }
                 checkSource(conversationId)
                 val chatReferences = repository.materialize(references.take(MediaApi.MAX_REFERENCES))
                 val user = repository.appendUserMessage(conversationId, prompt.trim(), chatReferences, fromImagePanel = true)
+                if (shouldMarkGeneratedConversationAsImageChat(
+                        userParentId = user.parentId,
+                        sourceConversationId = sourceConversationId,
+                        conversationImageChat = { repository.findConversation(conversationId)?.imageChat },
+                    )
+                ) {
+                    chat.conversations.markCurrentConversationImageChat(conversationId)
+                }
                 if (sourceGeneration == switchGeneration) messages += user
                 val replyId = repository.beginAssistantMessage(conversationId, user.id)
                 if (sourceGeneration == switchGeneration) {
@@ -288,6 +304,7 @@ internal class ChatImageController(private val chat: ChatSession) {
                 onSubmissionError(message)
                 if (sourceGeneration == switchGeneration) chat.banner = message
             } finally {
+                firstStudioSubmission = null
                 submittingImage = false
             }
         }
@@ -393,4 +410,14 @@ internal class ChatImageController(private val chat: ChatSession) {
         }
         return true
     }
+}
+
+internal suspend fun shouldMarkGeneratedConversationAsImageChat(
+    userParentId: String,
+    sourceConversationId: String?,
+    conversationImageChat: suspend () -> Boolean?,
+): Boolean {
+    if (userParentId != MessageEntity.ROOT_PARENT) return false
+    if (sourceConversationId == null) return true
+    return conversationImageChat() == true
 }

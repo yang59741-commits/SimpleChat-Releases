@@ -42,6 +42,7 @@
     <string name="zine_cover_model_keep">Leave blank to keep the saved key</string>
     <string name="zine_cover_model_invalid">Enter an image key starting with sk-. An mqb_ balance token cannot generate images.</string>
     <string name="zine_cover_model_fetch">Fetch models</string>
+    <string name="zine_cover_models_loaded">Available cover models (%1$d)</string>
     <string name="zine_cover_model_fetch_failed">Could not fetch models. Check the image key and chat network settings.</string>
     <string name="zine_cover_model_empty">This key has no supported cover image models.</string>
     <string name="zine_cover_model_unsupported">The saved cover model is no longer supported. Fetch models to pick a new one, or remove this configuration.</string>

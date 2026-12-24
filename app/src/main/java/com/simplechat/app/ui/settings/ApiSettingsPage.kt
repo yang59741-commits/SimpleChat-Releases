@@ -18,17 +18,37 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
+import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.GatewayKeyEntry
+import com.simplechat.app.data.Res
 import com.simplechat.app.data.GatewayKeyStrategy
 import com.simplechat.app.data.ModelVisibilityMode
 import com.simplechat.app.data.ProviderProfile
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.labelRes
 import com.simplechat.app.net.ApiStyle
+import com.simplechat.app.net.GatewayHttpException
 import com.simplechat.app.net.GatewayKeyPool
+import com.simplechat.app.net.httpErrorText
+import com.simplechat.app.net.networkFailureRes
+import java.io.IOException
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ProviderKind
 import kotlinx.coroutines.delay
+
+/** 配置页只显示本地文案，网关错误和解码异常可能含请求凭据。 */
+internal fun modelDirectoryFailure(error: Throwable): String = when (error) {
+    is AppTextException -> error.text.resolve()
+    is GatewayHttpException -> httpErrorText(error.code, null)
+    is IOException -> Res.get(networkFailureRes(error))
+    else -> Res.get(R.string.quick_setup_test_error)
+}
+
+internal fun StoredSettings.directoryRequirement(provider: ProviderKind): Int? = when {
+    baseUrl.isBlank() && provider.defaultBaseUrl.isBlank() -> R.string.api_directory_need_url
+    provider.modelListNeedsAuth && !hasKey -> R.string.api_directory_need_key
+    else -> null
+}
 
 @Composable
 internal fun ApiPage(
@@ -173,21 +193,26 @@ internal fun ApiPage(
             onClick = onOpenKeys,
         )
         RowDivider(inset = 16.dp)
+        val required = stored.directoryRequirement(provider)
         SettingsActionRow(
-            label = if (testing) stringResource(R.string.api_testing) else stringResource(R.string.api_test),
-            hint = null,
+            label = stringResource(if (testing) R.string.api_testing else R.string.sw_test_endpoint),
+            hint = when {
+                required != null -> stringResource(required)
+                testResult == null -> stringResource(R.string.quick_setup_test_hint)
+                else -> null
+            },
+            collapseLongHint = false,
+            enabled = !testing && required == null,
             onClick = onTest,
         )
-    }
-
-    testResult?.let {
-        Spacer(Modifier.size(12.dp))
-        Text(
-            text = it,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (testFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+        testResult?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (testFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            )
+        }
     }
 
     val shouldSuggestCuration = lastFetchedModelCount != null &&

@@ -177,7 +177,7 @@ data class StoredSettings(
             baseUrl = baseUrl,
         )
 
-    /** 扩展通道使用服务端工具，OpenAI 通道使用本机配置的搜索服务。 */
+    /** 不同协议均可开启智能搜索。 */
     val supportsWebSearch: Boolean get() = true
 
     fun resolvedAssistantName(defaultName: String): String =

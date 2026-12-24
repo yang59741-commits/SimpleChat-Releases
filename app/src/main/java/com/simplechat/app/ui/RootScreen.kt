@@ -85,6 +85,8 @@ import com.simplechat.app.ui.chat.ChatScreen
 import com.simplechat.app.ui.chat.ChatViewModel
 import com.simplechat.app.ui.chat.ConversationActivity
 import com.simplechat.app.ui.chat.StickyNoteManageScreen
+import com.simplechat.app.ui.chat.resolveStudioConversationIsImageChat
+import com.simplechat.app.ui.chat.shouldResetImageChatOnStudioExit
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppTextInputDialog
@@ -313,12 +315,30 @@ private fun RootNavigation(
      * 普通 `remember` 会把导航状态丢掉 —— 表现就是"切个语言，人被送回对话页"。
      * 存档过一次实例状态，重建后就还停在原来那一页（设置）。
      */
-    var tab by rememberSaveable { mutableStateOf(RootTab.CHAT) }
+    val selectedTab = rememberSaveable { mutableStateOf(RootTab.CHAT) }
+    val tab by selectedTab
     // A notification, history item or shared draft must reach its destination without a tour.
     var tourTab by rememberSaveable { mutableStateOf<RootTab?>(null) }
+    fun switchTab(target: RootTab, willOpenExplicitConversation: Boolean = false) {
+        val leavingStudio = tab == RootTab.IMAGE && target != RootTab.IMAGE
+        if (leavingStudio) chatViewModel.cancelPendingStudioOpen()
+        val resetChat = shouldResetImageChatOnStudioExit(
+            leavingImageStudio = leavingStudio,
+            isImageChat = leavingStudio && resolveStudioConversationIsImageChat(
+                trackedImageChat = chatViewModel.currentConversationIsImageChat,
+                currentConversationId = chatViewModel.currentConversationId,
+                conversations = historyViewModel.conversations.value,
+            ),
+            hasPendingNavigation = chatViewModel.hasPendingConversationNavigation,
+            willOpenExplicitConversation = willOpenExplicitConversation,
+            startingStudioConversation = chatViewModel.startingStudioConversation,
+        )
+        if (resetChat) chatViewModel.newConversation()
+        selectedTab.value = target
+    }
     fun visitTab(target: RootTab) {
         tourTab = target
-        tab = target
+        switchTab(target)
     }
     LaunchedEffect(tab) { if (tourTab != tab) tourTab = null }
     var pendingSettingsPage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -373,13 +393,13 @@ private fun RootNavigation(
     }
     fun openJournalSource(conversation: String, message: String) {
         zineRoute = null
-        tab = RootTab.CHAT
+        switchTab(RootTab.CHAT, willOpenExplicitConversation = true)
         chatViewModel.openConversation(conversation, message)
     }
     fun showShelf() {
         zineRoute = null
         openShelf = true
-        tab = RootTab.MEMORY
+        switchTab(RootTab.MEMORY)
     }
     var settingsAssistantOpen by rememberSaveable { mutableStateOf(false) }
     var pendingChatPanelRoute by remember { mutableStateOf<AppSettingRoute?>(null) }
@@ -445,62 +465,62 @@ private fun RootNavigation(
                 route == AppSettingRoute.TAB_MEDICATION
         }
         when (route) {
-            AppSettingRoute.IMAGE_STUDIO -> if (locateStudioWatermark) tab = RootTab.IMAGE else visitTab(RootTab.IMAGE)
+            AppSettingRoute.IMAGE_STUDIO -> if (locateStudioWatermark) switchTab(RootTab.IMAGE) else visitTab(RootTab.IMAGE)
             AppSettingRoute.SETTINGS_ROOT -> {
                 pendingSettingsPage = if (highlightKey == SettingsCatalogRegistry.Keys.CHARACTER_STUDIO) "CHARACTER_STUDIO" else "ROOT"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.API -> {
                 pendingSettingsPage = "API"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.API_KEYS -> {
                 pendingSettingsPage = "API_KEYS"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.API_MODELS -> {
                 pendingSettingsPage = "API_MODELS"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.SERVICES -> {
                 pendingSettingsPage = "SERVICES"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.NETWORK -> {
                 pendingSettingsPage = "NETWORK"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.MCP -> {
                 pendingSettingsPage = "MCP"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.BALANCE -> {
                 pendingSettingsPage = "BALANCE"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.PRESETS -> {
                 pendingSettingsPage = "PRESETS"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.BIRTHDAY -> {
                 pendingSettingsPage = "BIRTHDAY"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.FONT -> {
                 pendingSettingsPage = "FONT"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.VOICE -> {
                 pendingSettingsPage = "VOICE"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.DATA -> {
                 pendingSettingsPage = "DATA"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.ABOUT -> {
                 pendingSettingsPage = "ABOUT"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             }
             AppSettingRoute.TAB_MEMORY -> {
                 scrollMemoryToTop = true
@@ -519,7 +539,7 @@ private fun RootNavigation(
             AppSettingRoute.ASSISTANT_PROFILE,
             -> {
                 zineRoute = null
-                tab = RootTab.CHAT
+                switchTab(RootTab.CHAT)
                 pendingChatPanelRoute = route
             }
         }
@@ -567,7 +587,7 @@ private fun RootNavigation(
     LaunchedEffect(memoryCheckIn) {
         val payload = memoryCheckIn ?: return@LaunchedEffect
         dismissFullscreenOverlays()
-        tab = RootTab.CHAT
+        switchTab(RootTab.CHAT)
         activeMemoryCheckIn = payload
         onMemoryCheckInHandled()
     }
@@ -575,7 +595,7 @@ private fun RootNavigation(
     LaunchedEffect(medicationLaunch) {
         if (medicationLaunch == null) return@LaunchedEffect
         dismissFullscreenOverlays()
-        tab = RootTab.MEDICATION
+        switchTab(RootTab.MEDICATION)
         pendingRewardDay = null
         requestedRewardPage = false
         medicationAutoCapture = medicationLaunch == MedicationLaunch.CAPTURE
@@ -590,7 +610,8 @@ private fun RootNavigation(
             return@LaunchedEffect
         }
         dismissFullscreenOverlays()
-        tab = RootTab.CHAT
+        val openingSpecificConversation = target is LiveNavigationTarget.OpenConversation && target.conversationId.isNotBlank()
+        switchTab(RootTab.CHAT, willOpenExplicitConversation = openingSpecificConversation)
         when (target) {
             is LiveNavigationTarget.OpenConversation -> {
                 if (target.conversationId.isNotBlank()) {
@@ -607,7 +628,7 @@ private fun RootNavigation(
     LaunchedEffect(incomingShare) {
         val payload = incomingShare ?: return@LaunchedEffect
         dismissFullscreenOverlays()
-        tab = RootTab.CHAT
+        switchTab(RootTab.CHAT)
         pendingChatShare = payload
         onIncomingShareHandled()
     }
@@ -626,7 +647,7 @@ private fun RootNavigation(
         val id = conversation.id
         val history = chatViewModel.imageGenerations.value
         if (conversation.imageChat != true || (history.loaded && !history.hasStudioHistoryTarget(conversation, messageId))) {
-            tab = RootTab.CHAT
+            switchTab(RootTab.CHAT, willOpenExplicitConversation = true)
             chatViewModel.openConversation(id, messageId)
             return
         }
@@ -635,7 +656,7 @@ private fun RootNavigation(
             if (request == historyOpenSerial && tab == RootTab.CHAT && chatViewModel.currentConversationId == id) {
                 if (chatViewModel.imageGenerations.value.hasStudioHistoryTarget(conversation, messageId)) {
                     if (messageId != null) chatViewModel.requestStudioJump(id, messageId)
-                    tab = RootTab.IMAGE
+                    switchTab(RootTab.IMAGE)
                 } else if (messageId != null) {
                     chatViewModel.openConversation(id, messageId)
                 }
@@ -653,7 +674,7 @@ private fun RootNavigation(
      */
 
     BackHandler(enabled = tab != RootTab.CHAT) {
-        tab = RootTab.CHAT
+        switchTab(RootTab.CHAT)
     }
 
     /*
@@ -704,7 +725,7 @@ private fun RootNavigation(
                 onOpenConversation = ::openHistory,
                 onOpenSettings = {
                     closeDrawer()
-                    tab = RootTab.MORE
+                    switchTab(RootTab.MORE)
                 },
                 onCloseDrawer = { closeDrawer() },
                 onRename = { renameTarget = it },
@@ -719,7 +740,7 @@ private fun RootNavigation(
                 dismissFullscreenOverlays()
                 pendingHighlightKey = null
                 pendingSettingsPage = "CHARACTER_STUDIO"
-                tab = RootTab.MORE
+                switchTab(RootTab.MORE)
             },
             LocalMemoryTarget provides memoryTarget,
             LocalBottomTabInset provides bottomTabInset,
@@ -759,18 +780,18 @@ private fun RootNavigation(
                                 onOpenMemory = { visitTab(RootTab.MEMORY) },
                                 onRememberText = { text ->
                                     pendingMemoryText = text
-                                    tab = RootTab.MEMORY
+                                    switchTab(RootTab.MEMORY)
                                 },
                                 focusReading = focusReading,
                                 onOpenJournal = { day, weekly -> zineRoute = ZineRoute.Journal(day.toString(), weekly) },
                                 onOpenMedicationReward = { day ->
                                     requestedRewardPage = false
                                     pendingRewardDay = day.toString()
-                                    tab = RootTab.MEDICATION
+                                    switchTab(RootTab.MEDICATION)
                                 },
                                 onManageModels = {
                                     pendingSettingsPage = "API_MODELS"
-                                    tab = RootTab.MORE
+                                    switchTab(RootTab.MORE)
                                 },
                                 onOpenSpeechSettings = { navigateToSettingRoute(AppSettingRoute.SERVICES, null) },
                                 onOpenGatewayKeys = { navigateToSettingRoute(AppSettingRoute.API_KEYS, null) },
@@ -796,7 +817,7 @@ private fun RootNavigation(
                                 locateStudioWatermark = locateStudioWatermark,
                                 onStudioWatermarkLocated = { locateStudioWatermark = false },
                                 onMediaPanelOpenChange = { open ->
-                                    if (open) visitTab(RootTab.IMAGE) else tab = RootTab.CHAT
+                                    if (open) visitTab(RootTab.IMAGE) else switchTab(RootTab.CHAT)
                                 },
                                 voiceChatOpen = voiceChatOpen,
                                 onVoiceChatOpenChange = { voiceChatOpen = it },
@@ -823,7 +844,7 @@ private fun RootNavigation(
 
                         RootTab.MORE -> SettingsScreen(
                             onReplayGuide = {
-                                tab = RootTab.CHAT
+                                switchTab(RootTab.CHAT)
                                 replayGuide = true
                                 showGuide = true
                             },
@@ -833,7 +854,7 @@ private fun RootNavigation(
                                 focusReading = it
                                 journalPrefs.edit().putBoolean("focus", it).apply()
                             },
-                            onBack = { tab = RootTab.CHAT },
+                            onBack = { switchTab(RootTab.CHAT) },
                             pendingHighlightKey = pendingHighlightKey,
                             onHighlightConsumed = { pendingHighlightKey = null },
                             requestedPageName = pendingSettingsPage,
@@ -854,7 +875,7 @@ private fun RootNavigation(
                             onOpenSample = { zineRoute = ZineRoute.Sample() },
                             onPreviewDraft = { zineRoute = ZineRoute.Journal(java.time.LocalDate.now().toString(), true) },
                             onOpenSource = { conversationId, messageId ->
-                                tab = RootTab.CHAT
+                                switchTab(RootTab.CHAT, willOpenExplicitConversation = true)
                                 chatViewModel.openConversation(conversationId, messageId)
                             },
                             onOpenZineIssue = { openIssue(it) },
@@ -920,7 +941,7 @@ private fun RootNavigation(
                         onBind = { lastWeek -> openBinding(lastWeek) },
                         onMemory = { id ->
                             zineRoute = null
-                            tab = RootTab.MEMORY
+                            switchTab(RootTab.MEMORY)
                             focusMemoryId = id
                             focusMemoryToken++
                         },
@@ -935,7 +956,7 @@ private fun RootNavigation(
                         onAdvanced = { navigateToSettingRoute(AppSettingRoute.API, null) },
                         onStart = {
                             zineRoute = null
-                            tab = RootTab.CHAT
+                            switchTab(RootTab.CHAT)
                         },
                     )
                     is ZineRoute.Reader -> Unit
@@ -988,7 +1009,7 @@ private fun RootNavigation(
                                 onChat = ::openJournalSource,
                                 onOpenMemory = { memoryId ->
                                     zineRoute = null
-                                    tab = RootTab.MEMORY
+                                    switchTab(RootTab.MEMORY)
                                     focusMemoryId = memoryId
                                     focusMemoryToken++
                                 },

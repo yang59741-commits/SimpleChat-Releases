@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -77,8 +79,10 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
+import com.simplechat.app.ui.theme.TabularNumbers
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.runtime.withFrameNanos
 
@@ -965,6 +969,7 @@ fun AppMenu(
     touchPoint: IntOffset? = null,
     /** 点击控件触发时默认右对齐锚点右边缘。 */
     alignEnd: Boolean = true,
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var mounted by remember { mutableStateOf(expanded) }
@@ -1052,7 +1057,8 @@ fun AppMenu(
                 .hardShadow(SketchShapes.Card)
                 .background(colors.menuBackground, SketchShapes.Card)
                 .crayonBorder(SketchShapes.Card, color = colors.softLine, width = SoftLineWidth, seed = 13)
-                .padding(vertical = 4.dp, horizontal = 2.dp),
+                .padding(vertical = 4.dp, horizontal = 2.dp)
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
             content = content,
         )
     }
@@ -1107,6 +1113,22 @@ fun AppMenuItem(
             AppMenuCheck(selected = selected)
         }
     }
+}
+
+/** 菜单顶部辅助信息行（如图片尺寸与文件大小），安静展示并与菜单项左对齐。 */
+@Composable
+fun AppMenuHeader(text: String) {
+    val colors = LocalChatColors.current
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.merge(TabularNumbers).copy(fontSize = 12.5.sp),
+        color = colors.processText,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, top = 8.dp, end = 14.dp, bottom = 5.dp),
+    )
 }
 
 /**

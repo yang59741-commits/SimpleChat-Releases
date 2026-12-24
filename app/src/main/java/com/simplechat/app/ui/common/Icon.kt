@@ -1829,6 +1829,44 @@ object AppIcons {
         }
     }
 
+    /** 五角星收藏（空心描边）。 */
+    val Star: ImageVector by lazy {
+        vector("Star") {
+            stroke {
+                starPath()
+            }
+        }
+    }
+
+    /** 五角星收藏（实心填充 + 描边）。 */
+    val StarFilled: ImageVector by lazy {
+        vector("StarFilled") {
+            path(
+                fill = SolidColor(Color.Black),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.6f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                starPath()
+            }
+        }
+    }
+
+    private fun PathBuilder.starPath() {
+        moveTo(12f, 2.6f)
+        lineToRelative(2.9f, 6.1f)
+        lineToRelative(6.6f, 0.9f)
+        lineToRelative(-4.8f, 4.6f)
+        lineToRelative(1.2f, 6.6f)
+        lineToRelative(-5.9f, -3.2f)
+        lineToRelative(-5.9f, 3.2f)
+        lineToRelative(1.2f, -6.6f)
+        lineTo(2.5f, 9.6f)
+        lineToRelative(6.6f, -0.9f)
+        close()
+    }
+
     /** 圆角矩形（Lucide 的 `<rect rx>`）。 */
     private fun PathBuilder.roundRect(x: Float, y: Float, w: Float, h: Float, r: Float) {
         moveTo(x + r, y)

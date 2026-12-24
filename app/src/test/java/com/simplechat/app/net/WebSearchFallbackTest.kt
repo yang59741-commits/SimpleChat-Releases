@@ -72,6 +72,20 @@ class WebSearchFallbackTest {
         assertEquals("2026-01-01T00:00:00Z", sources.first().pageAge)
     }
 
+    @Test fun routeTestIdentifiesTheAnsweringProviderWithoutASecondQuery() = runBlocking {
+        val sources = Stub(200 to """{"results":[]}""", 200 to deepSeek)
+        val first = sources.api.searchWithSource(
+            MediaConfig(searchProvider = WebSearchProvider.BOCHA, otherSearchApiKeys = listOf("working-route-test")),
+            official, "SimpleChat",
+        )
+        assertEquals(WebSearchProvider.TAVILY, first.first)
+        assertTrue(first.second.isEmpty())
+        val last = sources.api.searchWithSource(MediaConfig(), official, "SimpleChat")
+        assertEquals(DeepSeekSearch, last.first)
+        assertEquals(2, last.second.size)
+        assertEquals(listOf("api.tavily.com", "api.deepseek.com"), sources.requests.map { it.url.host })
+    }
+
     @Test fun bothServicesRejectAndCoolingKeysDoNotGetRetriedForTheNextQuery() = runBlocking {
         val settings = MediaConfig(searchApiKey = "rejected-t", otherSearchApiKeys = listOf("rejected-b"))
         val stub = Stub(401 to "", 200 to """{"code":403}""", 200 to deepSeek, 200 to deepSeek)

@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +63,6 @@ import com.simplechat.app.data.GatewayKeyStrategy
 import com.simplechat.app.data.ProviderProfile
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.StoredSettings
-import com.simplechat.app.data.userMessage
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.GatewayHttpException
 import com.simplechat.app.net.GatewayKeyHealthStatus
@@ -123,11 +123,6 @@ internal fun formatCooldownRemaining(remainingMs: Long): String {
     }
 }
 
-private val HTTP_CODE_REGEX = Regex("""HTTP\s+(\d{3})""", RegexOption.IGNORE_CASE)
-
-private fun extractHttpStatusCode(error: Throwable): Int? =
-    error.message?.let { HTTP_CODE_REGEX.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
-
 private data class SingleKeyTestResult(
     val ok: Boolean,
     val message: String,
@@ -150,8 +145,6 @@ internal fun ApiKeysPage(
 ) {
     val colors = LocalChatColors.current
     val dark = LocalIsDarkTheme.current
-    val scope = rememberCoroutineScope()
-
     val activeProfile = stored.activeProfile
     val profileId = activeProfile?.id ?: stored.activeProfileId
     val gatewayName = activeProfile?.name?.ifBlank { provider.displayName } ?: provider.displayName
@@ -190,11 +183,14 @@ internal fun ApiKeysPage(
     var deleteTarget by remember(profileId) { mutableStateOf<Pair<GatewayKeyEntry, Int>?>(null) }
     var actionNotice by remember(profileId) { mutableStateOf<String?>(null) }
 
-    val testingIds = remember(profileId) { mutableStateMapOf<String, Boolean>() }
-    val testResults = remember(profileId) { mutableStateMapOf<String, SingleKeyTestResult>() }
+    // 切换地址或修改密钥后，停止原连接的测试队列并丢弃旧结果。
+    val scope = key(profileId, baseUrl, stored.resolvedApiStyle, keys) { rememberCoroutineScope() }
+    val testingIds = remember(scope) { mutableStateMapOf<String, Boolean>() }
+    val testResults = remember(scope) { mutableStateMapOf<String, SingleKeyTestResult>() }
+    var batchStatus by remember(scope) { mutableStateOf<String?>(null) }
 
     suspend fun testKey(entry: GatewayKeyEntry) {
-        if (testingIds[entry.id] == true) return
+        if (baseUrl.isBlank() || !entry.enabled || entry.key.isBlank() || testingIds[entry.id] == true) return
         testingIds[entry.id] = true
         testResults.remove(entry.id)
         try {
@@ -203,20 +199,21 @@ internal fun ApiKeysPage(
                 gatewayKeyPool.recordSingleKeyTestSuccess(profileId, entry.id)
                 testResults[entry.id] = SingleKeyTestResult(
                     ok = true,
-                    message = Res.get(R.string.api_keys_test_ok, remoteModels.size),
+                    message = Res.get(R.string.quick_setup_count, remoteModels.size),
                 )
             }.onFailure { err ->
                 val httpErr = err as? GatewayHttpException
+                val reason = modelDirectoryFailure(err)
                 gatewayKeyPool.recordSingleKeyTestFailure(
                     profileId = profileId,
                     keyId = entry.id,
-                    httpCode = httpErr?.code ?: extractHttpStatusCode(err),
-                    errorMessage = httpErr?.serverMessage?.takeIf { it.isNotBlank() } ?: err.message,
+                    httpCode = httpErr?.code,
+                    errorMessage = reason,
                     retryAfterMs = httpErr?.retryAfterMs,
                 )
                 testResults[entry.id] = SingleKeyTestResult(
                     ok = false,
-                    message = Res.get(R.string.api_keys_test_failed, err.userMessage()),
+                    message = Res.get(R.string.api_keys_test_failed, reason),
                 )
             }
         } catch (cancelled: CancellationException) {
@@ -306,6 +303,7 @@ internal fun ApiKeysPage(
                     nowEpochMs = nowEpochMs,
                     healthyColor = healthyColor,
                     testing = isTesting,
+                    canTest = baseUrl.isNotBlank() && (batchStatus == null || testingIds.isEmpty()),
                     testResult = singleResult,
                     onToggleEnabled = { nextEnabled ->
                         val updated = keys.map {
@@ -313,7 +311,10 @@ internal fun ApiKeysPage(
                         }
                         onUpdateKeys(profileId, updated, null)
                     },
-                    onTest = { scope.launch { testKey(entry) } },
+                    onTest = {
+                        batchStatus = null
+                        scope.launch { testKey(entry) }
+                    },
                     onEdit = { editorTarget = KeyEditorTarget.Edit(entry) },
                     onMoveUp = {
                         if (index > 0) {
@@ -360,11 +361,24 @@ internal fun ApiKeysPage(
         RowDivider(inset = 16.dp)
         SettingsActionRow(
             label = stringResource(R.string.sw_test_all),
-            hint = null,
-            enabled = keys.any { it.enabled && it.key.isNotBlank() } && testingIds.isEmpty(),
+            hint = when {
+                baseUrl.isBlank() -> stringResource(R.string.api_directory_need_url)
+                enabledCount == 0 -> stringResource(R.string.api_directory_need_key)
+                else -> batchStatus
+            },
+            collapseLongHint = false,
+            enabled = baseUrl.isNotBlank() && enabledCount > 0 && testingIds.isEmpty(),
             onClick = {
                 actionNotice = null
-                scope.launch { keys.filter { it.enabled && it.key.isNotBlank() }.forEach { testKey(it) } }
+                scope.launch {
+                    val batch = keys.filter { it.enabled && it.key.isNotBlank() }
+                    batch.forEachIndexed { index, entry ->
+                        batchStatus = Res.get(R.string.api_keys_test_progress, index + 1, batch.size)
+                        testKey(entry)
+                    }
+                    val passed = batch.count { testResults[it.id]?.ok == true }
+                    batchStatus = Res.get(R.string.api_keys_test_summary, batch.size, passed, batch.size - passed)
+                }
             },
         )
         if (hasAnyCooldownOrError) {
@@ -372,9 +386,11 @@ internal fun ApiKeysPage(
             SettingsActionRow(
                 label = stringResource(R.string.api_keys_reset_cooldown),
                 hint = stringResource(R.string.api_keys_reset_cooldown_hint),
+                enabled = testingIds.isEmpty(),
                 onClick = {
                     gatewayKeyPool.resetCooldown(profileId)
                     testResults.clear()
+                    batchStatus = null
                     actionNotice = Res.get(R.string.api_keys_reset_cooldown_done)
                 },
             )
@@ -505,6 +521,7 @@ private fun GatewayKeyEntryRow(
     nowEpochMs: Long,
     healthyColor: Color,
     testing: Boolean,
+    canTest: Boolean,
     testResult: SingleKeyTestResult?,
     onToggleEnabled: (Boolean) -> Unit,
     onTest: () -> Unit,
@@ -607,20 +624,11 @@ private fun GatewayKeyEntryRow(
             )
         }
 
-        val detailMessage = testResult?.message
-            ?: health?.lastError?.takeIf { cooling || health.status == GatewayKeyHealthStatus.COOLING_AUTH_OR_QUOTA }
-        if (!detailMessage.isNullOrBlank()) {
-            val detailColor = when {
-                testResult != null && testResult.ok -> healthyColor
-                testResult != null && !testResult.ok -> colors.dangerText
-                else -> colors.warningText
-            }
+        if (testResult != null) {
             Text(
-                text = detailMessage,
+                text = testResult.message,
                 style = MaterialTheme.typography.labelSmall,
-                color = detailColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                color = if (testResult.ok) healthyColor else colors.dangerText,
             )
         }
 
@@ -631,7 +639,7 @@ private fun GatewayKeyEntryRow(
         ) {
             KeyActionPill(
                 text = stringResource(if (testing) R.string.api_keys_action_testing else R.string.api_keys_action_test),
-                enabled = !testing,
+                enabled = canTest && entry.enabled && entry.key.isNotBlank() && !testing,
                 onClick = onTest,
             )
             KeyActionPill(

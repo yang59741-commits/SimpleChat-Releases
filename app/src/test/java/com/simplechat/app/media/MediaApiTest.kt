@@ -5,6 +5,11 @@ import com.simplechat.app.data.AppText
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.Attachment
 import kotlinx.serialization.json.*
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -211,6 +216,40 @@ class MediaApiTest {
         assertFails { MediaApi.parseSpeech(first + terminal + second) }
         assertFails { MediaApi.parseSpeech("""{"code":123,"message":"secret"}""") }
         assertFails { MediaApi.parseSpeech("""{"code":0,"data":"%%%"}{"code":20000000}""") }
+    }
+
+    private fun directoryApi(body: String, requests: MutableList<Request> = mutableListOf()) =
+        MediaApi(OkHttpClient.Builder().addInterceptor { chain ->
+            requests += chain.request()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("fixture").body(body.toResponseBody()).build()
+        })
+
+    @Test fun `directory reads usable models from the service prefix without invoking inference`() = kotlinx.coroutines.runBlocking {
+        val requests = mutableListOf<Request>()
+        val api = directoryApi(
+            """{"data":[{"id":"  a  "},{"id":"a"},{"id":1},{"id":false},{"id":" "},{},{"id":"b"}]}""", requests,
+        )
+        val base = "https://gateway.test:8443/team/v1"
+        for ((service, suffix) in listOf("image" to "", "image" to "/models/", "image" to "/images/generations",
+                "vision" to "/chat/completions/", "embedding" to "/embeddings")) {
+            assertEquals(listOf("a", "b"), api.checkModelDirectory(base + suffix, "sample-key", service))
+        }
+        assertEquals(5, requests.size)
+        for (request in requests) {
+            assertEquals("GET", request.method)
+            assertEquals("$base/models", request.url.toString())
+            assertEquals("Bearer sample-key", request.header("Authorization"))
+        }
+    }
+
+    @Test fun `empty or unrecognizable directories do not confirm service access`() = kotlinx.coroutines.runBlocking {
+        val base = "https://gateway.test/v1"
+        for (body in listOf("""{"data":[]}""", """{"data":[{},{"id":null},{"id":false},{"id":"  "}]}""", "{}")) {
+            val error = runCatching { directoryApi(body).checkModelDirectory(base, "sample", "vision") }.exceptionOrNull()
+            assertEquals(AppText.of(R.string.media_err_empty_response), (error as AppTextException).text)
+        }
+        assertTrue(directoryApi("""{"data":[]}""").fetchMonetwlModels(base, "sk-sample").getOrThrow().isEmpty())
     }
 
     @Test fun `credential endpoints reject plaintext userinfo query and fragments`() {

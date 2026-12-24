@@ -42,6 +42,7 @@
     <string name="zine_cover_model_keep">留空沿用已保存的密钥</string>
     <string name="zine_cover_model_invalid">请使用 sk- 开头的生图密钥，不能使用 mqb_ 余额查询令牌。</string>
     <string name="zine_cover_model_fetch">拉取模型</string>
+    <string name="zine_cover_models_loaded">已拉取 %1$d 个可用封面模型</string>
     <string name="zine_cover_model_fetch_failed">拉取失败，请检查生图密钥和聊天网络设置。</string>
     <string name="zine_cover_model_empty">该密钥下没有可用于封面的生图模型。</string>
     <string name="zine_cover_model_unsupported">当前保存的封面模型已不再支持，请重新拉取并选择模型，或移除该配置。</string>

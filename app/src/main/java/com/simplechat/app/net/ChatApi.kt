@@ -1,6 +1,8 @@
 package com.simplechat.app.net
 
 import com.simplechat.app.BuildConfig
+import com.simplechat.app.R
+import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.ContextBudget
 import com.simplechat.app.data.GatewayCredentials
 import com.simplechat.app.net.anthropic.AnthropicApi
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -187,8 +190,8 @@ class ChatApi(
                     (error as? GatewayHttpException)?.let {
                         GatewayKeyPool.UnaryFailureInfo(
                             httpCode = it.code,
-                            serverMessage = it.serverMessage,
-                            rawBody = it.rawBody,
+                            // 仅供凭据轮换分类。不能将网关返回的原文留在密钥健康提示里。
+                            rawBody = listOfNotNull(it.serverMessage, it.rawBody).joinToString(" "),
                             retryAfterMs = it.retryAfterMs,
                         )
                     }
@@ -208,7 +211,13 @@ class ChatApi(
             builder.header("Authorization", "Bearer $apiKey")
         }
         val request = builder.build()
-        return NetworkRouting.client(client, "chat").withChatRedirectPolicy(request).newCall(request).execute().use { response ->
+        val call = NetworkRouting.client(client, "chat").withChatRedirectPolicy(request).newCall(request)
+        // 对话流允许长时间等待，模型列表测试需要明确的结束时间。
+        val timeout = call.timeout()
+        if (timeout.timeoutNanos() == 0L || timeout.timeoutNanos() > TimeUnit.SECONDS.toNanos(15)) {
+            timeout.timeout(15, TimeUnit.SECONDS)
+        }
+        return call.execute().use { response ->
             if (!response.isSuccessful) {
                 val raw = runCatching { response.body.string() }.getOrNull()
                 val serverMessage = SseLineParser(json).parseErrorMessage(raw)
@@ -221,15 +230,16 @@ class ChatApi(
                 )
             }
             val text = response.body.string()
-            json.decodeFromString(ModelListDto.serializer(), text)
-                .data
-                .map {
-                    RemoteModelInfo(
-                        id = it.id,
-                        contextWindow = it.resolvedContextWindow,
-                        maxOutputTokens = it.resolvedMaxOutputTokens,
-                    )
-                }
+            val entries = try {
+                json.decodeFromString(ModelListDto.serializer(), text).data
+            } catch (_: SerializationException) {
+                throw AppTextException(R.string.api_directory_invalid)
+            }
+            entries.mapNotNull { entry ->
+                val id = entry.id.trim()
+                if (id.isEmpty() || id.any(Char::isISOControl)) return@mapNotNull null
+                RemoteModelInfo(id, entry.resolvedContextWindow, entry.resolvedMaxOutputTokens)
+            }.distinctBy { it.id }.ifEmpty { throw AppTextException(R.string.api_directory_empty) }
         }
     }
 

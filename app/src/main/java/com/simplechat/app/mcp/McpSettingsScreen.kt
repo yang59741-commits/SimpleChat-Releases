@@ -122,9 +122,11 @@ internal fun McpSettingsPage(
             }
         }
     }
-    fun syncServer(server: McpServerConfig, requestLocal: Boolean = McpProtocol.isLanAddress(server.url)) {
-        if (requestLocal && needsPermission()) {
+    fun syncServer(server: McpServerConfig) {
+        if (McpProtocol.isLanAddress(server.url) && needsPermission()) {
             if (pendingPermission == null) {
+                failedSyncs = failedSyncs - server.id
+                statusById = statusById - server.id
                 pendingPermission = server
                 requestLan.launch(lanPermission)
             }
@@ -188,6 +190,14 @@ internal fun McpSettingsPage(
                         )
                     }
 
+                    val syncingNow = syncing[server.id] == server.connectionVersion || pendingPermission?.id == server.id
+                    val syncFailed = server.id in failedSyncs
+                    val syncLabel = when {
+                        syncingNow -> R.string.api_testing
+                        syncFailed -> R.string.mcp_sync_retry
+                        server.id in statusById -> R.string.mcp_sync_again
+                        else -> R.string.mcp_test_and_sync
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -198,10 +208,10 @@ internal fun McpSettingsPage(
                             modifier = Modifier
                                 .clip(PillShape)
                                 .background(colors.fieldBackground)
-                                .clickable(enabled = syncing[server.id] != server.connectionVersion) { syncServer(server) }
+                                .clickable(enabled = !syncingNow) { syncServer(server) }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
-                            if (syncing[server.id] == server.connectionVersion) {
+                            if (syncingNow) {
                                 CircularProgressIndicator(
                                     strokeWidth = 1.8.dp,
                                     color = MaterialTheme.colorScheme.primary,
@@ -216,9 +226,9 @@ internal fun McpSettingsPage(
                                 )
                             }
                             Text(
-                                text = stringResource(R.string.mcp_test_and_sync),
+                                text = stringResource(syncLabel),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (syncFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                             )
                         }
 
@@ -252,14 +262,14 @@ internal fun McpSettingsPage(
                         Text(
                             text = note,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (server.id in failedSyncs) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (syncFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
-                    if (server.id in failedSyncs && needsPermission() && syncing[server.id] == null) {
+                    if (syncFailed && !syncingNow && McpProtocol.isLanAddress(server.url) && needsPermission()) {
                         Text(
                             text = stringResource(R.string.mcp_lan_retry),
-                            modifier = Modifier.clickable { syncServer(server, requestLocal = true) },
+                            modifier = Modifier.clickable { syncServer(server) },
                             color = colors.sayText,
                         )
                     }

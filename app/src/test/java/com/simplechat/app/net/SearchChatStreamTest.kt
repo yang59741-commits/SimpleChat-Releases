@@ -15,6 +15,57 @@ class SearchChatStreamTest {
     private fun tool(index: Int, id: String? = null, name: String? = null, arguments: String? = null) =
         StreamEvent.ToolCallDelta(ToolCallDeltaDto(index, id, FunctionDeltaDto(name, arguments)))
 
+    @Test fun `explicit and client searches share citations and deduplicate within a turn`() = runBlocking {
+        val queries = mutableListOf<String>()
+        val blocks = mutableListOf<ReplyBlock>()
+        val session = WebSearchSession { query ->
+            queries += query
+            listOf(WebSource("https://example.com/", "Example", snippet = "Facts"))
+        }
+        val initial = session.searchOnce("  Local   news ") { blocks += it }
+        assertTrue(initial.contains("Facts"))
+        val tools = session.asClientTools { blocks += it }
+        assertFalse(tools.isReadOnly("web_search"))
+        tools.onToolBatchStart()
+        tools.execute("web_search", """{"query":"local news"}""")
+        tools.execute("web_search", """{"query":42}""")
+        val again = tools.execute("web_search", """{"query":"related"}""")
+        assertTrue(again.contains("内容见前文 [1]"))
+        assertEquals(listOf("Local   news", "related"), queries)
+        assertEquals(4, blocks.size)
+        val ids = blocks.chunked(2).map { (start, end) ->
+            val id = (start as ReplyBlock.ToolUse).id
+            val result = end as ReplyBlock.SearchResult
+            assertEquals(id, result.toolUseId)
+            assertEquals(listOf(1), result.gatewayOrder?.indexes)
+            id
+        }
+        assertEquals(2, ids.distinct().size)
+    }
+
+    @Test fun `client searches keep failures private and retry only in a new batch within turn budget`() = runBlocking {
+        val queries = mutableListOf<String>()
+        val blocks = mutableListOf<ReplyBlock>()
+        val tools = WebSearchSession { query ->
+            queries += query
+            if (queries.size == 1) throw IOException("private diagnostic")
+            listOf(WebSource("https://example.com/$query", snippet = "found"))
+        }.asClientTools { blocks += it }
+        suspend fun invoke(q: String) = tools.execute("web_search", """{"query":"$q"}""")
+        tools.onToolBatchStart()
+        assertEquals(SearchChatStream.NO_RESULTS, invoke("retry"))
+        assertTrue((blocks.last() as ReplyBlock.SearchResult).failed)
+        invoke("RETRY")
+        invoke("another")
+        invoke("excess")
+        assertEquals(listOf("retry", "another"), queries)
+        tools.onToolBatchStart()
+        assertTrue(invoke("retry").contains("found"))
+        invoke("one-more")
+        assertEquals(listOf("retry", "another", "retry"), queries)
+        assertEquals(6, blocks.size)
+    }
+
     @Test fun `failed keyword can retry next round within budget while same batch is deduplicated`() = runBlocking {
         for (parallel in listOf(false, true)) {
             val calls = mutableListOf<String>()

@@ -87,6 +87,8 @@ class ChatViewModel(
     fun conversationActivity(id: String) = session.conversationActivity(id)
 
     val currentConversationId get() = session.conversations.currentConversationId
+    val currentConversationIsImageChat get() = session.conversations.currentConversationIsImageChat
+    internal val hasPendingConversationNavigation get() = session.conversations.hasPendingNavigation
     val currentConversationTitle get() = session.conversations.currentConversationTitle
     val pathRevision get() = session.conversations.pathRevision
     val switching get() = session.conversations.switching
@@ -104,6 +106,8 @@ class ChatViewModel(
     fun renameCurrentConversation(title: String) = session.conversations.renameCurrentConversation(title)
     fun openConversation(id: String, messageId: String? = null, onOpened: (() -> Unit)? = null) =
         session.conversations.openConversation(id, messageId, onOpened)
+    internal fun openStudioConversation(id: String) = session.conversations.openConversation(id, fromStudio = true)
+    internal fun cancelPendingStudioOpen() = session.conversations.cancelPendingStudioOpen()
     fun newConversation() = session.conversations.newConversation()
     fun conversationTitle() = session.conversations.conversationTitle()
     suspend fun exportCurrentConversation() = session.conversations.exportCurrentConversation()
@@ -260,6 +264,7 @@ class ChatViewModel(
 
     val imageGenerations get() = session.images.imageGenerations
     internal val isSubmittingImage get() = session.images.isSubmittingImage
+    internal val startingStudioConversation get() = session.images.firstStudioSubmission?.isActive == true
     val canGenerateImage get() = session.images.canGenerateImage
     internal val pendingSticker get() = session.images.pendingSticker
     fun confirmPendingImageProposal(replyId: String) = session.images.confirmPendingImageProposal(replyId)
@@ -274,6 +279,7 @@ class ChatViewModel(
         extraReferences: List<Attachment> = emptyList(),
         options: com.simplechat.app.media.ImageOptions? = null,
     ) = session.images.submitInlineImageEdit(sourceRecord, baseImage, editPrompt, userPrompt, extraReferences, options)
+    /** 画室独立提交。聊天气泡里的圈改与方向选择走各自的入口。 */
     fun generateImage(
         prompt: String,
         references: List<Attachment> = emptyList(),
@@ -287,7 +293,7 @@ class ChatViewModel(
         effectivePrompt: String = prompt,
     ) = session.images.generateImage(
         prompt, references, options, anchorImage, sketchNote, vaultLabels,
-        onConversationCreated, onSubmitted, onSubmissionError, effectivePrompt,
+        onConversationCreated, onSubmitted, onSubmissionError, effectivePrompt, fromStudio = true,
     )
     fun stopImageGeneration(id: String) = session.images.stopImageGeneration(id)
     fun toggleImageFavorite(id: String) = session.images.toggleImageFavorite(id)

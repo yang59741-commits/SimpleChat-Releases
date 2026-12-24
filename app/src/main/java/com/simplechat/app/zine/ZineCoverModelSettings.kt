@@ -227,7 +227,8 @@ internal fun CoverModelDialog(
     var fetching by remember(route, key) { mutableStateOf(false) }
     var fetchJob by remember { mutableStateOf<Job?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var error by remember(route, key) { mutableStateOf<Int?>(null) }
+    var fetchError by remember(route, key) { mutableStateOf<Int?>(null) }
+    var saveError by remember(route, key) { mutableStateOf<Int?>(null) }
     val busy = fetching || saving
     val modelReady = route != null && selected in models
     val keepSaved = enteredKey.isBlank() && (saved == null || route == savedRoute)
@@ -306,6 +307,7 @@ internal fun CoverModelDialog(
                 remove = remove,
                 editingConnection = editingConnection,
                 fetching = fetching,
+                fetchError = fetchError,
                 busy = busy,
                 models = models,
                 selected = selected,
@@ -314,7 +316,8 @@ internal fun CoverModelDialog(
                 onToggleRevealKey = { revealKey = !revealKey },
                 onToggleRemove = {
                     remove = !remove
-                    error = null
+                    fetchError = null
+                    saveError = null
                 },
                 onToggleEditingConnection = { editingConnection = !editingConnection },
                 onFetchModels = {
@@ -323,13 +326,14 @@ internal fun CoverModelDialog(
                     focus.clearFocus()
                     fetchJob?.cancel()
                     fetching = true
-                    error = null
+                    fetchError = null
+                    saveError = null
                     fetchJob = scope.launch {
                         try {
                             val response = fetchModels(activeRoute.baseUrl, activeKey)
                             models = MonetwlCoverConfig.supportedModels(response.getOrNull().orEmpty())
                             selected = models.firstOrNull { it == selected } ?: models.firstOrNull().orEmpty()
-                            error = when {
+                            fetchError = when {
                                 response.isFailure -> R.string.zine_cover_model_fetch_failed
                                 models.isEmpty() -> R.string.zine_cover_model_empty
                                 else -> null
@@ -350,11 +354,11 @@ internal fun CoverModelDialog(
                 busy = busy,
                 onToggle = {
                     seedreamChoice = it
-                    error = null
+                    saveError = null
                 },
             )
 
-            error?.let {
+            saveError?.let {
                 Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = colors.dangerText)
             }
         }
@@ -402,7 +406,7 @@ internal fun CoverModelDialog(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            error = R.string.zine_cover_model_save_failed
+                            saveError = R.string.zine_cover_model_save_failed
                             saving = false
                         }
                     }

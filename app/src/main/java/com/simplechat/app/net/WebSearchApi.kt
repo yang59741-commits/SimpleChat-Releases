@@ -67,13 +67,18 @@ class WebSearchApi(
     }
 
     /** 只在凭据不可用时换服务。空结果、网络错误和取消都不能触发额外的计费查询。 */
-    internal suspend fun searchWithFallback(config: MediaConfig, settings: StoredSettings, query: String): List<WebSource> {
+    internal suspend fun searchWithFallback(config: MediaConfig, settings: StoredSettings, query: String): List<WebSource> =
+        searchWithSource(config, settings, query).second
+
+    internal suspend fun searchWithSource(
+        config: MediaConfig, settings: StoredSettings, query: String,
+    ): Pair<WebSearchEngine, List<WebSource>> {
         var unavailable: AppTextException? = null
         for (provider in listOf(config.searchProvider, config.searchProvider.alternate)) {
             currentCoroutineContext().ensureActive()
             try {
                 val keys = config.webSearchKeys(provider)
-                if (keys.isNotEmpty()) return search(keys, query, provider)
+                if (keys.isNotEmpty()) return provider to search(keys, query, provider)
             } catch (error: AppTextException) {
                 when (error.text.resId) {
                     R.string.web_err_missing_key, R.string.web_err_keys_cooling_down,
@@ -86,7 +91,7 @@ class WebSearchApi(
         currentCoroutineContext().ensureActive()
         val keys = settings.deepSeekSearchKeys()
         if (keys.isEmpty()) throw unavailable ?: AppTextException(R.string.web_err_missing_key)
-        return deepSeekPool.search(keys) { key -> searchSingle(key, query, DeepSeekSearch) }
+        return DeepSeekSearch to deepSeekPool.search(keys) { key -> searchSingle(key, query, DeepSeekSearch) }
     }
 
     private suspend fun searchSingle(apiKey: String, query: String, provider: WebSearchEngine): List<WebSource> {

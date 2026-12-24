@@ -86,7 +86,6 @@ internal class ReplyTurn(
         chat.summaries.shouldRequestTitle()
     val reminder = if (extendedRequested) latestReminder() else null
 
-    val clientSearch = !extendedRequested && webSearch && prefix == null
     val allowStickers = stored.assistantStickersEnabled
     val receipts = ChatTurnReceipts(conversationId, prefix?.timeline.orEmpty(), initialMutations)
 

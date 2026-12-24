@@ -140,7 +140,7 @@ data class ErrorBodyDto(
 
 /** `GET /models` 响应（OpenCode Go 的模型列表无需鉴权即可访问）。 */
 @Serializable
-data class ModelListDto(val data: List<ModelEntryDto> = emptyList())
+data class ModelListDto(@kotlinx.serialization.Required val data: List<ModelEntryDto> = emptyList())
 
 @Serializable
 data class ModelEntryDto(

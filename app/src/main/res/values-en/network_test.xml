@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_gateway_testing">Testing chat gateway…</string>
+    <string name="mcp_sync_retry">Failed · Retry</string>
+    <string name="mcp_sync_again">Synced · Retest</string>
+    <string name="net_test_gateway_response">Gateway responded with HTTP %1$d. This test does not verify the key or model.</string>
+    <string name="net_test_gateway_missing_url">Enter a chat gateway URL in API settings first.</string>
+</resources>

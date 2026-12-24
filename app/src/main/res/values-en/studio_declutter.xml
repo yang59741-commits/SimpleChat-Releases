@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_redo_menu">Redo options</string>
+    <string name="studio_edit_and_redo">Edit prompt first</string>
+    <string name="studio_remove_favorite">Remove favorite</string>
+    <string name="studio_show_actions">Show actions for this picture</string>
+    <string name="studio_hide_actions">Hide actions for this picture</string>
+    <string name="studio_cost_amount">¥%1$.2f</string>
+    <string name="studio_seconds">%1$d s</string>
+    <string name="studio_more">More</string>
+    <string name="studio_save_short">Save</string>
+    <string name="studio_ref_short">Reference</string>
+    <string name="studio_modify_short">Studio</string>
+    <string name="studio_add_to_draft_short">Attach</string>
+</resources>

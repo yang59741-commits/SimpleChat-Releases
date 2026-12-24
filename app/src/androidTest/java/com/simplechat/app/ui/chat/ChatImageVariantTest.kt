@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.simplechat.app.App
@@ -9,8 +10,10 @@ import com.simplechat.app.balance.ImageUsageEntry
 import com.simplechat.app.balance.TokenLedgerStore
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.AttachmentFiles
+import com.simplechat.app.data.ChatDraft
 import com.simplechat.app.data.ChatRepository
 import com.simplechat.app.db.AppDatabase
+import com.simplechat.app.db.DraftEntity
 import com.simplechat.app.media.ImageGeneration
 import com.simplechat.app.media.ImageGenerationController
 import com.simplechat.app.media.ImageGenerationStatus
@@ -147,6 +150,8 @@ class ChatImageVariantTest {
                 withTimeout(15_000) {
                     assertTrue(vm.generateImage("a second drawing"))
                     val second = awaitDrawing { it.sourceMessageId != user.id }
+                    assertFalse(vm.currentConversationIsImageChat)
+                    assertEquals(false, repo.findConversation(conversation)?.imageChat)
                     val originalPath = listOf(
                         user.id, activeVersion.resultMessageId, second.sourceMessageId, second.resultMessageId,
                     )
@@ -168,6 +173,63 @@ class ChatImageVariantTest {
                     // Reopening the second drawing must select its ancestor too.
                     continueFrom(second)
                     assertPath(originalPath)
+                }
+
+                withTimeout(15_000) {
+                    vm.newConversation()
+                    val key = DraftEntity.NewConversation
+                    val note = Attachment(Attachment.Kind.TEXT, "draft.txt", "text/plain", "unsent")
+                    val draft = ChatDraft("Keep this in chat", listOf(note))
+                    suspend fun awaitDraft(expected: ChatDraft) {
+                        while (repo.draftStore.load(key) != expected) {
+                            Snapshot.sendApplyNotifications()
+                            delay(16)
+                        }
+                        val composer = vm.composerFor(key)
+                        assertEquals(expected.text, composer.input.value)
+                        assertEquals(expected.attachments, composer.pending.value)
+                    }
+                    val title = "Unsent chat"
+                    vm.renameCurrentConversation(title)
+                    vm.insertSharedContent(vm.composerFor(key), draft.text, draft.attachments)
+                    awaitDraft(draft)
+                    assertEquals(title, repo.findDraftTitle(key))
+
+                    val prompt = "First drawing in a fresh studio conversation"
+                    assertTrue(vm.generateImage(prompt))
+                    val drawing = awaitDrawing { it.prompt == prompt }
+                    val studioId = drawing.sourceConversationId
+                    assertEquals(studioId, vm.currentConversationId)
+                    assertTrue(vm.currentConversationIsImageChat)
+                    assertEquals(true, repo.findConversation(studioId)?.imageChat)
+                    assertEquals(ChatDraft(), repo.draftStore.load(studioId))
+                    assertEquals(draft, repo.draftStore.load(key))
+
+                    vm.insertSharedContentIntoNewChat("", listOf(fixture))
+                    val withArtwork = draft.copy(attachments = listOf(note, fixture))
+                    awaitDraft(withArtwork)
+                    assertNull(vm.currentConversationId)
+                    assertFalse(vm.currentConversationIsImageChat)
+                    assertEquals(title, vm.currentConversationTitle)
+                    assertEquals(title, repo.findDraftTitle(key))
+
+                    // The next submission waits for this lookup. A stale selection would change its source.
+                    vm.openStudioConversation(studioId)
+                    assertTrue(vm.hasPendingConversationNavigation)
+                    vm.cancelPendingStudioOpen()
+                    assertFalse(vm.hasPendingConversationNavigation)
+
+                    // Force a non-chat notification exit before Room has classified the first turn.
+                    val interruptedPrompt = "Leave while the first request is being stored"
+                    assertTrue(vm.generateImage(interruptedPrompt, onConversationCreated = {
+                        assertTrue(vm.startingStudioConversation)
+                        vm.newConversation()
+                    }))
+                    val background = awaitDrawing { it.prompt == interruptedPrompt }
+                    while (vm.hasPendingConversationNavigation) delay(16)
+                    assertEquals(true, repo.findConversation(background.sourceConversationId)?.imageChat)
+                    assertNull(vm.currentConversationId)
+                    awaitDraft(withArtwork)
                 }
             }
         } finally {

@@ -4,10 +4,18 @@ import com.simplechat.app.ui.common.favoritePop
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.LruCache
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,23 +27,27 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,24 +56,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -77,19 +97,27 @@ import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.AttachmentFiles
 import com.simplechat.app.data.Attachments
 import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.AppMenu
+import com.simplechat.app.ui.common.AppMenuHeader
+import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.ContainerShape
-import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.common.FloatingImageViewer
 import com.simplechat.app.ui.common.LoadedImage
 import com.simplechat.app.ui.common.asLoadedImage
-import com.simplechat.app.ui.common.JournalImageViewer
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.SoftShape
+import com.simplechat.app.ui.common.Space
+import com.simplechat.app.ui.common.ViewerFineInk
+import com.simplechat.app.ui.common.ViewerInk
+import com.simplechat.app.ui.common.ViewerPaper
+import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.common.selectedEdge
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.TabularNumbers
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 
@@ -641,7 +669,7 @@ internal fun TextAttachmentPreview(
     }
 }
 
-/** 图片按 Fit 缩放居中。支持真双指捏合缩放、双击放大、长按瞬时看原图及底栏快捷操作。 */
+/** 图片通屏 Fit 居中显示。支持双指捏合缩放、双击放大、左右滑切页、下拉关闭、长按瞬时看原图及悬浮底栏操作。 */
 @Composable
 fun AttachmentViewerDialog(
     images: List<Attachment>,
@@ -650,15 +678,20 @@ fun AttachmentViewerDialog(
     onModify: ((Attachment) -> Unit)? = null,
     originalFor: (Attachment) -> Attachment? = { null },
     isFavoriteFor: ((Attachment) -> Boolean)? = null,
+    canFavoriteFor: ((Attachment) -> Boolean)? = null,
     onToggleFavorite: ((Attachment) -> Unit)? = null,
     onCircleEdit: ((Attachment) -> Unit)? = null,
     onClipToZine: ((Attachment) -> Unit)? = null,
     onMintSticker: ((Attachment) -> Unit)? = null,
     onSaveToVault: ((Attachment) -> Unit)? = null,
     onSaveImage: ((Attachment) -> Unit)? = null,
+    onSaveAs: ((Attachment) -> Unit)? = null,
     onUseAsReference: ((Attachment) -> Unit)? = null,
+    onAttachToChat: ((Attachment) -> Unit)? = null,
     initialIndex: Int? = null,
     onAddToDraft: ((Attachment) -> Unit)? = null,
+    toastText: String? = null,
+    toastError: Boolean = false,
 ) {
     val context = LocalContext.current
     // 全屏尺寸解码：屏幕最长边的真实像素数（上限 2048px），清晰又不把超大原图整张解进内存
@@ -672,181 +705,481 @@ fun AttachmentViewerDialog(
     val pagerState = rememberPagerState(initialPage = startIndex) { pages.size }
     val current = pages.getOrNull(pagerState.currentPage) ?: initial
     val currentOriginal = originalFor(current)
-    val pagerScope = rememberCoroutineScope()
     val zoomState = rememberSaveable(pagerState.currentPage) { mutableFloatStateOf(1f) }
+    var chromeVisible by rememberSaveable { mutableStateOf(true) }
+    var moreMenuOpen by remember { mutableStateOf(false) }
 
-    JournalImageViewer(
-        title = stringResource(R.string.v3_viewer_chat_attachment),
-        zoomState = zoomState,
-        subtitle = current.name,
-        count = if (pages.size > 1) "${pagerState.currentPage + 1}/${pages.size}" else null,
+    LaunchedEffect(chromeVisible) {
+        if (!chromeVisible) moreMenuOpen = false
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        moreMenuOpen = false
+    }
+
+    var fileSizeBytes by remember(current.path, current.data.length) {
+        mutableStateOf(if (current.isStored) null else current.sizeBytes)
+    }
+    if (current.isStored && fileSizeBytes == null) {
+        LaunchedEffect(current.path) {
+            fileSizeBytes = withContext(Dispatchers.IO) { AttachmentFiles.sizeOf(context, current) }
+        }
+    }
+    val fileSize = fileSizeBytes?.let { Attachments.formatSize(it) }
+    val meta = buildString {
+        if (current.width > 0 && current.height > 0) append("${current.width}×${current.height}")
+        if (fileSize != null) {
+            if (isNotEmpty()) append(" · ")
+            append(fileSize)
+        }
+    }
+
+    val menuModify = if (onUseAsReference != null) onModify else null
+    val menuAddToDraft = if (onSaveImage != null) onAddToDraft else null
+    val showMore = meta.isNotBlank() || onAttachToChat != null || menuModify != null ||
+        menuAddToDraft != null || onClipToZine != null || onMintSticker != null || onSaveToVault != null
+    val hasBottomBar = onCircleEdit != null || onUseAsReference != null || onModify != null ||
+        onSaveImage != null || onAddToDraft != null || showMore
+
+    FloatingImageViewer(
         onDismiss = onDismiss,
-        footer = {
-            var fileSizeBytes by remember(current.path, current.data.length) {
-                mutableStateOf(if (current.isStored) null else current.sizeBytes)
-            }
-            if (current.isStored && fileSizeBytes == null) {
-                LaunchedEffect(current.path) {
-                    fileSizeBytes = withContext(Dispatchers.IO) { AttachmentFiles.sizeOf(context, current) }
-                }
-            }
-            val fileSize = fileSizeBytes?.let { Attachments.formatSize(it) }
-            val meta = buildString {
-                if (current.width > 0) append("${current.width}×${current.height}")
-                if (fileSize != null) {
-                    if (isNotEmpty()) append(" · ")
-                    append(fileSize)
-                }
-                if (currentOriginal != null) {
-                    if (isNotEmpty()) append(" · ")
-                    append(stringResource(R.string.viewer_peek_original))
-                }
-            }
-            Text(
-                text = meta,
-                style = MaterialTheme.typography.labelSmall,
-            )
-            val hasActions = onCircleEdit != null || onModify != null || onClipToZine != null ||
-                onMintSticker != null || onSaveToVault != null || onSaveImage != null ||
-                onUseAsReference != null || onToggleFavorite != null || onAddToDraft != null
-            if (hasActions) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+        chromeVisible = chromeVisible,
+        onToggleChrome = { chromeVisible = !chromeVisible },
+        zoomState = zoomState,
+        topBar = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to ViewerPaper,
+                            0.4f to ViewerPaper,
+                            1f to Color.Transparent,
+                        ),
+                    )
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    modifier = Modifier.widthIn(max = Space.ContentMaxWidth).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (onAddToDraft != null) {
-                        ViewerFooterChip(
-                            text = stringResource(R.string.chat_image_add_to_draft),
-                            onClick = { onAddToDraft(current) },
+                    ViewerTopIconButton(
+                        icon = AppIcons.Close,
+                        contentDescription = stringResource(R.string.action_close),
+                        tint = ViewerInk,
+                        interactive = chromeVisible,
+                        onClick = onDismiss,
+                    )
+                    if (pages.size > 1) {
+                        Text(
+                            text = "${pagerState.currentPage + 1} / ${pages.size}",
+                            style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
+                            color = ViewerFineInk,
+                            maxLines = 1,
                         )
                     }
-                    if (onCircleEdit != null) {
-                        ViewerFooterChip(
-                            text = stringResource(R.string.markup_action),
-                            emphasized = true,
-                            onClick = { onCircleEdit(current) },
-                        )
-                    }
-                    if (onModify != null) {
-                        ViewerFooterChip(
-                            text = stringResource(R.string.image_chat_modify),
-                            emphasized = onCircleEdit == null,
-                            onClick = { onModify(current) },
-                        )
-                    }
-                    if (onUseAsReference != null) {
-                        ViewerFooterChip(
-                            text = stringResource(R.string.imagegen_as_reference),
-                            onClick = { onUseAsReference(current) },
-                        )
-                    }
-                    if (onClipToZine != null) {
-                        ViewerFooterChip(
-                            text = stringResource(R.string.zine_clip_action),
-                            onClick = { onClipToZine(current) },
-                        )
-                    }
-                    if (onMintSticker != null) {
-                        ViewerFooterChip(
-                            text = stringResource(R.string.sticker_mint_action),
-                            onClick = { onMintSticker(current) },
-                        )
-                    }
-                    if (onSaveToVault != null) {
-                        ViewerFooterChip(
-                            text = stringResource(R.string.imagegen_opt_vault),
-                            onClick = { onSaveToVault(current) },
-                        )
-                    }
-                    if (onToggleFavorite != null && isFavoriteFor != null) {
+                    if (onToggleFavorite != null && isFavoriteFor != null && canFavoriteFor?.invoke(current) != false) {
                         val fav = isFavoriteFor(current)
-                        ViewerFooterChip(
-                            text = stringResource(if (fav) R.string.gallery_unfavorite else R.string.gallery_favorite),
-                            favorite = fav,
-                            emphasized = fav,
-                            onClick = { onToggleFavorite(current) },
-                        )
-                    }
-                    if (onSaveImage != null) {
-                        ViewerFooterChip(
-                            text = stringResource(R.string.imagegen_save),
-                            onClick = { onSaveImage(current) },
-                        )
+                        key(pagerState.currentPage, current.path, current.data.length) {
+                            ViewerTopIconButton(
+                                icon = if (fav) AppIcons.StarFilled else AppIcons.Star,
+                                contentDescription = stringResource(
+                                    if (fav) R.string.studio_remove_favorite else R.string.gallery_favorite,
+                                ),
+                                tint = if (fav) ViewerStarGold else ViewerInk,
+                                interactive = chromeVisible,
+                                iconModifier = Modifier.favoritePop(fav),
+                                onClick = { onToggleFavorite(current) },
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.size(48.dp))
                     }
                 }
             }
         },
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            HorizontalPager(state = pagerState, userScrollEnabled = zoomState.floatValue <= 1.02f, modifier = Modifier.fillMaxSize()) { page ->
-                val attachment = pages[page]
-                // 每页按需解码。翻页时只保留 Pager 组合的附近图片。
-                val pageBitmap = rememberAttachmentImageState(attachment, target)
-                val pageOriginal = originalFor(attachment)
-                val originalBitmap = pageOriginal?.let { rememberAttachmentImage(it, target) }
-                Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-                    Picture(pageBitmap, attachment.name, originalBitmap)
+        bottomBar = if (hasBottomBar) {
+            {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.42f to ViewerPaper,
+                                1f to ViewerPaper,
+                            ),
+                        )
+                        .navigationBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, top = 26.dp, bottom = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        modifier = Modifier.widthIn(max = Space.ContentMaxWidth).fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (onCircleEdit != null) {
+                            ViewerActionButton(
+                                icon = AppIcons.Edit,
+                                label = stringResource(R.string.imagegen_action_circle_short),
+                                contentDescription = stringResource(R.string.markup_action),
+                                interactive = chromeVisible,
+                                onClick = { onCircleEdit(current) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (onUseAsReference != null) {
+                            ViewerActionButton(
+                                icon = AppIcons.Image,
+                                label = stringResource(R.string.studio_ref_short),
+                                contentDescription = stringResource(R.string.imagegen_as_reference),
+                                interactive = chromeVisible,
+                                onClick = { onUseAsReference(current) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else if (onModify != null) {
+                            ViewerActionButton(
+                                icon = AppIcons.Palette,
+                                label = stringResource(R.string.studio_modify_short),
+                                contentDescription = stringResource(R.string.image_chat_modify),
+                                interactive = chromeVisible,
+                                onClick = { onModify(current) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (onSaveImage != null) {
+                            ViewerActionButton(
+                                icon = AppIcons.Download,
+                                label = stringResource(R.string.studio_save_short),
+                                contentDescription = stringResource(R.string.imagegen_save),
+                                interactive = chromeVisible,
+                                onClick = { onSaveImage(current) },
+                                onLongClick = onSaveAs?.let { saveAs -> { saveAs(current) } },
+                                onLongClickLabel = if (onSaveAs != null) stringResource(R.string.studio_save_as) else null,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else if (onAddToDraft != null) {
+                            ViewerActionButton(
+                                icon = AppIcons.PlusCircle,
+                                label = stringResource(R.string.studio_add_to_draft_short),
+                                contentDescription = stringResource(R.string.chat_image_add_to_draft),
+                                interactive = chromeVisible,
+                                onClick = { onAddToDraft(current) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (showMore) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                ViewerActionButton(
+                                    icon = AppIcons.More,
+                                    label = stringResource(R.string.studio_more),
+                                    contentDescription = stringResource(R.string.studio_more),
+                                    highlighted = moreMenuOpen,
+                                    interactive = chromeVisible,
+                                    onClick = { moreMenuOpen = !moreMenuOpen },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                AppMenu(
+                                    expanded = moreMenuOpen,
+                                    onDismissRequest = { moreMenuOpen = false },
+                                    alignEnd = true,
+                                    scrollable = true,
+                                ) {
+                                    if (meta.isNotBlank()) {
+                                        AppMenuHeader(meta)
+                                    }
+                                    if (onAttachToChat != null) {
+                                        AppMenuItem(
+                                            label = stringResource(R.string.imagegen_attach),
+                                            icon = AppIcons.PlusCircle,
+                                            onClick = {
+                                                moreMenuOpen = false
+                                                onAttachToChat(current)
+                                            },
+                                        )
+                                    }
+                                    if (menuModify != null) {
+                                        AppMenuItem(
+                                            label = stringResource(R.string.image_chat_modify),
+                                            icon = AppIcons.Palette,
+                                            onClick = {
+                                                moreMenuOpen = false
+                                                menuModify(current)
+                                            },
+                                        )
+                                    }
+                                    if (menuAddToDraft != null) {
+                                        AppMenuItem(
+                                            label = stringResource(R.string.chat_image_add_to_draft),
+                                            icon = AppIcons.PlusCircle,
+                                            onClick = {
+                                                moreMenuOpen = false
+                                                menuAddToDraft(current)
+                                            },
+                                        )
+                                    }
+                                    if (onClipToZine != null) {
+                                        AppMenuItem(
+                                            label = stringResource(R.string.zine_clip_action),
+                                            icon = AppIcons.Feather,
+                                            onClick = {
+                                                moreMenuOpen = false
+                                                onClipToZine(current)
+                                            },
+                                        )
+                                    }
+                                    if (onMintSticker != null) {
+                                        AppMenuItem(
+                                            label = stringResource(R.string.sticker_mint_action),
+                                            icon = AppIcons.Sticker,
+                                            onClick = {
+                                                moreMenuOpen = false
+                                                onMintSticker(current)
+                                            },
+                                        )
+                                    }
+                                    if (onSaveToVault != null) {
+                                        AppMenuItem(
+                                            label = stringResource(R.string.vault_save_as_char),
+                                            icon = AppIcons.Users,
+                                            onClick = {
+                                                moreMenuOpen = false
+                                                onSaveToVault(current)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            if (pages.size > 1) {
-                val ink = LocalContentColor.current
-                val canGoBack = pagerState.currentPage > 0
-                val canGoForward = pagerState.currentPage < pages.lastIndex
-                val buttonBackground = Color.Black.copy(alpha = 0.72f)
-                IconCircleButton(
-                    icon = AppIcons.ChevronLeft,
-                    contentDescription = stringResource(R.string.v3_viewer_previous),
-                    onClick = { pagerScope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
-                    size = 48.dp,
-                    enabled = canGoBack,
-                    background = buttonBackground,
-                    tint = if (canGoBack) ink else ink.copy(alpha = 0.45f),
+        } else null,
+        overlay = {
+            if (currentOriginal != null) {
+                ViewerPeekHint(
+                    pageKey = pagerState.currentPage to currentOriginal,
+                    visible = chromeVisible && toastText.isNullOrBlank(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 112.dp, start = 24.dp, end = 24.dp),
                 )
-                IconCircleButton(
-                    icon = AppIcons.ChevronRight,
-                    contentDescription = stringResource(R.string.v3_viewer_next),
-                    onClick = { pagerScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
-                    size = 48.dp,
-                    enabled = canGoForward,
-                    background = buttonBackground,
-                    tint = if (canGoForward) ink else ink.copy(alpha = 0.45f),
-                )
+            }
+            ViewerToast(
+                text = toastText.takeIf { chromeVisible },
+                error = toastError,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 104.dp, start = 24.dp, end = 24.dp),
+            )
+        },
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = zoomState.floatValue <= 1.02f,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val attachment = pages[page]
+            // 每页按需解码。翻页时只保留 Pager 组合的附近图片。
+            val pageBitmap = rememberAttachmentImageState(attachment, target)
+            val pageOriginal = originalFor(attachment)
+            val originalBitmap = pageOriginal?.let { rememberAttachmentImage(it, target) }
+            Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+                Picture(pageBitmap, attachment.name, originalBitmap)
             }
         }
     }
 }
 
+private val ViewerStarGold = Color(0xFFFFD166)
+private val ViewerActionShape = RoundedCornerShape(12.dp)
+private val ViewerPeekBg = Color(0xC7211B18)
+private val ViewerPeekShape = RoundedCornerShape(14.dp)
+private val ViewerToastShape = RoundedCornerShape(15.dp)
+
 @Composable
-private fun ViewerFooterChip(
-    text: String,
+private fun ViewerTopIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    interactive: Boolean,
     onClick: () -> Unit,
-    emphasized: Boolean = false,
-    favorite: Boolean? = null,
+    iconModifier: Modifier = Modifier,
 ) {
-    val ink = LocalContentColor.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = Modifier
-            .heightIn(min = 38.dp)
-            .crayonPressable(
-                shape = SketchShapes.Chip,
-                background = ink.copy(alpha = if (emphasized) 0.22f else 0.10f),
-                onClick = onClick,
-                shadow = false,
-                borderWidth = 1.dp,
-                borderColor = ink.copy(alpha = if (emphasized) 0.78f else 0.48f),
-            )
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(if (pressed && interactive) ViewerInk.copy(alpha = 0.10f) else Color.Transparent)
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (favorite != null) Text(
-                if (favorite) "★ " else "☆ ", modifier = Modifier.favoritePop(favorite),
-                style = MaterialTheme.typography.labelMedium, color = if (favorite) Color(0xFFFFD166) else ink,
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(22.dp).then(iconModifier),
+        )
+    }
+}
+
+@Composable
+private fun ViewerActionButton(
+    icon: ImageVector,
+    label: String,
+    contentDescription: String,
+    interactive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+) {
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val active = (pressed && interactive) || highlighted
+    val contentColor = if (active) ViewerInk else ViewerFineInk
+    val clickModifier = when {
+        !interactive -> Modifier
+        onLongClick != null -> Modifier.combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onLongClickLabel = onLongClickLabel,
+            onLongClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLongClick()
+            },
+            onClick = onClick,
+        )
+        else -> Modifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onClick = onClick,
+        )
+    }
+    Column(
+        modifier = modifier
+            .heightIn(min = 58.dp)
+            .clip(ViewerActionShape)
+            .background(if (active) ViewerInk.copy(alpha = 0.10f) else Color.Transparent)
+            .then(clickModifier)
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .then(
+                if (interactive) Modifier.semantics { this.contentDescription = contentDescription }
+                else Modifier,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
+
+@Composable
+private fun ViewerPeekHint(
+    pageKey: Any,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val motion = rememberMotionEnabled()
+    var showing by remember(pageKey) { mutableStateOf(true) }
+    LaunchedEffect(pageKey) {
+        showing = true
+        delay(2600L)
+        showing = false
+    }
+    AnimatedVisibility(
+        visible = showing && visible,
+        enter = if (motion) fadeIn(tween(160)) else EnterTransition.None,
+        exit = if (motion) fadeOut(tween(if (visible) 800 else 160)) else ExitTransition.None,
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .background(ViewerPeekBg, ViewerPeekShape)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.viewer_peek_original),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                color = ViewerFineInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Text(text = text, style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun ViewerToast(
+    text: String?,
+    error: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val motion = rememberMotionEnabled()
+    val colors = LocalChatColors.current
+    var lastText by remember { mutableStateOf("") }
+    var lastError by remember { mutableStateOf(false) }
+    if (!text.isNullOrBlank()) {
+        lastText = text
+        lastError = error
+    }
+    AnimatedVisibility(
+        visible = !text.isNullOrBlank(),
+        enter = if (motion) fadeIn(tween(160)) else EnterTransition.None,
+        exit = if (motion) fadeOut(tween(160)) else ExitTransition.None,
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    color = if (lastError) colors.danger else ViewerInk,
+                    shape = ViewerToastShape,
+                )
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = lastText,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                color = if (lastError) Color.White else ViewerPaper,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

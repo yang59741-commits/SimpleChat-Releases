@@ -1,0 +1,9 @@
+<resources>
+    <string name="api_directory_empty">No usable models returned. Check list access or enter a model ID manually.</string>
+    <string name="api_directory_invalid">Unexpected model list format. Check the endpoint and protocol.</string>
+    <string name="api_keys_test_progress">Checking key %1$d of %2$d</string>
+    <string name="api_keys_test_summary">Checked %1$d keys. %2$d could list models, %3$d failed. See each key for details.</string>
+    <string name="api_directory_save_failed">The list was retrieved but could not be saved. Check device storage.</string>
+    <string name="api_directory_need_url">Enter a Base URL in API settings first.</string>
+    <string name="api_directory_need_key">Add and enable at least one API key first.</string>
+</resources>

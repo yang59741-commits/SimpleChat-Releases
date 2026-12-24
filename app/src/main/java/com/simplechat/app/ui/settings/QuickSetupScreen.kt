@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
+import com.simplechat.app.data.AppTextException
 import com.simplechat.app.ui.guide.PageGuide
 import com.simplechat.app.ui.guide.TourChapter
 import com.simplechat.app.ui.guide.TourLink
@@ -74,7 +75,7 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
     fun testConnection() {
         if (busy) return
         testing = true
-        draft.resetTest()
+        draft.error = null
         scope.launch {
             try {
                 val models = container.chatApi.fetchModelMetadata(
@@ -87,10 +88,14 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                draft.error = when ((error as? GatewayHttpException)?.code) {
-                    401, 403 -> R.string.quick_setup_auth_error
-                    404, 405 -> R.string.quick_setup_no_models
-                    429 -> R.string.quick_setup_rate_error
+                draft.error = when (error) {
+                    is AppTextException -> error.text.resId
+                    is GatewayHttpException -> when (error.code) {
+                        401, 403 -> R.string.quick_setup_auth_error
+                        404, 405 -> R.string.quick_setup_no_models
+                        429 -> R.string.quick_setup_rate_error
+                        else -> R.string.quick_setup_test_error
+                    }
                     else -> R.string.quick_setup_test_error
                 }
             } finally {
@@ -167,7 +172,14 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
             SettingsCard {
                 SettingsActionRow(
                     stringResource(if (testing) R.string.api_testing else R.string.api_test),
-                    stringResource(R.string.quick_setup_test_hint),
+                    when {
+                        draft.url.isBlank() -> stringResource(R.string.api_directory_need_url)
+                        draft.key.isBlank() -> stringResource(R.string.api_keys_error_empty)
+                        testing -> stringResource(R.string.models_refreshing)
+                        draft.error != null && draft.error != R.string.quick_setup_save_error -> stringResource(checkNotNull(draft.error))
+                        draft.tested -> stringResource(R.string.quick_setup_count, draft.models.size)
+                        else -> stringResource(R.string.quick_setup_test_hint)
+                    },
                     modifier = Modifier.guideAnchor(GuideTarget.QuickTest),
                     onClick = ::testConnection, enabled = ready && !busy, collapseLongHint = false,
                 )
@@ -183,13 +195,9 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
                     SettingsActionRow(stringResource(R.string.quick_setup_manual), null, { dialog = QuickField.MANUAL }, enabled = !busy)
                 }
             }
-            if (draft.tested) {
-                SettingsFootnote(
-                    if (draft.models.isEmpty()) stringResource(R.string.quick_setup_no_models)
-                    else stringResource(R.string.quick_setup_count, draft.models.size),
-                )
+            if (draft.error == R.string.quick_setup_save_error) {
+                SettingsFootnote(stringResource(R.string.quick_setup_save_error), color = MaterialTheme.colorScheme.error)
             }
-            draft.error?.let { SettingsFootnote(stringResource(it), color = MaterialTheme.colorScheme.error) }
             SettingsFootnote(stringResource(R.string.quick_setup_save_hint))
             Spacer(Modifier.height(14.dp))
             SheetButton(

@@ -41,9 +41,13 @@ internal class ConversationController(private val chat: ChatSession) {
     private val newPage = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val newPages = newPage.asSharedFlow()
 
+    private val activeConversation = CurrentImageChatTracker()
+
     /** 当前会话 id；为空表示尚未落库的新对话。 */
-    var currentConversationId by mutableStateOf<String?>(null)
-        private set
+    val currentConversationId: String? get() = activeConversation.currentConversationId
+
+    /** 当前会话是否为画室生图聊天（`ConversationEntity.imageChat == true`）。 */
+    val currentConversationIsImageChat: Boolean get() = activeConversation.isImageChat
 
     /**
      * 当前会话标题（库里的值）。
@@ -104,6 +108,19 @@ internal class ConversationController(private val chat: ChatSession) {
     }
 
     private var pendingNavigation: Job? = null
+    private var pendingStudioOpenId: String? = null
+    val hasPendingNavigation: Boolean get() = pendingStudioOpenId != null || pendingNavigation?.isActive == true
+
+    /** 离开画室时只撤销尚未选中目标的画册跳转，已打开的普通聊天保持原样。 */
+    fun cancelPendingStudioOpen() {
+        if (pendingStudioOpenId == null) return
+        pendingStudioOpenId = null
+        pendingNavigation?.cancel()
+    }
+
+    fun markCurrentConversationImageChat(conversationId: String) {
+        activeConversation.markImageChat(conversationId)
+    }
 
     /** 会话切换任务；`send()` 会等它完成，避免把消息插进半成品列表。 */
     var switchJob: Job? = null
@@ -167,6 +184,7 @@ internal class ConversationController(private val chat: ChatSession) {
             repository.observeConversation(conversationId).collect { entity ->
                 if (currentConversationId == conversationId) {
                     currentConversationTitle = entity?.title
+                    activeConversation.onObserved(conversationId, entity)
                 }
             }
         }
@@ -219,12 +237,18 @@ internal class ConversationController(private val chat: ChatSession) {
     }
 
     /** 旧加载结果不得覆盖后发的切换。只有当前世代可以结束 switching。 */
-    fun openConversation(id: String, messageId: String? = null, onOpened: (() -> Unit)? = null) = afterSubmission {
+    fun openConversation(
+        id: String,
+        messageId: String? = null,
+        onOpened: (() -> Unit)? = null,
+        fromStudio: Boolean = false,
+    ) = afterSubmission(studioTarget = id.takeIf { fromStudio }) {
         studioJump = null
         val alreadyHere = id == currentConversationId
         if (alreadyHere && ((switching && messageId == null && switchJob?.isActive == true) ||
                 (!switching && (messageId == null || messages.any { it.id == messageId })))
         ) {
+            pendingStudioOpenId = null
             messageJump = messageId?.let { MessageJump(id, it) }
             chat.markSeen(id)
             if (onOpened != null) {
@@ -240,6 +264,10 @@ internal class ConversationController(private val chat: ChatSession) {
         val priorSwitch = switchJob
         switchJob = chat.scope.launch {
             val existingConversation = repository.findConversation(id)
+            if (fromStudio) {
+                if (pendingStudioOpenId != id) return@launch
+                pendingStudioOpenId = null
+            }
             if (existingConversation == null) {
                 chat.banner = Res.get(R.string.memory_source_deleted)
                 priorSwitch?.join()
@@ -252,6 +280,7 @@ internal class ConversationController(private val chat: ChatSession) {
             chat.markSeen(id)
             val sameConversation = id == currentConversationId
             if (!switching && sameConversation && (messageId == null || messages.any { it.id == messageId })) {
+                activeConversation.select(id, existingConversation.imageChat)
                 onOpened?.invoke()
                 return@launch
             }
@@ -265,7 +294,7 @@ internal class ConversationController(private val chat: ChatSession) {
             Snapshot.withMutableSnapshot {
                 if (freezeSnapshot != null) chat.metrics.freeze(freezeSnapshot)
                 switching = true
-                currentConversationId = id
+                activeConversation.select(id, existingConversation.imageChat)
                 chat.notes.selectConversation(id, changed = !sameConversation)
                 if (!sameConversation) {
                     chat.resetMcpTools()
@@ -343,6 +372,7 @@ internal class ConversationController(private val chat: ChatSession) {
                     chat.compaction.replaceRecords(loadedCompactions)
                     // 顺手填一次，避免标题晚一帧才出来；**真相仍是 observeTitle 那条流**
                     currentConversationTitle = conversation.title
+                    activeConversation.select(id, conversation.imageChat)
                     chat.configuration.restoreConversation(nextMode, nextSystemPrompt, enabledPresetIds)
                     chat.branches.clear()
                     switching = false
@@ -359,9 +389,10 @@ internal class ConversationController(private val chat: ChatSession) {
     }
 
     /** Finish the short Room transaction that claims the reply ID before leaving its page. */
-    private fun afterSubmission(navigate: () -> Unit) {
+    private fun afterSubmission(studioTarget: String? = null, navigate: () -> Unit) {
         pendingNavigation?.cancel()
-        val preparing = chat.generation.sendJob
+        pendingStudioOpenId = studioTarget
+        val preparing = chat.images.firstStudioSubmission ?: chat.generation.sendJob
         if (preparing?.isActive != true) {
             navigate()
             return
@@ -370,7 +401,7 @@ internal class ConversationController(private val chat: ChatSession) {
         pendingNavigation = chat.scope.launch { preparing.join(); navigate() }
     }
 
-    fun newConversation() = afterSubmission(::startNewConversation)
+    fun newConversation() = afterSubmission(navigate = ::startNewConversation)
 
     fun startNewConversation() {
         draftConversation = DraftConversation()
@@ -383,7 +414,7 @@ internal class ConversationController(private val chat: ChatSession) {
         switchJob?.cancel()
         titleObserverJob?.cancel()
         currentConversationId?.let(chat.summaries::onLeave)
-        currentConversationId = null
+        activeConversation.startNew()
         chat.notes.selectConversation(null, changed = true)
         // 「新对话」的待用标题还在（与草稿一样，不因为点了新建就被吞掉）
         currentConversationTitle = pendingTitle
@@ -400,18 +431,21 @@ internal class ConversationController(private val chat: ChatSession) {
         newPage.tryEmit(Unit)
     }
 
-    suspend fun ensureConversation(onCreated: (String) -> Unit = {}): String {
+    suspend fun ensureConversation(fromStudio: Boolean = false, onCreated: (String) -> Unit = {}): String {
         val previousId = currentConversationId
         if (previousId != null) {
             if (repository.findConversation(previousId) != null) return previousId
             draftConversation = DraftConversation()
         }
+        // 画室有独立的提示词和参考图。首图建会话时，保留新聊天尚未发送的标题、正文和附件。
+        val keepChatDraft = fromStudio && previousId == null
         return materializeDraft(
             draft = draftConversation,
             previousId = previousId,
             preferences = chat.configuration.settings,
             provider = chat.configuration.providerKind,
-            title = pendingTitle,
+            title = if (keepChatDraft) null else pendingTitle,
+            moveComposer = !keepChatDraft,
             contextCapOverride = draftContextCapOverride,
             compactionModeOverride = draftCompactionModeOverride,
             memoryPaused = draftConversationMemoryPaused,
@@ -425,6 +459,7 @@ internal class ConversationController(private val chat: ChatSession) {
         preferences: ConversationSettings,
         provider: ProviderKind,
         title: String?,
+        moveComposer: Boolean = true,
         contextCapOverride: Int? = draftContextCapOverride,
         compactionModeOverride: CompactionPromptMode? = draftCompactionModeOverride,
         memoryPaused: Boolean = draftConversationMemoryPaused,
@@ -448,14 +483,14 @@ internal class ConversationController(private val chat: ChatSession) {
         if (draft === draftConversation && currentConversationId == previousId) {
             messages.clear()
             chat.compaction.replaceRecords(emptyList())
-            drafts.move(previousId.orEmpty(), id)
+            if (moveComposer) drafts.move(previousId.orEmpty(), id)
             chat.context.consumeDraftOverrides(contextCapOverride, compactionModeOverride)
             if (draftConversationMemoryPaused == memoryPaused) chat.memory.clearDraftPause()
             if (title != null && pendingTitle == title) {
                 pendingTitle = null
                 drafts.saveNewTitle(null)
             }
-            currentConversationId = id
+            activeConversation.materialize(id)
             chat.notes.syncNoteDeleteUndoBatch()
             observeTitle(id)
             currentConversationTitle = title ?: Res.get(R.string.conversation_default_title)
@@ -545,6 +580,49 @@ internal class ConversationController(private val chat: ChatSession) {
                 title = title,
                 memoryPaused = draftPaused,
             )
+        }
+    }
+}
+
+/**
+ * 同步追踪当前会话 ID 与「是否为画室生图聊天」（`imageChat == true`）。
+ *
+ * 建会话后首图落库时立刻由 [markImageChat] 置位，消除点击返回与 Room Flow 回流之间的竞态；
+ * 且首轮落库前的旧快照（`imageChat == null`）不会把已确认的生图标记冲回 `false`。
+ */
+internal class CurrentImageChatTracker {
+    var currentConversationId by mutableStateOf<String?>(null)
+        private set
+    var isImageChat by mutableStateOf(false)
+        private set
+
+    fun select(conversationId: String, imageChat: Boolean?) {
+        currentConversationId = conversationId
+        isImageChat = imageChat == true
+    }
+
+    fun startNew() {
+        currentConversationId = null
+        isImageChat = false
+    }
+
+    fun materialize(conversationId: String) {
+        currentConversationId = conversationId
+        isImageChat = false
+    }
+
+    fun markImageChat(conversationId: String) {
+        if (currentConversationId == conversationId) {
+            isImageChat = true
+        }
+    }
+
+    fun onObserved(conversationId: String, entity: com.simplechat.app.db.ConversationEntity?) {
+        if (currentConversationId != conversationId) return
+        isImageChat = when {
+            entity == null -> false
+            entity.imageChat != null -> entity.imageChat
+            else -> isImageChat
         }
     }
 }

@@ -93,6 +93,7 @@ internal fun ChatAttachmentDialogs(
             onDismiss = { previews.viewingImage = null },
             originalFor = { att -> findImageRecord(att)?.comparisonOriginal() },
             isFavoriteFor = { att -> findImageRecord(att)?.favorite == true },
+            canFavoriteFor = { att -> findImageRecord(att) != null },
             onToggleFavorite = { att ->
                 findImageRecord(att)?.let { rec -> vm.toggleImageFavorite(rec.id) }
             },

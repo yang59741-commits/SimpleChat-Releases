@@ -1,7 +1,12 @@
 package com.simplechat.app.ui.common
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -16,6 +21,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -27,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,9 +81,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
 
-private val ViewerPaper = Color(0xFF211B18)
-private val ViewerInk = Color(0xFFFFF3DF)
-private val ViewerFineInk = Color(0xFFDED0BE)
+internal val ViewerPaper = Color(0xFF211B18)
+internal val ViewerInk = Color(0xFFFFF3DF)
+internal val ViewerFineInk = Color(0xFFDED0BE)
 
 /** Shared frame for images and their context-specific actions. The page owns its image decoding. */
 @Composable
@@ -96,10 +103,7 @@ internal fun JournalImageViewer(
         val zoomed = zoomState.floatValue > 1.02f
         ApplyDialogSystemBars(dark = true)
         var chromeVisible by rememberSaveable { mutableStateOf(true) }
-        val imageScope = remember(zoomState) { ViewerImageScope(zoomState) { chromeVisible = !chromeVisible } }
-        var pull by remember { mutableFloatStateOf(0f) }
-        val density = LocalDensity.current
-        val drag = rememberDraggableState { delta -> pull = (pull + delta).coerceAtLeast(0f) }
+        val imageScope = remember(zoomState) { ViewerImageScope(zoomState, { chromeVisible = !chromeVisible }) }
         CompositionLocalProvider(LocalContentColor provides ViewerInk) {
             Column(
                 modifier = Modifier
@@ -153,16 +157,10 @@ internal fun JournalImageViewer(
                         tint = ViewerInk,
                     )
                 }
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
-                        .draggable(drag, Orientation.Vertical, enabled = !zoomed, onDragStopped = { velocity ->
-                            if (pull > with(density) { 96.dp.toPx() } ||
-                                (pull > with(density) { 24.dp.toPx() } && velocity > with(density) { 900.dp.toPx() })
-                            ) onDismiss()
-                            else animate(pull, 0f, animationSpec = tween(150)) { value, _ -> pull = value }
-                        })
-                        .graphicsLayer { translationY = pull },
-                    contentAlignment = Alignment.Center,
+                ViewerStage(
+                    zoomed = zoomed,
+                    onDismiss = onDismiss,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
                     imageScope.content()
                 }
@@ -182,6 +180,117 @@ internal fun JournalImageViewer(
     }
 }
 
+/**
+ * 全屏悬浮看图框架：图片通屏铺满，顶栏与底栏以渐变条浮在画面上方，
+ * 单击画面平滑显隐工具栏，下拉关闭，双指捏合 / 双击缩放，长按可透视原图。
+ */
+@Composable
+internal fun FloatingImageViewer(
+    onDismiss: () -> Unit,
+    chromeVisible: Boolean,
+    onToggleChrome: () -> Unit,
+    zoomState: MutableFloatState = rememberSaveable { mutableFloatStateOf(1f) },
+    topBar: (@Composable () -> Unit)? = null,
+    bottomBar: (@Composable () -> Unit)? = null,
+    overlay: (@Composable BoxScope.() -> Unit)? = null,
+    content: @Composable ViewerImageScope.() -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val zoomed = zoomState.floatValue > 1.02f
+        val motion = rememberMotionEnabled()
+        val latestToggleChrome by rememberUpdatedState(onToggleChrome)
+        val imageScope = remember(zoomState) {
+            ViewerImageScope(
+                zoom = zoomState,
+                toggleChrome = { latestToggleChrome() },
+                floatingChrome = true,
+            )
+        }
+        val chromeEnter = remember(motion) { if (motion) fadeIn(tween(160)) else EnterTransition.None }
+        val chromeExit = remember(motion) { if (motion) fadeOut(tween(160)) else ExitTransition.None }
+        ApplyDialogSystemBars(dark = true)
+        CompositionLocalProvider(LocalContentColor provides ViewerInk) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ViewerPaper),
+            ) {
+                ViewerStage(
+                    zoomed = zoomed,
+                    onDismiss = onDismiss,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    imageScope.content()
+                }
+                if (topBar != null) {
+                    AnimatedVisibility(
+                        visible = chromeVisible,
+                        enter = chromeEnter,
+                        exit = chromeExit,
+                        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                    ) {
+                        topBar()
+                    }
+                }
+                if (bottomBar != null) {
+                    AnimatedVisibility(
+                        visible = chromeVisible,
+                        enter = chromeEnter,
+                        exit = chromeExit,
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    ) {
+                        bottomBar()
+                    }
+                }
+                overlay?.invoke(this)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerStage(
+    zoomed: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    var pull by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val motion = rememberMotionEnabled()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val drag = rememberDraggableState { delta -> pull = (pull + delta).coerceAtLeast(0f) }
+    LaunchedEffect(zoomed) {
+        if (zoomed && pull != 0f) pull = 0f
+    }
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .draggable(
+                state = drag,
+                orientation = Orientation.Vertical,
+                enabled = !zoomed,
+                onDragStopped = { velocity ->
+                    if (pull > with(density) { 96.dp.toPx() } ||
+                        (pull > with(density) { 24.dp.toPx() } && velocity > with(density) { 900.dp.toPx() })
+                    ) {
+                        latestDismiss()
+                    } else if (motion) {
+                        animate(pull, 0f, animationSpec = tween(150)) { value, _ -> pull = value }
+                    } else {
+                        pull = 0f
+                    }
+                },
+            )
+            .graphicsLayer { translationY = pull },
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
 internal sealed interface LoadedImage {
     data object Loading : LoadedImage
     data class Ready(val bitmap: ImageBitmap) : LoadedImage
@@ -192,7 +301,11 @@ internal sealed interface LoadedImage {
 
 internal fun ImageBitmap?.asLoadedImage(): LoadedImage = this?.let(LoadedImage::Ready) ?: LoadedImage.Missing
 
-internal class ViewerImageScope(private val zoom: MutableFloatState, private val toggleChrome: () -> Unit) {
+internal class ViewerImageScope(
+    private val zoom: MutableFloatState,
+    private val toggleChrome: () -> Unit,
+    private val floatingChrome: Boolean = false,
+) {
     @Composable
     fun Picture(
         image: LoadedImage,
@@ -209,7 +322,14 @@ internal class ViewerImageScope(private val zoom: MutableFloatState, private val
                 Text(stringResource(R.string.viewer_image_missing), color = ViewerFineInk)
                 missingAction?.invoke()
             }
-            is LoadedImage.Ready -> ZoomableViewerSurface(image.bitmap, description, zoom, original, toggleChrome)
+            is LoadedImage.Ready -> ZoomableViewerSurface(
+                bitmap = image.bitmap,
+                contentDescription = description,
+                zoomState = zoom,
+                originalBitmap = original,
+                onSingleTap = toggleChrome,
+                floatingChrome = floatingChrome,
+            )
         }
     }
 }
@@ -233,6 +353,7 @@ private fun ZoomableViewerSurface(
     zoomState: MutableFloatState,
     originalBitmap: ImageBitmap? = null,
     onSingleTap: (() -> Unit)? = null,
+    floatingChrome: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -340,10 +461,15 @@ private fun ZoomableViewerSurface(
                 .transparencyGrid(shown.asAndroidBitmap().hasAlpha(), shown.width.toFloat() / shown.height),
         )
         if (peekingOriginal && originalBitmap != null) {
+            val stampPadding = if (floatingChrome) {
+                Modifier.statusBarsPadding().padding(top = 64.dp, start = 16.dp)
+            } else {
+                Modifier.padding(16.dp)
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(16.dp)
+                    .then(stampPadding)
                     .background(Color(0xD8211B18), SketchShapes.Chip)
                     .crayonBorder(SketchShapes.Chip, ViewerInk.copy(alpha = 0.7f), width = 1.dp, seed = 5)
                     .padding(horizontal = 10.dp, vertical = 5.dp),

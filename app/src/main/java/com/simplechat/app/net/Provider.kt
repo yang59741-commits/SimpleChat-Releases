@@ -494,5 +494,6 @@ fun modelsUrl(baseUrl: String, style: ApiStyle? = null): String {
         val path = url.encodedPath.trimEnd('/').removeSuffix("/messages").removeSuffix("/models")
         return url.newBuilder().encodedPath(if (path.endsWith("/v1")) "$path/models" else "$path/v1/models").build().toString()
     }
-    return if (base.endsWith("/models")) base else "$base/models"
+    val root = base.removeSuffix("/chat/completions")
+    return if (root.endsWith("/models")) root else "$root/models"
 }

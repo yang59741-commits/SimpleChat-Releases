@@ -1,0 +1,9 @@
+<resources>
+    <string name="api_directory_empty">服务未返回可用模型，请核对列表权限或手动填写模型 ID。</string>
+    <string name="api_directory_invalid">服务返回的模型列表格式不正确，请核对接口地址和协议。</string>
+    <string name="api_keys_test_progress">正在检查第 %1$d 把，共 %2$d 把</string>
+    <string name="api_keys_test_summary">已检查 %1$d 把密钥，%2$d 把能读取模型列表，%3$d 把失败。详情见各密钥下方。</string>
+    <string name="api_directory_save_failed">列表已获取，但未能保存到本机，请检查存储空间。</string>
+    <string name="api_directory_need_url">请先在 API 配置中填写 Base URL。</string>
+    <string name="api_directory_need_key">请先添加并启用至少一把 API Key。</string>
+</resources>

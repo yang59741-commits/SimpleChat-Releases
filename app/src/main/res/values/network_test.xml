@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="net_gateway_testing">正在测试聊天网关…</string>
+    <string name="mcp_sync_retry">失败 · 重试</string>
+    <string name="mcp_sync_again">已同步 · 重测</string>
+    <string name="net_test_gateway_response">网关已响应 · HTTP %1$d。此测试不验证密钥或模型。</string>
+    <string name="net_test_gateway_missing_url">请先在 API 配置中填写聊天网关地址。</string>
+</resources>

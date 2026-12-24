@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.5.0-public/Fu-chat-1.5.0-public.apk) · [v1.5.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.5.0-public)
+[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.6.0-public/Fu-chat-1.6.0-public.apk) · [v1.6.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.6.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -104,6 +104,14 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 Chat and helper tasks default to DeepSeek Flash at `https://api.deepseek.com`. Choose another saved connection under **Settings → Models & services → Helper model**. This controls titles, search summaries, context compaction, memory processing, speech summaries, settings help and journal writing. Switching the chat model does not route those tasks to another provider. Dedicated compaction and journal models take precedence.
 
 If the helper connection is unavailable, tasks run locally where possible or pause. Image generation, vision, voice and embeddings have separate settings. Paid backup cover generation requires an explicit opt-in.
+
+### Upgrading to 1.6.0-public
+
+- Install over 1.5.0-public to keep your data. We recommend exporting a backup from Settings first.
+- Image Studio has a smaller action bar. Tap an older image’s prompt to reveal its actions, swipe between versions, or press and hold to compare. Leaving an image-only thread returns you to Chat and preserves your draft. **Add to chat** places the image in the composer.
+- With Smart search on, a short request such as “Search the web for Beijing weather” runs a search before the model replies. Turning Smart search off disables automatic searches. Thinking has a separate switch.
+- The app tries your preferred search service (Tavily or Bocha), then the other one. Only when neither has a usable key does it try a saved official DeepSeek connection. Searches may incur separate charges. Use **Test automatic search** to check which service responded and how many results it returned.
+- Model discovery, connection checks, and key tests show progress and results next to the controls. A successful list request confirms access to the catalog. Access to individual models can vary.
 
 ### Upgrading to 1.5.0-public
 

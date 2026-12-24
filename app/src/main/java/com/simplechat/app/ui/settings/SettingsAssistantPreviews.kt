@@ -856,7 +856,7 @@ private fun sampleMultiParamProposal(): SettingsChangeProposal = SettingsChangeP
             newValueRaw = "true",
             newValueDisplay = "开启",
             reason = "实时检索最新信息",
-            impactNote = "模型按需联网。兼容通道先尝试首选服务，再尝试另一家和已配置的 DeepSeek 官方搜索。官方搜索只发送关键词，单独按量计费。",
+            impactNote = "明确要求联网并给出简短主题时，应用会先搜再答。Tavily 和博查都没有可用密钥时才尝试 DeepSeek 独立搜索，只发送搜索词，单独按量计费。",
         ),
         SettingProposalItem(
             id = "i2",

@@ -33,14 +33,30 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import com.simplechat.app.App
+import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.userMessage
+import com.simplechat.app.media.MediaApi
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import okhttp3.Request
 
 private const val ModeDirect = "DIRECT"
 private const val ModeSystem = "SYSTEM"
+
+internal fun StoredSettings.chatGatewayProbeUrl(): String =
+    activeProfile?.effectiveBaseUrl ?: baseUrl.ifBlank {
+        ProviderKind.entries.firstOrNull { it.name == providerId }?.defaultBaseUrl.orEmpty()
+    }
+
+internal fun chatGatewayProbeRequest(url: String): Request {
+    if (url.isBlank()) throw AppTextException(R.string.net_test_gateway_missing_url)
+    return Request.Builder().url(MediaApi.secureUrl(url)).head().build()
+}
 
 /** 一项服务：显示名、当前取值、怎样写回。顺序即页面上的顺序。 */
 private class RouteRow(
@@ -83,8 +99,12 @@ fun NetworkPage() {
     val context = LocalContext.current
     val container = (context.applicationContext as App).container
     var status by remember { mutableStateOf("") }
-    var testResult by remember { mutableStateOf<String?>(null) }
-    var testing by remember { mutableStateOf(false) }
+    val gateway by remember(container) {
+        container.settingsStore.flow.map { it.chatGatewayProbeUrl() }
+    }.collectAsState(initial = null)
+    // 路由或地址切换后，旧请求即使晚到也只能写入旧状态。
+    var testResult by remember(current?.chat, gateway) { mutableStateOf<String?>(null) }
+    var testing by remember(current?.chat, gateway) { mutableStateOf(false) }
     fun updateStatus() {
         val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
         val active = manager.getNetworkCapabilities(manager.activeNetwork)
@@ -106,14 +126,14 @@ fun NetworkPage() {
         scope.launch {
             try {
                 NetworkRouting.save(next)
-                if (pending == next) failed = false
+                if (pending === next) failed = false
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                failed = true
+                if (pending === next) failed = true
             } finally {
                 // 只有「最后一次选择」结束时才撤掉乐观值；之后显示的就是存储里的真值
-                if (pending == next) pending = null
+                if (pending === next) pending = null
             }
         }
     }
@@ -135,22 +155,28 @@ fun NetworkPage() {
             RowDivider(inset = 16.dp)
         }
         SettingsActionRow(
-            label = stringResource(R.string.net_test_route),
-            hint = testResult,
-            enabled = !testing,
+            label = stringResource(if (testing) R.string.net_gateway_testing else R.string.net_test_route),
+            hint = testResult.takeUnless { testing },
+            collapseLongHint = false,
+            enabled = !testing && pending == null && stored != null && gateway != null,
             onClick = {
-                if (!testing) scope.launch {
-                    testing = true
+                val target = gateway ?: return@SettingsActionRow
+                if (testing || pending != null || stored == null) return@SettingsActionRow
+                testing = true
+                scope.launch {
                     try {
                         updateStatus()
                         val code = withContext(Dispatchers.IO) {
-                            val settings = container.settingsStore.flow.first()
-                            val request = okhttp3.Request.Builder().url(settings.baseUrl.ifBlank { ProviderKind.DEEPSEEK.defaultBaseUrl }).head().build()
-                            NetworkRouting.client(container.httpClient, "chat").newBuilder().followRedirects(false).build()
+                            val request = chatGatewayProbeRequest(target)
+                            NetworkRouting.client(container.httpClient, "chat").newBuilder()
+                                .followRedirects(false)
+                                .callTimeout(15, TimeUnit.SECONDS)
+                                .build()
                                 .newCall(request).execute().use { it.code }
                         }
-                        testResult = context.getString(R.string.net_test_response, code)
+                        testResult = context.getString(R.string.net_test_gateway_response, code)
                     } catch (e: CancellationException) { throw e }
+                    catch (e: IOException) { testResult = e.networkText() }
                     catch (e: Exception) { testResult = e.userMessage() }
                     finally { testing = false }
                 }

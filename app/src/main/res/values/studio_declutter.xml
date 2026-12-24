@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_redo_menu">重画选项</string>
+    <string name="studio_edit_and_redo">改描述再画</string>
+    <string name="studio_remove_favorite">取消收藏</string>
+    <string name="studio_show_actions">显示这张图的操作</string>
+    <string name="studio_hide_actions">收起这张图的操作</string>
+    <string name="studio_cost_amount">¥%1$.2f</string>
+    <string name="studio_seconds">%1$d 秒</string>
+    <string name="studio_more">更多</string>
+    <string name="studio_save_short">保存</string>
+    <string name="studio_ref_short">作参考</string>
+    <string name="studio_modify_short">画室</string>
+    <string name="studio_add_to_draft_short">加入</string>
+</resources>

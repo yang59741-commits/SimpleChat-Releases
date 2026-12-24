@@ -97,10 +97,18 @@ class ImageComposerOverlayTest {
                             StudioPolaroidCard(
                                 image = checkNotNull(variants[index].image), options = ImageOptions(), seconds = 0,
                                 vaultLabels = emptyList(), favorite = false, hasOriginal = false, reveal = false,
-                                onOpen = { opens++ }, onToggleFavorite = {},
+                                onOpen = { opens++ },
                                 variantGroup = group, variantIndex = index, onVariantChange = choose,
                             )
-                            StudioVariantControls(group, index, choose)
+                            StudioArtworkActionRow(
+                                showActions = true, favorite = false, referenced = false, attachedToChat = false,
+                                canEditDraft = true, canSubmit = true, submitting = false,
+                                onCircleEdit = {}, onRedraw = {}, onReuse = {}, onSave = {}, onSaveAs = {},
+                                onToggleFavorite = {}, onToggleReference = {}, onAttachToChat = {},
+                                onClipToZine = {}, onMintSticker = {}, onSaveToVault = {},
+                                onCopyPrompt = {}, onDelete = {},
+                                variantGroup = group, variantIndex = index, onVariantChange = choose,
+                            )
                         }
                     }
                 }

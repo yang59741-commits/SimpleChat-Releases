@@ -96,7 +96,7 @@ internal class ChatSettingsController(private val chat: ChatSession) {
     /**
      * 当前通道能不能联网搜索 —— 它决定**要不要显示**那个开关。
      *
-     * 扩展通道走服务端工具，兼容通道在第三方搜索密钥不可用时回退到 DeepSeek 官方搜索。
+     * 具体搜索入口由 prepareReplyWebSearch 根据本轮指令、通道和专用密钥决定。
      */
     val supportsWebSearch: Boolean get() = true
 
@@ -416,7 +416,9 @@ internal class ChatSettingsController(private val chat: ChatSession) {
             try {
                 var count = 0
                 val failures = mutableListOf<String>()
-                val requests = profiles.filter { it.effectiveBaseUrl.isNotBlank() }.map { profile ->
+                val requests = profiles.filter {
+                    it.effectiveBaseUrl.isNotBlank() && (it.hasActiveKey || !it.kind.modelListNeedsAuth)
+                }.map { profile ->
                     profile to async {
                         chat.chatApi.fetchModelMetadata(profile.effectiveBaseUrl, profile.credentials(),
                             ApiStyle.resolve(profile.kind, profile.apiStyleId, profile.effectiveBaseUrl))
@@ -429,15 +431,22 @@ internal class ChatSettingsController(private val chat: ChatSession) {
                             val windows = list.mapNotNull { m -> m.contextWindow?.takeIf { it > 0 }?.let { m.id to it } }.toMap()
                             val maxOutputs = list.mapNotNull { m -> m.maxOutputTokens?.takeIf { it > 0 }?.let { m.id to it } }.toMap()
                             val current = settingsStore.flow.first().providerProfiles.firstOrNull { it.id == profile.id }
-                            if (current?.baseUrl == profile.baseUrl && current.effectiveKeys == profile.effectiveKeys) {
+                            if (current?.baseUrl == profile.baseUrl && current.effectiveKeys == profile.effectiveKeys &&
+                                current.apiStyleId == profile.apiStyleId && current.providerId == profile.providerId
+                            ) {
                                 settingsStore.setProfileModels(profile.id, ids, windows, maxOutputs)
                                 count += ids.size
+                            } else {
+                                failures += "${profile.name} · ${Res.get(R.string.service_connection_changed)}"
                             }
                         }
                         .onFailure { error -> failures += "${profile.name}: ${error.userMessage()}" }
                 }
-                modelHint = if (failures.isEmpty()) Res.get(R.string.models_fetched, count)
-                else Res.get(R.string.models_fetch_partial, requests.size - failures.size, failures.size, failures.joinToString("\n"))
+                modelHint = when {
+                    requests.isEmpty() -> Res.get(R.string.service_directory_missing)
+                    failures.isEmpty() -> Res.get(R.string.models_fetched, count)
+                    else -> Res.get(R.string.models_fetch_partial, requests.size - failures.size, failures.joinToString("\n"))
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

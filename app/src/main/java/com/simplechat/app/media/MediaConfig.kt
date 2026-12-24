@@ -126,6 +126,9 @@ data class MediaConfig(
     private fun selectedSearchSlots(): List<String> =
         if (searchApiKey.isEmpty() && searchApiKeys.isEmpty()) emptyList() else listOf(searchApiKey) + searchApiKeys
 
+    internal val hasDedicatedSearchKeys: Boolean
+        get() = selectedSearchSlots().any(String::isNotBlank) || otherSearchApiKeys.any(String::isNotBlank)
+
     internal fun withSearchProvider(provider: WebSearchProvider): MediaConfig {
         if (provider == searchProvider) return this
         return copy(

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_directory_count">已读取模型列表，共 %1$d 个模型。</string>
+    <string name="service_directory_contains">已读取 %1$d 个模型，包含所填模型。未测试实际调用权限。</string>
+    <string name="service_directory_absent">已读取 %1$d 个模型，列表中没有所填模型。请核对模型 ID 或服务商权限。</string>
+    <string name="service_directory_missing">请先填写服务地址和所需密钥。</string>
+    <string name="service_search_route">测试自动搜索</string>
+    <string name="service_search_route_hint">用当前搜索配置查询「SimpleChat」。两家专用服务都没有可用密钥时，将使用已保存的 DeepSeek 官方连接，可能产生搜索费用。</string>
+    <string name="service_search_result">%1$s 已响应，收到 %2$d 条可用结果。</string>
+    <string name="service_tts_missing">请先填写朗读密钥、音色 ID 和模型。</string>
+    <string name="service_tts_test_ok">合成成功，已开始播放试听。</string>
+    <string name="service_connection_changed">连接已更改，请重新拉取。</string>
+</resources>

@@ -82,6 +82,8 @@ class ZineCoverModelDialogTest {
                 for (host in listOf("official", "azure")) add("gpt-image-$version-$variant-$host")
             }
             add("gpt-image-2-official")
+            add("unrelated-chat-model")
+            add(MonetwlCoverConfig.DEFAULT_MODEL)
         }
         try {
             device.runOnMainSync {
@@ -119,6 +121,9 @@ class ZineCoverModelDialogTest {
     private fun fetch(route: MonetwlCoverRoute) {
         click(text(R.string.zine_cover_model_fetch))
         assertEquals(route.baseUrl to "sk-new-2222", requests.poll(5, TimeUnit.SECONDS))
+        await("count only distinct supported cover models") {
+            label(activity.getString(R.string.zine_cover_models_loaded, 9))
+        }
     }
 
     private fun saveAndCheck(route: MonetwlCoverRoute, useSeedream: Boolean) {

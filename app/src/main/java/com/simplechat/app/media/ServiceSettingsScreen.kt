@@ -40,7 +40,12 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.ProviderProfiles
 import com.simplechat.app.data.Res
+import com.simplechat.app.data.deepSeekSearchKeys
+import com.simplechat.app.net.ApiStyle
+import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.net.WebSearchApi
 import com.simplechat.app.net.WebSearchProvider
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
@@ -124,6 +129,9 @@ fun ServicesPage(
     var ttsDetailsExpanded by rememberSaveable { mutableStateOf(false) }
     var chatProfileId by remember { mutableStateOf("") }
     var chatProfileName by remember { mutableStateOf("") }
+    var chatProvider by remember { mutableStateOf(ProviderKind.DEEPSEEK) }
+    var chatStyle by remember { mutableStateOf("AUTO") }
+    var officialSearchAvailable by remember { mutableStateOf(false) }
 
     val dirty = loaded && draft != saved
     val failedText = stringResource(R.string.services_failed)
@@ -161,6 +169,10 @@ fun ServicesPage(
             val connection = settingsStore.flow.first()
             chatProfileId = connection.activeProfileId
             chatProfileName = connection.activeProfile?.name.orEmpty()
+            val profile = connection.activeProfile ?: ProviderProfiles.legacy(connection).active
+            chatProvider = profile.kind
+            chatStyle = profile.apiStyleId
+            officialSearchAvailable = connection.deepSeekSearchKeys().isNotEmpty()
             val media = try {
                 store.flow.first()
             } catch (error: AppTextException) {
@@ -310,23 +322,23 @@ fun ServicesPage(
     val highlight = com.simplechat.app.ui.settings.LocalSettingsHighlight.current.orEmpty()
     val services = (context.applicationContext as App).container
     @Composable
-    fun TestDirectoryRow(url: String, key: String, service: String) {
+    fun TestDirectoryRow(url: String, key: String, model: String, service: String) {
+        val needsKey = service != "chat" || chatProvider.modelListNeedsAuth
         RowDivider(inset = 16.dp)
-        SettingsActionRow(
+        ServiceTestRow(
+            draft = draft,
             label = stringResource(R.string.sw_test_endpoint),
-            hint = null,
-            enabled = loaded && !busy && url.isNotBlank() && key.isNotBlank(),
-            onClick = {
-                perform {
-                    val count = if (service == "chat") {
-                        MediaApi.secureUrl(url)
-                        services.chatApi.fetchModelMetadata(url, key, settingsStore.flow.first().resolvedApiStyle).getOrThrow().size
-                    } else services.mediaApi.checkModelDirectory(url, key, service)
-                    notice = context.getString(R.string.api_test_ok, count)
-                    noticeError = false
-                }
-            },
-        )
+            enabled = loaded && !busy,
+            missing = if (url.isBlank() || (needsKey && key.isBlank())) stringResource(R.string.service_directory_missing) else null,
+            perform = ::perform,
+        ) {
+            val models = if (service == "chat") {
+                val base = MediaApi.secureUrl(url)
+                val style = ApiStyle.resolve(chatProvider, chatStyle, base)
+                services.chatApi.fetchModelMetadata(base, key, style).getOrThrow().map { it.id }
+            } else services.mediaApi.checkModelDirectory(url, key, service)
+            context.directoryTestResult(models, model)
+        }
     }
     var voicePlayer by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { voicePlayer?.release() } }
@@ -338,7 +350,8 @@ fun ServicesPage(
         KeyRow(draft.chatApiKey) { c, v -> c.copy(chatApiKey = v) }
         RowDivider(inset = 16.dp)
         TextRow(modelLabel, draft.chatModel, "") { c, v -> c.copy(chatModel = v) }
-        TestDirectoryRow(draft.chatBaseUrl, draft.chatApiKey, "chat")
+        TestDirectoryRow(draft.chatBaseUrl.ifBlank { chatProvider.defaultBaseUrl },
+            draft.allChatApiKeys().firstOrNull().orEmpty(), draft.chatModel, "chat")
     }
 
     SettingsSectionLabel(
@@ -382,23 +395,27 @@ fun ServicesPage(
             )
         }
         RowDivider(inset = 16.dp)
-        SettingsActionRow(
-            label = stringResource(R.string.sw_test_search),
-            hint = stringResource(R.string.services_search_test_hint),
-            enabled = loaded && !busy && (draft.searchApiKey.isNotBlank() || draft.searchApiKeys.any(String::isNotBlank)),
-            onClick = {
-                val selected = draft
-                perform {
-                    com.simplechat.app.net.WebSearchApi().search(selected.webSearchKeys(), "SimpleChat", selected.searchProvider)
-                    val name = when (selected.searchProvider) {
-                        WebSearchProvider.TAVILY -> R.string.services_search_provider_tavily
-                        WebSearchProvider.BOCHA -> R.string.services_search_provider_bocha
-                    }
-                    notice = context.getString(R.string.services_search_test_success, context.getString(name))
-                    noticeError = false
-                }
-            },
-        )
+        val selected = draft
+        if (selected.searchApiKey.isNotBlank() || selected.searchApiKeys.any(String::isNotBlank)) {
+            ServiceTestRow(
+                draft = selected, label = stringResource(R.string.sw_test_search),
+                hint = stringResource(R.string.services_search_test_hint),
+                enabled = loaded && !busy, perform = ::perform,
+            ) {
+                val sources = WebSearchApi().search(selected.webSearchKeys(), "SimpleChat", selected.searchProvider)
+                context.searchTestResult(selected.searchProvider, sources.size)
+            }
+            RowDivider(inset = 16.dp)
+        }
+        ServiceTestRow(
+            draft = selected, label = stringResource(R.string.service_search_route),
+            hint = stringResource(R.string.service_search_route_hint),
+            missing = if (!selected.hasDedicatedSearchKeys && !officialSearchAvailable) stringResource(R.string.web_err_missing_key) else null,
+            enabled = loaded && !busy, perform = ::perform,
+        ) {
+            val (source, results) = WebSearchApi().searchWithSource(selected, settingsStore.flow.first(), "SimpleChat")
+            context.searchTestResult(source, results.size)
+        }
     }
 
     SettingsSectionLabel(
@@ -481,7 +498,7 @@ fun ServicesPage(
                 onClick = { draft = draft.copy(imageModel = SeedreamPro) },
             )
         }
-        TestDirectoryRow(draft.imageBaseUrl, draft.effectiveImageApiKey, "image")
+        TestDirectoryRow(draft.imageBaseUrl, draft.effectiveImageApiKey, draft.imageModel, "image")
     }
 
     SettingsSectionLabel(stringResource(R.string.services_group_asr), settingKey = highlight.takeIf { it.startsWith("media.asr") })
@@ -506,7 +523,7 @@ fun ServicesPage(
         KeyRow(draft.visionApiKey) { c, v -> c.copy(visionApiKey = v) }
         RowDivider(inset = 16.dp)
         TextRow(modelLabel, draft.visionModel, defaults.visionModel) { c, v -> c.copy(visionModel = v) }
-        TestDirectoryRow(draft.visionBaseUrl, draft.visionApiKey, "vision")
+        TestDirectoryRow(draft.visionBaseUrl, draft.visionApiKey, draft.visionModel, "vision")
     }
 
     SettingsSectionLabel(
@@ -564,7 +581,7 @@ fun ServicesPage(
                 onClick = { draft = draft.copy(embeddingDimensions = 0) },
             )
         }
-        TestDirectoryRow(draft.embeddingBaseUrl, draft.embeddingApiKey, "embedding")
+        TestDirectoryRow(draft.embeddingBaseUrl, draft.embeddingApiKey, draft.embeddingModel, "embedding")
         RowDivider(inset = 16.dp)
         SettingsActionRow(
             label = stringResource(R.string.services_embedding_sync),
@@ -826,36 +843,36 @@ fun ServicesPage(
             }
         }
         RowDivider(inset = 16.dp)
-        SettingsActionRow(
+        ServiceTestRow(
+            draft = draft,
             label = stringResource(R.string.sw_test_speech),
-            hint = null,
-            enabled = loaded && !busy && draft.speechApiKey.isNotBlank() && draft.speakerId.isNotBlank(),
-            onClick = {
-                perform {
-                    voicePlayer?.release()
-                    voicePlayer = null
-                    val bytes = services.mediaApi.synthesize(draft, context.getString(R.string.tts_voice_preview_text))
-                    val player = android.media.MediaPlayer()
+            enabled = loaded && !busy,
+            missing = if (draft.hasSpeechOutput) null else stringResource(R.string.service_tts_missing),
+            perform = ::perform,
+        ) {
+            voicePlayer?.release()
+            voicePlayer = null
+            val bytes = services.mediaApi.synthesize(draft, context.getString(R.string.tts_voice_preview_text))
+            val player = android.media.MediaPlayer()
+            try {
+                withContext(Dispatchers.IO) {
+                    val temp = java.io.File.createTempFile("voice-preview-", ".mp3", context.cacheDir)
                     try {
-                        withContext(Dispatchers.IO) {
-                            val temp = java.io.File.createTempFile("voice-preview-", ".mp3", context.cacheDir)
-                            try {
-                                temp.writeBytes(bytes)
-                                java.io.FileInputStream(temp).use { player.setDataSource(it.fd) }
-                                player.prepare()
-                            } finally { temp.delete() }
-                        }
-                        player.setOnCompletionListener { it.release(); voicePlayer = null }
-                        voicePlayer = player
-                        player.start()
-                    } catch (error: Exception) {
-                        player.release()
-                        voicePlayer = null
-                        throw error
-                    }
+                        temp.writeBytes(bytes)
+                        java.io.FileInputStream(temp).use { player.setDataSource(it.fd) }
+                        player.prepare()
+                    } finally { temp.delete() }
                 }
-            },
-        )
+                player.setOnCompletionListener { it.release(); voicePlayer = null }
+                voicePlayer = player
+                player.start()
+            } catch (error: Exception) {
+                player.release()
+                voicePlayer = null
+                throw error
+            }
+            context.getString(R.string.service_tts_test_ok)
+        }
     }
 
     // ── 保存 ──

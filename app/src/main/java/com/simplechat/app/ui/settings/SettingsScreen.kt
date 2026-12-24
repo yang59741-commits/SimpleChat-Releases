@@ -28,6 +28,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -231,9 +232,14 @@ fun SettingsScreen(
     var servicesOpenedFromStudio by rememberSaveable { mutableStateOf(false) }
     var importServiceConfig by rememberSaveable { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
-    var testing by remember { mutableStateOf(false) }
-    var testResult by remember { mutableStateOf<String?>(null) }
-    var lastFetchedModelCount by remember { mutableStateOf<Int?>(null) }
+    // 切换连接、协议或任一密钥后，取消旧测试并隔离它的结果。
+    val testCredentials = stored.activeCredentials()
+    val testScope = key(stored.activeProfileId, stored.providerId, stored.baseUrl, stored.apiStyleId, testCredentials) {
+        rememberCoroutineScope()
+    }
+    var testing by remember(testScope) { mutableStateOf(false) }
+    var testResult by remember(testScope) { mutableStateOf<String?>(null) }
+    var lastFetchedModelCount by remember(testScope) { mutableStateOf<Int?>(null) }
 
     var highlight by remember { mutableStateOf<String?>(null) }
     val activeHealth by container.gatewayKeyPool.healthFlow.collectAsState()
@@ -345,10 +351,6 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) { repository.observePresets().collect { presets = it } }
-    LaunchedEffect(stored.activeProfileId, stored.baseUrl, stored.apiKey) {
-        testResult = null
-        lastFetchedModelCount = null
-    }
 
     val networkSummary: NetworkPreferences? by NetworkRouting.flow
         .collectAsState(initial = null)
@@ -594,16 +596,17 @@ fun SettingsScreen(
         lastFetchedModelCount = null
         val profileId = stored.activeProfileId
         val baseUrl = stored.baseUrl.ifBlank { provider.defaultBaseUrl }
-        val credentials = stored.activeCredentials()
-        editConnection {
+        val style = stored.resolvedApiStyle
+        testScope.launch {
             try {
                 val result = container.chatApi.fetchModelMetadata(
                     baseUrl = baseUrl,
-                    credentials = credentials,
-                    style = stored.resolvedApiStyle,
+                    credentials = testCredentials,
+                    style = style,
                 )
-                if (stored.activeProfileId == profileId &&
-                    stored.baseUrl.ifBlank { provider.defaultBaseUrl } == baseUrl
+                val current = store.currentOrDefault()
+                if (current.activeProfileId == profileId && current.activeCredentials() == testCredentials &&
+                    current.resolvedApiStyle == style && current.baseUrl.ifBlank { provider.defaultBaseUrl } == baseUrl
                 ) {
                     result.onSuccess { remoteModels ->
                         val ids = remoteModels.map { it.id }
@@ -617,10 +620,14 @@ fun SettingsScreen(
                         lastFetchedModelCount = remoteModels.size
                     }
                     testResult = result.fold(
-                        onSuccess = { Res.get(R.string.api_test_ok, it.size) },
-                        onFailure = { Res.get(R.string.api_test_failed, it.userMessage()) },
+                        onSuccess = { Res.get(R.string.quick_setup_count, it.size) },
+                        onFailure = { Res.get(R.string.api_test_failed, modelDirectoryFailure(it)) },
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                testResult = Res.get(R.string.api_directory_save_failed)
             } finally {
                 testing = false
             }
@@ -688,6 +695,7 @@ fun SettingsScreen(
                             provider = provider,
                             fetching = testing,
                             fetchMessage = testResult,
+                            fetchFailed = testResult != null && lastFetchedModelCount == null,
                             onFetchModels = ::fetchActiveProfileModels,
                             onSetVisibilityMode = { mode, hiddenIds, visibleIds ->
                                 editConnection {

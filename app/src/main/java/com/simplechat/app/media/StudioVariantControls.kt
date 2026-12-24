@@ -7,20 +7,22 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,8 +44,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
 import com.simplechat.app.ui.chat.rememberAttachmentImageState
 import com.simplechat.app.ui.common.AppIcons
@@ -55,65 +58,87 @@ import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.TabularNumbers
 import kotlin.math.abs
 
+/** 安静的内联版本切换器 `‹ n/m ›`，点击页码直接展开/收起下方缩略图条。 */
 @Composable
-internal fun StudioVariantControls(
-    group: StudioTurnGroup,
+internal fun StudioInlineVariantSwitcher(
+    index: Int,
+    count: Int,
+    expanded: Boolean,
+    onChange: (Int) -> Unit,
+    onToggleExpanded: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (count < 2) return
+    val colors = LocalChatColors.current
+    val label = stringResource(R.string.studio_variant_position, index + 1, count)
+    val toggleLabel = stringResource(if (expanded) R.string.studio_variant_close else R.string.studio_variant_open)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(StudioToolGap),
+    ) {
+        StudioToolButton(
+            icon = AppIcons.ChevronLeft,
+            description = stringResource(R.string.msg_variant_prev),
+            enabled = index > 0,
+            onClick = { onChange(index - 1) },
+        )
+        Box(
+            modifier = Modifier
+                .widthIn(min = 34.dp)
+                .height(40.dp)
+                .background(if (pressed) colors.fieldBackground else Color.Transparent, StudioToolShape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = toggleLabel,
+                    onClick = onToggleExpanded,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "${index + 1}/$count",
+                modifier = Modifier.clearAndSetSemantics { contentDescription = label },
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp).merge(TabularNumbers),
+                color = colors.processText,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+            )
+        }
+        StudioToolButton(
+            icon = AppIcons.ChevronRight,
+            description = stringResource(R.string.msg_variant_next),
+            enabled = index < count - 1,
+            onClick = { onChange(index + 1) },
+        )
+    }
+}
+
+@Composable
+internal fun StudioVariantThumbnailStrip(
+    variants: List<ImageGeneration>,
     index: Int,
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val variants = group.variants
-    if (variants.size < 2) return
-    var expanded by rememberSaveable(group.key) { mutableStateOf(false) }
-    val colors = LocalChatColors.current
-    val label = stringResource(R.string.studio_variant_position, index + 1, variants.size)
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onChange(index - 1) }, enabled = index > 0) {
-                Icon(AppIcons.ChevronLeft, stringResource(R.string.msg_variant_prev), Modifier.size(18.dp))
-            }
-            Row(
-                modifier = Modifier
-                    .clip(SketchShapes.Chip)
-                    .background(if (expanded) colors.capsuleSelected else colors.fieldBackground)
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = stringResource(if (expanded) R.string.studio_variant_close else R.string.studio_variant_open),
-                    ) { expanded = !expanded }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${index + 1}/${variants.size}",
-                    modifier = Modifier.clearAndSetSemantics { contentDescription = label },
-                    style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
-                    color = colors.sayText,
-                )
-                Icon(if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown, null, Modifier.size(14.dp))
-            }
-            IconButton(onClick = { onChange(index + 1) }, enabled = index < variants.lastIndex) {
-                Icon(AppIcons.ChevronRight, stringResource(R.string.msg_variant_next), Modifier.size(18.dp))
-            }
+    val strip = rememberLazyListState(initialFirstVisibleItemIndex = index)
+    LaunchedEffect(index, variants.size) {
+        val layout = strip.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+        if (item == null || item.offset < 0 || item.offset + item.size > layout.viewportEndOffset) {
+            strip.scrollToItem(index)
         }
-        if (expanded) {
-            val strip = rememberLazyListState(initialFirstVisibleItemIndex = index)
-            LaunchedEffect(index, variants.size) {
-                val layout = strip.layoutInfo
-                val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
-                if (item == null || item.offset < 0 || item.offset + item.size > layout.viewportEndOffset) {
-                    strip.scrollToItem(index)
-                }
-            }
-            LazyRow(
-                modifier = Modifier.selectableGroup(),
-                state = strip,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                itemsIndexed(variants, key = { _, record -> record.id }) { i, record ->
-                    StudioVariantThumbnail(record, i + 1, i == index) { if (i != index) onChange(i) }
-                }
-            }
+    }
+    LazyRow(
+        modifier = modifier.selectableGroup(),
+        state = strip,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(variants, key = { _, record -> record.id }) { i, record ->
+            StudioVariantThumbnail(record, i + 1, i == index) { if (i != index) onChange(i) }
         }
     }
 }
@@ -137,13 +162,11 @@ private fun StudioVariantThumbnail(record: ImageGeneration, number: Int, selecte
     val shape = SketchShapes.Small
     Box(
         modifier = Modifier
-            .size(68.dp)
+            .size(60.dp)
             .clip(shape)
-            .background(if (selected) colors.capsuleSelected else colors.card)
-            .crayonBorder(shape, if (selected) colors.sayText else colors.divider, if (selected) 2.dp else 1.dp)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(4.dp)
-            .clip(shape),
+            .background(colors.fieldBackground)
+            .crayonBorder(shape, if (selected) colors.sayText else colors.outline, if (selected) 2.dp else 1.4.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.fillMaxSize().clearAndSetSemantics { contentDescription = description }, contentAlignment = Alignment.Center) {
@@ -158,11 +181,14 @@ private fun StudioVariantThumbnail(record: ImageGeneration, number: Int, selecte
                 )
             }
             Text(
-                text = if (selected) "✓ $number" else number.toString(),
-                style = MaterialTheme.typography.labelSmall.merge(TabularNumbers),
+                text = number.toString(),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp).merge(TabularNumbers),
                 color = Color.White,
-                modifier = Modifier.align(Alignment.BottomStart).background(Color(0xB3121212), SketchShapes.Chip)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(4.dp)
+                    .background(Color(0xB3121212), RoundedCornerShape(9.dp))
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
             )
         }
     }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,8 +32,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +53,7 @@ import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.ModelVendorBadge
 import com.simplechat.app.ui.settings.EyeOpenIcon
 import com.simplechat.app.ui.settings.FieldBox
+import com.simplechat.app.ui.settings.pulseSettingIntoView
 import com.simplechat.app.ui.theme.LocalChatColors
 
 @Composable
@@ -62,6 +66,7 @@ internal fun MonetwlChannelCard(
     remove: Boolean,
     editingConnection: Boolean,
     fetching: Boolean,
+    fetchError: Int?,
     busy: Boolean,
     models: List<String>,
     selected: String,
@@ -164,18 +169,14 @@ internal fun MonetwlChannelCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.zine_cover_models_section),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (models.isNotEmpty()) CoverStatusTag(models.size.toString())
-                    }
+                    val loaded = !fetching && models.isNotEmpty()
+                    Text(
+                        text = if (loaded) stringResource(R.string.zine_cover_models_loaded, models.size)
+                            else stringResource(R.string.zine_cover_models_section),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (loaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                     CapsuleButton(
                         text = stringResource(if (fetching) R.string.models_refreshing else R.string.zine_cover_model_fetch),
                         leadingIcon = AppIcons.Refresh,
@@ -185,7 +186,16 @@ internal fun MonetwlChannelCard(
                     )
                 }
 
+                if (fetchError != null) {
+                    Text(
+                        text = stringResource(fetchError),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.dangerText,
+                        modifier = Modifier.pulseSettingIntoView(fetchError).semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 when {
+                    fetching -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     models.isNotEmpty() -> Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (model in models) {
                             CoverModelOptionRow(
@@ -211,7 +221,7 @@ internal fun MonetwlChannelCard(
                             onClick = {},
                         )
                     }
-                    else -> Text(
+                    fetchError == null -> Text(
                         text = stringResource(R.string.zine_cover_models_fetch_prompt),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.placeholder,

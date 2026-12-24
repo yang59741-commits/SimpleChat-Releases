@@ -93,6 +93,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,18 +102,26 @@ private const val StudioPrefsName = "image_studio_prefs"
 private const val PrefKeyWatermark = "watermark"
 private const val PrefKeyPersonalInspiration = "personal_inspiration"
 
+private class ViewerSaveNotice(val text: String, val error: Boolean)
+
+private fun Attachment.sameStudioImage(other: Attachment): Boolean =
+    this == other || (path != null && path == other.path)
+
+private fun List<Attachment>.referenceIndex(image: Attachment): Int =
+    indexOfFirst { it.sameStudioImage(image) }
+
 private fun ImageGeneration.imagePaths(): List<String> =
     listOfNotNull(image?.path, anchorImage?.path) + normalized().referenceImages.mapNotNull { it.path }
 
 /** Explicit reference numbers are visible in the editor and may already appear in the user's prompt. */
 internal fun additionalAnchorNumber(refs: List<Attachment>, anchor: Attachment?): Int? {
     if (anchor == null || refs.isEmpty() || refs.size >= ReferenceImages.MAX) return null
-    if (refs.any { it == anchor || (it.path != null && it.path == anchor.path) }) return null
+    if (refs.referenceIndex(anchor) >= 0) return null
     return refs.size + 1
 }
 
 internal fun plannedReferenceCount(refs: List<Attachment>, anchor: Attachment?, cards: List<VaultCard>): Int {
-    val extra = anchor != null && refs.isNotEmpty() && refs.none { it == anchor || (it.path != null && it.path == anchor.path) }
+    val extra = anchor != null && refs.isNotEmpty() && refs.referenceIndex(anchor) < 0
     return refs.size + (if (extra) 1 else 0) + cards.sumOf { it.imageFiles.size }
 }
 
@@ -165,7 +174,7 @@ internal data class MediaPanelGeneratePayload(
  * 独立生图画室页（V3 蜡笔手账画室）：
  * - 沉浸全屏画布 + 画家帽小狼浮顶栏（轻点头像/画室名直接翻阅手账画册）；
  * - 空态采用手绘 2D 立体「Painting」字标（画板 a + 画笔 i + 小兽爪 i）与联动画幅的短灵感卡片；
- * - 成品图统一为拍立得作品卡（右上角 1 键收藏）+ 精简 1 排 V3 胶囊动作（圈改 / 作参考 / 重画 / 保存 / 更多）；
+ * - 成品图统一为拍立得作品卡（收藏后于右上角显示静默星标）+ 与主聊天同款的安静图标操作行（圈改 / 重画 ▾ / 保存 / 更多，同行整合版本切换）；
  * - 底部单行工具条（可视化画幅与设置面板 / 素材卡 / 右端固定预估费用）+ 悬浮不抖动轻提示 + 缩略图下方显性「＋图N」秒插签。
  */
 @Composable
@@ -279,11 +288,14 @@ internal fun MediaPanel(
     var noticeToken by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf<Attachment?>(null) }
     var viewing by remember { mutableStateOf<Pair<List<Attachment>, Attachment>?>(null) }
+    // 每次打开大图单独持有保存反馈，旧的异步保存结果不会覆盖下一次查看或画室报错。
+    val viewerNotice = if (viewing != null) remember { mutableStateOf<ViewerSaveNotice?>(null) } else null
     var markupTarget by remember { mutableStateOf<Pair<ImageGeneration?, Attachment>?>(null) }
     var stickerTarget by remember { mutableStateOf<Pair<Attachment, String>?>(null) }
     var zineTarget by remember { mutableStateOf<Pair<Attachment, String>?>(null) }
     var vaultSaveTarget by remember { mutableStateOf<Pair<Attachment, String>?>(null) }
     var previewIndex by remember { mutableStateOf<Int?>(null) }
+    var peekedGroupKey by remember(conversationId) { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
     var preparing by remember { mutableStateOf(false) }
     var referenceMenu by remember { mutableStateOf(false) }
@@ -413,7 +425,7 @@ internal fun MediaPanel(
     }
 
     fun recordForImage(image: Attachment): ImageGeneration? =
-        history.lastOrNull { it.image == image || (it.image?.path != null && it.image.path == image.path) }
+        history.lastOrNull { it.image?.sameStudioImage(image) == true }
 
     fun stop() { activeRequest?.let { controller.stop(it.id) } }
     fun close() { if (!submitting) onClose() }
@@ -475,6 +487,16 @@ internal fun MediaPanel(
         }
         if (jumpToMessageId != null) onJumpHandled(jumpToMessageId)
     }
+    LaunchedEffect(list, conversationId, peekedGroupKey) {
+        val key = peekedGroupKey ?: return@LaunchedEffect
+        // 小屏上从提示词滚到作品底部时，操作行仍须保持展开。
+        val promptKey = "${key}-user"
+        val replyKey = "${key}-reply"
+        snapshotFlow {
+            list.layoutInfo.visibleItemsInfo.none { it.key == promptKey || it.key == replyKey }
+        }.first { it }
+        if (peekedGroupKey == key) peekedGroupKey = null
+    }
     LaunchedEffect(list) {
         var previousPadding = list.layoutInfo.afterContentPadding
         var pinned = !list.canScrollForward
@@ -524,7 +546,7 @@ internal fun MediaPanel(
         if (!canEditDraft || index !in refs.indices) return
         val removed = refs[index]
         refs = refs.toMutableList().also { it.removeAt(index) }
-        if (refs.isEmpty() || (anchorImage != null && anchorImage == removed)) {
+        if (refs.isEmpty() || anchorImage?.sameStudioImage(removed) == true) {
             anchorImage = null
         }
         previewIndex = null
@@ -583,6 +605,10 @@ internal fun MediaPanel(
         onLoading = { picking = it },
     )
 
+    fun reportSave(text: String, error: Boolean = false, transient: Boolean = true) {
+        if (viewerNotice != null) viewerNotice.value = ViewerSaveNotice(text, error)
+        else tell(text, error = error, transient = transient)
+    }
     val saveContract = remember {
         object : ActivityResultContracts.CreateDocument("image/png") {
             override fun createIntent(context: Context, input: String): android.content.Intent {
@@ -606,9 +632,9 @@ internal fun MediaPanel(
                     context.contentResolver.openOutputStream(uri)?.use { it.write(Base64.decode(inline.data, Base64.DEFAULT)) }
                         ?: error(saveTargetText)
                 }
-                tell(savedText, transient = true)
+                reportSave(savedText)
             } catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { tell(failure(error), error = true) }
+            catch (error: Exception) { reportSave(failure(error), error = true, transient = false) }
         }
     }
     fun saveImageAs(image: Attachment) {
@@ -630,12 +656,12 @@ internal fun MediaPanel(
                 catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { failed++ }
             }
-            tell(if (images.size == 1 && failed == 0) savedText else context.getString(R.string.studio_batch_saved, images.size - failed, failed),
-                error = failed > 0, transient = true)
+            reportSave(if (images.size == 1 && failed == 0) savedText else context.getString(R.string.studio_batch_saved, images.size - failed, failed),
+                error = failed > 0)
         }
     }
     val albumPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) saveToAlbum(pendingAlbum) else tell(saveTargetText, error = true)
+        if (granted) saveToAlbum(pendingAlbum) else reportSave(saveTargetText, error = true, transient = false)
         pendingAlbum = emptyList()
     }
     fun requestAlbum(images: List<Attachment>) {
@@ -647,7 +673,8 @@ internal fun MediaPanel(
     }
     fun saveImage(image: Attachment) = requestAlbum(listOf(image))
     fun attachImage(id: String, image: Attachment) {
-        if (id in attached) return
+        if (!canEditDraft || picking || id in attached) return
+        picking = true
         attached += id
         scope.launch {
             try {
@@ -656,13 +683,14 @@ internal fun MediaPanel(
                 }
                 onImageGenerated(inline)
                 tell(attachedText, transient = true)
-                onClose()
             } catch (cancel: CancellationException) {
                 attached.remove(id)
                 throw cancel
             } catch (error: Exception) {
                 attached.remove(id)
                 tell(failure(error), error = true)
+            } finally {
+                picking = false
             }
         }
     }
@@ -688,6 +716,7 @@ internal fun MediaPanel(
     fun submitPayload(payload: MediaPanelGeneratePayload, onSubmitted: () -> Unit = {}) {
         if (!canSubmit) return
         canvasPanelOpen = false
+        peekedGroupKey = null
         onGenerateRequest(payload) {
             notice = ""
             onSubmitted()
@@ -710,6 +739,7 @@ internal fun MediaPanel(
         if (!fitsReferenceLimit(currentRefs, currentAnchor, currentCards)) return
         preparing = true
         canvasPanelOpen = false
+        peekedGroupKey = null
         scope.launch {
             try {
                 val anchorNumber = additionalAnchorNumber(currentRefs, currentAnchor)
@@ -874,7 +904,10 @@ internal fun MediaPanel(
                         ),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
-                        groups.forEach { group ->
+                        groups.forEachIndexed { groupIndex, group ->
+                            val isLatest = groupIndex == groups.lastIndex
+                            val peeked = peekedGroupKey == group.key
+                            val showActions = isLatest || peeked
                             val active = selection.current(group).normalized()
                             val activeIndex = group.variantIndex(active)
                             val referenceNote = studioReferenceNote(active)
@@ -888,11 +921,12 @@ internal fun MediaPanel(
                                             stringResource(R.string.imagegen_referenced_many, it.size)
                                         },
                                     referenceImages = active.referenceImages,
-                                    enabled = canEditDraft && active.status != ImageGenerationStatus.RUNNING,
                                     onOpenReferences = { all, chosen -> viewing = all to chosen },
-                                    onReuse = { reuseRequest(active) },
-                                    onCopyPrompt = { copyPrompt(active.prompt) },
-                                    onDelete = { deleting = active },
+                                    isLatest = isLatest,
+                                    peeked = peeked,
+                                    onTogglePeek = if (!isLatest) ({
+                                        peekedGroupKey = if (peekedGroupKey == group.key) null else group.key
+                                    }) else null,
                                 )
                             }
                             item(key = "${group.key}-reply") {
@@ -900,6 +934,7 @@ internal fun MediaPanel(
                                 val selectVariant: (Int) -> Unit = { index ->
                                     group.variants.getOrNull(index)?.let { selection.select(group, it) }
                                 }
+                                var stripExpanded by rememberSaveable(group.key) { mutableStateOf(false) }
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (image != null) {
                                         StudioPolaroidCard(
@@ -910,6 +945,7 @@ internal fun MediaPanel(
                                             favorite = active.favorite,
                                             hasOriginal = active.comparisonOriginal() != null,
                                             reveal = active.id == revealRequestId,
+                                            isLatest = isLatest,
                                             variantGroup = group,
                                             variantIndex = activeIndex,
                                             onVariantChange = selectVariant,
@@ -917,33 +953,7 @@ internal fun MediaPanel(
                                                 val currentImages = groups.flatMap { it.variants }.mapNotNull { it.image }
                                                 viewing = (if (image in currentImages) currentImages else listOf(image)) to image
                                             },
-                                            onToggleFavorite = {
-                                                scope.launch { controller.toggleFavorite(active.id) }
-                                            },
                                         )
-                                    } else if (active.status == ImageGenerationStatus.RUNNING) {
-                                        StudioGeneratingCard(
-                                            startedAt = active.createdAt,
-                                            aspectRatio = active.options.placeholderAspectRatio,
-                                            sketchNote = active.sketchNote.takeIf { it.isNotBlank() },
-                                            onStop = { controller.stop(active.id); tell(stoppedText, transient = true) },
-                                        )
-                                    } else if (active.status == ImageGenerationStatus.FAILED) {
-                                        CrumpledTile(
-                                            message = active.error,
-                                            onRetry = if (canSubmit) ({ redo(active) }) else null,
-                                            play = active.id == revealRequestId,
-                                            modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f),
-                                        )
-                                    } else {
-                                        ConversationNote(text = when (active.status) {
-                                            ImageGenerationStatus.STOPPED -> stoppedText
-                                            ImageGenerationStatus.INTERRUPTED -> interruptedText
-                                            else -> active.error
-                                        })
-                                    }
-                                    StudioVariantControls(group, activeIndex, selectVariant)
-                                    if (image != null) {
                                         val latest = group.latest
                                         if (latest.image == null && latest.status != ImageGenerationStatus.RUNNING) {
                                             StudioRequestStatus(
@@ -951,31 +961,36 @@ internal fun MediaPanel(
                                                 onRetry = if (canSubmit) ({ redo(latest) }) else null,
                                             )
                                         }
-                                        if (onContinueVariant != null && canRedrawInPlace(active, conversationId) &&
-                                            !isChatVersion(active) && active.status == ImageGenerationStatus.SUCCEEDED
-                                        ) {
-                                            CapsuleButton(
-                                                text = stringResource(R.string.studio_continue_version),
-                                                enabled = canSubmit,
-                                                onClick = {
-                                                    onContinueVariant(active) { error ->
-                                                        tell(error ?: continuedText, error = error != null, transient = true)
-                                                    }
-                                                },
-                                            )
-                                        }
+                                        val canContinue = onContinueVariant != null &&
+                                            canRedrawInPlace(active, conversationId) &&
+                                            !isChatVersion(active) &&
+                                            active.status == ImageGenerationStatus.SUCCEEDED
                                         val added = active.id in attached
-                                        val referenced = image in refs
+                                        val referenced = refs.referenceIndex(image) >= 0
                                         StudioArtworkActionRow(
+                                            showActions = showActions,
+                                            favorite = active.favorite,
                                             referenced = referenced,
                                             attachedToChat = added,
                                             canEditDraft = canEditDraft,
                                             canSubmit = canSubmit,
                                             submitting = submitting,
                                             onCircleEdit = { markupTarget = active to image },
+                                            onRedraw = { redo(active) },
+                                            onReuse = { reuseRequest(active) },
+                                            onContinue = if (canContinue) ({
+                                                onContinueVariant(active) { error ->
+                                                    tell(error ?: continuedText, error = error != null, transient = true)
+                                                }
+                                            }) else null,
+                                            onSave = { saveImage(image) },
+                                            onSaveAs = { saveImageAs(image) },
+                                            onToggleFavorite = {
+                                                scope.launch { controller.toggleFavorite(active.id) }
+                                            },
                                             onToggleReference = {
                                                 if (referenced) {
-                                                    val idx = refs.indexOf(image)
+                                                    val idx = refs.referenceIndex(image)
                                                     if (idx >= 0) removeReference(idx)
                                                 } else if (refs.size >= ReferenceImages.MAX) {
                                                     tell(Res.get(R.string.imagegen_reference_full, ReferenceImages.MAX), error = true, transient = true)
@@ -983,15 +998,54 @@ internal fun MediaPanel(
                                                     addReferences(listOf(image), lockAnchor = active.anchorImage ?: image)
                                                 }
                                             },
-                                            onRedraw = { redo(active) },
-                                            onSave = { saveImage(image) },
-                                            onSaveAs = { saveImageAs(image) },
                                             onAttachToChat = { attachImage(active.id, image) },
                                             onClipToZine = { zineTarget = image to active.prompt },
                                             onMintSticker = { stickerTarget = image to active.prompt },
                                             onSaveToVault = { vaultSaveTarget = image to active.prompt },
                                             onCopyPrompt = { copyPrompt(active.prompt) },
                                             onDelete = { deleting = active },
+                                            variantGroup = group,
+                                            variantIndex = activeIndex,
+                                            onVariantChange = selectVariant,
+                                            stripExpanded = stripExpanded,
+                                            onToggleStrip = { stripExpanded = !stripExpanded },
+                                        )
+                                    } else {
+                                        val running = active.status == ImageGenerationStatus.RUNNING
+                                        if (running) {
+                                            StudioGeneratingCard(
+                                                startedAt = active.createdAt,
+                                                aspectRatio = active.options.placeholderAspectRatio,
+                                                sketchNote = active.sketchNote.takeIf { it.isNotBlank() },
+                                            )
+                                        } else if (active.status == ImageGenerationStatus.FAILED) {
+                                            CrumpledTile(
+                                                message = active.error,
+                                                onRetry = if (canSubmit) ({ redo(active) }) else null,
+                                                play = active.id == revealRequestId,
+                                                modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f),
+                                            )
+                                        } else {
+                                            ConversationNote(text = when (active.status) {
+                                                ImageGenerationStatus.STOPPED -> stoppedText
+                                                ImageGenerationStatus.INTERRUPTED -> interruptedText
+                                                else -> active.error
+                                            })
+                                        }
+                                        StudioNoImageActionRow(
+                                            showActions = !running && showActions,
+                                            canEditDraft = canEditDraft,
+                                            canSubmit = canSubmit,
+                                            submitting = submitting,
+                                            onRedraw = { redo(active) },
+                                            onReuse = { reuseRequest(active) },
+                                            onCopyPrompt = { copyPrompt(active.prompt) },
+                                            onDelete = { deleting = active },
+                                            variantGroup = group,
+                                            variantIndex = activeIndex,
+                                            onVariantChange = selectVariant,
+                                            stripExpanded = stripExpanded,
+                                            onToggleStrip = { stripExpanded = !stripExpanded },
                                         )
                                     }
                                 }
@@ -1094,7 +1148,7 @@ internal fun MediaPanel(
                     transparent = transparent,
                     canvasPanelOpen = canvasPanelOpen,
                     vaultCount = liveSelectedVaultCards.size,
-                    showLastReference = lastResult != null && lastResult !in refs &&
+                    showLastReference = lastResult != null && refs.referenceIndex(lastResult) < 0 &&
                         plannedReferenceCount(refs + lastResult, anchorImage ?: lastRecord.anchorImage ?: lastResult, liveSelectedVaultCards) <= ReferenceImages.MAX,
                     estimatedFen = estimatedFen,
                     enabled = canEditDraft,
@@ -1233,7 +1287,7 @@ internal fun MediaPanel(
             conversationTitles = conversationTitles,
             currentConversationId = conversationId,
             canOpenConversation = !submitting && !picking,
-            canUseReference = { image -> canEditDraft && image !in refs && plannedReferenceCount(refs + image, anchorImage ?: recordForImage(image)?.anchorImage ?: image, liveSelectedVaultCards) <= ReferenceImages.MAX },
+            canUseReference = { image -> canEditDraft && refs.referenceIndex(image) < 0 && plannedReferenceCount(refs + image, anchorImage ?: recordForImage(image)?.anchorImage ?: image, liveSelectedVaultCards) <= ReferenceImages.MAX },
             canEditArchive = canEditDraft,
             canRedrawArchive = canSubmit,
             onOpenConversation = { id ->
@@ -1371,12 +1425,20 @@ internal fun MediaPanel(
     }
 
     viewing?.let { (images, initial) ->
+        val feedback = viewerNotice?.value
+        if (feedback != null) {
+            LaunchedEffect(feedback) {
+                delay(3_200)
+                if (viewerNotice.value === feedback) viewerNotice.value = null
+            }
+        }
         AttachmentViewerDialog(
             images = images,
             initial = initial,
             onDismiss = { viewing = null },
             originalFor = { att -> recordForImage(att)?.comparisonOriginal() },
             isFavoriteFor = { att -> recordForImage(att)?.favorite == true },
+            canFavoriteFor = { att -> recordForImage(att) != null },
             onToggleFavorite = { att ->
                 recordForImage(att)?.let { rec -> scope.launch { controller.toggleFavorite(rec.id) } }
             },
@@ -1386,8 +1448,14 @@ internal fun MediaPanel(
             }) else null,
             onUseAsReference = if (canEditDraft) ({ att ->
                 viewing = null
-                val rec = recordForImage(att)
-                addReferences(listOf(att), lockAnchor = rec?.anchorImage ?: att)
+                if (refs.referenceIndex(att) < 0) {
+                    addReferences(listOf(att), lockAnchor = recordForImage(att)?.anchorImage ?: att)
+                }
+            }) else null,
+            onAttachToChat = if (canEditDraft) ({ att ->
+                viewing = null
+                val key = recordForImage(att)?.id ?: "ref:${att.path ?: att.hashCode()}"
+                attachImage(key, att)
             }) else null,
             onClipToZine = { att ->
                 viewing = null
@@ -1402,9 +1470,13 @@ internal fun MediaPanel(
                 vaultSaveTarget = att to recordForImage(att)?.prompt.orEmpty()
             },
             onSaveImage = { att ->
-                viewing = null
                 saveImage(att)
             },
+            onSaveAs = { att ->
+                saveImageAs(att)
+            },
+            toastText = feedback?.text,
+            toastError = feedback?.error == true,
         )
     }
 

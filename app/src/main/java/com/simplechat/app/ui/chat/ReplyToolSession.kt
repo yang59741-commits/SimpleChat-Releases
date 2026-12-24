@@ -7,6 +7,9 @@ import com.simplechat.app.memory.MemoryContext
 import com.simplechat.app.memory.VoiceMemoryExtractor
 import com.simplechat.app.net.HistoryToolRunner
 import com.simplechat.app.net.MemoryTools
+import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.net.StreamEvent
+import com.simplechat.app.net.WebSearchApi
 import com.simplechat.app.net.combineClientTools
 import com.simplechat.app.notes.PendingNoteProposal
 import com.simplechat.app.notes.StickyNoteContext
@@ -104,6 +107,21 @@ internal class ReplyToolSession(
         turnSemanticScores = memory?.semanticScores.orEmpty()
         val guardedMemoryTools = memoryTools(memory, previousUserText, beforeUser)
         val (stickyNoteContext, stickyNoteTools) = stickyNoteTools(pausedAtStart)
+        // 本地搜索块与服务端从 0 开始的流式块分开编号。
+        var localIndex = -1
+        val web = prepareReplyWebSearch(
+            enabled = turn.webSearch,
+            continuing = prefix != null,
+            extended = turn.extendedRequested,
+            nativeClaude = turn.nativeClaude,
+            userText = userTurn?.content.orEmpty(),
+            readConfig = { chat.mediaConfigStore.flow.first() },
+            search = { config, query -> WebSearchApi().searchWithFallback(config, turn.stored, query) },
+            onBlock = { block ->
+                stream.noteToolWait(block is ReplyBlock.ToolUse)
+                stream.consume(StreamEvent.BlockStart(localIndex--, block))
+            },
+        )
         val turnContext = userTurn?.let { user ->
             val rawMemoryText = memory?.text.orEmpty()
             val memoryText = if ((prefix != null || guardedMemoryTools == null) && memory?.overflowed == true) {
@@ -125,6 +143,7 @@ internal class ReplyToolSession(
                 directory,
                 chat.medication.medicationPrompt(chat.currentConversationId),
                 if (turn.historyAuthorized) HistoryToolRunner.datePolicy(java.time.LocalDate.now()) else null,
+                web.context,
             ).filter { it.isNotBlank() }.joinToString("\n\n")
             if (text.isEmpty()) null else TurnContext(user.id, text)
         }
@@ -161,7 +180,7 @@ internal class ReplyToolSession(
                 }
         } else null
         val mcpTools = mcpTools()
-        val memoryTools = combineClientTools(guardedMemoryTools, stickyNoteTools, imageTools, historyTools, mcpTools)?.let { delegate ->
+        val memoryTools = combineClientTools(guardedMemoryTools, stickyNoteTools, imageTools, historyTools, mcpTools, web.clientTool)?.let { delegate ->
             object : MemoryTools by delegate {
                 override suspend fun execute(name: String, arguments: String): String {
                     stream.calibrationSampler.onToolActivity()
@@ -174,7 +193,7 @@ internal class ReplyToolSession(
                 }
             }
         }
-        return ReplyInputs(system, currentUserId, turnContext, memoryTools, historySearch, historyRead)
+        return ReplyInputs(system, currentUserId, turnContext, memoryTools, historySearch, historyRead, web)
     }
 
     private suspend fun memoryTools(
@@ -428,6 +447,7 @@ internal class ReplyInputs(
     val memoryTools: MemoryTools?,
     val historySearch: (suspend (com.simplechat.app.net.HistoryQuery) -> String)?,
     val historyRead: (suspend (com.simplechat.app.net.HistoryReadQuery) -> String)?,
+    val web: ReplyWebSearch,
 )
 
 private val LocalClockFormatter: DateTimeFormatter =
