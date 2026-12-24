@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.6.0-public/Fu-chat-1.6.0-public.apk) · [v1.6.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.6.0-public)
+[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.6.1-public/Fu-chat-1.6.1-public.apk) · [v1.6.1-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.6.1-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -104,6 +104,12 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 Chat and helper tasks default to DeepSeek Flash at `https://api.deepseek.com`. Choose another saved connection under **Settings → Models & services → Helper model**. This controls titles, search summaries, context compaction, memory processing, speech summaries, settings help and journal writing. Switching the chat model does not route those tasks to another provider. Dedicated compaction and journal models take precedence.
 
 If the helper connection is unavailable, tasks run locally where possible or pause. Image generation, vision, voice and embeddings have separate settings. Paid backup cover generation requires an explicit opt-in.
+
+### Upgrading to 1.6.1-public
+
+- With Smart search on, ask a question like “What’s in the news today?” The model can use web search based on the question and context, without a special command. Tap the search activity in Chat to inspect sources.
+- DeepSeek chat now follows the same provider order as **Test automatic search**. It tries your preferred service (Tavily or Bocha), then the other. Only if neither has a usable key does it try the official DeepSeek search API, which may incur separate charges. Turning Smart search off disables automatic web searches.
+- Install over 1.6.0-public to keep your settings and data.
 
 ### Upgrading to 1.6.0-public
 

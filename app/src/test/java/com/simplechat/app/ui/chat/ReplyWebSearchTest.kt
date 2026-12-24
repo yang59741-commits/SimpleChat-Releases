@@ -60,15 +60,19 @@ class ReplyWebSearchTest {
             assertNull(web.clientTool)
             val path = listOf(UiMessage("u", MessageRole.USER, requestText))
             val context = TurnContext("u", checkNotNull(web.context))
+            val system = web.systemPrompt("system")
+            assertTrue(system.startsWith("system"))
+            assertTrue(system.contains("检索回执"))
+            assertFalse(system.contains("Light rain"))
             val content = if (extended) {
                 val request = buildAnthropicRequest(
-                    model = "deepseek-flash", systemPrompt = "system", path = path, searchEnabled = web.serverTool,
+                    model = "deepseek-flash", systemPrompt = system, path = path, searchEnabled = web.serverTool,
                     thinkingEnabled = true, requestTitle = false, latestReminder = null, turnContext = context,
                 )
                 assertFalse(AnthropicTool.WebSearch in request.tools)
                 request.messages.last().content
             } else {
-                buildOpenAiRequestMessages(true, context, "system", null, "", path, null).last().content
+                buildOpenAiRequestMessages(true, context, system, null, "", path, null).last().content
             }
             assertTrue(content.toString().contains("Light rain"))
             assertTrue(content.toString().contains("https://weather.test/"))
@@ -93,6 +97,7 @@ class ReplyWebSearchTest {
             assertNull(web.openAiSearch)
             assertNull(web.clientTool)
             assertNull(web.context)
+            assertEquals("unchanged", web.systemPrompt("unchanged"))
         }
     }
 
@@ -105,7 +110,10 @@ class ReplyWebSearchTest {
             }, {})
         val noKeys = MediaConfig()
         val otherKey = MediaConfig(otherSearchApiKeys = listOf("only-alternate"))
-        assertTrue(prepare(true, noKeys).serverTool)
+        val officialOnly = prepare(true, noKeys)
+        assertFalse(officialOnly.serverTool)
+        assertNotNull(officialOnly.clientTool)
+        assertNull(officialOnly.context)
         assertTrue(prepare(true, otherKey, native = true).serverTool)
         assertNotNull(prepare(false, noKeys).openAiSearch)
         val extended = prepare(true, otherKey)

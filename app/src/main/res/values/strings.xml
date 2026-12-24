@@ -591,7 +591,7 @@
     <string name="api_off_thinking_as_low">关闭思考时改发 low</string>
     <string name="api_off_thinking_as_low_hint">部分模型没有无思考模式；开启后关闭思考时统一发 reasoning_effort = low，Monetwl（猫猫站）默认开启。</string>
     <string name="settings_web_search">智能搜索</string>
-    <string name="settings_web_search_hint">关闭时不搜索网页。开启后按需搜索。使用 OpenAI 兼容或 DeepSeek 官方扩展通道时，明确要求联网并给出简短主题，应用会先搜再答。DeepSeek 独立搜索仅作备用，单独计费。</string>
+    <string name="settings_web_search_hint">关闭后，聊天时不会搜索网页。开启后，普通提问由模型决定是否搜索。在 OpenAI 兼容和 DeepSeek 官方扩展通道中，明确要求联网并给出简短主题，应用会先搜再答。DeepSeek 独立搜索仅作备用，单独计费。</string>
     <string name="settings_location">地区</string>
     <string name="settings_location_hint_short">用于时间地点提醒</string>
     <string name="settings_location_placeholder">城市或国家，例如「杭州」</string>
@@ -1043,7 +1043,7 @@
     <string name="web_err_badresponse">联网搜索服务返回了无效的响应。</string>
     <string name="web_err_network">联网搜索网络请求失败，请检查网络连接。</string>
     <string name="services_group_search">联网搜索</string>
-    <string name="services_search_hint">开启智能搜索后，在 OpenAI 兼容或 DeepSeek 官方扩展通道中，可以说「请联网搜索北京天气」。应用识别出简短主题后会先搜再答。\n\nTavily 和博查各可配置 5 把密钥，分别加密保存在本机。应用先用你选的服务。缺少密钥、密钥被拒、额度耗尽或限流时，再试另一家。结果为空或网络出错时不切换。\n\n只有两家都没有可用密钥时，才尝试独立的 DeepSeek Search API。它只接收搜索词，单独按量计费。优先使用当前的官方 DeepSeek 连接，若不可用则选首个可用的官方连接。\n\n没有专用搜索密钥时，DeepSeek 官方扩展通道对普通提问仍按需使用内置搜索。原生 Claude 使用服务端搜索。</string>
+    <string name="services_search_hint">开启智能搜索后，OpenAI 兼容和 DeepSeek 官方扩展通道都按「测试自动搜索」的顺序选择服务。普通提问由模型决定是否搜索。明确要求联网并给出简短主题，如「请联网搜索北京天气」，应用会先搜再答。原生 Claude 使用服务端搜索。\n\nTavily 和博查各可配置 5 把密钥，分别加密保存在本机。应用先用你选的服务。缺少密钥、密钥被拒、额度耗尽或限流时，再试另一家。结果为空或网络出错时不切换。\n\n只有两家都没有可用密钥时，才尝试独立的 DeepSeek Search API。它只接收搜索词，单独按量计费。优先使用当前的官方 DeepSeek 连接，若不可用则选首个可用的官方连接。</string>
     <string name="services_search_test_hint">只测试所选服务，不会切换到其他服务。</string>
     <string name="services_search_test_success">%1$s 搜索连接成功</string>
     <string name="services_search_key_slot">API Key %1$d</string>

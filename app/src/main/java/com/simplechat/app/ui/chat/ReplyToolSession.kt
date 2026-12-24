@@ -3,6 +3,7 @@ package com.simplechat.app.ui.chat
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.Res
+import com.simplechat.app.media.isDeepSeekModel
 import com.simplechat.app.memory.MemoryContext
 import com.simplechat.app.memory.VoiceMemoryExtractor
 import com.simplechat.app.net.HistoryToolRunner
@@ -113,7 +114,8 @@ internal class ReplyToolSession(
             enabled = turn.webSearch,
             continuing = prefix != null,
             extended = turn.extendedRequested,
-            nativeClaude = turn.nativeClaude,
+            // 兼容网关也可用 Messages 协议承载 DeepSeek，它不提供 Claude 的原生搜索工具。
+            nativeClaude = turn.nativeClaude && !isDeepSeekModel(turn.settings.model.id),
             userText = userTurn?.content.orEmpty(),
             readConfig = { chat.mediaConfigStore.flow.first() },
             search = { config, query -> WebSearchApi().searchWithFallback(config, turn.stored, query) },
@@ -193,7 +195,7 @@ internal class ReplyToolSession(
                 }
             }
         }
-        return ReplyInputs(system, currentUserId, turnContext, memoryTools, historySearch, historyRead, web)
+        return ReplyInputs(web.systemPrompt(system), currentUserId, turnContext, memoryTools, historySearch, historyRead, web)
     }
 
     private suspend fun memoryTools(

@@ -4,7 +4,7 @@
 
 **中文 | [English](README.en.md)**
 
-[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.6.0-public/Fu-chat-1.6.0-public.apk) · [v1.6.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.6.0-public)
+[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.6.1-public/Fu-chat-1.6.1-public.apk) · [v1.6.1-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.6.1-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## 简介
@@ -104,6 +104,12 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 聊天和辅助任务默认使用官方 DeepSeek Flash，直接连接 `https://api.deepseek.com`。在「设置 → 模型与服务 → 辅助模型」可从已保存的连接中选另一个模型。此选项用于自动标题、检索摘要、上下文压缩、记忆整理、朗读精简、设置助手和周刊文稿。更换聊天模型不会把这些任务切到第三方。压缩和周刊可单独指定模型。
 
 未配置可用的辅助连接时，相关功能使用本地处理或暂停。生图、视觉、语音和向量检索仍需各自配置。杂志封面的付费备用渠道须单独开启。
+
+### 1.6.1-public 升级说明
+
+- 开启「智能搜索」后，可直接问「最近有什么新闻？」。模型可根据问题和上下文调用网页搜索，不需要固定口令。聊天里出现搜索过程和来源时，可点开查看。
+- DeepSeek 聊天与「测试自动搜索」采用相同的服务顺序。优先使用选定的 Tavily 或博查，再试另一家。两家都没有可用密钥时才使用官方 DeepSeek 独立搜索，可能单独计费。关闭「智能搜索」后不会自动搜索网页。
+- 可从 1.6.0-public 直接覆盖升级，保留原配置和数据。
 
 ### 1.6.0-public 升级说明
 

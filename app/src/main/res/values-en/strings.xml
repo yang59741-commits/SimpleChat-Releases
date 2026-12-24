@@ -591,7 +591,7 @@
     <string name="api_off_thinking_as_low">Send low when thinking is off</string>
     <string name="api_off_thinking_as_low_hint">For models without a no-thinking mode; sends reasoning_effort = low when off. On by default for Monetwl.</string>
     <string name="settings_web_search">Smart search</string>
-    <string name="settings_web_search_hint">When off, the app skips web searches. When on, it searches as needed. On OpenAI-compatible and official DeepSeek extended connections, ask for a web search on a short topic and the app searches before answering. The DeepSeek Search API is a separately billed fallback.</string>
+    <string name="settings_web_search_hint">When off, chats skip web searches. When on, the model decides when to search. On OpenAI-compatible and official DeepSeek extended connections, explicitly ask to search the web for a short topic and the app searches before answering. The DeepSeek Search API is a separately billed fallback.</string>
     <string name="settings_location">Region</string>
     <string name="settings_location_hint_short">Used for the time reminder</string>
     <string name="settings_location_placeholder">City or country, e.g. “Hangzhou”</string>
@@ -1043,7 +1043,7 @@
     <string name="web_err_badresponse">The web search service returned an invalid response.</string>
     <string name="web_err_network">The web search network request failed. Check your connection.</string>
     <string name="services_group_search">Web search</string>
-    <string name="services_search_hint">With Smart search on, try “Search the web for Beijing weather”. On OpenAI-compatible and official DeepSeek extended connections, the app searches first when it can identify a short topic in your request.\n\nTavily and Bocha each support 5 keys, encrypted separately on this device. The app tries your preferred provider first, then the other if keys are missing, rejected, out of quota or rate limited. Empty results and network errors do not trigger a switch.\n\nOnly if neither has a usable key does the app try the standalone DeepSeek Search API. It receives only the query and bills separately. The app prefers your current official DeepSeek connection, then the first available official one.\n\nWithout dedicated keys, DeepSeek extended mode can still use built-in search for ordinary questions. Native Claude uses server-side search.</string>
+    <string name="services_search_hint">With Smart search on, OpenAI-compatible and official DeepSeek extended connections use the same provider order as “Test automatic search”. The model decides when to search for ordinary questions. For a direct request with a short topic, like “Search the web for Beijing weather”, the app searches before answering. Native Claude uses server-side search.\n\nTavily and Bocha each support 5 keys, encrypted separately on this device. The app tries your preferred provider first, then the other if keys are missing, rejected, out of quota or rate limited. Empty results and network errors do not trigger a switch.\n\nOnly if neither has a usable key does the app try the standalone DeepSeek Search API. It receives only the query and bills separately. The app prefers your current official DeepSeek connection, then the first available official one.</string>
     <string name="services_search_test_hint">Test only the selected provider without switching to another service.</string>
     <string name="services_search_test_success">%1$s search connection succeeded</string>
     <string name="services_search_key_slot">API Key %1$d</string>
