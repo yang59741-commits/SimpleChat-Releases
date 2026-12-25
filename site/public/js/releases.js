@@ -2,6 +2,17 @@
 window.FU_REPO = "yang59741-commits/SimpleChat-Releases";
 window.FU_RELEASES = [
   {
+    v: "1.8.0", date: "2026-12-26", bytes: 64591153,
+    sha: "202d0d96ac4792cac369e0aaafeeedc4f3999d186a483533f6a7fef4dab05ae4",
+    title: ["应用内自动更新与安装包瘦身", "In-app updates and a smaller APK"],
+    notes: [
+      ["更新检查优先连接 Fu chat 官网，下载自动切换国内高速源与 GitHub。", "Update checks connect to the official site first; downloads switch across domestic mirrors and GitHub."],
+      ["版本号、更新说明和安装包信息使用公开版签名证书校验。", "Version metadata, release notes and APK digests are verified with the public signing certificate."],
+      ["下载支持断点续传、存储空间预检和前台进度通知，断网后可继续。", "Supports resumable downloads, storage checks and foreground progress notifications."],
+      ["安装包压缩了原生库（体积减少约 23%），仍支持 64 位和 32 位 ARM 设备。", "Compresses native libraries (~23% smaller) while keeping 64-bit and 32-bit ARM support."],
+    ],
+  },
+  {
     v: "1.7.0", date: "2026-12-25", bytes: 83694049,
     sha: "e6eb9cbd381e79c96cc292813f271f1948f2fee7d0204aeb9549a2a34d3be185",
     title: ["随时打卡、表情方案与角色试画", "Check in any time, sticker styles, character previews"],

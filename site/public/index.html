@@ -3,13 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fu chat，住在手账里的安卓 AI 聊天应用</title>
+<title>Fu chat — 安卓 AI 聊天应用下载</title>
 <meta name="description" content="Fu chat 是一个开源的安卓 AI 聊天应用。蜡笔手账画风，小狼阿烈作伴，填上自己的 API Key 就能用。">
 <meta property="og:title" content="Fu chat">
-<meta property="og:description" content="住在手账里的安卓 AI 聊天应用。">
+<meta property="og:description" content="住在手账里的开源安卓 AI 聊天应用。">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preload" href="assets/fonts/wenkai-regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script>
 (() => {
@@ -22,15 +21,11 @@
 </script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-  <filter id="crayon-s" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.3" xChannelSelector="R" yChannelSelector="G"/></filter>
-</defs></svg>
-
 <header class="bar">
-  <a class="brand" href="#top"><img src="icon.svg" alt="" width="36" height="36">Fu chat</a>
+  <a class="brand" href="#top"><img src="icon.svg" alt="" width="32" height="32">Fu chat</a>
   <nav>
     <a class="wide" href="#versions" data-en="Versions">版本</a>
-    <a class="wide" href="https://github.com/yang59741-commits/SimpleChat-Releases" data-en="Source">源码</a>
+    <a class="wide" href="https://github.com/yang59741-commits/SimpleChat-Releases" data-en="GitHub">源码</a>
     <button type="button" id="lang" lang="en">English</button>
     <button type="button" id="theme" class="round" aria-label="切换日夜" data-en-label="Switch day and night">
       <svg class="ic sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>
@@ -40,174 +35,66 @@
 </header>
 
 <main id="top">
-<section class="hero">
-  <div class="hero-copy">
-    <h1>Fu chat</h1>
-    <p class="lead" data-en="An AI chat app that lives in a crayon journal. Add your own API key and start talking to Alie the wolf.">住在手账里的 AI 聊天应用。填上你自己的 API Key，就能和小狼阿烈聊天。</p>
-    <a class="btn main" id="get" href="https://dl.287471.xyz/v1.7.0-public/Fu-chat-1.7.0-public.apk">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10.5l5 5 5-5M4 20h16"/></svg><span id="get-label">下载 1.7.0</span></a>
-    <p class="small"><span id="get-size">79.8 MB</span><span data-en=", for Android 8.0 and later. Free and open source.">，安卓 8.0 及以上可用。免费，开源。</span><br>
-      <span id="mirrors"><a href="https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.7.0-public/Fu-chat-1.7.0-public.apk">GitHub 原链</a></span>
-      · <a href="#versions" data-en="See previous versions">查看以前的版本</a></p>
-  </div>
-
-  <div class="hero-art">
-    <div class="splash" id="splash" role="img" aria-label="阿烈从 Furry chat 毛绒字母后面探出头">
-      <div class="glow"></div>
-      <div class="peek"><img class="alie" id="alie" alt=""></div>
-      <img class="letters" src="assets/splash/letters.webp" alt="">
-      <img class="knit" id="knit" alt="">
-      <svg class="flourish" id="flourish" viewBox="0 0 390 468" aria-hidden="true"></svg>
+  <section class="hero card">
+    <div class="hero-copy">
+      <h1>Fu chat</h1>
+      <p class="lead" data-en="An open-source Android AI chat app in a crayon journal. Add your own API key and chat with Alie the wolf.">住在手账里的开源安卓 AI 聊天应用。填上你自己的 API Key，就能和小狼阿烈聊天。</p>
+      <div class="cta">
+        <a class="btn main" id="get" href="https://dl.287471.xyz/v1.8.0-public/Fu-chat-1.8.0-public.apk">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10.5l5 5 5-5M4 20h16"/></svg>
+          <span id="get-label">下载 1.8.0</span>
+        </a>
+        <span class="route-tag" id="route-tag" hidden></span>
+      </div>
+      <p class="small meta-line">
+        <span id="get-size">61.6 MB</span><span data-en=" · Android 8.0+ · Free &amp; open source"> · 安卓 8.0 及以上 · 免费开源</span>
+      </p>
+      <p class="small links-line">
+        <span id="mirrors"><a href="https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.8.0-public/Fu-chat-1.8.0-public.apk">GitHub 原链</a></span>
+        · <a href="#versions" data-en="All versions">全部版本</a>
+      </p>
     </div>
-    <div class="days">
-      <button type="button" class="round" id="prev" aria-label="上一个节日" data-en-label="Previous occasion"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <p aria-live="polite"><b id="day-name"></b><span id="day-date"></span></p>
-      <button type="button" class="round" id="next" aria-label="下一个节日" data-en-label="Next occasion"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-    </div>
-    <p class="small day-pick"><label for="day" data-en="The app’s splash screen changes outfits by date. Try your birthday:">App 的开屏会按日子换装。挑一天看看：</label> <input type="date" id="day" min="2024-01-01" max="2040-12-31"></p>
-  </div>
-</section>
+    <img class="mascot" src="assets/stickers/happy.webp" width="160" height="160" alt="小狼阿烈" data-en-alt="Alie the wolf">
+  </section>
 
-<section class="chat" id="chat">
-  <div class="phone">
-    <img class="for-day" src="assets/shots/chat-day.webp" width="720" height="1600" loading="lazy" alt="白天的聊天页：米色纸面、蜡笔描边的气泡和阿烈表情" data-en-alt="The chat screen by day: cream paper, crayon-outlined bubbles and Alie stickers">
-    <img class="for-night" src="assets/shots/chat-night.webp" width="720" height="1600" loading="lazy" alt="夜里的聊天页：暖褐色夜纸和浅色蜡笔线" data-en-alt="The chat screen at night: warm brown paper and pale crayon lines">
-  </div>
-  <div class="copy">
-    <h2 data-en="Chats on paper, drawn in crayon">纸上聊天，蜡笔描边</h2>
-    <p data-en="By day the page is cream paper. At night it turns into warm brown night paper, never plain black.">白天是米色的纸。夜里换成暖褐色的夜纸，不是一片纯黑。</p>
-    <div class="switch" role="group" aria-label="页面明暗" data-en-label="Page theme">
-      <button type="button" data-theme-to="day" data-en="Day">白天</button>
-      <button type="button" data-theme-to="night" data-en="Night">夜里</button>
-    </div>
-    <dl class="facts">
-      <dt data-en="Long chats keep your place">长对话记得你读到哪</dt>
-      <dd data-en="Tap the paw above the input box to jump back to the last message you read.">点输入栏上方的小爪子，回到上次读到的那条。</dd>
-      <dt data-en="Try another answer, keep the first">换个回答，旧的还在</dt>
-      <dd data-en="Regenerated replies keep every version. Hold any message to branch into a new chat.">重新生成会保留每个版本。长按任意一条，可以从那里分出新对话。</dd>
-      <dt data-en="Answers with sources">查过的网页都列出来</dt>
-      <dd data-en="Turn on smart search and replies carry numbered sources you can open.">打开智能搜索，回答里会带角标，点开就是来源。</dd>
-    </dl>
-  </div>
-</section>
-
-<section class="stickers" id="stickers">
-  <div class="copy">
-    <h2 data-en="Want a new sticker? Just say so">想要新表情，说一声就画</h2>
-    <p data-en="Alie comes with 16 stickers. When you wish for one that isn’t there, the app asks first and draws only after you agree.">阿烈自带 16 张表情。聊着聊着想要一张没有的，App 会先问你，点头才开始画。</p>
-  </div>
-  <div class="mock">
-    <div class="log" id="log" aria-live="polite">
-      <p class="bub me" data-en="I wish there was one hiding a giggle">要是有一张捂脸偷笑的就好了</p>
-      <p class="bub ai" id="reply" data-en="I can draw that. Shall I?">这个好画，要我画一张吗？</p>
-      <div class="drawn" id="drawn" hidden><img src="assets/stickers/shy.webp" width="320" height="320" alt="阿烈双爪捂脸偷笑" data-en-alt="Alie giggling behind both paws"></div>
-    </div>
-    <div class="answer"><div class="ask" id="ask">
-      <div><b data-en="Draw a “giggle” sticker?">画一张「偷笑」吗？</b><span data-en="Saved to Custom when done. Charges may apply.">画好后自动加入「自制」，生图可能收费</span></div>
-      <div class="ask-go"><button type="button" class="btn" id="no" data-en="Not now">先不画</button><button type="button" class="btn main" id="yes" data-en="Draw one">画一张</button></div>
-    </div>
-    <button type="button" class="btn" id="again" hidden data-en="Ask again">再问一次</button></div>
-    <p class="small" data-en="This demo shows a built-in sticker. In the app, the image service you set up does the drawing.">这里用内置表情演示。在 App 里，由你自己配置的生图服务来画。</p>
-  </div>
-  <ul class="wall">
-    <li><img src="assets/stickers/hug.webp" width="320" height="320" loading="lazy" alt="抱抱" data-en-alt="Hug"></li>
-    <li><img src="assets/stickers/happy.webp" width="320" height="320" loading="lazy" alt="开心" data-en-alt="Happy"></li>
-    <li><img src="assets/stickers/pat.webp" width="320" height="320" loading="lazy" alt="摸摸头" data-en-alt="Head pat"></li>
-    <li><img src="assets/stickers/cheer.webp" width="320" height="320" loading="lazy" alt="加油" data-en-alt="Cheering"></li>
-    <li><img src="assets/stickers/confused.webp" width="320" height="320" loading="lazy" alt="疑惑" data-en-alt="Puzzled"></li>
-    <li><img src="assets/stickers/smug.webp" width="320" height="320" loading="lazy" alt="得意" data-en-alt="Smug"></li>
-    <li><img src="assets/stickers/shy.webp" width="320" height="320" loading="lazy" alt="害羞" data-en-alt="Shy"></li>
-    <li><img src="assets/stickers/sweat.webp" width="320" height="320" loading="lazy" alt="流汗" data-en-alt="Awkward"></li>
-    <li><img src="assets/stickers/sad.webp" width="320" height="320" loading="lazy" alt="委屈" data-en-alt="Hurt"></li>
-    <li><img src="assets/stickers/shock.webp" width="320" height="320" loading="lazy" alt="震惊" data-en-alt="Shocked"></li>
-    <li><img src="assets/stickers/angry.webp" width="320" height="320" loading="lazy" alt="超凶" data-en-alt="Fierce"></li>
-    <li><img src="assets/stickers/love.webp" width="320" height="320" loading="lazy" alt="喜欢" data-en-alt="Love"></li>
-    <li><img src="assets/stickers/sleepy.webp" width="320" height="320" loading="lazy" alt="晚安" data-en-alt="Good night"></li>
-    <li><img src="assets/stickers/thinking.webp" width="320" height="320" loading="lazy" alt="思考" data-en-alt="Thinking"></li>
-    <li><img src="assets/stickers/ok.webp" width="320" height="320" loading="lazy" alt="收到" data-en-alt="Got it"></li>
-    <li><img src="assets/stickers/eat.webp" width="320" height="320" loading="lazy" alt="干饭" data-en-alt="Mealtime"></li>
-  </ul>
-</section>
-
-<section class="memory" id="memory">
-  <div class="copy">
-    <h2 data-en="See what it remembers">它记得什么，你都看得见</h2>
-    <p data-en="Memories sit in six pieces. Tap one.">记忆分成六块，点一块看看。</p>
-    <div class="lobe" aria-live="polite"><h3 id="lobe-name"></h3><p id="lobe-text"></p></div>
-    <p data-en="Say “remember this” or “forget that” and it’s done right away. For everything else, Alie suggests and you decide.">说「记住」或「忘掉」会马上照办。平时聊到的事，阿烈只提议，存不存由你定。</p>
-  </div>
-  <div class="brain" id="brain"></div>
-</section>
-
-<section class="journal" id="journal">
-  <div class="copy">
-    <h2 data-en="A stamp a day, a zine a week">每天打个卡，每周订一本</h2>
-    <p data-en="Drink water, exercise, read, or write your own goal. Take a photo to check in. With a reference image and your own image service, each day can also earn a small painting.">喝水、运动、阅读，或者自己写一个目标，拍张照就算打卡。放好参考图、配好生图服务，每天还能得到一张小画。</p>
-    <p data-en="At the end of the week, your chats, new memories and check-ins are bound into a zine. Tap the orange button to open this one.">到了周末，这一周的聊天、新记忆和打卡会装订成一期周刊。点橙色按钮，拆开这一期。</p>
-    <img class="month" src="assets/shots/checkin-month.webp" width="760" height="751" loading="lazy" alt="打卡月历，十二月已经打卡 18 天" data-en-alt="Check-in calendar with 18 days done in December">
-  </div>
-  <div class="zine" id="zine">
-    <img src="assets/shots/zine-open.webp" width="860" height="1239" loading="lazy" alt="拆开的周刊：湖边书屋插画、本期标题和一周小结" data-en-alt="An opened zine: a lakeside bookshop painting, the issue title and a short summary of the week">
-    <img class="flap a" src="assets/shots/zine-sealed.webp" loading="lazy" alt="">
-    <img class="flap b" src="assets/shots/zine-sealed.webp" loading="lazy" alt="">
-    <button type="button" id="unseal" aria-label="沿虚线拆封" data-en-label="Open along the dashed line"></button>
-  </div>
-</section>
-
-<section class="edit" id="edit">
-  <div class="copy">
-    <h2 data-en="Circle it, and only that changes">圈哪里，改哪里</h2>
-    <p data-en="Circle a spot with the red crayon and say what you want there. Here it was a lantern on the desk and a cat on the sill.">用红蜡笔在画上圈一下，再写一句想怎么改。这张圈了桌角和窗台，想要一盏灯和一只猫。</p>
-    <button type="button" class="btn main" id="redraw" aria-pressed="false">按圈修改</button>
-  </div>
-  <div class="canvas" id="canvas">
-    <img src="assets/shots/edit-circled.webp" width="1080" height="806" loading="lazy" alt="窗边书桌，桌角和窗台被红蜡笔圈出" data-en-alt="A desk by a window, with red crayon circles on the desk corner and sill">
-    <img class="after" src="assets/shots/edit-done.webp" width="1080" height="806" loading="lazy" alt="同一张画，圈里多了一盏灯和一只睡着的橘猫" data-en-alt="The same picture, now with a lantern and a sleeping orange cat">
-  </div>
-</section>
-
-<section class="key" id="key">
-  <img src="assets/alie/setup.webp" width="512" height="512" loading="lazy" alt="阿烈两手拿着插头和插座" data-en-alt="Alie holding a plug and a socket">
-  <div class="copy">
-    <h2 data-en="Your key, your phone">钥匙是你的，数据在你手机里</h2>
-    <p data-en="Fu chat has no accounts, no cloud sync and no tracking. It connects straight to the service you choose, which may charge for use.">Fu chat 没有账号，没有云同步，也不收集使用数据。它直接连到你选的服务，费用由那边收取。</p>
-    <ol>
-      <li data-en="Install the app and open it.">装好 App，打开。</li>
-      <li data-en="In Settings, API setup, pick a provider, paste your key and tap Test connection. DeepSeek and any service compatible with OpenAI or Anthropic will work.">在「设置 → API 配置」选服务商，填上 Key，点「测试连接」。DeepSeek 和兼容 OpenAI 或 Anthropic 的服务都可以。</li>
-      <li data-en="Go back and say hello.">回到聊天页，打个招呼。</li>
+  <section class="setup">
+    <h2 data-en="Quick start">三步上手</h2>
+    <p class="small" data-en="No accounts, no cloud sync and no tracking. Your keys stay encrypted on your phone and are never written into backups.">没有账号，没有云同步，也不收集使用数据。API Key 加密保存在手机本地，不会写进备份文件。</p>
+    <ol class="steps">
+      <li>
+        <b data-en="Install">安装打开</b>
+        <span data-en="Download the APK above and install it. Upgrades from 1.1.0+ keep your data.">下载上方安装包直接安装；1.1.0 及以上版本可直接覆盖升级。</span>
+      </li>
+      <li>
+        <b data-en="Add your API key">配置 API Key</b>
+        <span data-en="Open Settings → API setup, choose DeepSeek or any OpenAI / Anthropic compatible service, and test.">在「设置 → API 配置」选择 DeepSeek 或兼容 OpenAI / Anthropic 的服务并测试连接。</span>
+      </li>
+      <li>
+        <b data-en="Start chatting">开始聊天</b>
+        <span data-en="Includes journal chat, memory notes, daily check-ins, stickers and in-app updates.">支持手账对话、记忆整理、每日打卡、自定义表情与应用内自动更新。</span>
+      </li>
     </ol>
-    <p class="small" data-en="Keys are encrypted on the phone and never written into backups.">Key 加密保存在手机里，不会写进备份文件。</p>
-  </div>
-</section>
+  </section>
 
-<section class="versions" id="versions">
-  <img class="tree-top" src="assets/tree/top.webp" alt="" loading="lazy">
-  <div class="tree-mid"></div>
-  <img class="tree-roots" src="assets/tree/roots.webp" alt="" loading="lazy">
-  <div class="versions-in">
+  <section class="versions" id="versions">
     <div class="versions-head">
-      <h2 data-en="Every version">所有版本</h2>
-      <p data-en="Versions from 1.1.0 on update in place and keep your data. Export a backup in Settings first.">1.1.0 及以后的版本可以直接覆盖升级，数据会保留。升级前先在设置里导出一份备份。</p>
+      <h2 data-en="Versions">所有版本</h2>
+      <p class="small" data-en="Upgrades from 1.1.0+ keep your chats. Export a backup in Settings first; downgrading requires uninstalling and clears local data.">1.1.0 及以上版本可直接覆盖升级并保留数据，升级前建议先在设置里导出备份；降级安装需先卸载并会清空聊天记录。</p>
     </div>
     <ol class="list" id="list"></ol>
-    <aside>
-      <img src="assets/alie/writing.webp" width="512" height="512" loading="lazy" alt="阿烈坐在地上写手账" data-en-alt="Alie sitting down, writing in a journal">
-      <h3 data-en="Going back to an older version?">想装回旧版？</h3>
-      <p data-en="Android won’t install an older version over a newer one, so you have to uninstall first. That deletes your chats. Export a backup beforehand, and note that an older version may not read a newer backup.">安卓不能用旧版直接盖掉新版，要先卸载。卸载会清空聊天记录，记得先导出备份。旧版也不一定读得了新版的备份。</p>
-    </aside>
-  </div>
-  <noscript><p class="small"><a href="https://github.com/yang59741-commits/SimpleChat-Releases/releases">在 GitHub 查看所有版本</a></p></noscript>
-</section>
+    <noscript><p class="small"><a href="https://github.com/yang59741-commits/SimpleChat-Releases/releases">在 GitHub 查看所有版本</a></p></noscript>
+  </section>
 </main>
 
 <footer>
-  <p><a href="https://github.com/yang59741-commits/SimpleChat-Releases" data-en="Source on GitHub">GitHub 源码</a><a href="https://github.com/yang59741-commits/SimpleChat-Releases/blob/codex/source/LICENSE" data-en="MIT License">MIT 许可证</a><a href="assets/fonts/OFL.txt" data-en="Font license">字体许可</a></p>
-  <p class="small" data-en="Built on <a href='https://github.com/Pokanshuu/Simple-Chat'>Pokanshuu/Simple-Chat</a>. Set in LXGW WenKai.">基于 <a href="https://github.com/Pokanshuu/Simple-Chat">Pokanshuu/Simple-Chat</a> 制作，字体是霞鹜文楷。</p>
+  <p>
+    <a href="https://github.com/yang59741-commits/SimpleChat-Releases" data-en="Source on GitHub">GitHub 源码</a>
+    <a href="https://cnb.cool/fuchat-app/releases/-/releases" data-en="CNB mirror">国内镜像 (CNB)</a>
+    <a href="https://github.com/yang59741-commits/SimpleChat-Releases/blob/codex/source/LICENSE" data-en="MIT License">MIT 许可证</a>
+  </p>
+  <p class="small" data-en="Built on <a href='https://github.com/Pokanshuu/Simple-Chat'>Pokanshuu/Simple-Chat</a>.">基于 <a href="https://github.com/Pokanshuu/Simple-Chat">Pokanshuu/Simple-Chat</a> 制作。</p>
 </footer>
 
-<script src="js/splash-data.js"></script>
-<script src="js/occasions.js"></script>
-<script src="js/splash.js"></script>
 <script src="js/releases.js"></script>
 <script src="js/public-manifest.js"></script>
 <script src="js/page.js"></script>
