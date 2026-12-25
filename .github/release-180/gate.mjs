@@ -20,7 +20,7 @@ const expected = [
   { name: manifest, size: 1834, sha: "e2aa48da2fed19c6f2047f895494841c22c6c031bcd61df75d437f186ee545ac" },
   { name: apk, size: 64591153, sha: "202d0d96ac4792cac369e0aaafeeedc4f3999d186a483533f6a7fef4dab05ae4" },
 ];
-const allowedDraftTargets = new Set([commit, "main", "codex/source"]);
+const allowedTargets = new Set([commit, "main", "codex/source"]);
 const github = "https://github.com/" + repo + "/releases/download/";
 const suffix = tag + "/" + apk;
 const urls = [
@@ -150,10 +150,10 @@ function isOwnerAuthor(author) {
 
 function validateRelease(r, releaseId, draft, notes, { allowOwnerEdit = false } = {}) {
   const validAuthor = isBotAuthor(r.author) || (allowOwnerEdit && isOwnerAuthor(r.author));
-  // Web UI "Save draft" after asset upload may reset target_commitish to main/codex/source or append trailing newline;
-  // refs() pins tags/v1.8.0-public to commit, and publish PATCH atomically restores target_commitish and body.
-  const validTarget = r.target_commitish === commit || (allowOwnerEdit && draft && allowedDraftTargets.has(r.target_commitish));
-  const validBody = typeof r.body === "string" && (allowOwnerEdit ? normalized(r.body).trimEnd() === notes : normalized(r.body) === notes);
+  // GitHub can ignore target_commitish for a pre-existing tag. refs() checks the actual commit.
+  const validTarget = allowedTargets.has(r.target_commitish);
+  const body = typeof r.body === "string" && normalized(r.body);
+  const validBody = body === notes || (draft && allowOwnerEdit && body === notes + "\n");
   check(id(releaseId) && r.id === releaseId && r.tag_name === tag && validTarget &&
     r.name === title && r.draft === draft && r.prerelease === false && validAuthor && validBody,
     "Release identity, state or notes changed");
@@ -206,11 +206,11 @@ function emptyDraft(r) {
   check(Array.isArray(r.assets) && !r.assets.length, "New draft not empty");
 }
 
-async function inventory(api, releaseId, draft, notes, { distribution, create }, before) {
+async function inventory(api, releaseId, draft, notes, create, before) {
   const rows = await api.list("/releases");
-  const others = new Map();
+  const existing = before?.existing ?? new Set();
   let ids;
-  let found = 0, previous = false, otherDraft = false;
+  let found = 0, previous = false;
   for (const r of rows) {
     check(typeof r.draft === "boolean" && typeof r.prerelease === "boolean" &&
       (r.tag_name === null || typeof r.tag_name === "string") && (r.name === null || typeof r.name === "string"),
@@ -223,10 +223,10 @@ async function inventory(api, releaseId, draft, notes, { distribution, create },
       continue;
     }
     const rTag = r.tag_name ?? "";
-    others.set(r.id, [r.tag_name, r.name, r.draft, r.prerelease]);
+    // Remember every ID seen before POST without depending on any other draft's presence or title.
+    if (!releaseId) existing.add(r.id);
     check(![r.name ?? "", rTag].some(value => value.toLowerCase().includes(version)),
       "Release or draft already exists");
-    if (r.draft) otherDraft = true;
     if (r.draft || r.prerelease) continue;
     if (rTag === "v1.7.0-public") previous = true;
     const match = /^v(\d+)\.(\d+)\.(\d+)-public$/.exec(rTag);
@@ -235,14 +235,9 @@ async function inventory(api, releaseId, draft, notes, { distribution, create },
       check(major < 1 || (major === 1 && (minor < 7 || (minor === 7 && patch === 0))), "Unexpected newer public version");
     }
   }
-  // A pre-existing unrelated draft is known to exist before Phase 1; during Phase 2, seeing the dedicated draft itself proves draft visibility.
-  const postPublish = !create && !draft && Boolean(before);
-  check(distribution || otherDraft || (found === 1 && (draft || postPublish)), "Cannot confirm draft visibility");
   check(previous && found === (releaseId ? 1 : 0), "Release baseline or target missing");
-  // Re-scan before each write and after it. Only the dedicated release may appear or change state.
-  const snapshot = { others, ids };
-  if (before) check(isDeepStrictEqual(snapshot, before), "Release inventory changed");
-  return snapshot;
+  if (before) check(isDeepStrictEqual(ids, before.ids), "Asset inventory changed");
+  return { existing, ids };
 }
 
 async function latest(api) {
@@ -297,8 +292,7 @@ export async function run(env, request, {
   if (!create && !distribution) await receipt(api, env, releaseId);
   const source = await pinnedFile(api, "release-notes/1.8.0-public.md", "2d4473e667c7e77bd469a3bdcc0f38c81cae9127");
   const notes = "发布日期 " + day + "\n\n" + normalized(source).trim();
-  const phase = { distribution, create };
-  const before = await inventory(api, releaseId, !distribution, notes, phase);
+  const before = await inventory(api, releaseId, !distribution, notes, create);
   const { ids } = before;
   if (!create) {
     await inspect(api, releaseId, !distribution, notes, ids);
@@ -312,7 +306,7 @@ export async function run(env, request, {
     }
   }
   await refs(api, env.GITHUB_SHA);
-  await inventory(api, releaseId, !distribution, notes, phase, before);
+  await inventory(api, releaseId, !distribution, notes, create, before);
   if (!create) await inspect(api, releaseId, !distribution, notes, ids);
   await latest(api);
   if (distribution) return releaseId;
@@ -329,13 +323,13 @@ export async function run(env, request, {
   await latest(api);
   validateRelease(result, create ? result.id : releaseId, create, notes, { allowOwnerEdit: !create });
   if (create) {
-    check(!before.others.has(result.id), "Draft ID already existed");
+    check(!before.existing.has(result.id), "Draft ID already existed");
     emptyDraft(result);
   } else {
     check(assetIds(result.assets, false).every((n, i) => ids[i] === n), "Published assets changed");
   }
   await refs(api, env.GITHUB_SHA);
-  await inventory(api, result.id, create, notes, phase, before);
+  await inventory(api, result.id, create, notes, create, before);
   if (create) {
     const path = "/releases/" + result.id;
     const draft = await api.get(path);

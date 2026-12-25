@@ -82,13 +82,13 @@ jobs:
           echo 'Upload only Fu-chat-1.8.0-public.apk and latest-public.json. Leave it a draft. Never publish in the UI.' >> "$GITHUB_STEP_SUMMARY"
 
   # A release published with GITHUB_TOKEN will not start sync-public-release.yml.
-  # Read-only distribution also supports Re-run failed jobs and explicit distribute-only recovery without write permissions.
+  # Recovery only reads GitHub. It still updates CNB and deploys the site.
   distribute:
     needs: gate
     if: >-
       !cancelled() && (
         (inputs.phase == 'publish' && needs.gate.result == 'success' && needs.gate.outputs.release_id == inputs.draft_id && inputs.draft_id != '') ||
-        (inputs.phase == 'distribute-only' && needs.gate.result == 'skipped' && inputs.draft_id != '')
+        (inputs.phase == 'distribute-only' && needs.gate.result == 'skipped')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -120,6 +120,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Recheck the published release, Latest and both downloads without write permissions
+        id: recheck
         env:
           MODE: distribute
           GH_TOKEN: ${{ github.token }}
@@ -181,9 +182,10 @@ jobs:
       - name: Report GitHub, CNB and Cloudflare independently
         if: always()
         env:
+          RECHECK: ${{ steps.recheck.outcome }}
           CNB: ${{ steps.cnb.outcome }}
           SITE: ${{ steps.site.outcome }}
         run: |
-          echo "GitHub release and personal Latest verified by the gate" >> "$GITHUB_STEP_SUMMARY"
+          echo "GitHub release, personal Latest and asset recheck — ${RECHECK:-not-run}" >> "$GITHUB_STEP_SUMMARY"
           echo "CNB mirror and anonymous downloads — ${CNB:-not-run}" >> "$GITHUB_STEP_SUMMARY"
           echo "Cloudflare fuchat-download — ${SITE:-not-run}" >> "$GITHUB_STEP_SUMMARY"

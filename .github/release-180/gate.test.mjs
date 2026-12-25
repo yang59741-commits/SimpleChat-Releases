@@ -198,7 +198,7 @@ test("same-run distribution re-downloads exactly both files, allows read-only re
   assert.ok(!recovery.calls.includes(receipt));
 
   for (const bad of [
-    { MODE: "gate" }, { CONFIRM: "PUBLISH " + tag }, { CREATE_RUN_ID: "300" }, { GITHUB_RUN_ATTEMPT: "0" },
+    { MODE: "gate" }, { CONFIRM: "PUBLISH " + tag }, { CREATE_RUN_ID: "300" }, { GITHUB_RUN_ATTEMPT: "0" }, { DRAFT_ID: "" },
   ]) {
     const rejected = fixture("distribute-only");
     Object.assign(rejected.env, bad);
@@ -209,6 +209,36 @@ test("same-run distribution re-downloads exactly both files, allows read-only re
   unpublished.r.draft = true;
   unpublished.r.published_at = null;
   await blocked(unpublished, /identity|date/);
+});
+
+test("an existing tag can leave branch metadata unchanged, but the actual tag must match on every path", async () => {
+  for (const mode of ["create-draft", "publish", "distribute-only"]) {
+    const f = fixture(mode);
+    f.r.target_commitish = mode === "distribute-only" ? "codex/source" : "main";
+    f.override = (p, opt) => {
+      if (opt.method === "PATCH") {
+        f.r.draft = false;
+        f.r.published_at = new Date(now).toISOString();
+        return json(f.r); // An existing tag makes GitHub ignore target_commitish.
+      }
+    };
+    assert.equal(await f.execute(), 901);
+    assert.equal(f.writes.length, mode === "distribute-only" ? 0 : 1);
+    const drift = fixture(mode);
+    drift.r.target_commitish = "main";
+    drift.override = p => p === ref + "tags/" + tag &&
+      json({ ref: "refs/tags/" + tag, object: { type: "commit", sha: main } });
+    await blocked(drift, /Branch or tag/);
+  }
+});
+
+test("only a saved draft may have a trailing line break, never a changed published body", async () => {
+  for (const [mode, suffix] of [["publish", "  "], ["distribute", "\n"], ["distribute-only", "\t"]]) {
+    const f = fixture(mode);
+    f.r.body += suffix;
+    await blocked(f, /identity/);
+    assert.deepEqual(f.saved, []);
+  }
 });
 
 test("Web UI Save draft metadata drift by repo owner is normalized on publish while untrusted edits fail", async () => {
@@ -283,7 +313,7 @@ test("untrusted, stale, unsuccessful, missing or unrelated creation receipts", a
   await blocked(f, /receipt/);
 });
 
-test("tag or title collision on later pages, hidden drafts, duplicate pages and newer version", async () => {
+test("tag or title collision on later pages, inaccessible or duplicate pages and newer version", async () => {
   for (const rows of [
     [archived, { ...archived, id: 30, tag_name: tag }],
     [archived, { ...previous, id: 31, name: "Fu chat 1.8.0-public" }],
@@ -317,20 +347,27 @@ test("a short page with a next link must not hide a conflicting draft or missing
   await blocked(f, /pagination/);
 });
 
-test("changed inventory or a conflicting draft during final ref checks blocks the POST", async () => {
-  for (const change of [{ id: 89 }, { id: 89, tag_name: tag }]) {
+test("a conflicting tag or title during final ref checks blocks the POST", async () => {
+  for (const change of [{ id: 89, name: "Fu chat 1.8.0-public" }, { id: 89, tag_name: tag }]) {
     const f = fixture("create-draft");
     f.override = p => {
       if (p === ref + "tags/" + tag && f.calls.includes(list2)) f.page2.push({ ...archived, ...change });
     };
-    await blocked(f, /inventory|already exists/);
+    await blocked(f, /already exists/);
   }
-  const f = fixture("create-draft");
-  f.page2.push({ ...archived, id: 89 });
-  f.override = p => {
-    if (p === ref + "tags/" + tag && f.calls.includes(list2)) f.page2[1].draft = false;
+});
+
+test("creation does not depend on an unrelated draft existing or keeping its name", async () => {
+  const none = fixture("create-draft");
+  none.page2 = [previous];
+  none.override = p => p === list1 && json(none.page2);
+  assert.equal(await none.execute(), 901);
+  const renamed = fixture("create-draft");
+  renamed.override = p => {
+    if (p === ref + "tags/" + tag && renamed.calls.includes(list2)) renamed.page2[0] = { ...archived, name: "renamed" };
   };
-  await blocked(f, /inventory/);
+  assert.equal(await renamed.execute(), 901);
+  assert.ok(!renamed.calls.some(p => p.startsWith("/releases/88")));
 });
 
 test("a newly created draft must be uniquely listed and independently empty before receipt", async () => {
@@ -386,7 +423,7 @@ test("release identity, author, draft flags, notes, and publication date are exa
     assert.ok(!f.calls.includes(download + "41"));
   }
   const publishedWrongTarget = fixture("distribute");
-  publishedWrongTarget.r.target_commitish = "main";
+  publishedWrongTarget.r.target_commitish = "other";
   await blocked(publishedWrongTarget, /identity/);
   const f = fixture("distribute");
   f.r.published_at = "2026-12-26T16:00:00Z";
@@ -468,7 +505,7 @@ test("race after downloads or date crossing immediately before write", async () 
         after = true;
         if (race === "swap") f.r.assets[1].id++;
         if (race === "edit") f.r.body += "!";
-        if (race === "inventory") f.page2.push({ ...archived, id: 89 });
+        if (race === "inventory") f.page2.push({ ...archived, id: 89, tag_name: tag });
       }
       if (after && race === "latest" && p === "/releases/latest") return json({ ...latest, id: 2 });
       if (after && race === "tag" && p === ref + "tags/" + tag) return status(404);
@@ -508,7 +545,7 @@ test("metadata and streaming deadlines abort before writing", async () => {
 });
 
 test("a conflicting POST response or incorrect published response never authorizes the next job", async () => {
-  for (const change of [{ id: 88 }, { assets: [{ name: "anything" }] }, { target_commitish: "main" }]) {
+  for (const change of [{ id: 88 }, { assets: [{ name: "anything" }] }, { target_commitish: "other" }]) {
     const f = fixture("create-draft");
     f.override = p => p === "/releases" && json({ ...f.r, ...change }, 201);
     await assert.rejects(f.execute(), /already existed|not empty|identity/);
