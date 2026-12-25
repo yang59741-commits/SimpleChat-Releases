@@ -7,16 +7,16 @@ on:
         description: Choose one step only
         required: true
         type: choice
-        options: [create-draft, publish]
+        options: [create-draft, publish, distribute-only]
       confirm:
-        description: Type CREATE v1.8.0-public or PUBLISH v1.8.0-public
+        description: Type CREATE v1.8.0-public, PUBLISH v1.8.0-public, or DISTRIBUTE v1.8.0-public
         required: true
         type: string
       create_run_id:
-        description: Publish only — successful draft creation run ID
+        description: Publish only — successful draft creation run ID (leave blank for create-draft and distribute-only)
         type: string
       draft_id:
-        description: Publish only — numeric release ID from that run
+        description: Publish or distribute-only — numeric release ID
         type: string
 
 permissions: {}
@@ -32,6 +32,7 @@ env:
 
 jobs:
   gate:
+    if: inputs.phase != 'distribute-only'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -81,9 +82,14 @@ jobs:
           echo 'Upload only Fu-chat-1.8.0-public.apk and latest-public.json. Leave it a draft. Never publish in the UI.' >> "$GITHUB_STEP_SUMMARY"
 
   # A release published with GITHUB_TOKEN will not start sync-public-release.yml.
+  # Read-only distribution also supports Re-run failed jobs and explicit distribute-only recovery without write permissions.
   distribute:
     needs: gate
-    if: inputs.phase == 'publish' && needs.gate.outputs.release_id == inputs.draft_id && inputs.draft_id != ''
+    if: >-
+      !cancelled() && (
+        (inputs.phase == 'publish' && needs.gate.result == 'success' && needs.gate.outputs.release_id == inputs.draft_id && inputs.draft_id != '') ||
+        (inputs.phase == 'distribute-only' && needs.gate.result == 'skipped' && inputs.draft_id != '')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -91,7 +97,7 @@ jobs:
     env:
       RELEASE_TAG: v1.8.0-public
       RELEASE_DIR: ${{ github.workspace }}/assets
-      CANDIDATE: 2e87ee056a0d23b03e14825974d3146e39d26296
+      CANDIDATE: f7a2d38b8970b22439f2d2a27a859f0898e3bd09
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

@@ -12,7 +12,7 @@ const repo = "yang59741-commits/SimpleChat-Releases";
 const root = "https://api.github.com/repos/" + repo;
 const workflow = ".github/workflows/release-public-180-once.yml";
 const main = "a".repeat(40);
-const sha = "2e87ee056a0d23b03e14825974d3146e39d26296";
+const sha = "f7a2d38b8970b22439f2d2a27a859f0898e3bd09";
 const tag = "v1.8.0-public";
 const now = Date.parse("2026-12-25T16:30:00Z"); // Shanghai Dec 26, UTC Dec 25.
 const apk = "Fu-chat-1.8.0-public.apk";
@@ -50,14 +50,15 @@ const stream = data => new Response(new ReadableStream({
 }));
 
 function fixture(mode = "publish") {
-  const create = mode === "create-draft", published = mode === "distribute";
+  const create = mode === "create-draft", distributeOnly = mode === "distribute-only";
+  const published = mode === "distribute" || distributeOnly;
   const env = {
     GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main",
     GITHUB_REPOSITORY: repo, GITHUB_WORKFLOW_REF: repo + "/" + workflow + "@refs/heads/main",
     GITHUB_RUN_ID: create ? "300" : "301", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: main,
-    MODE: published ? "distribute" : "gate", PHASE: create ? "create-draft" : "publish",
-    CONFIRM: (create ? "CREATE " : "PUBLISH ") + tag, DRAFT_ID: create ? "" : "901",
-    CREATE_RUN_ID: create ? "" : "300", GH_TOKEN: "offline", RELEASE_DIR: "memory",
+    MODE: published ? "distribute" : "gate", PHASE: create ? "create-draft" : distributeOnly ? "distribute-only" : "publish",
+    CONFIRM: (create ? "CREATE " : distributeOnly ? "DISTRIBUTE " : "PUBLISH ") + tag, DRAFT_ID: create ? "" : "901",
+    CREATE_RUN_ID: (create || distributeOnly) ? "" : "300", GH_TOKEN: "offline", RELEASE_DIR: "memory",
   };
   const r = {
     id: 901, name: "Fu chat 1.8.0-public", draft: !published, prerelease: false, body: notes,
@@ -65,8 +66,8 @@ function fixture(mode = "publish") {
     published_at: published ? new Date(now).toISOString() : null,
     assets: create ? [] : [manifest, apk].map((name, i) => ({
       id: i + 41, name, state: "uploaded", size: bytes[i].length, digest: "sha256:" + [
-        "ab418a32743121b9ad3750bf686abfb86c8c3980375036cfce90507e36632bd2",
-        "2580dc2ba49cac5a4e58e68e005edd078c6d70c97aab2ccfd4c46f2a0e07a8b3",
+        "e2aa48da2fed19c6f2047f895494841c22c6c031bcd61df75d437f186ee545ac",
+        "202d0d96ac4792cac369e0aaafeeedc4f3999d186a483533f6a7fef4dab05ae4",
       ][i], browser_download_url: "https://github.com/" + repo + "/releases/download/" + tag + "/" + name,
     })),
   };
@@ -121,6 +122,11 @@ function fixture(mode = "publish") {
     }
     if (path === "/releases/901") {
       if (method === "PATCH") {
+        const patch = JSON.parse(init.body);
+        r.tag_name = patch.tag_name;
+        r.target_commitish = patch.target_commitish;
+        r.name = patch.name;
+        r.body = patch.body;
         r.draft = false;
         r.published_at = new Date(now).toISOString();
         for (const a of r.assets) a.browser_download_url = a.browser_download_url.replace("untagged-abcd", tag);
@@ -162,7 +168,8 @@ test("publish re-reads after real signed bytes and issues one explicit PATCH, th
   for (const a of f.r.assets) a.browser_download_url = a.browser_download_url.replace(tag, "untagged-abcd");
   assert.equal(await f.execute(), 901);
   assert.deepEqual(f.writes, [{ method: "PATCH", path: "/releases/901",
-    body: { draft: false, prerelease: false, make_latest: "false" } }]);
+    body: { tag_name: tag, target_commitish: sha, name: "Fu chat 1.8.0-public", body: notes,
+      draft: false, prerelease: false, make_latest: "false" } }]);
   assert.equal(f.calls.filter(p => p === list2).length, 3);
   assert.equal(f.calls.filter(p => p === assets).length, 3);
   assert.ok(f.calls.includes("cdn"));
@@ -173,13 +180,65 @@ test("publish re-reads after real signed bytes and issues one explicit PATCH, th
   assert.deepEqual(f.saved, []);
 });
 
-test("same-run distribution re-downloads exactly both files, no Actions reads or writes", async () => {
+test("same-run distribution re-downloads exactly both files, allows read-only retry and distribute-only recovery", async () => {
   const f = fixture("distribute");
   f.page2 = [f.r]; // read-only listing has no draft visibility
+  f.env.GITHUB_RUN_ATTEMPT = "2";
   assert.equal(await f.execute(), 901);
   assert.deepEqual(f.saved, [manifest, apk]);
   assert.deepEqual(f.writes, []);
   assert.ok(!f.calls.includes(receipt));
+
+  const recovery = fixture("distribute-only");
+  recovery.page2 = [recovery.r];
+  recovery.r.author = { login: "yang59741-commits", id: 232020383 };
+  assert.equal(await recovery.execute(), 901);
+  assert.deepEqual(recovery.saved, [manifest, apk]);
+  assert.deepEqual(recovery.writes, []);
+  assert.ok(!recovery.calls.includes(receipt));
+
+  for (const bad of [
+    { MODE: "gate" }, { CONFIRM: "PUBLISH " + tag }, { CREATE_RUN_ID: "300" }, { GITHUB_RUN_ATTEMPT: "0" },
+  ]) {
+    const rejected = fixture("distribute-only");
+    Object.assign(rejected.env, bad);
+    await blocked(rejected);
+    assert.deepEqual(rejected.calls, []);
+  }
+  const unpublished = fixture("distribute-only");
+  unpublished.r.draft = true;
+  unpublished.r.published_at = null;
+  await blocked(unpublished, /identity|date/);
+});
+
+test("Web UI Save draft metadata drift by repo owner is normalized on publish while untrusted edits fail", async () => {
+  const f = fixture();
+  f.r.author = { login: "yang59741-commits", id: 232020383 };
+  f.r.target_commitish = "main";
+  f.r.body = notes.replaceAll("\n", "\r\n") + "\r\n";
+  // Also tolerate unrelated legacy draft with tag_name: null and publish even if no unrelated draft remains.
+  f.page2 = [{ ...archived, tag_name: null }, f.r];
+  assert.equal(await f.execute(), 901);
+  assert.equal(f.writes[0].body.target_commitish, sha);
+  assert.equal(f.writes[0].body.body, notes);
+
+  const noOtherDraft = fixture();
+  noOtherDraft.page2 = [noOtherDraft.r];
+  assert.equal(await noOtherDraft.execute(), 901);
+
+  const nullTagCreate = fixture("create-draft");
+  nullTagCreate.page2 = [{ ...archived, tag_name: null }];
+  assert.equal(await nullTagCreate.execute(), 901);
+
+  for (const bad of [
+    { target_commitish: "evil" },
+    { author: { login: "yang59741-commits", id: 42 } },
+    { author: { login: "someone-else", id: 232020383 } },
+  ]) {
+    const rejected = fixture();
+    Object.assign(rejected.r, bad);
+    await blocked(rejected, /identity/);
+  }
 });
 
 test("wrong dispatch, repository, branch, attempt, mode, credentials, confirmation or ID", async () => {
@@ -318,7 +377,7 @@ test("wrong main, source, lightweight tag, sync blob, candidate bytes, visibilit
 
 test("release identity, author, draft flags, notes, and publication date are exact", async () => {
   for (const change of [
-    { tag_name: "other" }, { target_commitish: "main" }, { author: { id: 42 } }, { id: 902 },
+    { tag_name: "other" }, { target_commitish: "other" }, { author: { id: 42 } }, { id: 902 },
     { body: notes + "!" }, { name: "other" }, { draft: false }, { prerelease: true }, { published_at: "invalid" },
   ]) {
     const f = fixture();
@@ -326,6 +385,9 @@ test("release identity, author, draft flags, notes, and publication date are exa
     await blocked(f);
     assert.ok(!f.calls.includes(download + "41"));
   }
+  const publishedWrongTarget = fixture("distribute");
+  publishedWrongTarget.r.target_commitish = "main";
+  await blocked(publishedWrongTarget, /identity/);
   const f = fixture("distribute");
   f.r.published_at = "2026-12-26T16:00:00Z";
   await blocked(f, /date/);

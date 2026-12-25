@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 
 const repo = "yang59741-commits/SimpleChat-Releases";
 const workflow = ".github/workflows/release-public-180-once.yml";
-const commit = "2e87ee056a0d23b03e14825974d3146e39d26296";
+const commit = "f7a2d38b8970b22439f2d2a27a859f0898e3bd09";
 const sync = "bb8d1c90e51a77ec69cf1fd144dc507a3d8e684c";
 const version = "1.8.0-public";
 const tag = "v" + version;
@@ -17,9 +17,10 @@ const apiTimeoutMs = 30_000;
 const apk = "Fu-chat-1.8.0-public.apk";
 const manifest = "latest-public.json";
 const expected = [
-  { name: manifest, size: 1834, sha: "ab418a32743121b9ad3750bf686abfb86c8c3980375036cfce90507e36632bd2" },
-  { name: apk, size: 64590021, sha: "2580dc2ba49cac5a4e58e68e005edd078c6d70c97aab2ccfd4c46f2a0e07a8b3" },
+  { name: manifest, size: 1834, sha: "e2aa48da2fed19c6f2047f895494841c22c6c031bcd61df75d437f186ee545ac" },
+  { name: apk, size: 64591153, sha: "202d0d96ac4792cac369e0aaafeeedc4f3999d186a483533f6a7fef4dab05ae4" },
 ];
+const allowedDraftTargets = new Set([commit, "main", "codex/source"]);
 const github = "https://github.com/" + repo + "/releases/download/";
 const suffix = tag + "/" + apk;
 const urls = [
@@ -107,7 +108,8 @@ function client(request, token, deadline) {
       tag_name: tag, target_commitish: commit, name: title, body: notes,
       draft: true, prerelease: false, make_latest: "false",
     })).json(),
-    publish: async draftId => (await api("/releases/" + draftId, "PATCH", {
+    publish: async (draftId, notes) => (await api("/releases/" + draftId, "PATCH", {
+      tag_name: tag, target_commitish: commit, name: title, body: notes,
       draft: false, prerelease: false, make_latest: "false",
     })).json(),
   };
@@ -138,11 +140,23 @@ export function validateSignedFields(m, notes) {
     "Signed fields mismatch");
 }
 
-function validateRelease(r, releaseId, draft, notes) {
-  check(id(releaseId) && r.id === releaseId && r.tag_name === tag && r.target_commitish === commit &&
-    r.name === title && r.draft === draft && r.prerelease === false &&
-    r.author?.id === 41898282 && r.author.login === "github-actions[bot]" &&
-    typeof r.body === "string" && normalized(r.body) === notes, "Release identity, state or notes changed");
+function isBotAuthor(author) {
+  return author?.id === 41898282 && author.login === "github-actions[bot]";
+}
+
+function isOwnerAuthor(author) {
+  return author?.id === 232020383 && author.login === "yang59741-commits";
+}
+
+function validateRelease(r, releaseId, draft, notes, { allowOwnerEdit = false } = {}) {
+  const validAuthor = isBotAuthor(r.author) || (allowOwnerEdit && isOwnerAuthor(r.author));
+  // Web UI "Save draft" after asset upload may reset target_commitish to main/codex/source or append trailing newline;
+  // refs() pins tags/v1.8.0-public to commit, and publish PATCH atomically restores target_commitish and body.
+  const validTarget = r.target_commitish === commit || (allowOwnerEdit && draft && allowedDraftTargets.has(r.target_commitish));
+  const validBody = typeof r.body === "string" && (allowOwnerEdit ? normalized(r.body).trimEnd() === notes : normalized(r.body) === notes);
+  check(id(releaseId) && r.id === releaseId && r.tag_name === tag && validTarget &&
+    r.name === title && r.draft === draft && r.prerelease === false && validAuthor && validBody,
+    "Release identity, state or notes changed");
   check(draft ? r.published_at === null : (typeof r.published_at === "string" &&
     localDay.format(new Date(r.published_at)) === day), "Publication date mismatch");
 }
@@ -165,7 +179,7 @@ function assetIds(assets, draft) {
 async function inspect(api, releaseId, draft, notes, expectedIds) {
   const path = "/releases/" + releaseId;
   const r = await api.get(path);
-  validateRelease(r, releaseId, draft, notes);
+  validateRelease(r, releaseId, draft, notes, { allowOwnerEdit: true });
   const ids = assetIds(r.assets, draft);
   const listed = assetIds(await api.list(path + "/assets"), draft);
   check(new Set(ids).size === 2 && ids.every((n, i) => n === listed[i] && n === expectedIds[i]),
@@ -199,28 +213,31 @@ async function inventory(api, releaseId, draft, notes, { distribution, create },
   let found = 0, previous = false, otherDraft = false;
   for (const r of rows) {
     check(typeof r.draft === "boolean" && typeof r.prerelease === "boolean" &&
-      typeof r.tag_name === "string" && (r.name === null || typeof r.name === "string"), "Unusable release listing");
+      (r.tag_name === null || typeof r.tag_name === "string") && (r.name === null || typeof r.name === "string"),
+      "Unusable release listing");
     if (releaseId && r.id === releaseId) {
-      validateRelease(r, releaseId, draft, notes);
+      validateRelease(r, releaseId, draft, notes, { allowOwnerEdit: !create });
       if (create) emptyDraft(r);
       else ids = assetIds(r.assets, draft);
       found++;
       continue;
     }
+    const rTag = r.tag_name ?? "";
     others.set(r.id, [r.tag_name, r.name, r.draft, r.prerelease]);
-    check(![r.name ?? "", r.tag_name].some(value => value.toLowerCase().includes(version)),
+    check(![r.name ?? "", rTag].some(value => value.toLowerCase().includes(version)),
       "Release or draft already exists");
     if (r.draft) otherDraft = true;
     if (r.draft || r.prerelease) continue;
-    if (r.tag_name === "v1.7.0-public") previous = true;
-    const match = /^v(\d+)\.(\d+)\.(\d+)-public$/.exec(r.tag_name);
+    if (rTag === "v1.7.0-public") previous = true;
+    const match = /^v(\d+)\.(\d+)\.(\d+)-public$/.exec(rTag);
     if (match) {
       const [, major, minor, patch] = match.map(Number);
       check(major < 1 || (major === 1 && (minor < 7 || (minor === 7 && patch === 0))), "Unexpected newer public version");
     }
   }
-  // A pre-existing unrelated draft is known to exist. Do not mistake a public-only listing for write access.
-  check(distribution || otherDraft, "Cannot confirm draft visibility");
+  // A pre-existing unrelated draft is known to exist before Phase 1; during Phase 2, seeing the dedicated draft itself proves draft visibility.
+  const postPublish = !create && !draft && Boolean(before);
+  check(distribution || otherDraft || (found === 1 && (draft || postPublish)), "Cannot confirm draft visibility");
   check(previous && found === (releaseId ? 1 : 0), "Release baseline or target missing");
   // Re-scan before each write and after it. Only the dedicated release may appear or change state.
   const snapshot = { others, ids };
@@ -246,14 +263,19 @@ export async function run(env, request, {
 } = {}) {
   const distribution = env.MODE === "distribute";
   const create = env.PHASE === "create-draft";
+  const distributeOnly = env.PHASE === "distribute-only";
   check(env.GITHUB_ACTIONS === "true" && env.GITHUB_EVENT_NAME === "workflow_dispatch" &&
     env.GITHUB_REPOSITORY === repo && env.GITHUB_REF === "refs/heads/main" &&
     env.GITHUB_WORKFLOW_REF === repo + "/" + workflow + "@refs/heads/main" &&
     /^[0-9a-f]{40}$/.test(env.GITHUB_SHA) && decimal(env.GITHUB_RUN_ID) &&
-    env.GITHUB_RUN_ATTEMPT === "1" && env.GH_TOKEN, "Wrong dispatch context or missing token");
-  check((env.MODE === "gate" || distribution) && (create || env.PHASE === "publish") &&
-    env.CONFIRM === (create ? "CREATE " : "PUBLISH ") + tag &&
-    (create ? (!distribution && !env.DRAFT_ID && !env.CREATE_RUN_ID) : decimal(env.DRAFT_ID)),
+    (distribution ? decimal(env.GITHUB_RUN_ATTEMPT) : env.GITHUB_RUN_ATTEMPT === "1") &&
+    env.GH_TOKEN, "Wrong dispatch context or missing token");
+  const expectedConfirm = (create ? "CREATE " : distributeOnly ? "DISTRIBUTE " : "PUBLISH ") + tag;
+  check((env.MODE === "gate" || distribution) &&
+    (create || env.PHASE === "publish" || (distributeOnly && distribution)) &&
+    env.CONFIRM === expectedConfirm &&
+    (create ? (!distribution && !env.DRAFT_ID && !env.CREATE_RUN_ID)
+      : distributeOnly ? (decimal(env.DRAFT_ID) && !env.CREATE_RUN_ID) : decimal(env.DRAFT_ID)),
     "Wrong phase, confirmation or ID");
   const api = client(request, env.GH_TOKEN, deadline);
   const releaseId = create ? null : Number(env.DRAFT_ID);
@@ -297,7 +319,7 @@ export async function run(env, request, {
   today(apiTimeoutMs);
   let result;
   try {
-    result = create ? await api.create(notes) : await api.publish(releaseId);
+    result = create ? await api.create(notes) : await api.publish(releaseId, notes);
   } catch (error) {
     await latest(api);
     const reason = error instanceof Stop ? error.message : "Transport or response error";
@@ -305,7 +327,7 @@ export async function run(env, request, {
   }
   // This must be the first API call after either write.
   await latest(api);
-  validateRelease(result, create ? result.id : releaseId, create, notes);
+  validateRelease(result, create ? result.id : releaseId, create, notes, { allowOwnerEdit: !create });
   if (create) {
     check(!before.others.has(result.id), "Draft ID already existed");
     emptyDraft(result);
