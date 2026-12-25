@@ -4,7 +4,7 @@
 
 **中文 | [English](README.en.md)**
 
-[下载公开版 APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.7.0-public/Fu-chat-1.7.0-public.apk) · [v1.7.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.7.0-public)
+[官网下载公开版 APK](https://app.287471.xyz/#versions) · [GitHub v1.8.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.8.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## 简介
@@ -113,6 +113,10 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 周刊杂志封面的站点和密钥在图像生成下方独立保存。周刊设置可查看当前配置，也可切换已绑定站点的封面模型。
 
+### 1.8.0-public 升级说明
+
+如果旧版无法连接 GitHub，请从[官网](https://app.287471.xyz/#versions)下载公开版 APK 覆盖安装，无需卸载。升级后可通过国内线路检查更新、查看签名校验后的更新说明并断点续传。
+
 ### 1.7.0-public 升级说明
 
 - 可从 1.6.1-public 直接覆盖升级，保留原配置和数据。已有每日目标仍按定时模式执行，可随时切换为「全天随时」。
@@ -153,6 +157,8 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 - 朗读暂停后可点音符续播。聊天附件共用书架，支持原件的服务只接收 PDF 原件，已有音视频仍可在本机查看和备份。JSON 导出按会话分段写入。
 
 ### 构建签名
+
+维护者请先阅读[公开版发布与联调](scripts/RELEASE.md)。正式发布只在本机签名，仓库工作流负责同步已签名的公开版。
 
 发布签名读取根目录 `keystore.properties`（不入库）：
 
@@ -213,7 +219,7 @@ app/src/main/java/com/simplechat/app/
 ├─ memory/        长期记忆存储、自动提取与主动记忆轻触达
 ├─ net/           OpenAI / Anthropic 双通道协议、SSE 解析、联网搜索与模型能力目录
 ├─ system/        后台保活、实时活动通知与系统分享 / 划词接入
-├─ update/        面向公开版 -public 标签的 GitHub Release 校验与下载安装
+├─ update/        公开版签名清单校验、多源续传与安装
 ├─ zine/          每周手账周刊、四季徽章、徽章定制工坊与高清长图导出
 └─ ui/
    ├─ chat/       聊天主界面、消息列表、输入栏、角色贴纸与流式时间线
@@ -229,7 +235,7 @@ app/src/main/java/com/simplechat/app/
 - **零内置密钥**：公开版仓库与安装包不含任何 API Key、Token、Cookie 或私人默认配置。
 - **本机硬件级加密**：所有 API Key、搜索密钥与余额查询令牌均通过 Android Keystore 的 AES-256-GCM 加密存储，密钥按 UID 隔离，绝不写入聊天备份文件。
 - **直连服务端**：网络请求由设备直接发往你配置的端点，无第三方中转与遥测收集。
-- **安全更新校验**：应用内更新仅检索 `-public` 正式标签，并强制校验资产名称（`Fu-chat-<version>.apk`）、下载源、文件大小、SHA-256 摘要与 APK 签名一致性。
+- **安全更新校验**：从 1.8.0 公开版起，应用依次从官网、CNB、GitHub 查找更新，用已安装 APK 的证书公钥校验清单和日志。下载时依次尝试 CNB、dl 和 GitHub，核对文件名、大小、SHA-256、包名、版本和签名。
 - **安全存储迁移**：数据库迁移全部采用显式 `Migration`，不使用 `fallbackToDestructiveMigration`。
 
 ## 贡献

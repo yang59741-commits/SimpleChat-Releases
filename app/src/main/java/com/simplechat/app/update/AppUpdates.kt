@@ -1,14 +1,20 @@
 package com.simplechat.app.update
 
 import android.content.Context
+import android.content.Intent
+import androidx.core.content.ContextCompat
 import com.simplechat.app.BuildConfig
 import com.simplechat.app.R
+import com.simplechat.app.data.isStorageFull
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -16,6 +22,26 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+
+private const val CHECK_INTERVAL = 24 * 60 * 60 * 1000L
+private const val RETRY_DELAY = 30 * 60 * 1000L
+
+internal fun updateCheckCooldown(checked: Long, now: Long): Long {
+    val age = now - checked
+    return if (checked > 0 && age in 0 until CHECK_INTERVAL) CHECK_INTERVAL - age else 0
+}
+
+internal fun verifyUpdateFile(file: File, verify: () -> Unit): Int? {
+    if (!file.isFile) return R.string.update_missing_file
+    return try {
+        verify()
+        null
+    } catch (_: SecurityException) {
+        file.delete()
+        File(file.parentFile, "${file.name}.part").delete()
+        R.string.update_invalid_file
+    }
+}
 
 internal data class AppUpdateState(
     val release: AppRelease? = null,
@@ -30,7 +56,7 @@ internal data class AppUpdateState(
 
 internal class AppUpdates(private val context: Context, base: OkHttpClient) {
     private val prefs = context.getSharedPreferences("public_release", Context.MODE_PRIVATE)
-    private val client = AppUpdateClient(base)
+    private val client = AppUpdateClient(base) { AppUpdateInstaller.signingKey(context) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutable = MutableStateFlow(AppUpdateState())
     val state = mutable.asStateFlow()
@@ -38,41 +64,50 @@ internal class AppUpdates(private val context: Context, base: OkHttpClient) {
 
     fun startDailyChecks() {
         scope.launch {
-            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                check(quiet = true)
-                val age = (System.currentTimeMillis() - prefs.getLong("checked", 0)).coerceAtLeast(0L)
-                kotlinx.coroutines.delay((86_400_000L - age).coerceIn(60_000L, 86_400_000L))
+            while (isActive) {
+                check(quiet = true)?.join()
+                val remaining = updateCheckCooldown(prefs.getLong("checked", 0), System.currentTimeMillis())
+                delay(if (remaining > 0) remaining else RETRY_DELAY)
             }
         }
     }
 
     @Synchronized
-    fun check(quiet: Boolean = false) {
-        if (mutable.value.checking || mutable.value.progress != null) return
+    fun check(quiet: Boolean = false): Job? {
+        if (mutable.value.checking || mutable.value.progress != null) return null
         val now = System.currentTimeMillis()
         val previous = prefs.getString("installed", null)
         val sameInstall = previous == BuildConfig.VERSION_NAME
-        if (previous != null && !sameInstall) {
-            val dir = AppUpdateInstaller.directory(context)
-            dir.listFiles().orEmpty().filter { it.isFile && it.name.startsWith("Fu-chat-") && it.name.endsWith("-public.apk") }.forEach { it.delete() }
+        if (!sameInstall) {
+            prefs.edit().putString("installed", BuildConfig.VERSION_NAME)
+                .remove("checked").remove("release").remove("signed_release").apply()
+            AppUpdateInstaller.directory(context).listFiles().orEmpty().filter {
+                it.isFile && it.name.startsWith("Fu-chat-") && it.name.removeSuffix(".part").endsWith("-public.apk")
+            }.forEach { it.delete() }
         }
         if (sameInstall && mutable.value.release == null) {
-            val cached = prefs.getString("release", null)?.let { runCatching { Json.decodeFromString<AppRelease>(it) }.getOrNull() }
+            val cached = prefs.getString("signed_release", null)?.let { runCatching { Json.decodeFromString<AppRelease>(it) }.getOrNull() }
             if (cached != null) publish(cached)
         }
-        if (quiet && sameInstall && now - prefs.getLong("checked", 0) in 0 until 86_400_000L) return
-        prefs.edit().putString("installed", BuildConfig.VERSION_NAME).putLong("checked", now).apply {
-            if (!sameInstall) remove("release")
-        }.apply()
-        mutable.update { it.copy(checking = true, error = null) }
-        scope.launch {
+        if (quiet && sameInstall && updateCheckCooldown(prefs.getLong("checked", 0), now) > 0) return null
+        mutable.update { it.copy(checking = true, current = false, error = null) }
+        return scope.launch {
             try {
-                val release = client.check(BuildConfig.VERSION_NAME)
-                prefs.edit().putString("release", release?.let { Json.encodeToString(AppRelease.serializer(), it) }).apply()
+                val release = client.check(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+                prefs.edit().putString("signed_release", release?.let { Json.encodeToString(AppRelease.serializer(), it) })
+                    .putLong("checked", System.currentTimeMillis()).apply()
                 publish(release)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (!quiet) mutable.update { it.copy(error = if (e is UpdateFailure && e.reason == UpdateFailure.Reason.RATE_LIMIT) R.string.update_rate_limit else R.string.update_check_failed) }
+                if (!quiet) {
+                    val error = when ((e as? UpdateFailure)?.reason) {
+                        UpdateFailure.Reason.RATE_LIMIT -> R.string.update_rate_limit
+                        UpdateFailure.Reason.INVALID_RELEASE -> R.string.update_invalid_release
+                        UpdateFailure.Reason.INVALID_SIGNATURE -> R.string.update_invalid_signature
+                        else -> R.string.update_check_failed
+                    }
+                    mutable.update { it.copy(error = error) }
+                }
             } finally { mutable.update { it.copy(checking = false) } }
         }
     }
@@ -85,27 +120,48 @@ internal class AppUpdates(private val context: Context, base: OkHttpClient) {
     @Synchronized
     fun download() {
         val release = mutable.value.release ?: return
-        if (downloadJob?.isActive == true || mutable.value.checking) return
+        if (downloadJob?.isCompleted == false || mutable.value.progress != null || mutable.value.checking) return
         mutable.update { it.copy(progress = 0, error = null) }
+        try {
+            ContextCompat.startForegroundService(context, Intent(context, AppUpdateDownloadService::class.java))
+        } catch (_: RuntimeException) {
+            mutable.update { it.copy(progress = null, error = R.string.update_background_error) }
+            return
+        }
         downloadJob = scope.launch {
             try {
                 val file = client.download(release, AppUpdateInstaller.directory(context)) { value -> mutable.update { it.copy(progress = value) } }
-                AppUpdateInstaller.verify(context, file, release.versionName)
-                mutable.update { it.copy(ready = file) }
+                if (verifyOrDiscard(file, release)) {
+                    ensureActive()
+                    mutable.update { it.copy(ready = file) }
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                mutable.update { it.copy(error = if (e is UpdateFailure) R.string.update_invalid_file else R.string.update_download_failed) }
-            } finally { mutable.update { it.copy(progress = null) } }
-        }.also { job -> job.invokeOnCompletion { if (job.isCancelled) mutable.update { it.copy(progress = null) } } }
+                ensureActive()
+                val error = when {
+                    e is IOException && e.isStorageFull() -> R.string.update_no_space
+                    e is UpdateFailure && e.reason == UpdateFailure.Reason.NO_SPACE -> R.string.update_no_space
+                    e is UpdateFailure && e.reason == UpdateFailure.Reason.INVALID_DOWNLOAD -> R.string.update_invalid_file
+                    else -> R.string.update_download_failed
+                }
+                mutable.update { it.copy(error = error) }
+            }
+        }.also { job -> job.invokeOnCompletion { mutable.update { it.copy(progress = null) } } }
     }
 
-    fun cancel() { downloadJob?.cancel() }
-    fun discardInvalid(file: File) {
-        if (mutable.value.ready == file) {
-            file.delete()
-            mutable.update { it.copy(ready = null, error = R.string.update_invalid_file) }
-        }
+    @Synchronized fun cancel() { downloadJob?.cancel() }
+
+    @Synchronized fun interrupted() {
+        if (mutable.value.progress == null) return
+        cancel()
+        mutable.update { it.copy(error = R.string.update_background_error) }
     }
 
-    companion object { const val RELEASE_PAGE = "https://github.com/yang59741-commits/SimpleChat-Releases/releases" }
+    fun verifyOrDiscard(file: File, release: AppRelease): Boolean {
+        val error = verifyUpdateFile(file) { AppUpdateInstaller.verify(context, file, release) } ?: return true
+        mutable.update { if (it.release == release) it.copy(ready = null, error = error) else it }
+        return false
+    }
+
+    companion object { const val RELEASE_PAGE = "https://app.287471.xyz/#versions" }
 }

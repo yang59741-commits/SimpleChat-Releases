@@ -17,12 +17,15 @@ plugins {
  * 跑通流程，而不是卡在一个"缺密钥"的报错上。
  */
 val keystorePropertiesFile = rootProject.file("keystore.properties")
+// 配置 Debug 和单元测试任务时也会经过这里，不能顺带加载发布凭据。
+val debugOnly = gradle.startParameter.taskNames.all { it.contains("Debug", ignoreCase = true) }
+val hasReleaseSigning = !debugOnly && !providers.gradleProperty("skipReleaseSigning").isPresent &&
+    keystorePropertiesFile.exists()
 val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.exists()) {
+    if (hasReleaseSigning) {
         keystorePropertiesFile.inputStream().use { load(it) }
     }
 }
-val hasReleaseSigning = keystorePropertiesFile.exists()
 
 android {
     namespace = "com.simplechat.app"
@@ -34,8 +37,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.7.0-public"
+        versionCode = 11
+        versionName = "1.8.0-public"
         vectorDrawables { useSupportLibrary = true }
     }
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
@@ -113,6 +116,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += setOf(
                 "/META-INF/{AL2.0,LGPL2.1}",

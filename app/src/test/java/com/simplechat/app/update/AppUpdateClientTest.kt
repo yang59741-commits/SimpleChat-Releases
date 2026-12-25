@@ -1,8 +1,16 @@
 package com.simplechat.app.update
 
 import java.io.IOException
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.Signature
+import java.util.Base64
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -16,6 +24,228 @@ class AppUpdateClientTest {
 
     private val contents = "verified APK test bytes".toByteArray()
     private val digest = MessageDigest.getInstance("SHA-256").digest(contents).joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        const val VERSION = "1.8.0-public"
+        const val PATH = "v$VERSION/Fu-chat-$VERSION.apk"
+    }
+
+    private val urls = listOf("$CNB_DOWNLOAD/$PATH", "https://dl.287471.xyz/$PATH",
+        "https://github.com/$REPOSITORY/releases/download/$PATH")
+    private val payload = """
+        {"packageName":"com.simplechat.app.publicedition","versionName":"$VERSION","versionCode":11,
+         "publishedAt":"2026-12-25","notes":"- 可信日志\n- 新线路","fileName":"Fu-chat-$VERSION.apk",
+         "size":${contents.size},"sha256":"$digest","urls":["${urls.joinToString("\",\"")}"]}
+    """.trimIndent()
+
+    private fun signed(json: String = payload, keyData: String = json): String {
+        val signer = Signature.getInstance("SHA256withRSA")
+        signer.initSign(keys.private)
+        signer.update(keyData.toByteArray())
+        val encoder = Base64.getEncoder()
+        return """{"payload":"${encoder.encodeToString(json.toByteArray())}","signature":"${encoder.encodeToString(signer.sign())}"}"""
+    }
+
+    private fun client(respond: (Request) -> Response) = AppUpdateClient(
+        OkHttpClient.Builder().addInterceptor { respond(it.request()) }.build(),
+    ) { keys.public }
+
+    private fun Request.response(data: ByteArray, code: Int = 200, range: String? = null): Response {
+        return Response.Builder().request(this).protocol(Protocol.HTTP_1_1).code(code).message("Test")
+            .apply { if (range != null) header("Content-Range", range) }.body(data.toResponseBody()).build()
+    }
+
+    @Test fun `site signed release is authoritative including notes and version code`() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = client {
+            requests.add(it.url.toString())
+            it.response(signed().toByteArray())
+        }
+        val release = requireNotNull(client.check("1.7.0-public", 10))
+        assertEquals(listOf(SITE_MANIFEST), requests)
+        assertEquals("• 可信日志\n• 新线路", release.readableNotes)
+        assertEquals(urls, release.urls)
+        assertEquals(11, release.versionCode)
+        assertNull(client.check(VERSION, 11))
+        assertEquals(2, requests.size)
+        val failure = assertThrows(UpdateFailure::class.java) { release.newerThan(requireNotNull(versionOf("1.7.0-public")), 11) }
+        assertEquals(UpdateFailure.Reason.INVALID_RELEASE, failure.reason)
+    }
+
+    @Test fun `changes to signed content and even signed out of policy fields are refused`() {
+        for (change in listOf("可信日志" to "伪造日志", VERSION to "9.9.9-public", digest to "0".repeat(64))) {
+            val bad = signed(payload.replace(change.first, change.second), payload)
+            assertEquals(UpdateFailure.Reason.INVALID_SIGNATURE, assertThrows(UpdateFailure::class.java) {
+                verifyPublicManifest(bad, keys.public)
+            }.reason)
+        }
+        for (bad in listOf(
+            payload.replace("publicedition", "other"), payload.replace("-public", "-personal"),
+            payload.replace(urls[0], urls[1]), payload.replace("https:", "http:"),
+            payload.replace("Fu-chat-", "../Fu-chat-"), payload.replace(digest, "x"),
+            payload.replace("\"versionCode\":11", "\"versionCode\":0"),
+        )) {
+            assertEquals(UpdateFailure.Reason.INVALID_RELEASE, assertThrows(UpdateFailure::class.java) {
+                verifyPublicManifest(signed(bad), keys.public)
+            }.reason)
+        }
+    }
+
+    @Test fun `malicious site fails closed and CNB is tried before GitHub`() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = client {
+            requests.add(it.url.toString())
+            val json = if (it.url.toString() == SITE_MANIFEST) signed(payload.replace("可信日志", "x"), payload) else signed()
+            it.response(json.toByteArray())
+        }
+        assertEquals("- 可信日志\n- 新线路", client.check("1.7.0-public", 10)?.notes)
+        assertEquals(listOf(SITE_MANIFEST, SITE_MANIFEST, CNB_MANIFEST), requests)
+    }
+
+    @Test fun `anonymous CNB pointer follows consecutive signed releases at one stable URL`() = runBlocking {
+        val pointer = "https://cnb.cool/fuchat-app/releases/-/releases/download/public-manifest/latest-public.json"
+        var current = signed()
+        val client = client {
+            if (it.url.toString() == SITE_MANIFEST) throw IOException("Site offline")
+            assertEquals(pointer, it.url.toString())
+            assertNull(it.header("Authorization"))
+            assertTrue(it.cacheControl.noCache)
+            it.response(current.toByteArray())
+        }
+        assertEquals(VERSION, client.check("1.7.0-public", 10)?.versionName)
+        val next = "1.8.1-public"
+        current = signed(payload.replace(VERSION, next).replace("\"versionCode\":11", "\"versionCode\":12")
+            .replace("可信日志", "下一版"))
+        val release = requireNotNull(client.check(VERSION, 11))
+        assertEquals(next, release.versionName)
+        assertEquals(12, release.versionCode)
+        assertEquals("- 下一版\n- 新线路", release.notes)
+        assertEquals(urls.map { it.replace(VERSION, next) }, release.urls)
+    }
+
+    @Test fun `tampered or stale CNB pointer falls through to signed GitHub notes`() = runBlocking {
+        for (bad in listOf(
+            signed(payload.replace("可信日志", "伪造日志"), payload),
+            signed(payload.replace(VERSION, "9.9.9-public"), payload),
+            signed(payload.replace(VERSION, "1.7.0-public").replace("\"versionCode\":11", "\"versionCode\":10")),
+            signed(payload.replace(VERSION, "1.6.1-public").replace("\"versionCode\":11", "\"versionCode\":9")),
+        )) {
+            var cnbRequested = false
+            val client = client {
+                when (it.url.toString()) {
+                    SITE_MANIFEST -> throw IOException("Site offline")
+                    CNB_MANIFEST -> {
+                        cnbRequested = true
+                        it.response(bad.toByteArray())
+                    }
+                    "https://api.github.com/repos/$REPOSITORY/releases?per_page=20&page=1" ->
+                        it.response("[${metadata(VERSION)}]".toByteArray())
+                    "https://github.com/$REPOSITORY/releases/download/v$VERSION/latest-public.json" ->
+                        it.response(signed(payload.replace("可信日志", "GitHub 签名日志")).toByteArray())
+                    else -> error("Unexpected update source")
+                }
+            }
+            val release = requireNotNull(client.check("1.7.0-public", 10))
+            assertTrue(cnbRequested)
+            assertEquals(VERSION, release.versionName)
+            assertEquals("- GitHub 签名日志\n- 新线路", release.notes)
+        }
+    }
+
+    @Test fun `a lagging CNB pointer cannot turn a failed GitHub check into a successful no update`() {
+        val client = client {
+            if (it.url.toString() == CNB_MANIFEST) it.response(signed().toByteArray())
+            else throw IOException("Unavailable")
+        }
+        assertThrows(IOException::class.java) { runBlocking { client.check(VERSION, 11) } }
+    }
+
+    @Test fun `GitHub fallback still requires signed manifest agreeing with the APK asset`() {
+        val api = "https://api.github.com/repos/$REPOSITORY/releases?per_page=20&page=1"
+        val manifest = "https://github.com/$REPOSITORY/releases/download/v$VERSION/latest-public.json"
+        val requests = mutableListOf<String>()
+        var expected = signed()
+        val client = client {
+            val url = it.url.toString()
+            requests.add(url)
+            when (url) {
+                api -> it.response("[${metadata(VERSION)}]".toByteArray())
+                manifest -> it.response(expected.toByteArray())
+                else -> throw IOException("Unavailable")
+            }
+        }
+        assertEquals("- 可信日志\n- 新线路", runBlocking { client.check("1.7.0-public", 10) }?.notes)
+        assertEquals(listOf(SITE_MANIFEST, SITE_MANIFEST, CNB_MANIFEST, CNB_MANIFEST, api, manifest), requests)
+        for (invalid in listOf("{}", signed(payload.replace(digest, "a".repeat(64))), signed(payload.replace(VERSION, "2.0.0-public")))) {
+            expected = invalid
+            assertThrows(UpdateFailure::class.java) { runBlocking { client.check("1.7.0-public", 10) } }
+        }
+    }
+
+    @Test fun `download switches sources with identity and exact byte ranges and verifies the prefix`() = runBlocking {
+        val release = verifyPublicManifest(signed(), keys.public)
+        val dir = folder.newFolder()
+        val part = dir.resolve("${release.fileName}.part")
+        part.writeBytes(contents.copyOf(4))
+        val requests = mutableListOf<String>()
+        val client = client {
+            val url = it.url.toString()
+            requests.add(url)
+            assertEquals("identity", it.header("Accept-Encoding"))
+            assertEquals("bytes=4-", it.header("Range"))
+            when (url) {
+                urls[0] -> throw IOException("Unavailable")
+                urls[1] -> it.response(contents.copyOfRange(4, contents.size), 206, "bytes 0-5/6")
+                else -> it.response(contents.copyOfRange(4, contents.size), 206, "bytes 4-${contents.lastIndex}/${contents.size}")
+            }
+        }
+        val apk = client.download(release, dir) {}
+        assertEquals(listOf(urls[0], urls[0], urls[1], urls[1], urls[2]), requests)
+        assertTrue(contents.contentEquals(apk.readBytes()))
+        assertEquals(listOf(apk.name), dir.list()!!.toList())
+    }
+
+    @Test fun `200 replaces partial data and bad digest never becomes installable`() = runBlocking {
+        val release = verifyPublicManifest(signed(), keys.public)
+        val dir = folder.newFolder()
+        val part = dir.resolve("${release.fileName}.part")
+        part.writeBytes(ByteArray(4))
+        val apk = client {
+            assertEquals("bytes=4-", it.header("Range"))
+            it.response(contents)
+        }.download(release, dir) {}
+        assertTrue(contents.contentEquals(apk.readBytes()))
+        val corrupt = client { it.response(ByteArray(contents.size)) }
+        assertThrows(UpdateFailure::class.java) { runBlocking { corrupt.download(release, dir) {} } }
+        assertEquals(listOf(apk.name), dir.list()!!.toList())
+        assertTrue(contents.contentEquals(apk.readBytes()))
+    }
+
+    @Test fun `interruption leaves only a resumable signed prefix and encoded replies cannot corrupt it`() {
+        val release = verifyPublicManifest(signed(), keys.public)
+        val dir = folder.newFolder()
+        val part = dir.resolve("${release.fileName}.part")
+        val prefix = contents.copyOf(5)
+        assertThrows(UpdateFailure::class.java) { storeUpdateApk(release, dir, prefix.inputStream(), {}, {}) }
+        val client = client {
+            assertEquals("bytes=5-", it.header("Range"))
+            it.response(contents).newBuilder().header("Content-Encoding", "gzip").build()
+        }
+        assertThrows(UpdateFailure::class.java) { runBlocking { client.download(release, dir) {} } }
+        assertEquals(listOf(part.name), dir.list()!!.toList())
+        assertTrue(prefix.contentEquals(part.readBytes()))
+    }
+
+    @Test fun `space check runs before networking`() {
+        val release = verifyPublicManifest(signed(), keys.public)
+        val full = object : java.io.File(folder.newFolder().path) {
+            override fun getUsableSpace() = 0L
+        }
+        val client = client { error("Request on a full disk") }
+        val failure = assertThrows(UpdateFailure::class.java) { runBlocking { client.download(release, full) {} } }
+        assertEquals(UpdateFailure.Reason.NO_SPACE, failure.reason)
+    }
 
     private fun metadata(version: String = "1.1.10-personal", fileName: String = "Fu-chat-$version.apk"): String {
         return """

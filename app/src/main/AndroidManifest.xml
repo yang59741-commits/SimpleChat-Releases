@@ -133,6 +133,10 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service
+            android:name=".update.AppUpdateDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
             android:name=".system.BackgroundTaskService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

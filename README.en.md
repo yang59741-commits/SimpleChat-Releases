@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.7.0-public/Fu-chat-1.7.0-public.apk) · [v1.7.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.7.0-public)
+[Download the public APK](https://app.287471.xyz/#versions) · [GitHub v1.8.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.8.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -50,7 +50,7 @@ Good for:
 - **Live Streaming, Native Math & Offline Mermaid**: Token-by-token SSE Markdown streaming, collapsible thinking timer, in-place continue generating, native Compose LaTeX math (`$…$` / `$$…$$` / `\[…\]`), and offline Mermaid diagrams with fullscreen zoom.
 - **Message Tree & Smart Context Management**: Tree-structured replies via `parentId` with branch switching and conversation forking; CJK-weighted token estimation, input usage ring, dedicated compaction model support, and incremental rolling compaction.
 - **Full Backup & Reconciled Import**: JSON backup and full ZIP archive export (including attachments, per-chat Markdown, long-term memory, check-ins, zines, visual vault, and custom stickers); imports Fu chat / SimpleChat backups, Chatbox backups, and DeepSeek official exports (`deepseek_data-*.zip`) with item-by-item reconciliation.
-- **Bilingual UI & Verified In-App Updates**: Full Simplified Chinese and English UI, prompts, and export templates; built-in updater checks `-public` GitHub releases with strict repository, asset name, SHA-256 digest, and APK signature verification.
+- **Bilingual UI & Verified In-App Updates**. The UI, prompts, and export templates support Simplified Chinese and English. From 1.8.0, the updater checks signed public releases through the website, CNB, and GitHub.
 
 ## Not included
 
@@ -113,6 +113,10 @@ Choose a provider for image generation, vision, embeddings or compatible read-al
 
 Manage magazine cover providers and keys separately below Image generation. Journal settings show the current choice and let you switch models on the linked provider.
 
+### Upgrading to 1.8.0-public
+
+If your current public version cannot reach GitHub, download the APK from the [official site](https://app.287471.xyz/#versions) and install it over the existing app. After upgrading, you can check for updates through domestic mirrors, read verified release notes and resume interrupted downloads.
+
 ### Upgrading to 1.7.0-public
 
 - Install over 1.6.1-public to keep your settings and data. Existing daily goals stay in Scheduled mode. You can switch to Anytime in Daily goal.
@@ -154,7 +158,7 @@ Manage magazine cover providers and keys separately below Image generation. Jour
 
 ### Building releases
 
-Release signing reads `keystore.properties` (never committed):
+Maintainers can follow the [public release guide](scripts/RELEASE.md). Release signing reads the local `keystore.properties` file, which must stay out of version control.
 
 ```properties
 storeFile=keystore/xxx.jks
@@ -229,7 +233,7 @@ app/src/main/java/com/simplechat/app/
 - **Zero bundled secrets**: Neither the repository nor release APKs contain any API keys, tokens, cookies, or personal defaults.
 - **Hardware-backed local encryption**: All API keys, search keys, and balance query tokens are stored as AES-256-GCM ciphertext in Android Keystore (isolated per UID) and are never exported into chat backups.
 - **Direct connections**: Network traffic goes straight from your device to the endpoints you configure, with no relay servers or telemetry.
-- **Verified updates**: In-app updates check only `-public` stable releases and enforce exact asset naming (`Fu-chat-<version>.apk`), repository origin, file size, SHA-256 digest, and APK signing identity.
+- **Verified updates**. The installed APK certificate authenticates the release notes and version metadata. Downloads resume across CNB, the download proxy, and GitHub. The updater checks the filename, sources, size, SHA-256, package name, version, and APK signing identity.
 - **Explicit migrations**: Room database upgrades always use explicit `Migration` paths rather than `fallbackToDestructiveMigration`.
 
 ## Contributing

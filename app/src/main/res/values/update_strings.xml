@@ -11,7 +11,11 @@
     <string name="update_invalid_release">最新发布的版本信息或安装包不完整，请稍后再检查。</string>
     <string name="update_invalid_file">安装包校验失败，请重新检查更新并下载。</string>
     <string name="update_missing_file">已下载的安装包已被清理，请重新检查更新并下载。</string>
-    <string name="update_check_failed">暂时无法连接 GitHub，请检查网络后重试。</string>
+    <string name="update_check_failed">暂时无法连接更新服务，请检查网络后重试。</string>
+    <string name="update_invalid_signature">更新清单签名验证失败，已拒绝使用。请稍后重试。</string>
+    <string name="update_no_space">可用空间不足，请释放空间后继续下载。</string>
+    <string name="update_background_error">系统限制了后台下载，请回到应用后重试。</string>
+    <string name="update_download_title">下载应用更新</string>
     <string name="update_download_failed">下载失败，请检查网络和可用空间后重试。</string>
     <string name="update_permission_needed">安装包已下载。再次点「安装」，并在系统设置中允许安装此来源的应用。</string>
     <string name="update_install_blocked">系统限制了安装操作，请检查此来源的安装权限后重试。</string>

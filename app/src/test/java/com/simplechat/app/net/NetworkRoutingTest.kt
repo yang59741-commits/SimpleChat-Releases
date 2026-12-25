@@ -8,11 +8,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import okhttp3.OkHttpClient
 import java.net.Proxy
 import org.junit.Test
 
 class NetworkRoutingTest {
+    @Test fun `update routing defaults to system even with direct chat and can retry direct`() {
+        val base = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).build()
+        val system = NetworkRouting.updateClient(base)
+        val direct = NetworkRouting.updateClient(base, direct = true)
+        assertNull(system.proxy)
+        assertEquals(Proxy.NO_PROXY, direct.proxy)
+        assertNotSame(system.connectionPool, direct.connectionPool)
+        assertSame(NetworkRouting.client(base, "chat").connectionPool, direct.connectionPool)
+    }
+
     @Test fun `uninitialized direct routing reuses isolated pool and preserves base configuration`() {
         val base = OkHttpClient.Builder().callTimeout(java.time.Duration.ofSeconds(17)).build()
         val first = NetworkRouting.client(base, "chat")

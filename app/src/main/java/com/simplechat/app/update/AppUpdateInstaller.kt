@@ -10,17 +10,31 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import java.io.File
+import java.security.PublicKey
+import java.security.cert.CertificateFactory
 
 internal object AppUpdateInstaller {
     fun directory(context: Context) = File(context.cacheDir, "updates")
 
     @Suppress("DEPRECATION") // API 26–27 only expose GET_SIGNATURES.
-    fun verify(context: Context, file: File, versionName: String) {
+    private val signingFlags: Int
+        get() = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+
+    @Suppress("DEPRECATION")
+    fun signingKey(context: Context): PublicKey {
+        val installed = context.packageManager.getPackageInfo(context.packageName, signingFlags)
+        val signatures = if (Build.VERSION.SDK_INT >= 28) installed.signingInfo?.apkContentsSigners else installed.signatures
+        val signer = signatures?.singleOrNull() ?: throw UpdateFailure(UpdateFailure.Reason.INVALID_SIGNATURE)
+        return CertificateFactory.getInstance("X.509").generateCertificate(signer.toByteArray().inputStream()).publicKey
+    }
+
+    @Suppress("DEPRECATION")
+    fun verify(context: Context, file: File, release: AppRelease) {
         val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-        val installed = pm.getPackageInfo(context.packageName, flags)
-        val update = pm.getPackageArchiveInfo(file.absolutePath, flags)
-        if (update == null || update.packageName != context.packageName || update.versionName != versionName ||
+        val installed = pm.getPackageInfo(context.packageName, signingFlags)
+        val update = pm.getPackageArchiveInfo(file.absolutePath, signingFlags)
+        if (update == null || update.packageName != context.packageName || update.versionName != release.versionName ||
+            (release.versionCode != null && PackageInfoCompat.getLongVersionCode(update) != release.versionCode.toLong()) ||
             PackageInfoCompat.getLongVersionCode(update) <= PackageInfoCompat.getLongVersionCode(installed) ||
             !matchesSigningIdentity(installed, update)
         ) {

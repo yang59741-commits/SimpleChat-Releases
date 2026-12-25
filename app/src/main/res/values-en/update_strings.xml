@@ -11,7 +11,11 @@
     <string name="update_invalid_release">The latest release is missing valid version or package information. Check again later.</string>
     <string name="update_invalid_file">The package failed verification. Check for updates and download it again.</string>
     <string name="update_missing_file">The downloaded package was removed. Check for updates and download it again.</string>
-    <string name="update_check_failed">Could not reach GitHub. Check your connection and try again.</string>
+    <string name="update_check_failed">Could not reach the update service. Check your connection and try again.</string>
+    <string name="update_invalid_signature">The update manifest was rejected because its signature could not be verified. Try again later.</string>
+    <string name="update_no_space">Free up storage and resume the download.</string>
+    <string name="update_background_error">Android restricted the background download. Open the app and try again.</string>
+    <string name="update_download_title">Downloading app update</string>
     <string name="update_download_failed">Download failed. Check your connection and available storage, then try again.</string>
     <string name="update_permission_needed">The update is downloaded. Tap Install again and allow apps from this source in system settings.</string>
     <string name="update_install_blocked">Android blocked installation. Check the permission to install apps from this source and try again.</string>

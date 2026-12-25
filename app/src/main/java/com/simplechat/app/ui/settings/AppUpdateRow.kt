@@ -36,12 +36,7 @@ internal fun AppUpdateRow() {
         installing = true
         scope.launch {
             try {
-                try {
-                    withContext(Dispatchers.IO) { AppUpdateInstaller.verify(context, ready, release.versionName) }
-                } catch (_: SecurityException) {
-                    updates.discardInvalid(ready)
-                    return@launch
-                }
+                if (!withContext(Dispatchers.IO) { updates.verifyOrDiscard(ready, release) }) return@launch
                 AppUpdateInstaller.install(context, ready)
             } catch (e: CancellationException) { throw e }
             catch (e: SecurityException) { notice = R.string.update_install_blocked }
@@ -60,7 +55,7 @@ internal fun AppUpdateRow() {
                 state.current -> stringResource(R.string.update_current)
                 else -> null
             },
-            enabled = !state.checking && state.progress == null,
+            enabled = !installing && !state.checking && state.progress == null,
             onClick = { notice = 0; updates.check() },
         )
         state.release?.let { release ->

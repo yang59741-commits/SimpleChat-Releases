@@ -1,0 +1,142 @@
+name: Sync public release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  distribute:
+    if: >-
+      github.repository == 'yang59741-commits/SimpleChat-Releases' &&
+      !github.event.release.draft && !github.event.release.prerelease &&
+      endsWith(github.event.release.tag_name, '-public')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: fuchat-public-distribution
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      RELEASE_DIR: ${{ github.workspace }}/assets
+      PUBLIC_APP_DOMAIN: ${{ vars.PUBLIC_APP_DOMAIN }}
+      PUBLIC_DL_DOMAIN: ${{ vars.PUBLIC_DL_DOMAIN }}
+      CNB_REPO_SLUG: ${{ vars.CNB_REPO_SLUG }}
+    steps:
+      - name: Check event, download this release and validate GitHub digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-public$ ]]
+          repo="repos/$GITHUB_REPOSITORY/releases"
+          newest=$(gh api --paginate "$repo?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-public$' | sort -V | tail -1)
+          if [[ "$RELEASE_TAG" != "$newest" ]]; then
+            echo "::notice::A newer public release exists. Skip this replay."
+            exit 0
+          fi
+          mkdir -p "$RELEASE_DIR"
+          cd "$RELEASE_DIR"
+          apk="Fu-chat-${RELEASE_TAG#v}.apk"
+          gh api "$repo/$RELEASE_ID" > release.json
+          jq -e --arg tag "$RELEASE_TAG" --arg apk "$apk" '
+            .tag_name == $tag and .draft == false and .prerelease == false and
+            ([.assets[].name | select(test("\\.apk$"; "i"))] == [$apk]) and
+            ([.assets[] | select(.name == "latest-public.json")] | length == 1)
+          ' release.json >/dev/null
+          for file in "$apk" latest-public.json; do
+            id=$(jq -er --arg f "$file" '.assets[] | select(.name==$f and .state=="uploaded") | .id' release.json)
+            digest=$(jq -er --arg f "$file" '.assets[] | select(.name==$f) | .digest' release.json)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            gh api "$repo/assets/$id" -H 'Accept: application/octet-stream' > "$file"
+            echo "${digest#sha256:}  $file" | sha256sum --check -
+          done
+          echo "current=true" >> "$GITHUB_OUTPUT"
+        id: assets
+
+      # The default branch needs only this workflow. Execute helpers from the trusted public branch.
+      - uses: actions/checkout@v6
+        if: steps.assets.outputs.current == 'true'
+        with:
+          ref: codex/source
+          path: trusted
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/verify-public.mjs
+            /scripts/sync-cnb.mjs
+            /site/public/js/public-manifest.js
+      - uses: actions/checkout@v6
+        if: steps.assets.outputs.current == 'true'
+        with:
+          ref: ${{ github.sha }}
+          path: released
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /site/public/
+      - uses: actions/setup-node@v6
+        if: steps.assets.outputs.current == 'true'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify offline signature and signed APK metadata
+        if: steps.assets.outputs.current == 'true'
+        run: |
+          node trusted/scripts/verify-public.mjs "$RELEASE_TAG" "$RELEASE_DIR"
+          cmp trusted/site/public/js/public-manifest.js released/site/public/js/public-manifest.js
+          test -f released/site/public/index.html
+          test -z "$(find released/site/public -type l -print -quit)"
+
+      - name: Mirror to CNB
+        id: cnb
+        if: steps.assets.outputs.current == 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        run: |
+          if [[ -z "$CNB_TOKEN" ]]; then
+            echo "::warning::CNB_TOKEN is missing. The site will use the dl proxy."
+            exit 0
+          fi
+          if [[ -z "$CNB_REPO_SLUG" ]]; then
+            echo "::warning::CNB_REPO_SLUG is missing. Using the approved public repository fuchat-app/releases."
+            export CNB_REPO_SLUG=fuchat-app/releases
+          fi
+          node trusted/scripts/sync-cnb.mjs
+          echo "mirrored=true" >> "$GITHUB_OUTPUT"
+
+      - name: Stage only the static site and the unmodified signed manifest
+        if: steps.assets.outputs.current == 'true'
+        env:
+          MIRRORED: ${{ steps.cnb.outputs.mirrored }}
+          CNB_OUTCOME: ${{ steps.cnb.outcome }}
+        run: |
+          set -euo pipefail
+          site=released/site/public
+          cp "$RELEASE_DIR/latest-public.json" "$site/latest-public.json"
+          if [[ "$MIRRORED" == true ]]; then
+            grep -q 'data-cnb-version=""' "$site/index.html"
+            sed -i "s/data-cnb-version=\"\"/data-cnb-version=\"${RELEASE_TAG#v}\"/" "$site/index.html"
+          elif [[ "$CNB_OUTCOME" != success ]]; then
+            echo "::warning::CNB sync or anonymous verification failed. The site will use the dl proxy."
+          fi
+          if [[ "$PUBLIC_APP_DOMAIN" != app.287471.xyz || "$PUBLIC_DL_DOMAIN" != dl.287471.xyz ]]; then
+            echo "::error::Check PUBLIC_APP_DOMAIN and PUBLIC_DL_DOMAIN before deploying the site."
+            exit 1
+          fi
+          printf '%s\n' '{"name":"fuchat-download","compatibility_date":"2025-12-01","assets":{"directory":"./released/site/public"}}' > wrangler.jsonc
+      - name: Deploy fuchat-download
+        if: steps.assets.outputs.current == 'true'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.81.0'
+          command: deploy --config wrangler.jsonc --keep-vars

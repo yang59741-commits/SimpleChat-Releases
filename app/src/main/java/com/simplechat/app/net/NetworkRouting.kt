@@ -160,6 +160,10 @@ object NetworkRouting {
     internal fun webPageClient(base: OkHttpClient, system: Boolean): OkHttpClient =
         buildClient(base, if (system) "SYSTEM" else "DIRECT")
 
+    // 更新源不受聊天服务的用户路由设置影响。仅国内源可以在系统路由失败时尝试物理网络。
+    internal fun updateClient(base: OkHttpClient, direct: Boolean = false): OkHttpClient =
+        buildClient(base, if (direct) "DIRECT" else "SYSTEM")
+
     private fun buildClient(base: OkHttpClient, mode: String): OkHttpClient {
         val builder = base.newBuilder()
         if (mode == "SYSTEM") {
