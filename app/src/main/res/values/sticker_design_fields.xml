@@ -1,0 +1,16 @@
+<resources>
+    <string name="sticker_design_character">角色参考图</string>
+    <string name="sticker_design_style">画风参考图</string>
+    <string name="sticker_design_add">选择%1$s</string>
+    <string name="sticker_design_change">更换%1$s</string>
+    <string name="sticker_design_remove">移除%1$s</string>
+    <string name="sticker_design_native">原生</string>
+    <string name="sticker_design_watercolor">水彩</string>
+    <string name="sticker_design_pixel">像素</string>
+    <string name="sticker_design_watercolor_prompt">用透明水彩薄涂，保留纸纹和自然晕染的边缘，色彩清透柔和。</string>
+    <string name="sticker_design_pixel_prompt">用复古像素画风，轮廓清晰，配色精简，用色块表现明暗。</string>
+    <string name="sticker_design_style_help_title">画风设置</string>
+    <string name="sticker_design_style_hint">画风图和描述可搭配使用。选「原生」会清空两者，保留角色图。</string>
+    <string name="sticker_design_description">画风描述（选填）</string>
+    <string name="sticker_design_placeholder">例如，柔和的粉彩配色，铅笔线条</string>
+</resources>

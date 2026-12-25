@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="service_directory_count">Read %1$d models from the directory.</string>
-    <string name="service_directory_contains">Read %1$d models, including the selected model. Inference access was not tested.</string>
-    <string name="service_directory_absent">Read %1$d models. The selected model is missing. Check its ID and your access.</string>
+    <string name="service_directory_count">Directory loaded · Models %1$d</string>
+    <string name="service_directory_contains">Directory loaded (%1$d total). The selected model is listed. Inference access was not tested.</string>
+    <string name="service_directory_absent">Directory loaded (%1$d total). The selected model is missing. Check its ID and your access.</string>
     <string name="service_directory_missing">Enter the service URL and any required key first.</string>
     <string name="service_search_route">Test automatic search</string>
     <string name="service_search_route_hint">Search for “SimpleChat” with the current search settings. If neither provider has a usable key, the saved official DeepSeek connection may incur a search charge.</string>
-    <string name="service_search_result">%1$s responded with %2$d usable results.</string>
+    <string name="service_search_result">%1$s responded · Usable results %2$d</string>
     <string name="service_tts_missing">Enter the speech API key, speaker ID and model first.</string>
     <string name="service_tts_test_ok">Speech generated. Preview playback started.</string>
     <string name="service_connection_changed">Connection changed. Refresh the list again.</string>

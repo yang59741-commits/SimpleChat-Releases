@@ -937,9 +937,9 @@ private fun SearchStep(
     }
 
     // 通过 rememberSaveable 保留已播记录，配合列表级 SearchPlaybackMemory 覆盖 LazyColumn / SaveableStateHolder 滚回场景
-    var savedCallIds by rememberSaveable(memoryKey) { mutableStateOf(ArrayList<String>()) }
-    var savedUrls by rememberSaveable(memoryKey) { mutableStateOf(ArrayList<String>()) }
-    var savedSiteKeys by rememberSaveable(memoryKey) { mutableStateOf(ArrayList<String>()) }
+    var savedCallIds by rememberSaveable(memoryKey) { mutableStateOf<List<String>>(emptyList()) }
+    var savedUrls by rememberSaveable(memoryKey) { mutableStateOf<List<String>>(emptyList()) }
+    var savedSiteKeys by rememberSaveable(memoryKey) { mutableStateOf<List<String>>(emptyList()) }
 
     val frame = SearchPlaybackFrame(
         step = step,

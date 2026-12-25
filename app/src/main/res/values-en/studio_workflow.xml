@@ -1,5 +1,5 @@
 <resources>
-    <string name="studio_history_damaged">%1$d unreadable gallery entries were set aside. Other artwork is available.</string>
+    <string name="studio_history_damaged">Unreadable gallery entries set aside · %1$d. Other artwork is still available.</string>
     <string name="studio_markup_failed">Could not export the annotation. Check the original image and retry.</string>
     <string name="studio_markup_redo">Redo</string>
     <string name="studio_markup_reset">Reset zoom</string>
@@ -21,7 +21,7 @@
     <string name="studio_search">Search prompts or card names</string>
     <string name="studio_any_ratio">All ratios</string>
     <string name="studio_multi">Select</string>
-    <string name="studio_batch_delete">Delete %1$d selected artworks?</string>
-    <string name="studio_batch_saved">Saved %1$d artworks. Failed %2$d.</string>
+    <string name="studio_batch_delete">Delete the selected artwork (%1$d)?</string>
+    <string name="studio_batch_saved">Artwork · %1$d saved, %2$d failed.</string>
     <string name="studio_marked">Selected</string>
 </resources>

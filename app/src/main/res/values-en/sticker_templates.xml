@@ -1,0 +1,15 @@
+<resources>
+    <string name="sticker_templates_title">Sticker templates</string>
+    <string name="sticker_templates_default">App default</string>
+    <string name="sticker_templates_hint">Save a character and style for stickers</string>
+    <string name="sticker_templates_scope">Choose a template for new stickers. Your avatar, splash screen, sidebar and existing stickers stay the same.</string>
+    <string name="sticker_templates_new">New template</string>
+    <string name="sticker_templates_edit">Edit sticker template</string>
+    <string name="sticker_templates_name">Name (required, up to 24 characters)</string>
+    <string name="sticker_templates_save">Save and use</string>
+    <string name="sticker_templates_duplicate">A template already uses this name. Choose another name.</string>
+    <string name="sticker_templates_more">Manage “%1$s”</string>
+    <string name="sticker_templates_delete">Delete “%1$s”?</string>
+    <string name="sticker_templates_delete_hint">This removes the template and its reference images from this device. Existing stickers stay in your library. Deleting the active template restores the app default.</string>
+    <string name="sticker_templates_error">Could not update the template. Please try again.</string>
+</resources>

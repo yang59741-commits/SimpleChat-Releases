@@ -1,7 +1,6 @@
 package com.simplechat.app.medication
 
 import android.Manifest
-import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -10,7 +9,6 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.text.format.DateFormat
 import android.util.LruCache
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -132,7 +131,6 @@ import com.simplechat.app.ui.guide.LocalGuideReady
 import com.simplechat.app.ui.guide.LocalTabTourRequested
 import com.simplechat.app.ui.guide.hasCompletedPageGuide
 import com.simplechat.app.ui.guide.TourLink
-import com.simplechat.app.ui.settings.ChoiceDialog
 import com.simplechat.app.ui.settings.RowDivider
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsFootnote
@@ -147,7 +145,6 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -182,6 +179,7 @@ fun MedicationScreen(
     onRewardPageConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val colors = LocalChatColors.current
     val container = remember { (context.applicationContext as App).container }
     val store = container.medicationStore
@@ -192,22 +190,29 @@ fun MedicationScreen(
      * 所以在到点 / 过时限的那一刻自己醒来重算（最长睡一分钟，休眠或改了系统时间也能自己纠正）。
      * Dose 是值类型，重算出同样的结果不会触发重组。
      */
-    var dose by remember {
-        mutableStateOf(MedicationSchedule.currentDose(ZonedDateTime.now(), state.reminderTime, state.graceHours))
+    var dose by remember(state.reminderTime, state.graceHours, state.anytime) {
+        mutableStateOf(state.todayDose(ZonedDateTime.now()))
     }
-    LaunchedEffect(state.reminderTime, state.graceHours) {
+    LaunchedEffect(state.reminderTime, state.graceHours, state.anytime) {
         while (true) {
             val now = ZonedDateTime.now()
-            dose = MedicationSchedule.currentDose(now, state.reminderTime, state.graceHours)
-            val next = if (dose.open) dose.closesAt else dose.opensAt
+            dose = state.todayDose(now)
+            val next = when {
+                dose.expired -> MedicationSchedule.preparationAt(dose.day.plusDays(1), now.zone)
+                dose.open -> dose.closesAt
+                else -> dose.opensAt
+            }
             delay((Duration.between(now, next).toMillis() + 500).coerceIn(500L, 60_000L))
         }
     }
     val today = dose.day
+    val progressDay = if (dose.expired) today.plusDays(1) else today
     val days = state.records.keys
     val record = state.records[today]
-    val streak = MedicationSchedule.streak(state.streakDays, today)
+    val streak = MedicationSchedule.streak(state.streakDays, progressDay)
     val reminderTime = state.reminderTime.format(TimeFormat)
+    val modeLabel = stringResource(if (state.anytime) R.string.daily_window_anytime else R.string.daily_window_scheduled)
+    val windowLabel = dose.windowLabel()
 
     // ── 每日奖励图 ────────────────────────────────────────
     val rewardStore = container.rewardStore
@@ -221,6 +226,7 @@ fun MedicationScreen(
     val mediaConfig by container.mediaConfigStore.flow.collectAsState(initial = null)
     val readiness = mediaConfig?.let { RewardReadiness.of(reward.settings, it.effectiveImageApiKey) }
     val todayReward = reward.images[today]
+    val missed = dose.expired && record == null
     var rewardPageVisible by rememberSaveable { mutableStateOf(false) }
     val rewardSettingsOpen = rewardPageRequest ?: rewardPageVisible
     LaunchedEffect(rewardPageRequest) {
@@ -231,10 +237,12 @@ fun MedicationScreen(
     }
     /** 打开了哪一天的「奖励图 + 打卡照」大图。 */
     var viewingDay by remember { mutableStateOf<LocalDate?>(null) }
-    val redraw = remember(today, viewingDay, rewardSettingsOpen) {
+    val redraw = remember(today, viewingDay, rewardSettingsOpen, missed && viewingDay == null) {
         RewardRedrawConfirmation { day ->
-            viewingDay = null
-            rewardEngine.prepare(day, manual = true, replace = true)
+            if (store.read().canRequestReward(day, ZonedDateTime.now())) {
+                viewingDay = null
+                rewardEngine.prepare(day, manual = true, replace = true)
+            }
         }
     }
     fun canRedraw(day: LocalDate) =
@@ -248,8 +256,8 @@ fun MedicationScreen(
 
     // 进页面时今晚的图还没有就先冲洗：打卡前看到的是它的模糊版。
     // 引擎自己去重、限次（自动每天最多 3 次），这里放心多调。
-    LaunchedEffect(today, readiness, todayReward == null, rewardSettingsOpen) {
-        if (!rewardSettingsOpen && readiness == RewardReadiness.READY && todayReward == null) {
+    LaunchedEffect(today, missed, readiness, todayReward == null, rewardSettingsOpen) {
+        if (!rewardSettingsOpen && !missed && readiness == RewardReadiness.READY && todayReward == null) {
             rewardEngine.prepare(today)
         }
     }
@@ -264,12 +272,12 @@ fun MedicationScreen(
 
     // 权限行要能"去开 → 回来就消失"：每次回到页面重查一遍
     val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
+    DisposableEffect(owner, state.reminderTime, state.graceHours, state.anytime) {
         val observer = LifecycleEventObserver { _, event ->
             if (event != Lifecycle.Event.ON_RESUME) return@LifecycleEventObserver
             // 从后台回来：锁和解锁以此刻为准，不等下一次定时醒来
             val settings = store.read()
-            dose = MedicationSchedule.currentDose(ZonedDateTime.now(), settings.reminderTime, settings.graceHours)
+            dose = settings.todayDose(ZonedDateTime.now())
             canNotify = MedicationReminder.canPostNotifications(context)
             val exact = MedicationReminder.canScheduleExact(context)
             // 刚拿到精确闹钟权限：按精确方式重排今晚的提醒
@@ -310,13 +318,13 @@ fun MedicationScreen(
 
     // ── 拍照打卡 ──────────────────────────────────────────
     /** 打卡结果那句话；成功是庆祝，失败是原因。 */
-    var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var notice by remember(today) { mutableStateOf<Pair<String, Boolean>?>(null) }
     /** 正在看哪一天的打卡照片大图。 */
     var previewDay by remember { mutableStateOf<LocalDate?>(null) }
     var dailyTourDone by remember(context) { mutableStateOf(context.hasCompletedPageGuide(TourChapter.DAILY)) }
     var intro by rememberSaveable { mutableStateOf(false) }
     var projectDialog by rememberSaveable { mutableStateOf(false) }
-    var graceDialog by remember { mutableStateOf(false) }
+    var windowDialog by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     val projectName = state.visibleGoal
     val pageTitle = projectName.ifEmpty { stringResource(R.string.checkin_default_title) }
@@ -335,15 +343,13 @@ fun MedicationScreen(
         val sealedDay = sealedCaptureDay
         sealedCaptureDay = null
         notice = result.message(context) to (result is MedicationCaptureResult.Success)
-        // 打卡时图还没好（没提前冲洗、或之前失败了）：现在补上，好了就直接是揭晓状态
         if (result is MedicationCaptureResult.Success) {
             if (sealedDay == result.day.toEpochDay() && !rewardSettingsOpen) revealDay = result.day
-            rewardEngine.prepare(result.day)
         }
     }
     fun takePhoto() {
         val snapshot = store.read()
-        val captureDay = MedicationSchedule.currentDose(ZonedDateTime.now(), snapshot.reminderTime, snapshot.graceHours).day
+        val captureDay = snapshot.todayDose(ZonedDateTime.now()).day
         val rewards = rewardStore.read()
         sealedCaptureDay = captureDay.toEpochDay().takeIf {
             captureDay !in snapshot.records && rewards.settings.enabled && captureDay in rewards.images
@@ -398,7 +404,7 @@ fun MedicationScreen(
         }
         val (autoRemoved, warningPlan) = cleanupOutcome
         if (autoRemoved > 0 && notice == null) {
-            notice = context.getString(R.string.med_reward_auto_cleaned, autoRemoved) to true
+            notice = resources.getString(R.string.med_reward_auto_cleaned, autoRemoved) to true
         }
         if (warningPlan != null && !cleanupDismissed) {
             pendingCleanupPlan = warningPlan
@@ -428,7 +434,7 @@ fun MedicationScreen(
             ) {
         var replayTour by rememberSaveable { mutableStateOf(false) }
         val pageReady = LocalGuideReady.current && !intro && !projectDialog &&
-            !autoCapture && !rewardSettingsOpen && !menuOpen && !capture.saving && !graceDialog &&
+            !autoCapture && !rewardSettingsOpen && !menuOpen && !capture.saving && !windowDialog &&
             pendingCleanupPlan == null && pendingRevealDay == null && revealDay == null &&
             previewDay == null && viewingDay == null && redraw.pendingDay == null
         val visiting = LocalTabTourRequested.current
@@ -462,13 +468,13 @@ fun MedicationScreen(
                             menuOpen = false
                             projectDialog = true
                         }
-                        if (record != null) {
+                        if (record != null && dose.open) {
                             AppMenuItem(stringResource(R.string.med_retake), AppIcons.Camera) {
                                 menuOpen = false
                                 if (!capture.saving) takePhoto()
                             }
                         }
-                        if (canRedraw(today)) {
+                        if (!missed && canRedraw(today)) {
                             AppMenuItem(stringResource(R.string.med_reward_regenerate), AppIcons.Refresh) {
                                 menuOpen = false
                                 redraw.request(today)
@@ -478,15 +484,23 @@ fun MedicationScreen(
                             menuOpen = false
                             if (canNotify) MedicationReminder.showNotification(context) else fixNotify()
                         }
-                        if (record != null) {
+                        if (record != null && !dose.expired) {
                             AppMenuDivider()
                             AppMenuItem(stringResource(R.string.med_undo), AppIcons.Trash, destructive = true) {
                                 menuOpen = false
                                 if (!capture.saving) {
-                                    notice = null
-                                    revealDay = null
-                                    store.undo(today)
-                                    com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(context, today)
+                                    capture.saving = true
+                                    val day = today
+                                    scope.launch {
+                                        val undone = try {
+                                            withContext(Dispatchers.IO) { store.undo(day) }
+                                        } finally { capture.saving = false }
+                                        if (undone) {
+                                            notice = null
+                                            revealDay = null
+                                            com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(context, day)
+                                        } else notice = resources.getString(R.string.error_write_failed) to false
+                                    }
                                 }
                             }
                         }
@@ -504,10 +518,12 @@ fun MedicationScreen(
                 .padding(horizontal = 16.dp),
         ) {
             Spacer(Modifier.size(8.dp))
-            if (!state.privacyEnabled) DailyTaskStrip(projectName) { projectDialog = true }
+            if (!state.privacyEnabled) {
+                DailyTaskStrip(projectName, "$modeLabel · $windowLabel") { projectDialog = true }
+            }
             Spacer(Modifier.size(10.dp))
             // 开了奖励图且能生成（或今天的已经有了）：今日卡换成奖励卡；没配置好就还是原来的拍照圈 + 一句提示
-            if (reward.settings.enabled && (readiness == RewardReadiness.READY || todayReward != null)) {
+            if (!missed && reward.settings.enabled && (readiness == RewardReadiness.READY || todayReward != null)) {
                 RewardCard(
                     image = todayReward?.let { rewardStore.file(it.file) },
                     milestone = todayReward?.milestone,
@@ -521,7 +537,11 @@ fun MedicationScreen(
                     onTakePhoto = ::takePhoto,
                     onOpenReward = { viewingDay = today },
                     onOpenPhoto = { previewDay = today },
-                    onPrepare = { rewardEngine.prepare(today, manual = true) },
+                    onPrepare = {
+                        if (store.read().canRequestReward(today, ZonedDateTime.now())) {
+                            rewardEngine.prepare(today, manual = true)
+                        }
+                    },
                     projectName = projectName,
                 )
                 // 已经有图时「重新生成」失败：旧图还在，原因写在下面
@@ -566,6 +586,7 @@ fun MedicationScreen(
             CalendarCard(
                 days = days,
                 today = today,
+                progressDay = progressDay,
                 // 只给打过卡的日子：没打卡的那天图不揭晓（今晚的也一样）
                 rewards = calendarRewards,
                 onDayClick = { day ->
@@ -599,9 +620,17 @@ fun MedicationScreen(
             SettingsSectionLabel(
                 text = stringResource(R.string.med_section_reminder),
                 modifier = Modifier.guideAnchor(GuideTarget.DailyReminder),
-                help = stringResource(R.string.v3_med_window_note),
+                help = stringResource(R.string.v3_med_window_note, MedicationSchedule.DAY_BOUNDARY.format(TimeFormat)),
             )
             SettingsCard {
+                SettingsNavRow(
+                    icon = AppIcons.Sliders,
+                    label = stringResource(R.string.daily_window_title),
+                    value = modeLabel,
+                    hint = windowLabel,
+                    onClick = { windowDialog = true },
+                )
+                RowDivider(inset = 16.dp)
                 SettingsSwitchRow(
                     label = stringResource(R.string.med_reminder_switch, reminderTime),
                     hint = stringResource(R.string.med_reminder_hint),
@@ -611,28 +640,6 @@ fun MedicationScreen(
                         MedicationReminder.setEnabled(context, on)
                         if (on) requestNotifyIfNeeded()
                     },
-                )
-                RowDivider(inset = 16.dp)
-                SettingsNavRow(
-                    icon = null,
-                    label = stringResource(R.string.v3_med_reminder_time),
-                    value = reminderTime,
-                    onClick = {
-                        TimePickerDialog(
-                            context,
-                            { _, hour, minute -> MedicationReminder.setReminderTime(context, LocalTime.of(hour, minute)) },
-                            state.reminderTime.hour,
-                            state.reminderTime.minute,
-                            DateFormat.is24HourFormat(context),
-                        ).show()
-                    },
-                )
-                RowDivider(inset = 16.dp)
-                SettingsNavRow(
-                    icon = null,
-                    label = stringResource(R.string.med_grace_label),
-                    value = pluralStringResource(R.plurals.med_grace_value, state.graceHours, state.graceHours),
-                    onClick = { graceDialog = true },
                 )
             }
             if (!canNotify || !canExact) {
@@ -842,8 +849,9 @@ fun MedicationScreen(
                                 cleanupBusy = false
                                 cleanupProgress = null
                                 pendingCleanupPlan = null
-                                val msg = context.getString(R.string.med_reward_cleanup_done, removed)
-                                notice = msg to true
+                                val msg = if (removed == 0) resources.getString(R.string.error_write_failed)
+                                    else resources.getString(R.string.med_reward_cleanup_done, removed)
+                                notice = msg to (removed > 0)
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             } else {
                                 val refreshed = withContext(Dispatchers.IO) {
@@ -859,7 +867,7 @@ fun MedicationScreen(
                                 cleanupBusy = false
                                 cleanupProgress = null
                                 pendingCleanupPlan = refreshed.takeIf { it.needsWarning }
-                                val msg = context.getString(R.string.med_reward_cleanup_partial_fail, saved, failed)
+                                val msg = resources.getString(R.string.med_reward_cleanup_partial_fail, saved, failed)
                                 notice = msg to false
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             }
@@ -890,8 +898,9 @@ fun MedicationScreen(
                                 }
                                 cleanupBusy = false
                                 pendingCleanupPlan = null
-                                val msg = context.getString(R.string.med_reward_cleanup_done, removed)
-                                notice = msg to true
+                                val msg = if (removed == 0) resources.getString(R.string.error_write_failed)
+                                    else resources.getString(R.string.med_reward_cleanup_done, removed)
+                                notice = msg to (removed > 0)
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -924,18 +933,15 @@ fun MedicationScreen(
         )
     }
 
-    if (graceDialog) {
-        ChoiceDialog(
-            title = stringResource(R.string.med_grace_label),
-            options = MedicationSchedule.GRACE_OPTIONS.map { hours ->
-                hours to pluralStringResource(R.plurals.med_grace_value, hours, hours)
-            },
-            selected = state.graceHours,
-            onDismiss = { graceDialog = false },
-            onSelect = { picked ->
-                graceDialog = false
-                store.setGraceHours(picked)
-                com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(context)
+    if (windowDialog) {
+        DailyGoalDialog(
+            state = state,
+            firstVisit = false,
+            windowOnly = true,
+            onDismiss = { windowDialog = false },
+            onSave = { goal ->
+                MedicationReminder.saveWindow(context, goal.time, goal.graceHours, goal.anytime)
+                windowDialog = false
             },
         )
     }
@@ -946,6 +952,7 @@ fun MedicationScreen(
 @Composable
 private fun DailyTaskStrip(
     projectName: String,
+    window: String,
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
@@ -969,18 +976,20 @@ private fun DailyTaskStrip(
             tint = scheme.primary,
             modifier = Modifier.size(16.dp),
         )
-        Text(
-            text = if (projectName.isNotEmpty()) {
-                stringResource(R.string.daily_goal_current, projectName)
-            } else {
-                stringResource(R.string.daily_goal_empty)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (projectName.isNotEmpty()) scheme.onSurface else colors.actionText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = if (projectName.isNotEmpty()) {
+                    stringResource(R.string.daily_goal_current, projectName)
+                } else {
+                    stringResource(R.string.daily_goal_empty)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (projectName.isNotEmpty()) scheme.onSurface else colors.actionText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(window, style = MaterialTheme.typography.labelMedium, color = colors.actionText)
+        }
         Text(
             text = stringResource(R.string.daily_goal_edit),
             style = MaterialTheme.typography.labelMedium,
@@ -1056,6 +1065,7 @@ internal fun checkInTitle(
         saving -> stringResource(R.string.med_saving)
         record != null && task.isNotEmpty() -> stringResource(R.string.v3_med_today_done_named, task)
         record != null -> stringResource(R.string.v3_med_today_done)
+        dose.expired -> stringResource(R.string.daily_window_missed)
         !dose.open && task.isNotEmpty() -> stringResource(R.string.v3_med_today_waiting_named, task)
         !dose.open -> stringResource(R.string.v3_med_today_waiting)
         task.isNotEmpty() -> stringResource(R.string.v3_med_today_pending_named, task)
@@ -1074,6 +1084,7 @@ internal fun checkInDetail(record: MedicationRecord?, dose: Dose, hint: String):
         val time = Instant.ofEpochMilli(record.at).atZone(ZoneId.systemDefault()).format(TimeFormat)
         stringResource(R.string.med_checked_at, time)
     }
+    dose.expired -> stringResource(R.string.daily_window_next, dose.opensAt.format(TimeFormat))
     !dose.open -> stringResource(R.string.med_opens_at, dose.opensAt.format(TimeFormat))
     else -> hint + "\n" + stringResource(R.string.med_deadline, dose.closesAt.format(TimeFormat))
 }
@@ -1391,6 +1402,7 @@ private fun openSystemSettings(context: Context, intent: Intent) {
 private fun CalendarCard(
     days: Set<LocalDate>,
     today: LocalDate,
+    progressDay: LocalDate = today,
     rewards: Map<LocalDate, File> = emptyMap(),
     onDayClick: (LocalDate) -> Unit = {},
 ) {
@@ -1409,7 +1421,7 @@ private fun CalendarCard(
     val firstDayOfWeek = WeekFields.of(locale).firstDayOfWeek
     val leading = (month.atDay(1).dayOfWeek.value - firstDayOfWeek.value + 7) % 7
     val cells: List<LocalDate?> = List(leading) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
-    val progress = MedicationSchedule.monthProgress(days, month, today)
+    val progress = MedicationSchedule.monthProgress(days, month, progressDay)
     val monthFormat = DateTimeFormatter.ofPattern(stringResource(R.string.med_month_format), locale)
 
     SettingsCard {

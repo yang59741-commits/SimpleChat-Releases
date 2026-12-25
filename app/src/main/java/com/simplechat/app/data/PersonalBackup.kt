@@ -95,7 +95,12 @@ data class BackupMedication(
     val projectName: String = "",
     val checkIns: List<BackupCheckIn> = emptyList(),
     val reward: BackupReward = BackupReward(),
+    val anytime: Boolean = false,
 )
+
+// 隐私开关仅留在本机。即使没有记录、没开提醒，单独设过打卡时段也要保留。
+private val MedicationState.hasCheckInData: Boolean
+    get() = copy(privacyEnabled = false) != MedicationState()
 
 /** @property photo 照片文件名；字节在归档的 [PersonalArchive.PHOTO_DIR] 下。 */
 @Serializable
@@ -218,6 +223,7 @@ internal object PersonalArchive {
 
     fun medicationOf(state: MedicationState, reward: RewardState): BackupMedication = BackupMedication(
         enabled = state.enabled,
+        anytime = state.anytime,
         reminderMinutes = state.reminderTime.hour * 60 + state.reminderTime.minute,
         gate = state.gate.name,
         graceHours = state.graceHours,
@@ -694,10 +700,10 @@ internal object PersonalArchive {
             .mapNotNullTo(LinkedHashSet()) { runCatching { LocalDate.parse(it) }.getOrNull() }
             .filterTo(LinkedHashSet()) { it in rewardImages || it in localReward.images }
 
-        val medicationUnused = !local.enabled && local.records.isEmpty() && local.projectName.isBlank()
-        val settings = if (medicationUnused) {
+        val settings = if (!local.hasCheckInData) {
             MedicationState(
                 enabled = incoming.enabled,
+                anytime = incoming.anytime,
                 reminderTime = MedicationRecords.decodeTime(incoming.reminderMinutes),
                 gate = MedicationGate.entries.firstOrNull { it.name == incoming.gate } ?: MedicationGate.STRICT,
                 graceHours = MedicationRecords.decodeGrace(incoming.graceHours),
@@ -845,8 +851,7 @@ class PersonalBackup(
     fun medicationSnapshot(): BackupMedication? {
         val state = medication.read()
         val rewardState = reward.read()
-        val unused = !state.enabled && state.records.isEmpty() && state.projectName.isBlank() &&
-            rewardState.settings == RewardSettings() && rewardState.images.isEmpty()
+        val unused = !state.hasCheckInData && rewardState.settings == RewardSettings() && rewardState.images.isEmpty()
         return if (unused) null else PersonalArchive.medicationOf(state, rewardState)
     }
 

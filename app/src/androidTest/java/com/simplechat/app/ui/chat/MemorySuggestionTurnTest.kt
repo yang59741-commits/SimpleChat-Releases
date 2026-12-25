@@ -87,6 +87,8 @@ class MemorySuggestionTurnTest {
             NetworkRouting.save(routing.copy(chat = "SYSTEM"))
             val model = "deepseek-v4-pro"
             settings.saveProfileConnection(profile, "https://fixture.invalid/v1", "fixture", model)
+            // A custom primary connection is never implicitly reused for background extraction.
+            if (outcome == Outcome.PAUSE_EXTRACTION) settings.setAuxiliaryModel(profile, model)
             settings.setApiStyle("OPENAI")
             settings.setWebSearch(false)
             settings.setConversationSummaries(false)
@@ -214,6 +216,9 @@ class MemorySuggestionTurnTest {
             allowAnswer.countDown()
             withContext(Dispatchers.Main) { active?.viewModelScope?.coroutineContext?.job?.cancelAndJoin() }
             settings.selectProfile(previous.activeProfileId)
+            if (outcome == Outcome.PAUSE_EXTRACTION) {
+                settings.setAuxiliaryModel(previous.auxiliaryProfileId, previous.auxiliaryModelId)
+            }
             settings.removeProfile(profile)
             settings.setWebSearch(previous.webSearch)
             settings.setConversationSummaries(previous.conversationSummaries)

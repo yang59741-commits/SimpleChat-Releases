@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -197,6 +198,7 @@ fun ZineGenerateScreen(
     initialLastWeek: Boolean = false,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = remember(context) { (context.applicationContext as App).container }
     val progress by container.zineGenerator.progress.collectAsStateWithLifecycle()
     var lastWeek by rememberSaveable { mutableStateOf(initialLastWeek) }
@@ -386,7 +388,7 @@ fun ZineGenerateScreen(
             if (!progress.isRunning && progress.stage != ZineGenStage.DONE) {
                 SegmentedSwitch(
                     options = listOf(false, true), selected = lastWeek, onSelect = { lastWeek = it },
-                    label = { context.getString(if (it) R.string.zine_bind_previous else R.string.zine_bind_current) },
+                    label = { resources.getString(if (it) R.string.zine_bind_previous else R.string.zine_bind_current) },
                 )
                 if (finalized) {
                     Text(

@@ -78,7 +78,11 @@ import com.simplechat.app.ui.settings.SettingsSwitchRow
 import com.simplechat.app.ui.settings.SettingsTopBar
 import com.simplechat.app.ui.settings.TextInputDialog
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.data.userMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 每日奖励图的设置：开关、角色（最多三张同一角色的图 + 描述）、几套画风（每天随机一套）、天气、水印。
@@ -144,18 +148,25 @@ internal fun RewardSettingsScreen(
         if (loading) importError = null
         importing = if (loading) pending else null
     }
+    fun changeReferences(action: suspend () -> Unit) {
+        scope.launch {
+            importError = null
+            try {
+                withContext(Dispatchers.IO) { action() }
+                container.rewardEngine.clearFailures()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                importFailed(error.userMessage())
+            }
+        }
+    }
     val characterRoom = RewardSettings.MAX_CHARACTER_REFS - settings.characterRefs.size
     // 同一角色的几个角度：相册一次可多选，剩几个空位就最多选几张
     val characterPicker = rememberReferenceImagesPicker(
         enabled = importing == null,
         maxItems = characterRoom.coerceAtLeast(1),
-        onSelected = { images ->
-            scope.launch {
-                store.addCharacterRefs(images)
-                // 换了参考图，之前「没配置好」之类的失败提示不再成立
-                container.rewardEngine.clearFailures()
-            }
-        },
+        onSelected = { images -> changeReferences { store.addCharacterRefs(images) } },
         onError = importFailed,
         onLoading = importLoading,
     )
@@ -163,11 +174,7 @@ internal fun RewardSettingsScreen(
         enabled = importing == null,
         onSelected = { image ->
             val target = pending ?: return@rememberReferenceImagePicker
-            scope.launch {
-                val id = if (target == NEW_STYLE) store.addStyle() else target
-                if (id != null) store.setStyleRef(id, image)
-                container.rewardEngine.clearFailures()
-            }
+            changeReferences { store.setStyleRef(target.takeUnless { it == NEW_STYLE }, image) }
         },
         onError = importFailed,
         onLoading = importLoading,
@@ -231,10 +238,7 @@ internal fun RewardSettingsScreen(
                                     description = stringResource(R.string.reward_ref_character, index + 1),
                                     loading = false,
                                     enabled = importing == null,
-                                    onRemove = {
-                                        store.removeCharacterRef(name)
-                                        container.rewardEngine.clearFailures()
-                                    },
+                                    onRemove = { changeReferences { store.removeCharacterRef(name) } },
                                     modifier = slotModifier,
                                 )
                                 index == settings.characterRefs.size -> ReferenceThumb(
@@ -279,15 +283,9 @@ internal fun RewardSettingsScreen(
                         onCamera = { pending = style.id; stylePicker.camera() },
                         onGallery = { pending = style.id; stylePicker.gallery() },
                         onFile = { pending = style.id; stylePicker.file() },
-                        onRemoveImage = {
-                            store.removeStyleRef(style.id)
-                            container.rewardEngine.clearFailures()
-                        },
+                        onRemoveImage = { changeReferences { store.removeStyleRef(style.id) } },
                         onEditNote = { editing = style.id },
-                        onDelete = {
-                            store.removeStyle(style.id)
-                            container.rewardEngine.clearFailures()
-                        },
+                        onDelete = { changeReferences { store.removeStyle(style.id) } },
                     )
                 }
                 if (settings.styles.size < RewardSettings.MAX_STYLES) {
@@ -316,7 +314,7 @@ internal fun RewardSettingsScreen(
                 )
             }
 
-            val sceneHelp = stringResource(R.string.reward_scene_hint)
+            val sceneHelp = stringResource(R.string.reward_scene_hint, MedicationSchedule.DAY_BOUNDARY.format(TimeFormat))
             val privacyHelp = config?.let {
                 val host = remember(it.imageBaseUrl) {
                     runCatching { java.net.URI(it.imageBaseUrl.trim()).host }.getOrNull().orEmpty()

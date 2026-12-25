@@ -20,13 +20,13 @@ class DailyGoalTest {
         for (existing in listOf(
             empty.copy(projectName = "Walk"), empty.copy(records = records),
             empty.copy(enabled = true), empty.copy(reminderTime = LocalTime.NOON),
-            empty.copy(gate = MedicationGate.REMIND), empty.copy(privacyEnabled = true),
+            empty.copy(gate = MedicationGate.REMIND), empty.copy(privacyEnabled = true), empty.copy(anytime = true),
         )) assertFalse(existing.needsGoalGuide(previouslyConfigured = false))
     }
 
     @Test fun renamingKeepsCheckInsPrivacyAndWindowLength() {
         val local = empty.copy(records = records, privacyEnabled = true, graceHours = 3)
-        val goal = DailyGoal("  Read  ", LocalTime.of(9, 30), false, MedicationGate.OFF)
+        val goal = DailyGoal("  Read  ", LocalTime.of(9, 30), false, MedicationGate.OFF, local.graceHours, local.anytime)
         val saved = goal.applyTo(local)
         assertEquals("Read", saved.projectName)
         assertEquals(local.records, saved.records)
@@ -36,6 +36,22 @@ class DailyGoalTest {
         assertFalse(saved.enabled)
         assertEquals(MedicationGate.OFF, saved.gate)
         assertEquals("", goal.copy(name = " ").applyTo(saved).projectName)
+    }
+
+    @Test fun changingModeKeepsRecordsAndTimedPreferenceEvenWhenRemindersAreOff() {
+        val local = empty.copy(records = records, privacyEnabled = true)
+        val goal = DailyGoal("Walk", LocalTime.of(19, 15), false, MedicationGate.OFF, 5, anytime = true)
+        val saved = goal.applyTo(local)
+        assertTrue(saved.anytime)
+        assertEquals(5, saved.graceHours)
+        assertEquals(records, saved.records)
+        assertTrue(saved.privacyEnabled)
+        val morning = ZonedDateTime.parse("2026-12-18T06:00:00Z")
+        assertTrue(saved.todayDose(morning).open)
+        val timed = goal.copy(anytime = false).applyTo(saved)
+        assertFalse(timed.todayDose(morning).open)
+        assertEquals(ZonedDateTime.parse("2026-12-19T00:15:00Z"), timed.todayDose(morning).closesAt)
+        assertEquals(12, goal.copy(graceHours = 24).applyTo(saved).graceHours)
     }
 
     @Test fun restoredCheckInsKeepTheirStreakChoiceAndDoNotTriggerPhotoPraise() {
@@ -54,7 +70,7 @@ class DailyGoalTest {
     }
 
     @Test fun privacyHidesGoalFromReminderAndPraiseAndCanBeReversed() {
-        val local = DailyGoal("Read books", LocalTime.of(9, 0), true, MedicationGate.REMIND).applyTo(empty)
+        val local = DailyGoal("Read books", LocalTime.of(9, 0), true, MedicationGate.REMIND, 12, false).applyTo(empty)
         val now = ZonedDateTime.parse("2026-12-17T09:15:00Z")
         for (item in listOf(local, local.copy(records = records))) {
             val hidden = item.copy(privacyEnabled = true)

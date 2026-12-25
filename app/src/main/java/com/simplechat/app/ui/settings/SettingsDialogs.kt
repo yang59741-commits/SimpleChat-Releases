@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.settings
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
@@ -56,7 +58,15 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenuCheck
 import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.JournalDialog
+import com.simplechat.app.ui.common.SketchShapes
+import com.simplechat.app.ui.common.SoftLineWidth
+import com.simplechat.app.ui.common.crayonBorder
+import com.simplechat.app.ui.common.hardShadow
+import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.SimpleChatTheme
+import com.simplechat.app.ui.theme.ThemeMode
 import com.simplechat.app.ui.theme.primary
 
 /** 显示密钥（Lucide: eye），与 AppIcons.EyeOff 成对使用。 */
@@ -97,78 +107,99 @@ internal fun <T> ChoiceDialog(
     onDismiss: () -> Unit,
     onSelect: (T) -> Unit,
 ) {
-    val colors = LocalChatColors.current
     JournalDialog(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(bottom = 12.dp).semantics { heading() },
-            )
-            var query by remember { mutableStateOf("") }
-            if (searchable) {
-                FieldBox {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            decorationBox = { inner ->
-                                Box {
-                                    if (query.isEmpty()) {
-                                        Text(
-                                            text = stringResource(R.string.sw_search_model),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.placeholder,
-                                        )
-                                    }
-                                    inner()
-                                }
-                            },
-                        )
-                    }
-                }
-                Spacer(Modifier.size(10.dp))
-            }
-            Column(
-                Modifier
-                    .selectableGroup()
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                options.filter { it.second.contains(query.trim(), true) || it.first.toString().contains(query.trim(), true) }.forEach { (item, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(selected = item == selected, role = Role.RadioButton, onClick = { onSelect(item) })
-                            .background(if (item == selected) colors.fieldBackground else Color.Transparent)
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
+        ChoiceDialogContent(
+            title = title,
+            options = options,
+            selected = selected,
+            searchable = searchable,
+            onSelect = onSelect,
+        )
+    }
+}
+
+@Composable
+private fun <T> ChoiceDialogContent(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T?,
+    searchable: Boolean = false,
+    onSelect: (T) -> Unit,
+) {
+    val colors = LocalChatColors.current
+    val itemShape = SketchShapes.Chip
+    Column(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(bottom = 12.dp).semantics { heading() },
+        )
+        var query by remember { mutableStateOf("") }
+        if (searchable) {
+            FieldBox {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        AppMenuCheck(selected = item == selected)
-                    }
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        decorationBox = { inner ->
+                            Box {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.sw_search_model),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.placeholder,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.size(10.dp))
+        }
+        Column(
+            Modifier
+                .selectableGroup()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.filter { it.second.contains(query.trim(), true) || it.first.toString().contains(query.trim(), true) }.forEach { (item, label) ->
+                val isSelected = item == selected
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(itemShape)
+                        .background(if (isSelected) colors.fieldBackground else Color.Transparent, itemShape)
+                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(item) })
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AppMenuCheck(selected = isSelected)
                 }
             }
         }
@@ -328,7 +359,8 @@ internal fun TextInputDialog(
                 }
             }
 
-            val shownError = validation ?: error
+            // 空字段已有占位提示时，保留禁用状态，避免首次打开就重复显示相同的红字。
+            val shownError = validation?.takeUnless { value.isEmpty() && it == placeholder } ?: error
             if (shownError != null) {
                 Spacer(Modifier.size(8.dp))
                 Text(
@@ -350,6 +382,44 @@ internal fun TextInputDialog(
                     primary = true,
                     onClick = { onConfirm(value) },
                     enabled = !saving && validation == null,
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Choice dialog · day", locale = "zh", widthDp = 390)
+@Preview(name = "Choice dialog · night", locale = "zh", widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ChoiceDialogPreview() {
+    SimpleChatTheme(themeMode = ThemeMode.SYSTEM) {
+        val colors = LocalChatColors.current
+        val shape = SketchShapes.Card
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .paper()
+                .padding(20.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .hardShadow(shape, cacheMask = false)
+                    .background(colors.menuBackground, shape)
+                    .crayonBorder(shape, color = colors.softLine, width = SoftLineWidth, seed = 17)
+                    .padding(18.dp),
+            ) {
+                ChoiceDialogContent<String?>(
+                    title = stringResource(R.string.sticker_group_move),
+                    options = listOf(
+                        null to stringResource(R.string.sticker_group_create_move),
+                        "" to stringResource(R.string.sticker_group_default),
+                        "daily" to "日常可爱",
+                        "work" to "摸鱼吐槽",
+                    ),
+                    selected = "",
+                    searchable = false,
+                    onSelect = {},
                 )
             }
         }

@@ -18,6 +18,7 @@ import com.simplechat.app.media.offline.OfflineAsrModelManager
 import com.simplechat.app.medication.MedicationGate
 import com.simplechat.app.medication.MedicationReminder
 import com.simplechat.app.medication.MedicationStore
+import com.simplechat.app.medication.RewardPrefetch
 import com.simplechat.app.medication.RewardStore
 import com.simplechat.app.memory.MemoryStore
 import com.simplechat.app.net.NetworkPreferences
@@ -266,10 +267,17 @@ internal class SettingsCatalogWriter(
             }
             Keys.MEDICATION_GATE -> medicationStore.setGate(MedicationGate.valueOf(rawValue))
             Keys.MEDICATION_GRACE_HOURS -> {
-                medicationStore.setGraceHours(rawValue.toInt())
-                syncZineSchedulerSafely()
+                val hours = rawValue.toInt()
+                if (appContext is App) {
+                    MedicationReminder.setGraceHours(appContext, hours)
+                } else {
+                    medicationStore.setGraceHours(hours)
+                }
             }
-            Keys.REWARD_ENABLED -> rewardStore.setEnabled(rawValue.toBoolean())
+            Keys.REWARD_ENABLED -> {
+                rewardStore.setEnabled(rawValue.toBoolean())
+                if (appContext is App) RewardPrefetch.sync(appContext)
+            }
             Keys.REWARD_CHARACTER_NOTE -> rewardStore.setCharacterNote(rawValue)
             Keys.REWARD_WATERMARK -> rewardStore.setWatermark(rawValue.toBoolean())
 

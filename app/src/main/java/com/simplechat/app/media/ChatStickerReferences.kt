@@ -62,56 +62,27 @@ internal class ChatStickerReferences(
         RegexOption.IGNORE_CASE,
     ).containsMatchIn(request)
 
-    suspend fun appendTo(
-        references: MutableList<Attachment>,
+    suspend fun prepare(
+        references: List<Attachment>,
         slots: Collection<ChatImageReferenceSlot>,
         selectedCards: List<VaultCard>,
         ranges: Map<String, IntRange>,
         singlePng: Boolean,
-    ): String {
+    ): StickerSources {
         val max = if (singlePng) 1 else MediaApi.MAX_REFERENCES
         val selectedSubject = references.isNotEmpty() || selectedCards.any { it.kind == VaultCardKind.CHARACTER }
         val appearance = if (selectedSubject) null else loadCharacter?.invoke()
-        if (singlePng && appearance != null) references += appearance
-        val style = mutableListOf<Int>()
-        for (id in nativeExamples(request)) {
-            if (references.size >= max) break
-            references += loadSticker(id, singlePng)
-            style += references.size
-        }
-
-        // 奖励画风卡可能是场景插画，不能当成角色定妆照自动拼入。
-        val faces = selectedCards.filter { it.fromReward }.flatMap { ranges.getValue(it.id) }.toMutableList()
-        if (appearance != null) {
-            if (!singlePng) references += appearance
-            faces += references.size
-        } else if (!selectedSubject && references.size < max) {
-            val portrait = slots.filterIsInstance<ChatImageReferenceSlot.VaultCardSlot>()
+        val native = nativeExamples(request)
+            .take((max - references.size - if (appearance != null) 1 else 0).coerceAtLeast(0))
+            .map { loadSticker(it, singlePng) }
+        val portrait = if (appearance == null && !selectedSubject && references.size + native.size < max) {
+            slots.filterIsInstance<ChatImageReferenceSlot.VaultCardSlot>()
                 .firstOrNull { it.card.fromReward && it.card.kind == VaultCardKind.CHARACTER && it.card.imageFiles.isNotEmpty() }
                 ?.loader?.invoke()?.firstOrNull { it.isImage }
-            if (portrait != null) {
-                references += portrait
-                faces += references.size
-            }
-        }
-
-        fun numbers(indices: List<Int>) = indices.joinToString("、") { "图$it" }
-        return buildString {
-            if (style.isNotEmpty()) {
-                append("${numbers(style)}是原生聊天表情。请为同一套贴纸续画一枚，严格匹配轮廓、头身比、配色、线条和纸张颗粒。")
-            }
-            if (appearance != null) {
-                append("角色以图${references.size}为准，保持该角色的物种与标志性特征，不要照搬原生表情中的角色。")
-            } else if (!selectedSubject) {
-                append("默认画阿烈：灰褐色狼耳，奶白短眉、口鼻和胸腹，保留眉间和脸颊的疤痕。")
-            }
-            append("沿用原图的大圆脸、短粗手臂和厚爪，肩腹自然，身体只到腰部。深褐蜡笔勾线、轻柔平涂、脸颊短排线和奶白贴纸描边。")
-            if (faces.isNotEmpty()) {
-                append("${numbers(faces)}只辅助核对五官和毛色分区，忽略其画风、身材比例、场景和服装。")
-            }
-            append("指定其他角色或改图时保留指定主体，原生表情只提供画风和比例。")
-            append("除非用户另有要求，单个角色居中、耳朵和双爪完整留边，最多两只手，少量情绪符号，无场景、无文字、不拼格。")
-            append("重新设计动作，以下是这枚表情的具体要求：\n")
-        }
+        } else null
+        return StickerSources(
+            references.toList(), native, appearance, portrait, selectedSubject,
+            selectedCards.filter { it.fromReward }.flatMap { ranges.getValue(it.id) }, singlePng,
+        )
     }
 }

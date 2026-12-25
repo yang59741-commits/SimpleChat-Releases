@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Looper
 import com.simplechat.app.R
 import com.simplechat.app.data.Res
+import com.simplechat.app.data.isStorageFull
 import com.simplechat.app.net.NetworkRouting
 import java.io.File
 import java.io.FileOutputStream
@@ -267,6 +268,7 @@ class OfflineAsrModelManager(
             } catch (e: Exception) {
                 ctx.ensureActive()
                 if (e is DownloadProblem && e.res == R.string.asr_space_error) throw e
+                if (e is java.io.IOException && e.isStorageFull()) throw DownloadProblem(R.string.asr_space_error)
                 failure = e
             } finally {
                 synchronized(callLock) { activeCall = null }

@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -105,6 +106,7 @@ internal fun ZineBadgeStudioSection(
     mediaConfig: MediaConfig?,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = remember(context) { (context.applicationContext as App).container }
     val colors = LocalChatColors.current
     val scope = rememberCoroutineScope()
@@ -125,7 +127,7 @@ internal fun ZineBadgeStudioSection(
     var studioNotice by remember { mutableStateOf<String?>(null) }
     var studioError by remember { mutableStateOf<String?>(null) }
 
-    fun slotLabel(slot: ZineBadgeSlot): String = context.getString(badgeSlotTitleRes(slot))
+    fun slotLabel(slot: ZineBadgeSlot): String = resources.getString(badgeSlotTitleRes(slot))
 
     val badgeUploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val slot = pendingUploadSlot
@@ -137,8 +139,8 @@ internal fun ZineBadgeStudioSection(
             scope.launch {
                 try {
                     container.zineStore.importBadge(context, slot, uri).fold(
-                        onSuccess = { studioNotice = context.getString(R.string.zine_badge_uploaded, slotLabel(slot)) },
-                        onFailure = { studioError = context.getString(R.string.zine_badge_upload_failed, slotLabel(slot)) },
+                        onSuccess = { studioNotice = resources.getString(R.string.zine_badge_uploaded, slotLabel(slot)) },
+                        onFailure = { studioError = resources.getString(R.string.zine_badge_upload_failed, slotLabel(slot)) },
                     )
                 } finally {
                     uploading = false
@@ -166,12 +168,12 @@ internal fun ZineBadgeStudioSection(
         when (zineBadgeDrawGate(refUriSnapshot != null, cfg?.hasImageApiKey == true)) {
             ZineBadgeDrawGate.MISSING_REFERENCE -> {
                 studioNotice = null
-                studioError = context.getString(R.string.zine_badge_need_ref_toast)
+                studioError = resources.getString(R.string.zine_badge_need_ref_toast)
                 return
             }
             ZineBadgeDrawGate.MISSING_KEY -> {
                 studioNotice = null
-                studioError = context.getString(R.string.zine_badge_need_key_toast)
+                studioError = resources.getString(R.string.zine_badge_need_key_toast)
                 return
             }
             ZineBadgeDrawGate.READY -> Unit
@@ -201,11 +203,11 @@ internal fun ZineBadgeStudioSection(
                     )
                 }
                 container.zineStore.saveBadgeFromAttachment(context, slot, generated).getOrThrow()
-                studioNotice = context.getString(R.string.zine_badge_generated, slotLabel(slot))
+                studioNotice = resources.getString(R.string.zine_badge_generated, slotLabel(slot))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                studioError = context.getString(R.string.zine_badge_generate_failed, slotLabel(slot), e.userMessage())
+                studioError = resources.getString(R.string.zine_badge_generate_failed, slotLabel(slot), e.userMessage())
             } finally {
                 generatingSlot = null
             }
@@ -309,18 +311,18 @@ internal fun ZineBadgeStudioSection(
                         val textToCopy = promptDraft.trim().ifBlank { ZineBadgePrompts.DEFAULT_STYLE_PROMPT }
                         clipboard.setText(AnnotatedString(textToCopy))
                         studioError = null
-                        studioNotice = context.getString(R.string.zine_badge_prompt_copied)
+                        studioNotice = resources.getString(R.string.zine_badge_prompt_copied)
                     },
                     onSave = {
                         container.zineStore.updateCustomBadgePrompt(promptDraft)
                         studioError = null
-                        studioNotice = context.getString(R.string.zine_badge_prompt_saved)
+                        studioNotice = resources.getString(R.string.zine_badge_prompt_saved)
                     },
                     onReset = {
                         container.zineStore.resetCustomBadgePrompt()
                         promptDraft = ZineBadgePrompts.DEFAULT_STYLE_PROMPT
                         studioError = null
-                        studioNotice = context.getString(R.string.zine_badge_prompt_reset_done)
+                        studioNotice = resources.getString(R.string.zine_badge_prompt_reset_done)
                     },
                 )
 
@@ -369,7 +371,7 @@ internal fun ZineBadgeStudioSection(
                             onRestore = {
                                 container.zineStore.resetBadge(slot)
                                 studioError = null
-                                studioNotice = context.getString(R.string.zine_badge_restored, slotLabel(slot))
+                                studioNotice = resources.getString(R.string.zine_badge_restored, slotLabel(slot))
                             },
                         )
                     }

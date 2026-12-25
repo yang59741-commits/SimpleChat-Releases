@@ -27,7 +27,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -55,6 +54,8 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         .callTimeout(25, TimeUnit.SECONDS)
         .build()
 
+    internal val imageRates = ImageDirectoryRates()
+
     suspend fun generateImage(config: MediaConfig, prompt: String, reference: Attachment? = null): Attachment =
         generateImage(config, prompt, listOfNotNull(reference))
 
@@ -81,7 +82,17 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
                     R.string.media_err_transparent_reference)
             } finally { probe?.recycle() }
         }
-        val root = requestImageJson(config, imageBody(config, prompt, preparedRefs, options), oneShot)
+        val root = if (config.imageProtocol == ImageProtocol.OPENAI && preparedRefs.isNotEmpty()) {
+            val body = compatibleImageEdit(config.imageModel, prompt, preparedRefs, options)
+            val url = endpoint(serviceBase(config.imageBaseUrl, "image"), "images/edits")
+            withImageKey(config) { key ->
+                validateKey(key)
+                val request = Request.Builder().url(url).header("Authorization", "Bearer $key").post(body).build()
+                requestJson(request.oneShotPost(), "image")
+            }
+        } else {
+            requestImageJson(config, imageBody(config, prompt, preparedRefs, options), oneShot)
+        }
         generatedImage(root, service = "image")
     }
 
@@ -192,7 +203,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         withContext(Dispatchers.Default) {
             try {
                 mediaRequire(MonetwlCoverConfig.isValidKey(apiKey), R.string.media_err_key_format)
-                Result.success(fetchDirectoryIds(endpoint(baseUrl, "models"), apiKey, "chat"))
+                Result.success(fetchDirectory(endpoint(baseUrl, "models"), apiKey, "chat").map { it.id })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -201,7 +212,8 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         }
 
     private suspend fun generatedImage(root: JsonObject, service: String): Attachment {
-        val item = (root["data"] as? JsonArray)?.firstOrNull() as? JsonObject ?: mediaError(R.string.media_err_no_image)
+        val items = root["data"] as? JsonArray ?: root["images"] as? JsonArray
+        val item = items?.firstOrNull() as? JsonObject ?: mediaError(R.string.media_err_no_image)
         val encoded = (item["b64_json"] as? JsonPrimitive)?.contentOrNull
         val bytes = if (!encoded.isNullOrBlank()) decodeAudioOrImage(encoded, MAX_IMAGE) else {
             val url = (item["url"] as? JsonPrimitive)?.contentOrNull ?: mediaError(R.string.media_err_no_image)
@@ -245,16 +257,18 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         body: JsonObject,
         oneShot: Boolean = false,
         request: suspend (String, JsonObject) -> JsonObject = { key, payload ->
-            val post = authRequest(endpoint(config.imageBaseUrl, "images/generations"), key, payload)
+            val post = authRequest(endpoint(serviceBase(config.imageBaseUrl, "image"), "images/generations"), key, payload)
             requestJson(if (oneShot) post.oneShotPost() else post, "image")
         },
-    ): JsonObject {
+    ): JsonObject = withImageKey(config) { key -> request(key, body) }
+
+    private suspend fun withImageKey(config: MediaConfig, request: suspend (String) -> JsonObject): JsonObject {
         val keys = config.imageApiKeys()
         mediaRequire(keys.isNotEmpty(), R.string.media_err_key_missing)
         var lastError: AppTextException? = null
         for ((index, key) in keys.withIndex()) {
             try {
-                return request(key, body)
+                return request(key)
             } catch (error: AppTextException) {
                 lastError = error
                 if (index + 1 >= keys.size || !shouldFallbackImageKey(error)) throw error
@@ -264,37 +278,33 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
     }
 
     internal suspend fun checkModelDirectory(url: String, key: String, service: String): List<String> =
+        serviceModels(url, key, service).map { it.id }
+
+    internal suspend fun serviceModels(url: String, key: String, service: String): List<ServiceModel> =
         withContext(Dispatchers.Default) {
             mediaRequire(key.isNotBlank(), R.string.media_err_key_missing)
             validateKey(key)
-            val base = secureUrl(url).toHttpUrl()
-            val path = base.encodedPath.trimEnd('/')
-            val prefix = when {
-                path.endsWith("/models") -> path.removeSuffix("/models")
-                service == "image" -> path.removeSuffix("/images/generations")
-                service == "vision" -> path.removeSuffix("/chat/completions")
-                service == "embedding" -> path.removeSuffix("/embeddings")
-                else -> path
-            }
-            val directory = base.newBuilder().encodedPath("$prefix/models").build()
-            val ids = fetchDirectoryIds(directory.toString(), key, service).distinct()
-            mediaRequire(ids.isNotEmpty(), R.string.media_err_empty_response)
-            ids
+            val base = serviceBase(secureUrl(url), service)
+            val models = fetchDirectory(endpoint(base, "models"), key, service)
+            mediaRequire(models.isNotEmpty(), R.string.media_err_empty_response)
+            if (service == "image") imageRates.update(base, key, models)
+            models
         }
 
-    private suspend fun fetchDirectoryIds(url: String, key: String, service: String): List<String> {
+    private suspend fun fetchDirectory(url: String, key: String, service: String): List<ServiceModel> {
         val request = Request.Builder().url(url).header("Authorization", "Bearer $key").get().build()
         val bytes = exchange(request, MAX_MODELS_RESPONSE, service, directoryClient)
         val root = try {
-            Json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject
+            Json.parseToJsonElement(String(bytes, Charsets.UTF_8))
         } catch (_: Exception) {
             mediaError(R.string.media_err_bad_json)
         }
-        val data = root["data"] as? JsonArray ?: mediaError(R.string.media_err_empty_response)
-        return data.mapNotNull { entry ->
-            val id = (entry as? JsonObject)?.get("id") as? JsonPrimitive
-            id?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
-        }
+        val entries = when (root) {
+            is JsonArray -> root
+            is JsonObject -> root["data"] as? JsonArray ?: root["models"] as? JsonArray
+            else -> null
+        } ?: mediaError(R.string.media_err_empty_response)
+        return parseServiceModels(entries)
     }
 
     suspend fun recognize(config: MediaConfig, wav: ByteArray): String {
@@ -318,7 +328,8 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
                 })
             }) })
         }
-        return parseText(requestJson(authRequest(endpoint(config.visionBaseUrl, "chat/completions"), config.visionApiKey, body), "vision"))
+        val base = serviceBase(config.visionBaseUrl, "vision")
+        return parseText(requestJson(authRequest(endpoint(base, "chat/completions"), config.visionApiKey, body), "vision"))
     }
 
     suspend fun synthesize(config: MediaConfig, text: String): ByteArray {
@@ -347,6 +358,18 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
 
     private suspend fun synthesizeRequest(config: MediaConfig, text: String): ByteArray {
         mediaRequire(text.isNotBlank(), R.string.tts_empty)
+        if (config.useCompatibleTts) {
+            mediaRequire(config.hasSpeechOutput, R.string.tts_cloud_need_config)
+            val base = serviceBase(config.ttsBaseUrl, "tts")
+            val request = authRequest(endpoint(base, "audio/speech"), config.ttsApiKey.trim(), compatibleSpeechBody(config, text))
+            val bytes = exchange(request.oneShotPost(), MAX_AUDIO, "tts")
+            // 部分中转会用 HTTP 200 返回 JSON 错误，不能把它当作音频写入缓存。
+            mediaRequire(bytes.size >= 3 && (
+                (bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) ||
+                    (bytes[0] == 0xff.toByte() && (bytes[1].toInt() and 0xe0) == 0xe0)
+            ), R.string.media_err_tts_failed)
+            return bytes
+        }
         mediaRequire(config.speechApiKey.isNotBlank() && config.speakerId.isNotBlank(), R.string.tts_cloud_need_config)
         validateKey(config.speechApiKey)
         val request = Request.Builder().url("https://openspeech.bytedance.com/api/v3/tts/unidirectional")
@@ -588,19 +611,25 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         internal fun supportsTransparentOutput(model: String): Boolean =
             model.substringBeforeLastVersion() !in setOf("doubao-seedream-5-0-lite", "doubao-seedream-4-5", "doubao-seedream-4-0")
 
+        internal fun supportsTransparentOutput(config: MediaConfig): Boolean = when (config.imageProtocol) {
+            ImageProtocol.SILICONFLOW, ImageProtocol.QWEN -> false
+            ImageProtocol.SEEDREAM -> supportsTransparentOutput(config.imageModel)
+            ImageProtocol.OPENAI -> true
+        }
+
         internal fun requiresSingleTransparentReference(model: String): Boolean =
             model.substringBeforeLastVersion() in setOf("doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash")
 
         internal fun validateTransparentInput(config: MediaConfig, options: ImageOptions, references: List<Attachment>): Boolean {
             if (!options.transparent) return false
-            val model = ImageOptions.pricingModel(config)
             return when {
-                requiresSingleTransparentReference(model) -> {
+                // The single-PNG requirement only applies on the official Ark service.
+                config.isArkImageEndpoint && requiresSingleTransparentReference(config.imageModel) -> {
                     mediaRequire(references.singleOrNull()?.mime.equals("image/png", ignoreCase = true),
                         R.string.media_err_transparent_reference)
                     true
                 }
-                !supportsTransparentOutput(model) -> mediaError(R.string.media_err_transparent_model)
+                !supportsTransparentOutput(config) -> mediaError(R.string.media_err_transparent_model)
                 else -> false
             }
         }
@@ -619,7 +648,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             prompt: String,
             references: List<Attachment>,
             options: ImageOptions,
-        ): JsonObject = buildJsonObject {
+        ): JsonObject {
             mediaRequire(references.size <= MAX_REFERENCES, R.string.media_err_too_many_references)
             var totalRefBytes = 0L
             val uris = references.map { ref ->
@@ -628,20 +657,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
                 mediaRequire(totalRefBytes <= MAX_TOTAL_REFERENCE_BYTES, R.string.media_err_payload_too_big)
                 uri
             }
-            put("model", config.imageModel)
-            put("prompt", prompt)
-            put("size", options.effectiveSize)
-            put("response_format", "url")
-            put("output_format", "png")
-            put("watermark", options.watermark)
-            if (options.transparent) {
-                put("background", "transparent")
-            }
-            when (uris.size) {
-                0 -> Unit
-                1 -> put("image", uris.single())
-                else -> put("image", buildJsonArray { uris.forEach { add(it) } })
-            }
+            return imageGenerationBody(config.imageProtocol, config.imageModel, prompt, uris, options)
         }
 
         /** Seedream 多图输入的上限。 */
@@ -714,7 +730,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             } catch (_: Exception) { mediaError(R.string.media_err_no_text) }
         }
 
-        private fun decodeAudioOrImage(value: String, limit: Int): ByteArray {
+        internal fun decodeAudioOrImage(value: String, limit: Int): ByteArray {
             val maxEncoded = (limit.toLong() + 2) / 3 * 4
             mediaRequire(value.length <= maxEncoded + maxEncoded / 32 + 256, R.string.media_err_media_size)
             val trimmed = value.trim()
@@ -847,10 +863,7 @@ data class ImageOptions(
         )
 
         /** Only the official Ark endpoint is covered by its public price list. */
-        fun pricingModel(config: MediaConfig): String {
-            val url = config.imageBaseUrl.toHttpUrlOrNull() ?: return ""
-            return if (url.isHttps && url.port == 443 && url.host == "ark.cn-beijing.volces.com") config.imageModel else ""
-        }
+        fun pricingModel(config: MediaConfig): String = if (config.isArkImageEndpoint) config.imageModel else ""
 
         /** Estimated single-image price in fen, or -1 when the model has no known rate. */
         fun estimatedCostFen(referenceCount: Int, options: ImageOptions = ImageOptions(),
@@ -900,5 +913,11 @@ internal fun mediaError(@StringRes id: Int, vararg args: Any): Nothing = throw A
 internal fun mediaRequire(condition: Boolean, @StringRes id: Int) {
     if (!condition) mediaError(id)
 }
+
+private val MediaConfig.isArkImageEndpoint: Boolean
+    get() {
+        val url = imageBaseUrl.toHttpUrlOrNull() ?: return false
+        return url.isHttps && url.port == 443 && url.host == "ark.cn-beijing.volces.com"
+    }
 
 private fun String.substringBeforeLastVersion(): String = trim().replace(Regex("-[0-9]{6}$"), "")

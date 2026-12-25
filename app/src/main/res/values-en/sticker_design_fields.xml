@@ -1,0 +1,16 @@
+<resources>
+    <string name="sticker_design_character">Character image</string>
+    <string name="sticker_design_style">Style image</string>
+    <string name="sticker_design_add">Choose %1$s</string>
+    <string name="sticker_design_change">Replace %1$s</string>
+    <string name="sticker_design_remove">Remove %1$s</string>
+    <string name="sticker_design_native">Default</string>
+    <string name="sticker_design_watercolor">Watercolor</string>
+    <string name="sticker_design_pixel">Pixel art</string>
+    <string name="sticker_design_watercolor_prompt">Use translucent watercolor washes with visible paper grain, softly bleeding edges and light, delicate colors.</string>
+    <string name="sticker_design_pixel_prompt">Use retro pixel art with crisp outlines, a limited palette and blocks of color for shading.</string>
+    <string name="sticker_design_style_help_title">Style settings</string>
+    <string name="sticker_design_style_hint">Combine a style image and description, or choose Default to clear both and keep the character image.</string>
+    <string name="sticker_design_description">Style description (optional)</string>
+    <string name="sticker_design_placeholder">For example, soft pastels and pencil outlines</string>
+</resources>

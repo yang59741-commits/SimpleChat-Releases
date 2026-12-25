@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Looper
 import android.util.Base64
+import androidx.annotation.WorkerThread
+import com.simplechat.app.R
+import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.media.ImageOptions
 import com.simplechat.app.media.MediaConfig
@@ -185,7 +188,7 @@ class RewardStore(context: Context) {
             _state.value = updated
             next
         }
-        persistEdit(syncCommitOffMain = true) {
+        persistEdit {
             putStringSet(KEY_DOWNLOADED_DAYS, encodeDownloadedDays(nextDownloaded))
         }
     }
@@ -246,12 +249,8 @@ class RewardStore(context: Context) {
     private fun SharedPreferences.Editor.putStyles(styles: List<RewardStyle>) =
         putString(KEY_STYLES, RewardRefs.encodeStyles(styles)).remove(KEY_REF_STYLE).remove(KEY_STYLE_NOTE)
 
-    private fun saveRef(kind: String, image: Attachment, index: Int = 0): String {
-        dir.mkdirs()
-        val name = "ref-$kind-${System.currentTimeMillis()}-$index.jpg"
-        File(dir, name).writeBytes(Base64.decode(image.data, Base64.DEFAULT))
-        return name
-    }
+    private fun saveRef(kind: String, image: Attachment) =
+        dir.writeCheckInImage("ref-$kind", Base64.decode(image.data, Base64.DEFAULT))
 
     /**
      * 补几张角色图，排在已有的后面；超出 [RewardSettings.MAX_CHARACTER_REFS] 的丢掉。
@@ -263,33 +262,49 @@ class RewardStore(context: Context) {
             val state = ensureLoaded()
             val current = state.settings.characterRefs.filter { File(dir, it).isFile }
             val room = (RewardSettings.MAX_CHARACTER_REFS - current.size).coerceAtLeast(0)
-            val added = images.take(room).mapIndexed { index, image -> saveRef("character", image, index) }
+            val added = mutableListOf<String>()
+            try {
+                for (image in images.take(room)) added += saveRef("character", image)
+            } catch (error: java.io.IOException) {
+                added.forEach { file(it).delete() }
+                throw error
+            }
             if (added.isNotEmpty()) {
                 val nextRefs = current + added
-                val updated = state.copy(settings = state.settings.copy(characterRefs = nextRefs))
-                cachedState = updated
-                _state.value = updated
-                persistEdit(syncCommitOffMain = true) { putCharacters(nextRefs) }
+                replaceReferences(state.settings.copy(characterRefs = nextRefs))
             }
             added.size
         }
     }
 
+    @WorkerThread
+    @Synchronized
     fun removeCharacterRef(name: String) {
-        val nextRefs = synchronized(this) {
-            val state = ensureLoaded()
-            val current = state.settings.characterRefs
-            if (name !in current) return
-            val next = current - name
-            val updated = state.copy(settings = state.settings.copy(characterRefs = next))
-            cachedState = updated
-            _state.value = updated
-            next
+        val current = read().settings
+        if (name !in current.characterRefs) return
+        replaceReferences(current.copy(characterRefs = current.characterRefs - name))
+    }
+
+    /** 引用表持久化后才能移除旧文件。存储不足时回到上次确认的引用。 */
+    @WorkerThread
+    private fun replaceReferences(next: RewardSettings) {
+        val state = read()
+        val current = state.settings
+        fun RewardSettings.paths() = (characterRefs + styles.mapNotNull { it.ref }).toSet()
+        fun edit(settings: RewardSettings) = prefs.edit().apply {
+            if (current.characterRefs != next.characterRefs) putCharacters(settings.characterRefs)
+            if (current.styles != next.styles) putStyles(settings.styles)
         }
-        persistEdit(
-            syncCommitOffMain = true,
-            filesToDelete = listOf(File(dir, name)),
-        ) { putCharacters(nextRefs) }
+        awaitPendingWrite()
+        if (!edit(next).commit()) {
+            edit(current).apply()
+            (next.paths() - current.paths()).forEach { file(it).delete() }
+            throw AppTextException(R.string.error_write_failed)
+        }
+        val updated = state.copy(settings = next)
+        cachedState = updated
+        _state.value = updated
+        (current.paths() - next.paths()).forEach { file(it).delete() }
     }
 
     /** 加一套空画风，返回它的 id；已满 [RewardSettings.MAX_STYLES] 套时为 null。 */
@@ -305,67 +320,46 @@ class RewardStore(context: Context) {
             _state.value = updated
             newId to next
         }
-        persistEdit(syncCommitOffMain = true) { putStyles(nextStyles) }
+        persistEdit { putStyles(nextStyles) }
         return id
     }
 
-    /** 给某套画风换图；这套已被删了就什么也不做。 */
-    suspend fun setStyleRef(id: String, image: Attachment): Unit = withContext(Dispatchers.IO) {
+    /** 新画风和参考图一起提交，失败时不留下空方案。 */
+    suspend fun setStyleRef(id: String?, image: Attachment): Unit = withContext(Dispatchers.IO) {
         synchronized<Unit>(this@RewardStore) {
             val state = ensureLoaded()
             val current = state.settings.styles
-            val old = current.firstOrNull { it.id == id } ?: return@synchronized
+            if (id == null && current.size >= RewardSettings.MAX_STYLES) return@synchronized
+            if (id != null && current.none { it.id == id }) return@synchronized
             val name = saveRef("style", image)
-            val nextStyles = current.map { if (it.id == id) it.copy(ref = name) else it }
-            val updated = state.copy(settings = state.settings.copy(styles = nextStyles))
-            cachedState = updated
-            _state.value = updated
-            val oldFile = old.ref?.takeIf { it != name }?.let { File(dir, it) }
-            persistEdit(
-                syncCommitOffMain = true,
-                filesToDelete = listOfNotNull(oldFile),
-            ) { putStyles(nextStyles) }
+            val nextStyles = if (id == null) current + RewardStyle(UUID.randomUUID().toString(), ref = name)
+                else current.map { if (it.id == id) it.copy(ref = name) else it }
+            replaceReferences(state.settings.copy(styles = nextStyles))
         }
     }
 
-    fun removeStyleRef(id: String) = updateStyle(id) { it.copy(ref = null) }
+    @WorkerThread
+    @Synchronized
+    fun removeStyleRef(id: String) {
+        val current = read().settings
+        replaceReferences(current.copy(styles = current.styles.map { if (it.id == id) it.copy(ref = null) else it }))
+    }
 
-    fun setStyleNote(id: String, note: String) = updateStyle(id) { it.copy(note = note.trim()) }
-
+    @WorkerThread
+    @Synchronized
     fun removeStyle(id: String) {
-        val (nextStyles, oldRef) = synchronized(this) {
-            val state = ensureLoaded()
-            val current = state.settings.styles
-            val old = current.firstOrNull { it.id == id } ?: return
-            val next = current - old
-            val updated = state.copy(settings = state.settings.copy(styles = next))
-            cachedState = updated
-            _state.value = updated
-            next to old.ref
-        }
-        persistEdit(
-            syncCommitOffMain = true,
-            filesToDelete = listOfNotNull(oldRef?.let { File(dir, it) }),
-        ) { putStyles(nextStyles) }
+        val current = read().settings
+        replaceReferences(current.copy(styles = current.styles.filterNot { it.id == id }))
     }
 
-    private fun updateStyle(id: String, change: (RewardStyle) -> RewardStyle) {
-        val (nextStyles, deletedFile) = synchronized(this) {
-            val state = ensureLoaded()
-            val current = state.settings.styles
-            val old = current.firstOrNull { it.id == id } ?: return
-            val next = change(old)
-            val updatedList = current.map { if (it.id == id) next else it }
-            val updatedState = state.copy(settings = state.settings.copy(styles = updatedList))
-            cachedState = updatedState
-            _state.value = updatedState
-            val removed = old.ref?.takeIf { it != next.ref }?.let { File(dir, it) }
-            updatedList to removed
-        }
-        persistEdit(
-            syncCommitOffMain = true,
-            filesToDelete = listOfNotNull(deletedFile),
-        ) { putStyles(nextStyles) }
+    @Synchronized
+    fun setStyleNote(id: String, note: String) {
+        val state = read()
+        val styles = state.settings.styles.map { if (it.id == id) it.copy(note = note.trim()) else it }
+        val updated = state.copy(settings = state.settings.copy(styles = styles))
+        cachedState = updated
+        _state.value = updated
+        persistEdit { putStyles(styles) }
     }
 
     /** 设天气城市；null 清掉（不再加天气）。坐标按字符串存，避免 Float 精度丢失。 */
@@ -419,27 +413,17 @@ class RewardStore(context: Context) {
                 .also { decoded.recycle() }
         } else decoded
         val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-        bitmap.recycle()
-        dir.mkdirs()
-        val name = "$day-${System.currentTimeMillis()}.jpg"
-        File(dir, name).writeBytes(out.toByteArray())
+        val encoded = try { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out) } finally { bitmap.recycle() }
+        if (!encoded) throw AppTextException(R.string.error_write_failed)
+        val name = dir.writeCheckInImage(day.toString(), out.toByteArray())
         synchronized(this@RewardStore) {
             val current = ensureLoaded()
             val images = current.images
-            val oldFile = images[day]?.let { File(dir, it.file) }
             val nextImages = images + (day to RewardImage(name, scene, weather))
-            // 重新生成的图尚未保存到相册，清除该日旧图的已下载标记
-            val nextDownloaded = current.downloadedDays - day
-            val updated = current.copy(images = nextImages, downloadedDays = nextDownloaded)
-            cachedState = updated
-            _state.value = updated
-            persistEdit(
-                syncCommitOffMain = true,
-                filesToDelete = listOfNotNull(oldFile),
-            ) {
-                putStringSet(KEY_DAYS, RewardRecords.encode(nextImages))
-                putStringSet(KEY_DOWNLOADED_DAYS, encodeDownloadedDays(nextDownloaded))
+            val updated = current.copy(images = nextImages, downloadedDays = current.downloadedDays - day)
+            if (!saveImages(updated, listOfNotNull(images[day]))) {
+                File(dir, name).delete()
+                throw AppTextException(R.string.error_write_failed)
             }
         }
         com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(appContext, day)
@@ -450,6 +434,7 @@ class RewardStore(context: Context) {
      *
      * [beforeDelete] 用于在删文件前保护外部引用（如周刊拍立得归档拷贝）；若单日抛异常则跳过该日。
      */
+    @WorkerThread
     fun deleteImages(
         days: Collection<LocalDate>,
         beforeDelete: (String, File) -> Unit = { _, _ -> },
@@ -458,7 +443,7 @@ class RewardStore(context: Context) {
         val current = ensureLoaded()
         val remaining = current.images.toMutableMap()
         val remainingDownloaded = current.downloadedDays.toMutableSet()
-        var deleted = 0
+        val retired = mutableListOf<RewardImage>()
         for (day in days) {
             val image = remaining[day] ?: continue
             val target = File(dir, image.file)
@@ -468,24 +453,30 @@ class RewardStore(context: Context) {
                 } catch (_: Exception) {
                     continue
                 }
-                target.delete()
             }
+            retired += image
             remaining.remove(day)
             remainingDownloaded.remove(day)
-            deleted++
         }
-        if (deleted > 0) {
-            val finalImages = remaining.toMap()
-            val finalDownloaded = remainingDownloaded.toSet()
-            val updated = current.copy(images = finalImages, downloadedDays = finalDownloaded)
-            cachedState = updated
-            _state.value = updated
-            persistEdit(syncCommitOffMain = true) {
-                putStringSet(KEY_DAYS, RewardRecords.encode(finalImages))
-                putStringSet(KEY_DOWNLOADED_DAYS, encodeDownloadedDays(finalDownloaded))
-            }
+        if (retired.isEmpty()) return@synchronized 0
+        val updated = current.copy(images = remaining.toMap(), downloadedDays = remainingDownloaded.toSet())
+        if (saveImages(updated, retired)) retired.size else 0
+    }
+
+    @WorkerThread
+    private fun saveImages(next: RewardState, retired: List<RewardImage>): Boolean {
+        awaitPendingWrite()
+        if (!prefs.commitPhotoIndex(
+                KEY_DAYS to RewardRecords.encode(next.images),
+                KEY_DOWNLOADED_DAYS to encodeDownloadedDays(next.downloadedDays),
+            )) return false
+        cachedState = next
+        _state.value = next
+        if (retired.isNotEmpty()) {
+            val retained = next.images.values.mapTo(hashSetOf()) { it.file }
+            retired.filterNot { it.file in retained }.forEach { file(it.file).delete() }
         }
-        deleted
+        return true
     }
 
     /**
@@ -502,10 +493,7 @@ class RewardStore(context: Context) {
             val current = ensureLoaded()
             val mergedImages = if (images.isNotEmpty()) images + current.images else current.images
             val mergedDownloaded = (current.downloadedDays + downloadedDays.filter { it in mergedImages })
-            val previous = pendingWriteJob
-            if (previous?.isActive == true) {
-                runBlocking { previous.join() }
-            }
+            awaitPendingWrite()
             val edit = prefs.edit()
             if (images.isNotEmpty()) {
                 edit.putStringSet(KEY_DAYS, RewardRecords.encode(mergedImages))
@@ -526,7 +514,7 @@ class RewardStore(context: Context) {
                         .putString(KEY_PLACE_LON, place.longitude.toString())
                 }
             }
-            edit.commit()
+            if (!edit.commit()) throw AppTextException(R.string.error_write_failed)
             // 恢复可能同时拷入了新参考图文件，刷新内存快照以确保 isFile 检查结果最新
             val reloaded = readFromPrefsLocked()
             cachedState = reloaded
@@ -534,24 +522,17 @@ class RewardStore(context: Context) {
         }
     }
 
-    private fun persistEdit(
-        syncCommitOffMain: Boolean = false,
-        filesToDelete: List<File> = emptyList(),
-        block: SharedPreferences.Editor.() -> Unit,
-    ) {
+    private fun awaitPendingWrite() {
+        val previous = pendingWriteJob
+        if (previous?.isActive == true) runBlocking { previous.join() }
+    }
+
+    private fun persistEdit(block: SharedPreferences.Editor.() -> Unit) {
         if (isMainThread()) {
-            pendingWriteJob = persistScope.launch {
-                prefs.edit().apply(block).apply()
-                filesToDelete.forEach { runCatching { it.delete() } }
-            }
+            pendingWriteJob = persistScope.launch { prefs.edit().apply(block).apply() }
         } else {
-            val previous = pendingWriteJob
-            if (previous?.isActive == true) {
-                runBlocking { previous.join() }
-            }
-            val editor = prefs.edit().apply(block)
-            if (syncCommitOffMain) editor.commit() else editor.apply()
-            filesToDelete.forEach { runCatching { it.delete() } }
+            awaitPendingWrite()
+            prefs.edit().apply(block).apply()
         }
     }
 
@@ -635,7 +616,7 @@ internal object RewardRefs {
     private val json = Json { ignoreUnknownKeys = true }
     private val styleList = ListSerializer(RewardStyle.serializer())
 
-    /** 文件名只含 `ref-character-<毫秒>-<序号>.jpg` 这类字符，不会撞上分隔符。 */
+    /** 文件名只含 `ref-character-<编号>.jpg` 这类字符，不会撞上分隔符。 */
     fun encodeNames(names: List<String>): String = names.joinToString("|")
 
     fun decodeNames(raw: String): List<String> = raw.split('|').filter { it.isNotBlank() }.distinct()

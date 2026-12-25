@@ -10,11 +10,12 @@
     <string name="fu_studio_intro">Use your reference photo or pick one from your gallery. Preview and apply it in one tap without an image model, or customize individual slots below.</string>
     <string name="character_switch_preview">Preview one look everywhere</string>
     <string name="character_switch_current">Current shared look</string>
-    <string name="character_switch_scope">The chat avatar, sidebar, splash screen and built-in stickers will share one center-cropped picture. Applying it is free and offline. Your name and original assets stay intact. Generating character stickers in chat sends this picture to your image service as a reference.</string>
+    <string name="character_switch_scope">The chat avatar, sidebar, splash screen and built-in stickers will share one center-cropped picture. Applying it is free and offline. Your name and original assets stay intact. Unless you choose another character, drawing stickers in chat sends this picture to your image service as a reference.</string>
     <string name="character_switch_hint">Changing or clearing the reference above leaves the current look in place. Restore individual looks to see your saved slot images.</string>
     <string name="character_switch_short_title">One-Tap Switch</string>
     <string name="character_switch_status_on">Shared look active</string>
     <string name="character_switch_status_off">Ready to apply photo above</string>
+    <string name="character_switch_no_charge">Local switch · 0 images generated · Free</string>
     <string name="character_switch_apply_short">Apply</string>
     <string name="character_switch_restore_short">Restore</string>
     <string name="character_switch_update_short">Update</string>
@@ -24,12 +25,17 @@
     <string name="character_switch_restored">Individual looks restored</string>
     <string name="character_switch_edit_day">You are editing the daytime avatar. Restore individual looks in the studio to show it instead of the shared look.</string>
     <string name="character_switch_failed">Could not change the character. Please try again.</string>
-    <string name="character_single_title">Draw %1$s?</string>
-    <string name="character_single_slot">Your reference photo will be sent to your image service, which may charge for this request. The result replaces this slot image.</string>
-    <string name="character_single_sticker">Your reference photo will be sent to your image service, which may charge for this request. The result goes into your sticker library.</string>
+    <string name="character_studio_library_count">%1$d in library</string>
+    <string name="character_draw_unknown">Price unavailable. Your image service may charge for this request.</string>
+    <string name="character_draw_single_price">Estimated cost %1$s</string>
+    <string name="character_draw_batch_price">%1$s each · Estimated total %2$s</string>
+    <string name="character_draw_replace">Custom images to replace on success · %1$d</string>
+    <string name="character_single_title">Draw 1 image for %1$s?</string>
+    <string name="character_single_slot">Your image service receives the reference photo. The result will be applied to this slot. Actual charges may vary.</string>
+    <string name="character_single_sticker">Your image service receives the reference photos. The new sticker joins your library and existing stickers are kept.</string>
     <string name="character_batch_title">Generate %2$d images for %1$s?</string>
-    <string name="character_batch_slots">Your image service may charge for each request. Each successful image replaces the original in its slot.</string>
-    <string name="character_batch_stickers">Your image service may charge for each request. Each successful sticker is added to your library.</string>
+    <string name="character_batch_slots">Each image is requested separately with your reference photo. Only successful results update their slots.</string>
+    <string name="character_batch_stickers">Each sticker is requested separately with your reference photos. New stickers join your library and existing ones are kept.</string>
     <string name="character_batch_confirm">Start drawing</string>
 
     <!-- ── Character Reference Card ─────────────────────────── -->
@@ -37,7 +43,7 @@
     <string name="fu_studio_ref_section">Character Reference</string>
     <string name="fu_studio_ref_title">Reference Photo</string>
     <string name="fu_studio_ref_hint">The photo is saved locally. When drawing characters, chat stickers or weekly covers, the app may send this reference and the prompt to your configured image service.</string>
-    <string name="fu_studio_ref_empty">No reference photo yet (required for AI drawing)</string>
+    <string name="fu_studio_ref_empty">No main character reference yet. Stickers can also use the character in a sticker template.</string>
     <string name="fu_studio_ref_ready">Selected</string>
     <string name="fu_studio_ref_required_hint">Required for AI drawing</string>
     <string name="fu_studio_ref_pick">Pick Reference</string>
@@ -104,8 +110,8 @@
     <!-- ── Single-Slot & Batch Actions ──────────────────────── -->
     <string name="fu_studio_ai_draw">AI Draw &amp; Apply</string>
     <string name="fu_studio_ai_draw_sticker">AI Draw &amp; Add</string>
-    <string name="fu_studio_draw_short">Draw</string>
-    <string name="fu_studio_upload">Upload</string>
+    <string name="fu_studio_draw_short">Draw 1</string>
+    <string name="fu_studio_upload">Pick a photo · Free</string>
     <string name="fu_studio_clear_slot">Reset</string>
     <string name="fu_studio_status_applied">Applied</string>
     <string name="fu_studio_status_placeholder">Default</string>
@@ -116,7 +122,7 @@
     <string name="fu_studio_batch_splash">Draw All 6 Splash Moods with My Model</string>
     <string name="fu_studio_batch_drawer">Draw All 6 Drawer Portraits with My Model</string>
     <string name="fu_studio_batch_sticker">Draw 8 Chat Stickers with My Model</string>
-    <string name="fu_studio_batch_short">Draw All</string>
+    <string name="fu_studio_batch_short">Draw all %1$d</string>
     <string name="fu_studio_preview_splash">Preview Splash</string>
     <string name="fu_studio_preview_short">Preview</string>
 
@@ -129,7 +135,7 @@
     <string name="fu_studio_batch_done">Batch complete: %1$d/%2$d succeeded</string>
     <string name="fu_studio_batch_partial">Batch finished: %1$d/%2$d succeeded, %3$d failed</string>
     <string name="fu_studio_draw_failed">Failed to draw "%1$s": %2$s</string>
-    <string name="fu_studio_sticker_count_tip">%1$d custom stickers in your library. Open the sticker picker in chat to use or manage them.</string>
+    <string name="fu_studio_sticker_count_tip">Custom stickers in your library (%1$d). Open the sticker picker in chat to use or manage them.</string>
 
     <!-- ── Slot Labels & Subtitles ──────────────────────────── -->
     <string name="fu_slot_avatar_day">Day Avatar</string>

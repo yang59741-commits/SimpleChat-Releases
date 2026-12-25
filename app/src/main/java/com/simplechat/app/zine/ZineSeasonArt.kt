@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,9 +97,11 @@ internal fun ZineExcerptNote(excerpt: ZineExcerpt, index: Int, onChat: ((String,
             Modifier.fillMaxWidth().background(paper, RoundedCornerShape(4.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(excerpt.text, color = Color(0xFF463830), fontFamily = WenKai, fontSize = 17.sp, lineHeight = 26.sp)
+            JournalStickerText(excerpt.text, color = Color(0xFF463830),
+                style = LocalTextStyle.current.copy(fontFamily = WenKai, fontSize = 17.sp, lineHeight = 26.sp))
             if (excerpt.note.isNotBlank()) {
-                Text(excerpt.note, color = Color(0xFF40627A), fontFamily = WenKai, fontSize = 15.sp, lineHeight = 23.sp)
+                JournalStickerText(excerpt.note, color = Color(0xFF40627A),
+                    style = LocalTextStyle.current.copy(fontFamily = WenKai, fontSize = 15.sp, lineHeight = 23.sp))
             }
             JournalExcerptSource(excerpt.source, Color(0xFF463830), onChat)
         }

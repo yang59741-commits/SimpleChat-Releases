@@ -268,6 +268,10 @@ object SettingsCatalogRegistry {
         "MediaConfig.embeddingModel" to Keys.EMBEDDING_MODEL,
         "MediaConfig.embeddingDimensions" to Keys.EMBEDDING_DIMENSIONS,
         "MediaConfig.speechApiKey" to Keys.MEDIA_CREDENTIALS_AND_URLS,
+        "MediaConfig.ttsBaseUrl" to Keys.MEDIA_CREDENTIALS_AND_URLS,
+        "MediaConfig.ttsApiKey" to Keys.MEDIA_CREDENTIALS_AND_URLS,
+        "MediaConfig.ttsVoice" to Keys.MEDIA_CREDENTIALS_AND_URLS,
+        "MediaConfig.ttsCompatibleModel" to Keys.MEDIA_CREDENTIALS_AND_URLS,
         "MediaConfig.speakerId" to Keys.MEDIA_TTS_SPEAKER_ID,
         "MediaConfig.ttsModel" to Keys.MEDIA_TTS_MODEL,
         "MediaConfig.speechRate" to Keys.MEDIA_TTS_SPEECH_RATE,
@@ -304,6 +308,7 @@ object SettingsCatalogRegistry {
 
         // MedicationState
         "MedicationState.projectName" to Keys.DAILY_GOAL,
+        "MedicationState.anytime" to Keys.DAILY_GOAL,
         "MedicationState.enabled" to Keys.MEDICATION_ENABLED,
         "MedicationState.reminderTime" to Keys.MEDICATION_REMINDER_TIME,
         "MedicationState.gate" to Keys.MEDICATION_GATE,

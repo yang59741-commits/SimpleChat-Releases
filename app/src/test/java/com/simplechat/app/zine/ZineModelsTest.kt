@@ -560,6 +560,22 @@ class ZineModelsTest {
     }
 
     @Test
+    fun anytimeCheckInKeepsSundayOpenAfterTheMorningReminder() {
+        val sunday = LocalDate.of(2026, 12, 6)
+        val settings = ZineSettings(autoBind = true, waitForMedication = true)
+        val medication = MedicationState(
+            enabled = true,
+            anytime = true,
+            reminderTime = LocalTime.of(9, 0),
+            graceHours = 1,
+        )
+        val plan = ZineScheduler.nextBindPlan(sunday.atTime(21, 0).atZone(zone), settings, medication)
+        assertTrue(plan.waitingForMedication)
+        assertEquals(sunday, plan.sunday)
+        assertEquals(sunday.plusDays(1).atTime(8, 0).atZone(zone), plan.triggerAt)
+    }
+
+    @Test
     fun waitForMedicationDefersSundayAutoBindAndSyncsFullAttendanceIntoBoundIssue() {
         // Existing settings JSON without waitForMedication defaults to true while keeping allowBackgroundCloud=false
         val legacySettings = Json.decodeFromString(ZineSettings.serializer(), """{"autoBind":true,"deliveryTime":"21:00"}""")
@@ -570,17 +586,22 @@ class ZineModelsTest {
         val sunday21 = ZonedDateTime.of(2026, 12, 6, 21, 0, 0, 0, zone)
         val medState = MedicationState(
             enabled = true,
+            anytime = false,
             reminderTime = LocalTime.of(22, 12),
             graceHours = 12,
         )
         val plan = ZineScheduler.nextBindPlan(sunday21, legacySettings, medState)
         assertEquals(sunday, plan.sunday)
         assertTrue(plan.waitingForMedication)
-        assertEquals(ZonedDateTime.of(2026, 12, 7, 10, 12, 0, 0, zone), plan.triggerAt)
+        // The 03:00 cutoff shortens the 12-hour window. Overnight delivery waits until 08:00.
+        assertEquals(ZonedDateTime.of(2026, 12, 7, 8, 0, 0, 0, zone), plan.triggerAt)
 
         // Short grace window closing at 00:12 Monday clamps overnight fallback to Monday 08:00
         val shortGracePlan = ZineScheduler.nextBindPlan(sunday21, legacySettings, medState.copy(graceHours = 2))
         assertEquals(ZonedDateTime.of(2026, 12, 7, 8, 0, 0, 0, zone), shortGracePlan.triggerAt)
+
+        val sameDayPlan = ZineScheduler.nextBindPlan(sunday21, legacySettings, medState.copy(graceHours = 1))
+        assertEquals(sunday.atTime(23, 12).atZone(zone), sameDayPlan.triggerAt)
 
         // Once this week is already auto-bound, nextBindPlan schedules next week's Sunday
         val window = ZineCompiler.weekWindow(sunday, zone)

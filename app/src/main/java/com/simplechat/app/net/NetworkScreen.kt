@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.runtime.LaunchedEffect
 import com.simplechat.app.App
 import com.simplechat.app.data.AppTextException
@@ -97,6 +98,7 @@ fun NetworkPage() {
     var menuFor by remember { mutableStateOf<String?>(null) }
     val current = pending ?: stored
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = (context.applicationContext as App).container
     var status by remember { mutableStateOf("") }
     val gateway by remember(container) {
@@ -114,8 +116,8 @@ fun NetworkPage() {
         }
         val flags = listOf(physical, active?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true,
             active?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
-        val words = flags.map { context.getString(if (it) R.string.net_yes else R.string.net_no) }
-        status = context.getString(R.string.net_diagnostics_detail, words[0], words[1], words[2])
+        val words = flags.map { resources.getString(if (it) R.string.net_yes else R.string.net_no) }
+        status = resources.getString(R.string.net_diagnostics_detail, words[0], words[1], words[2])
     }
     LaunchedEffect(current) { updateStatus() }
 
@@ -174,7 +176,7 @@ fun NetworkPage() {
                                 .build()
                                 .newCall(request).execute().use { it.code }
                         }
-                        testResult = context.getString(R.string.net_test_gateway_response, code)
+                        testResult = resources.getString(R.string.net_test_gateway_response, code)
                     } catch (e: CancellationException) { throw e }
                     catch (e: IOException) { testResult = e.networkText() }
                     catch (e: Exception) { testResult = e.userMessage() }

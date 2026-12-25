@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -190,7 +191,7 @@ fun AppSlider(
     val haptic = LocalHapticFeedback.current
 
     var pressed by remember { mutableStateOf(false) }
-    var width by remember { mutableStateOf(0f) }
+    var width by remember { mutableFloatStateOf(0f) }
     // pointerInput 的 block 只在 key 变化时重建，直接闭包捕获会拿到旧 lambda。
     // onValueChange 尤其要紧：调用方常在里面 copy 一份当前状态（思考面板就是 settings.copy），
     // 拿着第一次触摸时的旧 lambda，第二次拖动会把期间改过的别的字段（比如刚选的模型）写回旧值

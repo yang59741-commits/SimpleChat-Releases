@@ -105,13 +105,13 @@ data class PersonalRestoreReport(
         if (assetsRestored > 0) append(Res.get(R.string.backup_restored_assets, assetsRestored))
         if (memoriesAdded > 0) append(Res.get(R.string.import_personal_memory, memoriesAdded))
         if (warehouseMemoriesAdded > 0) {
-            append(if (isCjk) " · 记忆仓库 ${warehouseMemoriesAdded} 条" else " · $warehouseMemoriesAdded warehouse memories")
+            append(if (isCjk) " · 记忆仓库 ${warehouseMemoriesAdded} 条" else " · Warehouse entries restored · $warehouseMemoriesAdded")
         }
         if (stickyNotesAdded > 0) {
-            append(if (isCjk) " · 便签 ${stickyNotesAdded} 条" else " · $stickyNotesAdded sticky notes")
+            append(if (isCjk) " · 便签 ${stickyNotesAdded} 条" else " · Sticky notes restored · $stickyNotesAdded")
         }
         if (stickyNotesOverLimit > 0) {
-            append(if (isCjk) " · 便签容量不足，跳过 $stickyNotesOverLimit 条" else " · $stickyNotesOverLimit sticky notes skipped (storage limit)")
+            append(if (isCjk) " · 便签容量不足，跳过 $stickyNotesOverLimit 条" else " · Sticky notes skipped (storage limit) · $stickyNotesOverLimit")
         }
         if (stickyNotesFailed) {
             append(if (isCjk) " · 便签恢复失败" else " · Sticky note restore failed")

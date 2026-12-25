@@ -1,5 +1,6 @@
 package com.simplechat.app.settings.catalog
 
+import com.simplechat.app.medication.MedicationSchedule
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry.Keys
 
 internal fun medicationRewardDescriptors(): List<SettingDescriptor> = listOf(
@@ -8,14 +9,14 @@ internal fun medicationRewardDescriptors(): List<SettingDescriptor> = listOf(
         category = SettingCategory.MEDICATION_REWARD,
         titleZh = "每日目标设置",
         titleEn = "Daily Goal",
-        summaryZh = "前往每日打卡，设置或更换自己的目标。修改目标会保留以往记录。",
-        summaryEn = "Set or change your daily goal in Check-in without removing earlier entries.",
-        keywords = listOf("每日目标", "设置目标", "修改目标", "打卡项目", "daily goal"),
+        summaryZh = "在「每日打卡」里设置目标，选择「全天随时」或「定时打卡」。每天凌晨 ${MedicationSchedule.DAY_BOUNDARY} 换日，修改目标会保留以往记录。",
+        summaryEn = "In Check-in, set a daily goal and choose anytime or scheduled check-ins. Each day starts at ${MedicationSchedule.DAY_BOUNDARY}. Earlier entries are kept.",
+        keywords = listOf("每日目标", "设置目标", "修改目标", "打卡项目", "全天随时", "随时打卡", "定时打卡", "daily goal", "anytime"),
         scope = SettingScope.GLOBAL,
         riskLevel = SettingRiskLevel.L3_FORBIDDEN,
         valueSpec = SettingValueSpec.ActionOnly,
         route = AppSettingRoute.TAB_MEDICATION,
-        impactNoteZh = "请在每日打卡页手动设置目标。",
+        impactNoteZh = "请在「每日打卡」页手动设置目标和打卡模式。",
     ),
     SettingDescriptor(
         key = Keys.MEDICATION_ENABLED,
@@ -36,14 +37,14 @@ internal fun medicationRewardDescriptors(): List<SettingDescriptor> = listOf(
         category = SettingCategory.MEDICATION_REWARD,
         titleZh = "每日打卡提醒时刻",
         titleEn = "Check-in Reminder Time",
-        summaryZh = "设置每日打卡提醒与开放打卡时间（24 小时制 HH:mm，如 20:00）。",
-        summaryEn = "Daily reminder time in 24-hour HH:mm format.",
+        summaryZh = "设置每日提醒时间（24 小时制 HH:mm）。仅在「定时打卡」模式下，提醒时间也是开放打卡的时刻。",
+        summaryEn = "Set the daily reminder (HH:mm). Only scheduled check-ins use this as the start time.",
         keywords = listOf("打卡时间", "提醒时间", "闹钟时间", "reminder time"),
         scope = SettingScope.GLOBAL,
         riskLevel = SettingRiskLevel.L2_IMPACT,
         valueSpec = SettingValueSpec.Text(maxLength = 5, allowBlank = false),
         route = AppSettingRoute.TAB_MEDICATION,
-        impactNoteZh = "会立即按新时刻重排每日闹钟、奖励图预生成与周刊出刊兜底时刻。",
+        impactNoteZh = "修改提醒时间还会影响定时打卡的截止时间和周刊出刊安排。",
     ),
     SettingDescriptor(
         key = Keys.MEDICATION_GATE,
@@ -70,26 +71,26 @@ internal fun medicationRewardDescriptors(): List<SettingDescriptor> = listOf(
         category = SettingCategory.MEDICATION_REWARD,
         titleZh = "补打卡时限（小时）",
         titleEn = "Check-in Grace Window (Hours)",
-        summaryZh = "超过提醒时刻后允许补打卡的小时数（1–24 小时，默认 12 小时）。",
-        summaryEn = "Grace period in hours after reminder time before a check-in counts as missed.",
-        keywords = listOf("补打卡", "宽限", "时限", "漏打卡", "grace hours"),
+        summaryZh = "仅适用于「定时打卡」。从开放打卡起可延后 1–12 小时（默认 12 小时），最迟须在次日 ${MedicationSchedule.DAY_BOUNDARY} 前完成。",
+        summaryEn = "Scheduled check-ins only. Allow 1–12 hours from the start time (default 12), ending by ${MedicationSchedule.DAY_BOUNDARY} the next day.",
+        keywords = listOf("补打卡", "宽限", "时限", "打卡延迟", "漏打卡", "grace hours"),
         scope = SettingScope.GLOBAL,
         riskLevel = SettingRiskLevel.L2_IMPACT,
         valueSpec = SettingValueSpec.IntSteps(
-            listOf(1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24).map { h ->
+            MedicationSchedule.GRACE_OPTIONS.map { h ->
                 SettingIntOption(h, "${h} 小时", "${h}h")
             },
         ),
         route = AppSettingRoute.TAB_MEDICATION,
-        impactNoteZh = "会同步影响逾期判定窗口与周日周刊等待补签的兜底时刻。",
+        impactNoteZh = "定时打卡的截止时间会影响聊天提醒和周刊出刊安排。",
     ),
     SettingDescriptor(
         key = Keys.REWARD_ENABLED,
         category = SettingCategory.MEDICATION_REWARD,
         titleZh = "每日打卡奖励图开关",
         titleEn = "Daily Check-in Reward Image",
-        summaryZh = "开启后每天按提醒时间预生成一张专属奖励插画，打卡后揭晓。",
-        summaryEn = "Generate a daily reward artwork unlocked upon daily check-in.",
+        summaryZh = "同时开启打卡提醒和奖励图后，每天凌晨 ${MedicationSchedule.DAY_BOUNDARY} 起在后台准备当天的插画，打卡后揭晓。",
+        summaryEn = "With reminders and rewards enabled, the app can start drawing at ${MedicationSchedule.DAY_BOUNDARY} local time. Check in to reveal the artwork.",
         keywords = listOf("奖励图", "打卡奖励", "reward", "每日画作"),
         scope = SettingScope.GLOBAL,
         riskLevel = SettingRiskLevel.L2_IMPACT,

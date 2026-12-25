@@ -38,10 +38,10 @@
     <string name="v3_med_check_in_hint">完成今日事宜后拍一张照片即可打卡</string>
     <string name="v3_med_check_in_hint_named">完成「%1$s」后拍一张照片即可打卡</string>
     <string name="v3_med_photo_cd">今天的打卡照片</string>
-    <string name="v3_med_window_note">到了设定的打卡时间才开放打卡；超过「最晚补打卡」时限后本次无法再补，算作漏打卡。打卡照片只保存在本机。</string>
+    <string name="v3_med_window_note">全天随时打卡，或设定开始时间和可延迟时长。每天 %1$s 换日，超时未完成就算错过。关闭提醒也能打卡，照片只保存在本机。</string>
     <string name="v3_med_reminder_time">打卡时间</string>
     <string name="v3_med_not_yet">还没到打卡时间，%1$s 起才能打卡</string>
-    <string name="v3_med_too_late">已超过 %1$d 小时的补打卡时限，这次不算打卡</string>
+    <string name="v3_med_too_late">本次打卡已截止，照片未计入打卡记录</string>
     <string name="v3_med_gate_hint_off">聊天不受每日打卡影响。</string>
 
     <!-- 通知与聊天联动文案 -->

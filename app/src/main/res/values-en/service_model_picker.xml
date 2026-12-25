@@ -1,0 +1,11 @@
+<resources>
+    <string name="service_picker_image">Image generation models</string>
+    <string name="service_picker_vision">Vision models</string>
+    <string name="service_picker_embedding">Embedding models</string>
+    <string name="service_picker_tts">Text-to-speech models</string>
+    <string name="service_picker_current">Current · %1$s</string>
+    <string name="service_picker_matches">Fits · %1$d</string>
+    <string name="service_picker_all">All · %1$d</string>
+    <string name="service_picker_unclassified">No clear matches for this service. Showing all results.</string>
+    <string name="service_picker_note">Listed models may be unavailable. Light and fast labels come from model names and do not indicate price.</string>
+</resources>

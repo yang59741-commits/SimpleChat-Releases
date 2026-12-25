@@ -8,7 +8,7 @@
     <string name="import_preview_unavailable">Unavailable chats</string>
     <string name="import_preview_missing">Missing images or attachments found</string>
     <string name="import_preview_unknown">Unknown</string>
-    <string name="import_preview_presets">Also includes %1$d presets. Matching preset IDs will update local presets.</string>
+    <string name="import_preview_presets">Also includes presets (%1$d). Matching IDs will update local presets.</string>
     <string name="import_preview_personal">Personal data in this backup will also be restored.</string>
     <string name="import_preview_note">Shared titles are already counted. This estimate checks attachment listings only. See the import report for final results.</string>
     <string name="import_preview_confirm">Confirm import</string>

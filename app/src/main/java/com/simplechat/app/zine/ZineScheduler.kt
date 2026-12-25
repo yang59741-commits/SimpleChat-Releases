@@ -87,11 +87,9 @@ object ZineScheduler {
         now: ZonedDateTime,
         medicationState: MedicationState,
     ): ZonedDateTime {
-        val opens = MedicationSchedule.reminderAt(sunday, now, medicationState.reminderTime)
-        val grace = medicationState.graceHours
-            .coerceIn(MedicationSchedule.MIN_GRACE_HOURS, MedicationSchedule.MAX_GRACE_HOURS)
-            .toLong()
-        val closes = opens.plusHours(grace)
+        val closes = MedicationSchedule.closesAt(
+            sunday, now, medicationState.reminderTime, medicationState.graceHours, medicationState.anytime,
+        )
         return if (closes.toLocalDate().isAfter(sunday) && closes.toLocalTime().isBefore(LocalTime.of(8, 0))) {
             closes.toLocalDate().atTime(8, 0).atZone(now.zone)
         } else {
@@ -305,7 +303,12 @@ object ZineScheduler {
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // 检查和发送之间可能被撤权，周刊已保存在书架。
+            return
+        }
     }
 
     fun consumeOpenIssueId(intent: Intent?): String? {

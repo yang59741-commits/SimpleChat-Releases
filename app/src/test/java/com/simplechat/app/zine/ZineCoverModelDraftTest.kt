@@ -16,6 +16,20 @@ class ZineCoverModelDraftTest {
     private val ark = MediaConfig(imageApiKey = "ark-test")
 
     @Test
+    fun journalCanOnlyFetchModelsFromTheBoundSiteWhileServicesCanManageAllSites() {
+        val alternatives = listOf(
+            route.copy(profileId = "other"),
+            route.copy(baseUrl = "https://changed.example.test/v1"),
+        )
+        val routes = alternatives + route
+        assertTrue(routes.coverModelRoutes(null, manageConnections = false).isEmpty())
+        assertTrue(alternatives.coverModelRoutes(saved, manageConnections = false).isEmpty())
+        assertEquals(listOf(route), routes.coverModelRoutes(saved, manageConnections = false))
+        assertEquals(routes, routes.coverModelRoutes(null, manageConnections = true))
+        assertEquals(routes, routes.coverModelRoutes(saved, manageConnections = true))
+    }
+
+    @Test
     fun soleReplacementCanBeSelectedWithoutInheritingSavedKey() {
         for (replacement in listOf(
             route.copy(baseUrl = "https://new.example.test/v1"),

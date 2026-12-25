@@ -1,0 +1,22 @@
+<resources>
+    <string name="sticker_tune">姿势与画风</string>
+    <string name="sticker_tune_title">调整「%1$s」</string>
+    <string name="sticker_tune_loading">正在读取表情方案…</string>
+    <string name="sticker_tune_changed">已调整 · 仅本次</string>
+    <string name="sticker_tune_active">方案 · %1$s</string>
+    <string name="sticker_tune_hint">选填。姿势图只参考表情、动作和人物占位。点「画一张」后，参考图才会直接发送到生图服务。这里的改动只对本次生效。</string>
+    <string name="sticker_tune_pose">姿势参考图</string>
+    <string name="sticker_tune_pose_add">点击添加（选填）</string>
+    <string name="sticker_tune_pose_replace">点击更换参考图</string>
+    <string name="sticker_tune_pose_text">表情、动作和构图</string>
+    <string name="sticker_tune_pose_example">例如，眯眼笑，双手托脸，脸占画面三分之二</string>
+    <string name="sticker_tune_schemes_help">点选方案或微调画风只对这张表情生效。新建的方案会保存到角色工坊，不会切换默认方案。编辑或删除会同步到工坊。</string>
+    <string name="sticker_tune_manage_templates">管理</string>
+    <string name="sticker_tune_create_template">新建方案</string>
+    <string name="sticker_tune_save_pick">保存并选用</string>
+    <string name="sticker_tune_customize">微调本次画风</string>
+    <string name="sticker_tune_custom">已自定义</string>
+    <string name="sticker_tune_template_changed">原方案已更改或删除，请重新选择表情方案。</string>
+    <string name="sticker_tune_apply">应用到本次</string>
+    <string name="sticker_tune_subject">本次已指定主体，保留原图，方案只提供画风。</string>
+</resources>

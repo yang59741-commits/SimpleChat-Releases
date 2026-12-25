@@ -25,7 +25,7 @@ internal fun JournalExcerptSource(
     if (source == null) return
     val context = LocalContext.current
     if (source.conversationTitle.isNotBlank()) {
-        Text(source.conversationTitle, color = ink, style = MaterialTheme.typography.labelMedium)
+        JournalStickerText(source.conversationTitle, color = ink, style = MaterialTheme.typography.labelMedium)
     }
     val date = Date(source.createdAt)
     val timestamp = DateFormat.getDateFormat(context).format(date) + " " + DateFormat.getTimeFormat(context).format(date)

@@ -33,10 +33,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -69,13 +70,16 @@ import com.simplechat.app.ui.theme.ThemeMode
 import com.simplechat.app.ui.theme.primary
 
 @Composable
-internal fun FieldBox(content: @Composable () -> Unit) {
+internal fun FieldBox(
+    shape: Shape = SketchShapes.Chip,
+    content: @Composable () -> Unit,
+) {
     val colors = LocalChatColors.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.fieldBackground, SketchShapes.Small)
-            .crayonBorder(SketchShapes.Small, color = colors.outline, width = 1.dp)
+            .background(colors.fieldBackground, shape)
+            .crayonBorder(shape, color = colors.outline, width = 1.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         content()
@@ -317,9 +321,9 @@ internal fun SettingsRowTitleAndHint(
     val foldHintToHelp = if (collapseLongHint && nonBlankHint != null) {
         val textMeasurer = rememberTextMeasurer()
         val density = LocalDensity.current
-        val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
+        val windowWidthPx = LocalWindowInfo.current.containerSize.width
         val estimatedWidthPx = with(density) {
-            (screenWidthDp.coerceAtMost(Space.ContentMaxWidth) - estimatedReservedWidth)
+            (windowWidthPx.toDp().coerceAtMost(Space.ContentMaxWidth) - estimatedReservedWidth)
                 .coerceAtLeast(1.dp)
                 .roundToPx()
         }

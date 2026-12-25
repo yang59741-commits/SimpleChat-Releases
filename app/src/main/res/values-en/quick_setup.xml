@@ -6,7 +6,7 @@
     <string name="quick_setup_step_two">02　Choose a chat model</string>
     <string name="quick_setup_hint">Get an API key from your provider. Built-in providers include an address and a default model.</string>
     <string name="quick_setup_test_hint">Optional. Request the model list using your key. No chats are sent.</string>
-    <string name="quick_setup_count">Found %1$d models. Chat access has not been tested.</string>
+    <string name="quick_setup_count">Models found (%1$d). Chat access has not been tested.</string>
     <string name="quick_setup_choose">Choose a model or enter its ID</string>
     <string name="quick_setup_manual">Enter model ID</string>
     <string name="quick_setup_save_hint">Saving adds this connection and makes it active. Your other connections are kept.</string>

@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -98,6 +99,7 @@ internal fun ChatScreenMessages(
     onRememberText: ((String) -> Unit)?,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val composer = draft.composer
     val composerKey = draft.composerKey
     val scroll = viewport.scroll
@@ -158,7 +160,7 @@ internal fun ChatScreenMessages(
                     zineStore.clipChatExcerpt(
                         composerKey, vm.currentConversationTitle.orEmpty(), message, text, note, color,
                     )
-                    previews.imageToolNotice = context.getString(R.string.journal_clipped)
+                    previews.imageToolNotice = resources.getString(R.string.journal_clipped)
                 },
                 messages = vm.messages,
                 onStreamBatch = viewport.anchorStreamBatch,

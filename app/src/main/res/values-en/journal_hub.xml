@@ -19,7 +19,7 @@
     <string name="journal_plan">Binding scheduled for %1$s.</string>
     <string name="journal_manual">Automatic binding is off. Bind this issue whenever you like.</string>
     <string name="journal_waiting">Waiting for the Sunday check-in edition.</string>
-    <string name="journal_summary">%1$d turns · %2$d memories · %3$d pictures</string>
+    <string name="journal_summary">Turns %1$d · Memories %2$d · Pictures %3$d</string>
     <string name="journal_chat">Conversations</string>
     <string name="journal_memory">New memories</string>
     <string name="journal_notes">Clipped words</string>

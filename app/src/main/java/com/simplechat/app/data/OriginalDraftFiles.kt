@@ -51,7 +51,8 @@ internal object OriginalDraftFiles {
             return item.copy(path = path, data = "", byteCount = target.length().toInt())
         } catch (e: IOException) {
             target.delete()
-            throw AppTextException(R.string.chat_original_unreadable).apply { initCause(e) }
+            val reason = if (e.isStorageFull()) R.string.chat_original_storage_full else R.string.chat_original_unreadable
+            throw AppTextException(reason).apply { initCause(e) }
         }
     }
 

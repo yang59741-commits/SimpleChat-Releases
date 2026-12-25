@@ -1,0 +1,17 @@
+<resources>
+    <string name="character_trial_confirm">Send the character reference to your image service to draw one daytime avatar. Preview it before choosing what to replace.</string>
+    <string name="character_trial_saved">Character images applied · %1$d</string>
+    <string name="character_trial_uniform">Applying the sample turns off the shared portrait. Other positions use their individual images and built-in stickers return to their original look.</string>
+    <string name="character_trial_title">Day avatar preview</string>
+    <string name="character_trial_hint">Draw one sample before replacing anything. Your image service may charge for this preview.</string>
+    <string name="character_trial_draw">Draw one sample</string>
+    <string name="character_trial_reuse">Your day avatar is unchanged. If you use this sample, it won’t be drawn or billed again.</string>
+    <string name="character_trial_set">Full set (%1$d total) includes day and night avatars, 6 splash images and 6 sidebar portraits. It excludes chat stickers.</string>
+    <string name="character_trial_total">Estimated full set %1$s including the sample</string>
+    <string name="character_trial_extra">%1$s per image · About %2$s more</string>
+    <string name="character_trial_more">%1$d ready, %2$d left to draw</string>
+    <string name="character_trial_ready">All images are ready. No further charges to apply.</string>
+    <string name="character_trial_partial">Other images ready · %1$d. Discarding or using only the day avatar will discard these images.</string>
+    <string name="character_trial_apply_all">Replace the full set</string>
+    <string name="character_trial_apply">Use this one only</string>
+</resources>

@@ -51,6 +51,8 @@ data class CustomStickerRecord(
     val file: String,
     val createdAt: Long = System.currentTimeMillis(),
     val sceneHint: String = "",
+    /** 仅用于本机贴纸面板，空串表示未分组。不会放进聊天标记或助手的贴纸目录。 */
+    val group: String = "",
 ) {
     fun toAlieSticker(): AlieSticker = AlieSticker(
         id = id,
@@ -66,13 +68,26 @@ typealias CustomSticker = CustomStickerRecord
 @Serializable
 data class BackupCustomStickers(
     val stickers: List<CustomStickerRecord> = emptyList(),
+    val groups: List<String> = emptyList(),
 )
 
 @Serializable
 private data class CustomStickerBundle(
     val version: Int = 1,
     val stickers: List<CustomStickerRecord> = emptyList(),
+    val groups: List<String> = emptyList(),
 )
+
+internal const val StickerGroupNameLimit = 20
+
+internal fun validStickerGroup(name: String): Boolean =
+    name.isNotBlank() && name.codePointCount(0, name.length) <= StickerGroupNameLimit && name.none(Char::isISOControl)
+
+private fun CustomStickerRecord.cleanGroup(): CustomStickerRecord =
+    copy(group = group.trim().takeIf(::validStickerGroup).orEmpty())
+
+private fun groupNames(names: List<String>, records: List<CustomStickerRecord>): List<String> =
+    (names.map(String::trim) + records.map { it.group }).filter(::validStickerGroup).distinct()
 
 /**
  * 自制手账贴纸库：`filesDir/custom-stickers/stickers.json` + 带手账白边的透明 PNG。
@@ -94,6 +109,9 @@ class CustomStickerStore(filesDir: File) {
     private var pendingWriteJob: Job? = null
     private val _flow = MutableStateFlow<List<CustomStickerRecord>>(emptyList())
     val flow: StateFlow<List<CustomStickerRecord>> = _flow.asStateFlow()
+    // 分组可以为空，不能仅从现有贴纸反推。
+    private val _groups = MutableStateFlow<List<String>>(emptyList())
+    internal val groups: StateFlow<List<String>> = _groups.asStateFlow()
 
     init {
         persistScope.launch(Dispatchers.IO) { ensureLoaded() }
@@ -103,9 +121,10 @@ class CustomStickerStore(filesDir: File) {
         if (loaded) return
         synchronized(this) {
             if (loaded) return
-            val items = loadFromDisk()
-            _flow.value = items
-            syncToRegistry(items)
+            val bundle = loadFromDisk()
+            _groups.value = bundle.groups
+            _flow.value = bundle.stickers
+            syncToRegistry(bundle.stickers)
             loaded = true
         }
     }
@@ -282,10 +301,36 @@ class CustomStickerStore(filesDir: File) {
         clearStickerBitmapCache()
     }
 
+    /** 长按贴纸时可在同一次索引写入里完成新建和移入。 */
+    @Synchronized
+    internal fun createGroup(name: String, stickerId: String? = null) {
+        ensureLoaded()
+        val group = name.trim()
+        require(validStickerGroup(group) && group !in _groups.value)
+        val records = if (stickerId == null) _flow.value else movedSticker(stickerId, group)
+        persist(records, groups = _groups.value + group)
+    }
+
+    @Synchronized
+    internal fun moveToGroup(id: String, group: String) {
+        ensureLoaded()
+        require(group.isEmpty() || group in _groups.value)
+        persist(movedSticker(id, group))
+    }
+
+    private fun movedSticker(id: String, group: String): List<CustomStickerRecord> {
+        val records = _flow.value.toMutableList()
+        val index = records.indexOfFirst { it.id == id }
+        require(index >= 0)
+        records[index] = records[index].copy(group = group)
+        return records
+    }
+
+    @Synchronized
     fun snapshotForBackup(): BackupCustomStickers? {
         ensureLoaded()
         val items = _flow.value.filter { PersonalArchive.isSafeName(it.file) && File(dir, it.file).isFile }
-        return if (items.isEmpty()) null else BackupCustomStickers(items)
+        return if (items.isEmpty() && _groups.value.isEmpty()) null else BackupCustomStickers(items, _groups.value)
     }
 
     fun restore(incoming: BackupCustomStickers): Int = synchronized(this) {
@@ -296,9 +341,10 @@ class CustomStickerStore(filesDir: File) {
             SAFE_ID.matches(item.id) &&
                 item.label.isNotBlank() &&
                 isImageName(item.file) && File(dir, item.file).isFile && existingIds.add(item.id)
-        }
-        if (additions.isNotEmpty()) {
-            persist(current + additions)
+        }.map { it.cleanGroup() }
+        val merged = groupNames(_groups.value + incoming.groups, additions)
+        if (additions.isNotEmpty() || merged != _groups.value) {
+            persist(current + additions, groups = merged)
         }
         additions.size
     }
@@ -402,38 +448,47 @@ class CustomStickerStore(filesDir: File) {
     }
 
     @Synchronized
-    private fun loadFromDisk(): List<CustomStickerRecord> {
-        if (!stateFile.isFile) return emptyList()
+    private fun loadFromDisk(): CustomStickerBundle {
+        if (!stateFile.isFile) return CustomStickerBundle()
         return runCatching {
-            json.decodeFromString(CustomStickerBundle.serializer(), stateFile.readText(Charsets.UTF_8))
-                .stickers
+            val bundle = json.decodeFromString(CustomStickerBundle.serializer(), stateFile.readText(Charsets.UTF_8))
+            val records = bundle.stickers
                 .filter { SAFE_ID.matches(it.id) && isImageName(it.file) && File(dir, it.file).isFile }
                 .distinctBy { it.id }
-        }.onFailure { indexReadFailure = it }.getOrDefault(emptyList())
+                .map { it.cleanGroup() }
+            bundle.copy(stickers = records, groups = groupNames(bundle.groups, records))
+        }.onFailure { indexReadFailure = it }.getOrDefault(CustomStickerBundle())
     }
 
     @Synchronized
-    private fun persist(records: List<CustomStickerRecord>, filesToDelete: List<File> = emptyList()) {
+    private fun persist(
+        records: List<CustomStickerRecord>,
+        filesToDelete: List<File> = emptyList(),
+        groups: List<String> = _groups.value,
+    ) {
+        indexReadFailure?.let { throw java.io.IOException("Unreadable sticker index", it) }
+        val bundle = CustomStickerBundle(stickers = records, groups = groups)
         if (isMainThread()) {
             pendingWriteJob = persistScope.launch {
-                writeToDisk(records, filesToDelete)
+                writeToDisk(bundle, filesToDelete)
             }
         } else {
             val previous = pendingWriteJob
             if (previous?.isActive == true) {
                 runBlocking { previous.join() }
             }
-            writeToDisk(records, filesToDelete)
+            writeToDisk(bundle, filesToDelete)
         }
         // 后台保存只有在图片和索引均写入成功后才可供聊天和自制面板使用。
+        _groups.value = groups
         _flow.value = records
         syncToRegistry(records)
     }
 
-    private fun writeToDisk(records: List<CustomStickerRecord>, filesToDelete: List<File>) {
+    private fun writeToDisk(bundle: CustomStickerBundle, filesToDelete: List<File>) {
         dir.mkdirs()
         val tmp = File(dir, "stickers.json.tmp")
-        val text = json.encodeToString(CustomStickerBundle(stickers = records))
+        val text = json.encodeToString(bundle)
         tmp.writeText(text, Charsets.UTF_8)
         try {
             try {

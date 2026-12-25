@@ -79,18 +79,37 @@ data class MediaConfig(
     val monetwlCover: MonetwlCoverConfig? = null,
     /** 周刊备用生图渠道须单独开启，已有的生图密钥和封面配置均不代表授权。 */
     val seedreamMagazineCover: Boolean? = null,
+    /** 地址留空时沿用火山朗读。兼容服务的配置不参与实时通话。 */
+    val ttsBaseUrl: String = "",
+    val ttsApiKey: String = "",
+    val ttsVoice: String = "",
+    val ttsCompatibleModel: String = "",
 ) {
     internal val seedreamCoverEnabled: Boolean get() = seedreamMagazineCover == true
 
     internal val seedreamCoverAvailable: Boolean
-        get() = hasImageApiKey && imageBaseUrl.trim().trimEnd('/') == ArkImageBaseUrl
+        get() = hasImageApiKey && serviceBase(imageBaseUrl, "image") == ArkImageBaseUrl
 
     internal val hasMagazineCoverChannel: Boolean
         get() = monetwlCover != null || (seedreamCoverEnabled && seedreamCoverAvailable)
 
+    internal val useCompatibleTts: Boolean get() = ttsBaseUrl.isNotBlank()
+
+    /** 密钥和私人音色绑定到原服务，手工编辑与部分导入都遵守同一规则。 */
+    internal fun withTtsBaseUrl(value: String): MediaConfig {
+        val url = value.trim()
+        if (serviceBase(url, "tts") == serviceBase(ttsBaseUrl, "tts")) return copy(ttsBaseUrl = url)
+        return copy(ttsBaseUrl = url, ttsApiKey = "", ttsVoice = "", ttsCompatibleModel = "")
+    }
+
+    internal fun validateCompatibleTts() {
+        if (useCompatibleTts || ttsApiKey.isNotBlank()) MediaApi.secureUrl(ttsBaseUrl)
+        mediaRequire(ttsApiKey.trim().all { it.code in 33..126 }, R.string.media_err_key_format)
+    }
+
     /** 复刻音色仅在表现力增强版支持语气指令，切换模型时保留用户选择。 */
     internal val effectiveTtsTone: SpeechToneMode?
-        get() = ttsToneMode.takeIf { it != SpeechToneMode.OFF && ttsModel == TtsModelExpressive }
+        get() = ttsToneMode.takeIf { !useCompatibleTts && it != SpeechToneMode.OFF && ttsModel == TtsModelExpressive }
 
     val hasEmbedding: Boolean
         get() = embeddingEnabled &&
@@ -255,6 +274,12 @@ class MediaConfigStore(
         val normalized = config.normalizedImageConfig()
         normalized.validateSearchKeys()
         normalized.validateImageKeys()
+        if (normalized.hasImageApiKey) {
+            mediaRequire(normalized.imageModel.isNotBlank(), R.string.service_image_model_required)
+            MediaApi.secureUrl(normalized.imageBaseUrl)
+        }
+        if (normalized.visionApiKey.isNotBlank()) mediaRequire(normalized.visionModel.isNotBlank(), R.string.service_vision_model_required)
+        normalized.validateCompatibleTts()
         listOf(normalized.imageBaseUrl, normalized.asrBaseUrl, normalized.visionBaseUrl, normalized.embeddingBaseUrl, normalized.chatBaseUrl)
             .filter(String::isNotBlank).forEach { MediaApi.secureUrl(it) }
         listOf(normalized.asrApiKey, normalized.visionApiKey, normalized.speechApiKey)
@@ -281,7 +306,7 @@ class MediaConfigStore(
         fun withCurrentCover(): MediaConfig {
             val current = readOrRecover(recoverUnreadable)
             val cover = current.monetwlCover
-            // 旧模型仍可保留，只有专用设置页能更换模型或密钥。
+            // 旧模型仍可保留，只有专用封面设置能更换模型或密钥。
             if (cover != null) MediaApi.secureUrl(cover.baseUrl)
             return persisted.copy(monetwlCover = cover, seedreamMagazineCover = current.seedreamMagazineCover)
         }
@@ -317,7 +342,7 @@ class MediaConfigStore(
         fun mergeImport(text: String, current: MediaConfig): MediaConfig {
             val config = try {
                 val incoming = json.parseToJsonElement(text).jsonObject.filter { (name, value) ->
-                    // Only the journal dialog can opt in to automatic, paid edits of personal covers.
+                    // 只有专用封面设置能授权付费绘制封面。
                     if (name == "monetwlCover" || name == "seedreamMagazineCover") return@filter false
                     when (value) {
                         is JsonNull -> false
@@ -332,7 +357,12 @@ class MediaConfigStore(
                 // A partial import must inherit missing slots from the target provider only.
                 val provider = incoming["searchProvider"]?.let { json.decodeFromJsonElement<WebSearchProvider>(it) }
                     ?: current.searchProvider
-                val base = json.encodeToJsonElement(current.withSearchProvider(provider)).jsonObject
+                var target = current.withSearchProvider(provider)
+                for (service in MediaService.entries) {
+                    val url = incoming["${service.route}BaseUrl"]?.jsonPrimitive?.content ?: continue
+                    target = target.withServiceBaseUrl(service, url)
+                }
+                val base = json.encodeToJsonElement(target).jsonObject
                 json.decodeFromJsonElement<MediaConfig>(JsonObject(base + incoming))
             } catch (_: Exception) {
                 mediaError(R.string.media_err_config_json)
@@ -340,6 +370,7 @@ class MediaConfigStore(
             config.validateSearchKeys()
             config.validateImageKeys()
             config.validateChatKeys()
+            config.validateCompatibleTts()
             return config
         }
     }

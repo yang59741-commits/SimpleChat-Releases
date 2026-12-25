@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -204,14 +206,16 @@ fun StickerPreview(
     }
     CrayonSheet(onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 StickerArt(
                     sticker = sticker,
-                    modifier = Modifier.size(176.dp).background(colors.pageBackground, SketchShapes.Card)
+                    modifier = Modifier.padding(horizontal = if (onDelete == null) 0.dp else 44.dp)
+                        .widthIn(max = 176.dp).fillMaxWidth().aspectRatio(1f)
+                        .background(colors.pageBackground, SketchShapes.Card)
                         .crayonBorder(SketchShapes.Card, color = colors.softLine, width = SoftLineWidth, seed = 6).padding(10.dp),
                     sizeHint = 156.dp,
                 )
@@ -248,17 +252,18 @@ fun StickerPreview(
                 Text(stringResource(it), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (sticker.isCustom) CustomStickerActions(sticker.id)
             Text(sticker.token, modifier = Modifier.background(colors.fieldBackground, SketchShapes.Small)
                 .padding(horizontal = 9.dp, vertical = 3.dp), color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SheetButton(stringResource(R.string.action_close), onDismiss, Modifier.weight(1f))
-                if (onSend != null) {
-                    SheetButton(stringResource(R.string.sticker_art_send), {
-                        onDismiss()
-                        onSend()
-                    }, Modifier.weight(1f), primary = true)
-                }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SheetButton(stringResource(R.string.action_close), onDismiss, Modifier.weight(1f))
+            if (onSend != null) {
+                SheetButton(stringResource(R.string.sticker_art_send), {
+                    onDismiss()
+                    onSend()
+                }, Modifier.weight(1f), primary = true)
             }
         }
     }

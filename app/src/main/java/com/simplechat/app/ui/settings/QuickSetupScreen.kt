@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
@@ -51,6 +52,7 @@ private enum class QuickField { PROVIDER, ENDPOINT, KEY, MODEL, MANUAL }
 @Composable
 internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStart: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = (context.applicationContext as App).container
     val store = container.settingsStore
     val settings by store.flow.collectAsState(initial = store.currentOrNull())
@@ -230,7 +232,7 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
         QuickField.ENDPOINT -> TextInputDialog(
             "Base URL", draft.url, "https://…", description = stringResource(R.string.quick_setup_endpoint_hint),
             confirmText = stringResource(R.string.action_ok),
-            validate = { if (runCatching { MediaApi.secureUrl(it) }.isFailure) context.getString(R.string.media_err_https) else null },
+            validate = { if (runCatching { MediaApi.secureUrl(it) }.isFailure) resources.getString(R.string.media_err_https) else null },
             onDismiss = dismiss, onConfirm = { draft.changeEndpoint(it); dismiss() },
         )
         QuickField.KEY -> TextInputDialog(
@@ -238,8 +240,8 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
             confirmText = stringResource(R.string.action_ok),
             validate = { raw ->
                 when {
-                    raw.isBlank() -> context.getString(R.string.media_err_key_missing)
-                    raw.trim().any { it.code !in 33..126 } -> context.getString(R.string.media_err_key_format)
+                    raw.isBlank() -> resources.getString(R.string.media_err_key_missing)
+                    raw.trim().any { it.code !in 33..126 } -> resources.getString(R.string.media_err_key_format)
                     else -> null
                 }
             },
@@ -254,7 +256,7 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
             stringResource(R.string.quick_setup_manual), draft.model, "Model ID",
             confirmText = stringResource(R.string.action_ok),
             validate = { raw ->
-                if (raw.isBlank() || raw.trim().any { it.isISOControl() }) context.getString(R.string.quick_setup_choose) else null
+                if (raw.isBlank() || raw.trim().any { it.isISOControl() }) resources.getString(R.string.quick_setup_choose) else null
             },
             onDismiss = dismiss, onConfirm = { draft.model = it.trim(); dismiss() },
         )

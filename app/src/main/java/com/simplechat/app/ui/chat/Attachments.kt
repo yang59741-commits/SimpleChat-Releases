@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -694,11 +695,9 @@ fun AttachmentViewerDialog(
     toastError: Boolean = false,
 ) {
     val context = LocalContext.current
-    // 全屏尺寸解码：屏幕最长边的真实像素数（上限 2048px），清晰又不把超大原图整张解进内存
-    val target = remember(context) {
-        val metrics = context.resources.displayMetrics
-        max(metrics.widthPixels, metrics.heightPixels).coerceIn(1080, 2048)
-    }
+    // 分屏和自由窗口调整大小时，按当前窗口最长边重新选择解码尺寸。
+    val windowSize = LocalWindowInfo.current.containerSize
+    val target = max(windowSize.width, windowSize.height).coerceIn(1080, 2048)
 
     val pages = images.ifEmpty { listOf(initial) }
     val startIndex = initialIndex?.takeIf { it in pages.indices } ?: pages.indexOf(initial).coerceAtLeast(0)

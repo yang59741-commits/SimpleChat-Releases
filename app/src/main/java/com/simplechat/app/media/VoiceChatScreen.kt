@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -122,6 +123,7 @@ fun VoiceChatScreen(
     onNewConversation: () -> Unit = vm::newConversation,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val owner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val colors = LocalChatColors.current
@@ -174,7 +176,7 @@ fun VoiceChatScreen(
         val callId = session.photoCallId ?: return
         if (controller.visionBusy || pendingCallId != null) return
         val uri = runCatching { AttachmentImport.newCaptureUri(context) }.getOrElse {
-            pickerError = context.getString(R.string.attach_camera_file_failed)
+            pickerError = resources.getString(R.string.attach_camera_file_failed)
             return
         }
         pendingCaptureUri = uri
@@ -185,7 +187,7 @@ fun VoiceChatScreen(
         runCatching { takePhotoLauncher.launch(uri) }.onFailure {
             pendingCaptureUri = null
             handlePickedImage(null, capture = uri)
-            pickerError = context.getString(R.string.call_camera_unavailable)
+            pickerError = resources.getString(R.string.call_camera_unavailable)
         }
     }
 
@@ -200,7 +202,7 @@ fun VoiceChatScreen(
             galleryPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }.onFailure {
             handlePickedImage(null)
-            pickerError = context.getString(R.string.call_gallery_unavailable)
+            pickerError = resources.getString(R.string.call_gallery_unavailable)
         }
     }
 

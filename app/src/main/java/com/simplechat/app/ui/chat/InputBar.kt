@@ -53,7 +53,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -167,10 +167,9 @@ fun InputBar(
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val haptic = LocalHapticFeedback.current
-    val configuration = LocalConfiguration.current
+    val window = LocalWindowInfo.current
     val imeInsets = WindowInsets.ime
     val imeSuppressed = LocalImeSuppressed.current
-    val screenHeightDp = configuration.screenHeightDp
 
     /**
      * 「空框 + 有语音能力」才挂长按热区。
@@ -346,13 +345,9 @@ fun InputBar(
                         .weight(1f)
                         // 在测量期根据当前键盘高度限制最大高度，横屏 / 分屏键盘动画全程零重组
                         .layout { measurable, constraints ->
-                            val keyboardHeightDp = if (imeSuppressed.suppressed) {
-                                0f
-                            } else {
-                                imeInsets.getBottom(this).toDp().value
-                            }
-                            val maxEditorHeightPx = ((screenHeightDp - keyboardHeightDp) * 0.4f)
-                                .coerceIn(44f, 160f).dp.roundToPx()
+                            val keyboardHeightPx = if (imeSuppressed.suppressed) 0 else imeInsets.getBottom(this)
+                            val maxEditorHeightPx = ((window.containerSize.height - keyboardHeightPx) * 0.4f)
+                                .roundToInt().coerceIn(44.dp.roundToPx(), 160.dp.roundToPx())
                             val minEditorHeightPx = PillButtonSize.roundToPx()
                             val clampedMax = maxEditorHeightPx.coerceIn(
                                 constraints.minHeight,

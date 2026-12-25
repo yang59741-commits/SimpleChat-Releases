@@ -53,7 +53,11 @@ private class PrefetchedStreamSegment(
 )
 
 internal val MediaConfig.hasSpeechOutput: Boolean
-    get() = speechApiKey.isNotBlank() && speakerId.isNotBlank() && ttsModel.isNotBlank()
+    get() = if (useCompatibleTts) {
+        ttsApiKey.isNotBlank() && ttsVoice.isNotBlank() && ttsCompatibleModel.isNotBlank()
+    } else {
+        speechApiKey.isNotBlank() && speakerId.isNotBlank() && ttsModel.isNotBlank()
+    }
 
 internal fun resolveSpeechModel(stored: StoredSettings): ModelInfo {
     val providerKind = runCatching { ProviderKind.valueOf(stored.providerId) }

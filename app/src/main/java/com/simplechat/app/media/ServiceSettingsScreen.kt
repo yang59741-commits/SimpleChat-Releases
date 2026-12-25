@@ -8,13 +8,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,10 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
@@ -42,6 +42,7 @@ import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.ProviderProfiles
 import com.simplechat.app.data.Res
+import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.deepSeekSearchKeys
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ProviderKind
@@ -64,6 +65,7 @@ import com.simplechat.app.ui.settings.TextInputDialog
 import com.simplechat.app.ui.settings.maskKey
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.TabularNumbers
+import com.simplechat.app.zine.ZineCoverModelSettings
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -105,6 +107,7 @@ fun ServicesPage(
     onImportOpened: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val colors = LocalChatColors.current
     val store = remember { (context.applicationContext as App).container.mediaConfigStore }
     val settingsStore = remember { (context.applicationContext as App).container.settingsStore }
@@ -127,8 +130,10 @@ fun ServicesPage(
     var leaveForVoice by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var ttsDetailsExpanded by rememberSaveable { mutableStateOf(false) }
+    var callSettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var chatProfileId by remember { mutableStateOf("") }
     var chatProfileName by remember { mutableStateOf("") }
+    var storedSettings by remember { mutableStateOf<StoredSettings?>(null) }
     var chatProvider by remember { mutableStateOf(ProviderKind.DEEPSEEK) }
     var chatStyle by remember { mutableStateOf("AUTO") }
     var officialSearchAvailable by remember { mutableStateOf(false) }
@@ -167,6 +172,7 @@ fun ServicesPage(
         busy = true
         try {
             val connection = settingsStore.flow.first()
+            storedSettings = connection
             chatProfileId = connection.activeProfileId
             chatProfileName = connection.activeProfile?.name.orEmpty()
             val profile = connection.activeProfile ?: ProviderProfiles.legacy(connection).active
@@ -268,11 +274,11 @@ fun ServicesPage(
     val unset = stringResource(R.string.api_key_unset)
     val keyPlaceholder = stringResource(R.string.services_key_placeholder)
     val modelLabel = stringResource(R.string.label_model)
-    val defaults = remember { MediaConfig() }
+    val savedSites = remember(storedSettings) { storedSettings?.mediaSites().orEmpty() }
     val urlPresets = remember {
         listOf(
-            "OpenAI" to "https://api.openai.com/v1",
-            "DashScope" to "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "OpenAI" to OpenAiBase,
+            "DashScope" to DashScopeBase,
             "Ark" to ArkImageBaseUrl,
         )
     }
@@ -321,22 +327,27 @@ fun ServicesPage(
 
     val highlight = com.simplechat.app.ui.settings.LocalSettingsHighlight.current.orEmpty()
     val services = (context.applicationContext as App).container
+    val editable = loaded && !busy
     @Composable
-    fun TestDirectoryRow(url: String, key: String, model: String, service: String) {
-        val needsKey = service != "chat" || chatProvider.modelListNeedsAuth
+    fun SiteRow(service: MediaService, url: String) {
+        ServiceSiteRow(service, url, savedSites, editable) { address ->
+            draft = draft.withServiceBaseUrl(service, address)
+        }
+    }
+
+    @Composable
+    fun ChatDirectoryRow(url: String, key: String, model: String) {
         RowDivider(inset = 16.dp)
         ServiceTestRow(
             draft = draft,
             label = stringResource(R.string.sw_test_endpoint),
             enabled = loaded && !busy,
-            missing = if (url.isBlank() || (needsKey && key.isBlank())) stringResource(R.string.service_directory_missing) else null,
+            missing = if (url.isBlank() || (chatProvider.modelListNeedsAuth && key.isBlank())) stringResource(R.string.service_directory_missing) else null,
             perform = ::perform,
         ) {
-            val models = if (service == "chat") {
-                val base = MediaApi.secureUrl(url)
-                val style = ApiStyle.resolve(chatProvider, chatStyle, base)
-                services.chatApi.fetchModelMetadata(base, key, style).getOrThrow().map { it.id }
-            } else services.mediaApi.checkModelDirectory(url, key, service)
+            val base = MediaApi.secureUrl(url)
+            val style = ApiStyle.resolve(chatProvider, chatStyle, base)
+            val models = services.chatApi.fetchModelMetadata(base, key, style).getOrThrow().map { it.id }
             context.directoryTestResult(models, model)
         }
     }
@@ -350,8 +361,8 @@ fun ServicesPage(
         KeyRow(draft.chatApiKey) { c, v -> c.copy(chatApiKey = v) }
         RowDivider(inset = 16.dp)
         TextRow(modelLabel, draft.chatModel, "") { c, v -> c.copy(chatModel = v) }
-        TestDirectoryRow(draft.chatBaseUrl.ifBlank { chatProvider.defaultBaseUrl },
-            draft.allChatApiKeys().firstOrNull().orEmpty(), draft.chatModel, "chat")
+        ChatDirectoryRow(draft.chatBaseUrl.ifBlank { chatProvider.defaultBaseUrl },
+            draft.allChatApiKeys().firstOrNull().orEmpty(), draft.chatModel)
     }
 
     SettingsSectionLabel(
@@ -378,7 +389,7 @@ fun ServicesPage(
             )
         }
         RowDivider(inset = 16.dp)
-        var requestedSlots by rememberSaveable(draft.searchProvider) { mutableStateOf(1) }
+        var requestedSlots by rememberSaveable(draft.searchProvider) { mutableIntStateOf(1) }
         val slots = maxOf(requestedSlots, (draft.searchApiKeys.indexOfLast(String::isNotBlank) + 2).coerceAtLeast(1))
         repeat(slots.coerceAtMost(5)) { slot ->
             if (slot > 0) RowDivider(inset = 16.dp)
@@ -429,7 +440,7 @@ fun ServicesPage(
             stringResource(R.string.services_group_image),
             highlight.takeIf { it.startsWith("media.image") },
         )) {
-            UrlRow(draft.imageBaseUrl, defaults.imageBaseUrl) { c, v -> c.copy(imageBaseUrl = v) }
+            SiteRow(MediaService.IMAGE, draft.imageBaseUrl)
             RowDivider(inset = 16.dp)
             KeyRow(draft.imageApiKey, stringResource(R.string.services_image_key_slot, 1)) { c, v -> c.copy(imageApiKey = v) }
             RowDivider(inset = 16.dp)
@@ -447,9 +458,10 @@ fun ServicesPage(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 CapsuleButton(
                     text = stringResource(R.string.services_image_account_1),
@@ -478,12 +490,14 @@ fun ServicesPage(
             }
         }
         RowDivider(inset = 16.dp)
-        TextRow(modelLabel, draft.imageModel, defaults.imageModel) { c, v -> c.copy(imageModel = v) }
-        Row(
+        ServiceModelField(MediaService.IMAGE, services.mediaApi, draft.imageBaseUrl, draft.effectiveImageApiKey,
+            draft.imageModel, editable) { draft = draft.copy(imageModel = it) }
+        if (serviceBase(draft.imageBaseUrl, "image") == ArkImageBaseUrl) FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             CapsuleButton(
                 text = stringResource(R.string.services_image_model_latest),
@@ -498,7 +512,14 @@ fun ServicesPage(
                 onClick = { draft = draft.copy(imageModel = SeedreamPro) },
             )
         }
-        TestDirectoryRow(draft.imageBaseUrl, draft.effectiveImageApiKey, draft.imageModel, "image")
+    }
+
+    Spacer(Modifier.size(12.dp))
+    SettingsCard {
+        Column(Modifier.settingHighlight(stringResource(R.string.zine_cover_service_title),
+            highlight.takeIf { it == "zine.cover_model" }).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            ZineCoverModelSettings(store, services.mediaApi, storedSettings, manageConnections = true, enabled = editable)
+        }
     }
 
     SettingsSectionLabel(stringResource(R.string.services_group_asr), settingKey = highlight.takeIf { it.startsWith("media.asr") })
@@ -518,12 +539,12 @@ fun ServicesPage(
 
     SettingsSectionLabel(stringResource(R.string.services_group_vision), settingKey = highlight.takeIf { it.startsWith("media.vision") })
     SettingsCard {
-        UrlRow(draft.visionBaseUrl, "https://…") { c, v -> c.copy(visionBaseUrl = v) }
+        SiteRow(MediaService.VISION, draft.visionBaseUrl)
         RowDivider(inset = 16.dp)
         KeyRow(draft.visionApiKey) { c, v -> c.copy(visionApiKey = v) }
         RowDivider(inset = 16.dp)
-        TextRow(modelLabel, draft.visionModel, defaults.visionModel) { c, v -> c.copy(visionModel = v) }
-        TestDirectoryRow(draft.visionBaseUrl, draft.visionApiKey, draft.visionModel, "vision")
+        ServiceModelField(MediaService.VISION, services.mediaApi, draft.visionBaseUrl,
+            draft.visionApiKey, draft.visionModel, editable) { draft = draft.copy(visionModel = it) }
     }
 
     SettingsSectionLabel(
@@ -540,7 +561,7 @@ fun ServicesPage(
             onCheckedChange = { draft = draft.copy(embeddingEnabled = it) },
         )
         RowDivider(inset = 16.dp)
-        UrlRow(draft.embeddingBaseUrl, "https://…") { c, v -> c.copy(embeddingBaseUrl = v) }
+        SiteRow(MediaService.EMBEDDING, draft.embeddingBaseUrl)
         RowDivider(inset = 16.dp)
         KeyRow(draft.embeddingApiKey) { c, v -> c.copy(embeddingApiKey = v) }
         if (draft.visionApiKey.isNotBlank() && draft.visionBaseUrl.isNotBlank()) {
@@ -550,17 +571,20 @@ fun ServicesPage(
                 hint = null,
                 enabled = loaded && !busy,
                 onClick = {
-                    draft = draft.copy(embeddingBaseUrl = draft.visionBaseUrl, embeddingApiKey = draft.visionApiKey)
+                    draft = draft.withServiceBaseUrl(MediaService.EMBEDDING, serviceBase(draft.visionBaseUrl, "vision"))
+                        .copy(embeddingApiKey = draft.visionApiKey)
                 },
             )
         }
         RowDivider(inset = 16.dp)
-        TextRow(modelLabel, draft.embeddingModel, defaults.embeddingModel) { c, v -> c.copy(embeddingModel = v) }
-        Row(
+        ServiceModelField(MediaService.EMBEDDING, services.mediaApi, draft.embeddingBaseUrl,
+            draft.embeddingApiKey, draft.embeddingModel, editable) { draft = draft.copy(embeddingModel = it) }
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             CapsuleButton(
                 text = stringResource(R.string.services_embedding_dim_512),
@@ -581,7 +605,6 @@ fun ServicesPage(
                 onClick = { draft = draft.copy(embeddingDimensions = 0) },
             )
         }
-        TestDirectoryRow(draft.embeddingBaseUrl, draft.embeddingApiKey, draft.embeddingModel, "embedding")
         RowDivider(inset = 16.dp)
         SettingsActionRow(
             label = stringResource(R.string.services_embedding_sync),
@@ -639,7 +662,7 @@ fun ServicesPage(
         settingKey = highlight.takeIf { it.startsWith("media.tts") },
         modifier = Modifier.guideAnchor(GuideTarget.ServicesSpeech),
         text = stringResource(R.string.services_group_tts),
-        help = stringResource(R.string.sw_tts_hint),
+        help = stringResource(if (draft.useCompatibleTts) R.string.service_compatible_speech_hint else R.string.sw_tts_hint),
     )
     fun formatSignedRate(value: Int): String = when {
         value > 0 -> "+$value"
@@ -655,14 +678,31 @@ fun ServicesPage(
         TtsModelExpressive -> stringResource(R.string.services_tts_model_expressive)
         else -> draft.ttsModel.ifBlank { unset }
     }
-    val ttsSummary = stringResource(R.string.services_tts_details_summary, ttsModelSummary, rateText, loudnessText)
+    val ttsSummary = if (draft.useCompatibleTts) stringResource(R.string.service_speech_speed, draft.compatibleSpeechSpeed)
+        else stringResource(R.string.services_tts_details_summary, ttsModelSummary, rateText, loudnessText)
     val ttsToggleLabel = stringResource(
         if (ttsDetailsExpanded) R.string.services_tts_details_collapse else R.string.services_tts_details_expand,
     )
     SettingsCard {
-        KeyRow(draft.speechApiKey) { c, v -> c.copy(speechApiKey = v) }
+        SiteRow(MediaService.TTS, draft.ttsBaseUrl)
         RowDivider(inset = 16.dp)
-        TextRow(stringResource(R.string.services_field_speaker), draft.speakerId, "") { c, v -> c.copy(speakerId = v) }
+        if (draft.useCompatibleTts) {
+            KeyRow(draft.ttsApiKey) { c, v -> c.copy(ttsApiKey = v) }
+            RowDivider(inset = 16.dp)
+            ServiceModelField(MediaService.TTS, services.mediaApi, draft.ttsBaseUrl,
+                draft.ttsApiKey, draft.ttsCompatibleModel, editable) { draft = draft.copy(ttsCompatibleModel = it) }
+            RowDivider(inset = 16.dp)
+            val voiceExample = when {
+                draft.ttsCompatibleModel.contains("CosyVoice2", ignoreCase = true) -> "FunAudioLLM/CosyVoice2-0.5B:alex"
+                draft.ttsCompatibleModel.startsWith("gpt-") || draft.ttsCompatibleModel.startsWith("tts-") -> "alloy"
+                else -> stringResource(R.string.services_field_speaker)
+            }
+            TextRow(stringResource(R.string.services_field_speaker), draft.ttsVoice, voiceExample) { c, v -> c.copy(ttsVoice = v) }
+        } else {
+            KeyRow(draft.speechApiKey) { c, v -> c.copy(speechApiKey = v) }
+            RowDivider(inset = 16.dp)
+            TextRow(stringResource(R.string.services_field_speaker), draft.speakerId, "") { c, v -> c.copy(speakerId = v) }
+        }
         RowDivider(inset = 16.dp)
         Row(
             modifier = Modifier
@@ -675,21 +715,18 @@ fun ServicesPage(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(R.string.services_tts_details),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = ttsSummary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(max = 190.dp),
-            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.services_tts_details),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = ttsSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Icon(
                 imageVector = if (ttsDetailsExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
                 contentDescription = null,
@@ -700,27 +737,30 @@ fun ServicesPage(
         AnimatedVisibility(visible = ttsDetailsExpanded) {
             Column {
                 RowDivider(inset = 16.dp)
-                TextRow(modelLabel, draft.ttsModel, defaults.ttsModel) { c, v -> c.copy(ttsModel = v) }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CapsuleButton(
-                        text = stringResource(R.string.services_tts_model_standard),
-                        selected = draft.ttsModel == TtsModelStandard,
-                        enabled = loaded && !busy,
-                        onClick = { draft = draft.copy(ttsModel = TtsModelStandard) },
-                    )
-                    CapsuleButton(
-                        text = stringResource(R.string.services_tts_model_expressive),
-                        selected = draft.ttsModel == TtsModelExpressive,
-                        enabled = loaded && !busy,
-                        onClick = { draft = draft.copy(ttsModel = TtsModelExpressive) },
-                    )
+                if (!draft.useCompatibleTts) {
+                    TextRow(modelLabel, draft.ttsModel, TtsModelStandard) { c, v -> c.copy(ttsModel = v) }
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CapsuleButton(
+                            text = stringResource(R.string.services_tts_model_standard),
+                            selected = draft.ttsModel == TtsModelStandard,
+                            enabled = loaded && !busy,
+                            onClick = { draft = draft.copy(ttsModel = TtsModelStandard) },
+                        )
+                        CapsuleButton(
+                            text = stringResource(R.string.services_tts_model_expressive),
+                            selected = draft.ttsModel == TtsModelExpressive,
+                            enabled = loaded && !busy,
+                            onClick = { draft = draft.copy(ttsModel = TtsModelExpressive) },
+                        )
+                    }
+                    RowDivider(inset = 16.dp)
                 }
-                RowDivider(inset = 16.dp)
 
                 if (draft.effectiveTtsTone != null) {
                     Column(
@@ -734,9 +774,10 @@ fun ServicesPage(
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             CapsuleButton(
                                 text = stringResource(R.string.services_tts_tone_steady),
@@ -809,36 +850,37 @@ fun ServicesPage(
                         valueLabel = rateText,
                     )
                 }
-                RowDivider(inset = 16.dp)
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.services_tts_loudness),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = loudnessText,
-                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (!draft.useCompatibleTts) {
+                    RowDivider(inset = 16.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.services_tts_loudness),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = loudnessText,
+                                style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        AppSlider(
+                            value = loudness.toFloat().coerceIn(SpeechRateRange),
+                            onValueChange = {
+                                val snapped = (it / SpeechRateStep).roundToInt() * SpeechRateStep
+                                if (snapped != draft.ttsLoudnessRate) draft = draft.copy(ttsLoudnessRate = snapped)
+                            },
+                            valueRange = SpeechRateRange,
+                            enabled = loaded && !busy,
+                            valueLabel = loudnessText,
                         )
                     }
-                    AppSlider(
-                        value = loudness.toFloat().coerceIn(SpeechRateRange),
-                        onValueChange = {
-                            val snapped = (it / SpeechRateStep).roundToInt() * SpeechRateStep
-                            if (snapped != draft.ttsLoudnessRate) draft = draft.copy(ttsLoudnessRate = snapped)
-                        },
-                        valueRange = SpeechRateRange,
-                        enabled = loaded && !busy,
-                        valueLabel = loudnessText,
-                    )
                 }
             }
         }
@@ -852,7 +894,7 @@ fun ServicesPage(
         ) {
             voicePlayer?.release()
             voicePlayer = null
-            val bytes = services.mediaApi.synthesize(draft, context.getString(R.string.tts_voice_preview_text))
+            val bytes = services.mediaApi.synthesize(draft, resources.getString(R.string.tts_voice_preview_text))
             val player = android.media.MediaPlayer()
             try {
                 withContext(Dispatchers.IO) {
@@ -871,7 +913,26 @@ fun ServicesPage(
                 voicePlayer = null
                 throw error
             }
-            context.getString(R.string.service_tts_test_ok)
+            resources.getString(R.string.service_tts_test_ok)
+        }
+    }
+    if (draft.useCompatibleTts) {
+        SettingsFootnote(stringResource(R.string.service_compatible_speech_hint))
+        Spacer(Modifier.size(10.dp))
+        SettingsCard {
+            SettingsNavRow(
+                icon = AppIcons.Phone,
+                label = stringResource(R.string.service_call_settings),
+                value = stringResource(if (callSettingsExpanded) R.string.process_collapse else R.string.process_expand),
+                hint = stringResource(R.string.service_call_hint),
+                onClick = { callSettingsExpanded = !callSettingsExpanded },
+            )
+            if (callSettingsExpanded) {
+                RowDivider(inset = 16.dp)
+                KeyRow(draft.speechApiKey) { c, v -> c.copy(speechApiKey = v) }
+                RowDivider(inset = 16.dp)
+                TextRow(stringResource(R.string.services_field_speaker), draft.speakerId, "") { c, v -> c.copy(speakerId = v) }
+            }
         }
     }
 
@@ -898,6 +959,7 @@ fun ServicesPage(
                 }
                 draft = synced
                 saved = synced
+                if (chatChanged) storedSettings = settingsStore.flow.first()
                 embeddingSyncNotice = null
                 semanticIndexer.refreshCachedCount()
                 if (target.hasEmbedding) semanticIndexer.request()

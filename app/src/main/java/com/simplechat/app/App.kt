@@ -129,7 +129,7 @@ class App : Application() {
         val medication = container.medicationStore
         val reward = container.rewardStore
         val state = medication.read()
-        val day = com.simplechat.app.medication.MedicationSchedule.currentDose(java.time.ZonedDateTime.now(), state.reminderTime, state.graceHours).day
+        val day = com.simplechat.app.medication.MedicationSchedule.doseDay(java.time.ZonedDateTime.now())
         val protect: (String, java.io.File) -> Unit = { name, file -> container.zineStore.preserveExternalImage(name, file) }
         medication.archiveExpiredPhotos(day, protect)
         val images = reward.read()
@@ -330,6 +330,7 @@ class AppContainer(private val app: Application) {
     val imageHistoryStore by lazy { com.simplechat.app.media.ImageHistoryStore(app.filesDir) }
 
     val customStickerStore by lazy { com.simplechat.app.ui.chat.CustomStickerStore(app) }
+    internal val stickerTemplates by lazy { com.simplechat.app.media.StickerTemplateStore(app.filesDir) }
 
     val visualVaultStore by lazy {
         com.simplechat.app.media.VisualVaultStore(

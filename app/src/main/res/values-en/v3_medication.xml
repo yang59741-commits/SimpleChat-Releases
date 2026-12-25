@@ -38,10 +38,10 @@
     <string name="v3_med_check_in_hint">Take a photo after finishing your daily task to check in</string>
     <string name="v3_med_check_in_hint_named">Take a photo after finishing “%1$s” to check in</string>
     <string name="v3_med_photo_cd">Today\'s check-in photo</string>
-    <string name="v3_med_window_note">Check-in opens at your scheduled time. Once the makeup window closes, that day can no longer be logged and counts as missed. Check-in photos stay on this device.</string>
+    <string name="v3_med_window_note">Check in anytime or choose a start time and a grace period. Each day starts at %1$s. An expired check-in counts as missed. Reminders are optional. Photos stay on this device.</string>
     <string name="v3_med_reminder_time">Check-in time</string>
     <string name="v3_med_not_yet">It isn\'t check-in time yet. Check-in opens at %1$s.</string>
-    <string name="v3_med_too_late">The %1$d-hour makeup limit has passed, so this doesn\'t count as a check-in</string>
+    <string name="v3_med_too_late">This check-in has closed. The photo was not recorded.</string>
     <string name="v3_med_gate_hint_off">Chat isn\'t affected by daily check-ins.</string>
 
     <!-- Notifications & chat link copy -->

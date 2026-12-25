@@ -3,8 +3,6 @@ package com.simplechat.app.zine
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.Looper
 import android.util.Base64
@@ -12,10 +10,10 @@ import android.util.Log
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.AttachmentImport
 import com.simplechat.app.data.PersonalArchive
+import com.simplechat.app.data.exifOrientationMatrix
 import com.simplechat.app.db.ZineMessageRow
 import com.simplechat.app.medication.MedicationState
 import com.simplechat.app.medication.RewardState
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -702,17 +700,9 @@ class ZineStore internal constructor(filesDir: File) {
             bytes, 0, bytes.size,
             BitmapFactory.Options().apply { inSampleSize = sample },
         ) ?: error(errorMessage)
-        val orientation = runCatching {
-            ByteArrayInputStream(bytes).use { input ->
-                ExifInterface(input).getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL,
-                )
-            }
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-        val matrix = exifMatrix(orientation)
         var current = decoded
         return try {
+            val matrix = exifOrientationMatrix { bytes.inputStream() }
             if (matrix != null) {
                 val oriented = Bitmap.createBitmap(current, 0, 0, current.width, current.height, matrix, true)
                 if (oriented !== current) {
@@ -741,17 +731,6 @@ class ZineStore internal constructor(filesDir: File) {
         } finally {
             if (!current.isRecycled) current.recycle()
         }
-    }
-
-    private fun exifMatrix(orientation: Int): Matrix? = when (orientation) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> Matrix().apply { postRotate(90f) }
-        ExifInterface.ORIENTATION_ROTATE_180 -> Matrix().apply { postRotate(180f) }
-        ExifInterface.ORIENTATION_ROTATE_270 -> Matrix().apply { postRotate(270f) }
-        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> Matrix().apply { postScale(-1f, 1f) }
-        ExifInterface.ORIENTATION_FLIP_VERTICAL -> Matrix().apply { postScale(1f, -1f) }
-        ExifInterface.ORIENTATION_TRANSPOSE -> Matrix().apply { postRotate(90f); postScale(-1f, 1f) }
-        ExifInterface.ORIENTATION_TRANSVERSE -> Matrix().apply { postRotate(270f); postScale(-1f, 1f) }
-        else -> null
     }
 
     private fun centerCropSquareBitmap(decoded: Bitmap, maxEdge: Int = 384): Bitmap {

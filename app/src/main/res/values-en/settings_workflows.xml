@@ -25,7 +25,7 @@
     <string name="sw_custom_window">Custom context window</string>
     <string name="sw_max_out">Maximum output tokens</string>
     <string name="sw_token_reset">Leave blank to restore the model default</string>
-    <string name="sw_key_preview">Add %1$d keys and skip %2$d duplicates or invalid entries.</string>
+    <string name="sw_key_preview">Keys to add · %1$d\nDuplicate or invalid entries to skip · %2$d</string>
     <string name="sw_tts_hint">The standard model uses its native tone. Choose the expressive model for tone instructions. Audio is cached for seven days.</string>
     <string name="sw_service_ok">Connection succeeded</string>
     <string name="sw_test_search">Test search connection</string>

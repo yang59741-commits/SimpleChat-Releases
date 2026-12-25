@@ -1,0 +1,11 @@
+<resources>
+    <string name="service_site_title">服务渠道</string>
+    <string name="service_site_custom">自定义 / 中转</string>
+    <string name="service_site_saved">已有连接</string>
+    <string name="service_site_invalid">地址无效</string>
+    <string name="service_site_hint">已有连接只提供地址，不会带入聊天密钥。更换地址会清除草稿中的原渠道密钥，请重新选择模型。点「%1$s」后生效。</string>
+    <string name="service_site_tts_hint">切换地址会清除草稿中的兼容服务密钥、音色和模型，保留火山配置。不会带入聊天密钥，点「%1$s」后生效。</string>
+    <string name="service_site_input_hint">填写 HTTPS 基础地址，保留服务商要求的路径前缀（如 /v1）。请勿填写密码、查询参数或片段。</string>
+    <string name="service_site_native">留空可切回火山朗读。</string>
+    <string name="service_site_unset">留空可清除地址。</string>
+</resources>

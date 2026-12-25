@@ -10,11 +10,12 @@
     <string name="fu_studio_intro">用已有参考图或从相册选一张，预览后即可一键换角色，无需配置生图模型。也可以在下方分别编辑每个位置。</string>
     <string name="character_switch_preview">一键换角色 · 效果预览</string>
     <string name="character_switch_current">正在使用的统一形象</string>
-    <string name="character_switch_scope">聊天头像、侧边栏、开屏和内置贴纸将共用同一张居中裁剪的图。应用时不联网、不收费，保留名称和原有素材。聊天生成角色表情时，此图会作为参考发给生图服务。</string>
+    <string name="character_switch_scope">聊天头像、侧边栏、开屏和内置贴纸将共用同一张居中裁剪的图。应用时不联网、不收费，保留名称和原有素材。若未另选角色，聊天绘制表情时会将此图作为参考发给生图服务。</string>
     <string name="character_switch_hint">更换或清除上方参考图不会改变当前形象。恢复分项显示后，即可看到各位置单独保存的素材。</string>
     <string name="character_switch_short_title">一键换角色</string>
     <string name="character_switch_status_on">已启用统一形象</string>
     <string name="character_switch_status_off">可一键应用上方参考图</string>
+    <string name="character_switch_no_charge">本地切换 · 绘制 0 张 · 免费</string>
     <string name="character_switch_apply_short">应用</string>
     <string name="character_switch_restore_short">恢复</string>
     <string name="character_switch_update_short">更新</string>
@@ -24,12 +25,17 @@
     <string name="character_switch_restored">已恢复各位置的原有形象</string>
     <string name="character_switch_edit_day">这里编辑日间头像。当前使用统一形象，可在角色工坊恢复分项显示。</string>
     <string name="character_switch_failed">未能更换角色，请稍后重试</string>
-    <string name="character_single_title">绘制「%1$s」？</string>
-    <string name="character_single_slot">参考图将发给已配置的生图服务，可能产生费用。生成后会替换这个位置的图片。</string>
-    <string name="character_single_sticker">参考图将发给已配置的生图服务，可能产生费用。生成后会加入自制贴纸库。</string>
+    <string name="character_studio_library_count">库中 %1$d 张</string>
+    <string name="character_draw_unknown">单价未知，费用以生图服务账单为准。</string>
+    <string name="character_draw_single_price">预估费用 %1$s</string>
+    <string name="character_draw_batch_price">每张 %1$s · 预计合计 %2$s</string>
+    <string name="character_draw_replace">绘制成功后将替换 %1$d 张已有自定义图。</string>
+    <string name="character_single_title">绘制 1 张「%1$s」？</string>
+    <string name="character_single_slot">参考图将发给你的生图服务。生成的图片会用于这个位置，实际费用以服务商账单为准。</string>
+    <string name="character_single_sticker">参考图将发给你的生图服务。新贴纸会加入贴纸库，原有贴纸会保留。</string>
     <string name="character_batch_title">绘制「%1$s」共 %2$d 张？</string>
-    <string name="character_batch_slots">将逐张调用你配置的生图服务，可能按张收费。绘制成功的图片会替换对应位置的原图。</string>
-    <string name="character_batch_stickers">将逐张调用你配置的生图服务，可能按张收费。绘制成功的贴纸会加入贴纸库。</string>
+    <string name="character_batch_slots">每张图都会连同参考图单独请求生图服务。成功后应用到对应位置，失败时保留原图。</string>
+    <string name="character_batch_stickers">每张贴纸都会连同参考图单独请求生图服务。新贴纸会加入贴纸库，原有贴纸会保留。</string>
     <string name="character_batch_confirm">开始绘制</string>
 
     <!-- ── 人物参考图卡片 ───────────────────────────────────── -->
@@ -37,7 +43,7 @@
     <string name="fu_studio_ref_section">人物参考图</string>
     <string name="fu_studio_ref_title">主角形象参考</string>
     <string name="fu_studio_ref_hint">选图保存在本机。绘制角色、聊天表情或周刊封面时，这张参考图可能随提示词发送给你配置的生图服务。</string>
-    <string name="fu_studio_ref_empty">尚未上传人物参考图（AI 绘制需先上传参考图）</string>
+    <string name="fu_studio_ref_empty">尚未选择主角参考图。绘制贴纸时也可使用表情方案中的角色图。</string>
     <string name="fu_studio_ref_ready">已选择</string>
     <string name="fu_studio_ref_required_hint">AI 绘制需要参考图</string>
     <string name="fu_studio_ref_pick">选择参考图</string>
@@ -104,8 +110,8 @@
     <!-- ── 单槽与批量操作 ───────────────────────────────────── -->
     <string name="fu_studio_ai_draw">AI 绘制并应用</string>
     <string name="fu_studio_ai_draw_sticker">AI 绘制并入库</string>
-    <string name="fu_studio_draw_short">绘制</string>
-    <string name="fu_studio_upload">本地上传</string>
+    <string name="fu_studio_draw_short">画 1 张</string>
+    <string name="fu_studio_upload">从相册选图 · 免费</string>
     <string name="fu_studio_clear_slot">恢复默认</string>
     <string name="fu_studio_status_applied">已应用</string>
     <string name="fu_studio_status_placeholder">未自定义</string>
@@ -116,7 +122,7 @@
     <string name="fu_studio_batch_splash">用我的生图模型一键绘制开屏 6 表情</string>
     <string name="fu_studio_batch_drawer">用我的生图模型一键绘制侧边栏 6 形象</string>
     <string name="fu_studio_batch_sticker">用我的生图模型一键绘制 8 张常用贴纸</string>
-    <string name="fu_studio_batch_short">批量绘制</string>
+    <string name="fu_studio_batch_short">整组绘制 %1$d 张</string>
     <string name="fu_studio_preview_splash">预览开屏动画</string>
     <string name="fu_studio_preview_short">预览</string>
 

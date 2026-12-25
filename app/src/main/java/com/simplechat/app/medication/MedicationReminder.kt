@@ -17,6 +17,7 @@ import com.simplechat.app.App
 import com.simplechat.app.MainActivity
 import com.simplechat.app.R
 import com.simplechat.app.data.LocaleHelper
+import java.time.Duration
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
@@ -58,30 +59,45 @@ object MedicationReminder {
     /** 改提醒时间：存下来，开着提醒的话按新时间重排（旧的催促一并取消）。 */
     fun setReminderTime(context: Context, time: LocalTime) {
         val store = store(context)
+        val before = store.read()
         store.setReminderTime(time)
-        com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(context)
-        if (store.read().enabled) {
-            cancelFollowUp(context)
-            schedule(context)
-        }
+        refreshPlan(context, before, store.read())
+    }
+
+    internal fun setGraceHours(context: Context, hours: Int) {
+        val store = store(context)
+        val before = store.read()
+        store.setGraceHours(hours)
+        refreshPlan(context, before, store.read())
+    }
+
+    internal fun saveWindow(context: Context, time: LocalTime, graceHours: Int, anytime: Boolean) {
+        val store = store(context)
+        val before = store.read()
+        store.saveWindow(time, graceHours, anytime)
+        refreshPlan(context, before, store.read())
     }
 
     internal fun saveGoal(context: Context, goal: DailyGoal) {
         val store = store(context)
         val before = store.read()
         store.saveGoal(goal)
-        if (before.enabled != goal.enabled || before.reminderTime != goal.time) {
-            com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(context)
+        refreshPlan(context, before, store.read())
+    }
+
+    private fun refreshPlan(context: Context, before: MedicationState, after: MedicationState) {
+        if (before.enabled == after.enabled && before.reminderTime == after.reminderTime &&
+            before.graceHours == after.graceHours && before.anytime == after.anytime
+        ) {
+            if (before.projectName != after.projectName) refreshPrivacy(context)
+            return
         }
-        if (before.enabled != goal.enabled || (goal.enabled && before.reminderTime != goal.time)) {
-            if (goal.enabled) {
-                cancelFollowUp(context)
-                dismissNotification(context)
-                schedule(context)
-            } else cancel(context)
-        } else if (before.projectName != goal.name.trim()) {
-            refreshPrivacy(context)
-        }
+        com.simplechat.app.zine.ZineScheduler.onMedicationStateChanged(context)
+        if (after.enabled) {
+            cancelFollowUp(context)
+            dismissNotification(context)
+            schedule(context)
+        } else if (before.enabled) cancel(context)
     }
 
     fun refreshPrivacy(context: Context) {
@@ -93,7 +109,7 @@ object MedicationReminder {
         val time = store(context).read().reminderTime
         val at = MedicationSchedule.nextTrigger(ZonedDateTime.now(), time).toInstant().toEpochMilli()
         setAlarm(context, at, remindIntent(context))
-        // 奖励图的预生成跟着提醒时间走
+        // 奖励图按打卡日独立排到凌晨。
         RewardPrefetch.sync(context)
     }
 
@@ -102,8 +118,11 @@ object MedicationReminder {
      * 打卡、关提醒、改时间都会取消它；真响的时候也会再确认一遍"还逾期着"。
      */
     internal fun scheduleFollowUp(context: Context, attempt: Int) {
-        val at = System.currentTimeMillis() + FOLLOW_UP_MINUTES * 60_000L
-        setAlarm(context, at, followUpIntent(context, attempt))
+        val now = ZonedDateTime.now()
+        val dose = store(context).read().todayDose(now)
+        val at = now.plusMinutes(FOLLOW_UP_MINUTES)
+        if (at.isAfter(dose.closesAt) || MedicationSchedule.doseDay(at) != dose.day) return
+        setAlarm(context, at.toInstant().toEpochMilli(), followUpIntent(context, attempt))
     }
 
     private fun setAlarm(context: Context, at: Long, intent: PendingIntent) {
@@ -131,6 +150,7 @@ object MedicationReminder {
     fun onCheckedIn(context: Context) {
         dismissNotification(context)
         cancelFollowUp(context)
+        RewardPrefetch.sync(context)
     }
 
     fun canScheduleExact(context: Context): Boolean {
@@ -162,7 +182,9 @@ object MedicationReminder {
         val checkIn = openPageIntent(context, MedicationLaunch.CAPTURE)
 
         val state = store(context).read()
-        val day = MedicationSchedule.currentDose(ZonedDateTime.now(), state.reminderTime, state.graceHours).day
+        val now = ZonedDateTime.now()
+        val dose = state.todayDose(now)
+        val day = dose.day
         val streak = MedicationSchedule.streak(state.streakDays, day)
         // 闹钟进来时 context 是 Application 那份，语言在进程启动时就冻结了；
         // 设置里换过语言而进程还活着，就得经 LocaleHelper 现取，否则通知还是旧语言
@@ -190,6 +212,7 @@ object MedicationReminder {
             .setContentIntent(open)
             .setAutoCancel(true)
             .addAction(0, text.getString(R.string.med_notify_action), checkIn)
+        if (dose.open) builder.setTimeoutAfter(Duration.between(now, dose.closesAt).toMillis().coerceAtLeast(1L))
         val hasPreview = if (!state.privacyEnabled && day !in state.records) attachRewardPreview(context, builder, text, title, day) else false
         // Android 16+：无奖励预览大图且未打卡时，晋升为实时更新胶囊（超级岛），并提供「稍后」一键收起。
         if (!hasPreview && day !in state.records && com.simplechat.app.system.LiveUpdates.canPostPromoted(context)) {
@@ -323,7 +346,8 @@ class MedicationReceiver : BroadcastReceiver() {
                 if (!state.enabled) return
                 MedicationReminder.schedule(app)
                 // 系统可能延迟投递旧闹钟，过期或尚未开放的窗口不再发提醒。
-                if (MedicationSchedule.isOverdue(ZonedDateTime.now(), state.records.keys, state.reminderTime, state.graceHours)) {
+                val now = ZonedDateTime.now()
+                if (state.todayDose(now).isOverdue(now, state.records.keys, state.reminderTime)) {
                     MedicationReminder.showNotification(app)
                     MedicationReminder.scheduleFollowUp(app, 1)
                 }
@@ -334,7 +358,7 @@ class MedicationReceiver : BroadcastReceiver() {
                 if (!state.enabled) return
                 // 打过卡了、或者已经过了补打卡时限（这一次作废）：不再催
                 val now = ZonedDateTime.now()
-                if (!MedicationSchedule.isOverdue(now, state.records.keys, state.reminderTime, state.graceHours)) return
+                if (!state.todayDose(now).isOverdue(now, state.records.keys, state.reminderTime)) return
                 val attempt = intent.getIntExtra(MedicationReminder.EXTRA_ATTEMPT, 1)
                 MedicationReminder.showNotification(app, followUp = attempt)
                 if (attempt < MedicationReminder.MAX_FOLLOW_UPS) MedicationReminder.scheduleFollowUp(app, attempt + 1)

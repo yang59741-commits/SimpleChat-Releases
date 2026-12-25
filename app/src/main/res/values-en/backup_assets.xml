@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_restored_zine"> · %1$d issues and %2$d polaroids</string>
-    <string name="backup_restored_assets"> · %1$d profile and usage items</string>
+    <string name="backup_restored_zine">" · Issues %1$d · Polaroids %2$d"</string>
+    <string name="backup_restored_assets">" · Profile and usage items %1$d"</string>
     <string name="storage_database">Chat database</string>
     <string name="storage_chat_images">Chat attachments</string>
     <string name="storage_medication">Check-in photos and rewards</string>

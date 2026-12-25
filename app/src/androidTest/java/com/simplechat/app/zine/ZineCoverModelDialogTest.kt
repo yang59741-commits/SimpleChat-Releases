@@ -73,7 +73,30 @@ class ZineCoverModelDialogTest {
         }
     }
 
-    private fun withDialog(config: MediaConfig, routes: List<MonetwlCoverRoute>, check: () -> Unit) {
+    @Test fun weeklySettingsChangeOnlyTheModelOnTheSavedConnection() {
+        val alternative = "gpt-image-2-official"
+        withDialog(configured, listOf(original), manageConnections = false, catalog = listOf(saved.model, alternative)) {
+            await("bound route") { label(original.name) }
+            assertNull(find { it.isEditable })
+            assertNull(button(text(R.string.action_edit)))
+            assertNull(button(text(R.string.zine_cover_action_remove)))
+            click(text(R.string.zine_cover_model_fetch))
+            assertEquals(original.baseUrl to saved.apiKey, requests.poll(5, TimeUnit.SECONDS))
+            await("two supported models") { label(activity.getString(R.string.zine_cover_models_loaded, 2)) }
+            assertFalse(button(text(R.string.action_save))?.isEnabled == true)
+            click(formatCoverModelLabel(alternative).title)
+            click(text(R.string.action_save))
+            assertEquals(saved.copy(model = alternative) to false, saves.poll(5, TimeUnit.SECONDS))
+        }
+    }
+
+    private fun withDialog(
+        config: MediaConfig,
+        routes: List<MonetwlCoverRoute>,
+        manageConnections: Boolean = true,
+        catalog: List<String>? = null,
+        check: () -> Unit,
+    ) {
         activity = device.startActivitySync(
             Intent(device.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         ) as MainActivity
@@ -91,11 +114,12 @@ class ZineCoverModelDialogTest {
                     SimpleChatTheme {
                         CoverModelDialog(
                             config = config,
+                            manageConnections = manageConnections,
                             routes = routes,
                             savedRoute = routes.firstOrNull { it.matchesCover(config.monetwlCover) },
                             fetchModels = { url, key ->
                                 requests.add(url to key)
-                                Result.success(models)
+                                Result.success(catalog ?: models)
                             },
                             saveCover = { cover, seedream -> saves.add(cover to seedream) },
                             onDismiss = {},

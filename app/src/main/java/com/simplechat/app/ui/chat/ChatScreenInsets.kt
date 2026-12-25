@@ -16,8 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,9 +71,9 @@ internal fun rememberChatScreenInsets(): ChatScreenInsets {
     val bounds = remember { ChatScreenBounds() }
     val composerInset = bounds.composerInset
     val showComposerFade = remember(composerInset) { derivedStateOf { composerInset.contentHeightPx > 0 } }
-    val config = LocalConfiguration.current
-    val landscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val screenHeightPx = with(density) { config.screenHeightDp.dp.roundToPx() }
+    val windowSize = LocalWindowInfo.current.containerSize
+    val landscape = windowSize.width > windowSize.height
+    val screenHeightPx = windowSize.height
     val compactComposer = remember(landscape, screenHeightPx, density, imeInsets, imeSuppressed) {
         derivedStateOf {
             val imeHeight = if (imeSuppressed.suppressed) 0 else imeInsets.getBottom(density)

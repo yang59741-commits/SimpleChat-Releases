@@ -201,6 +201,27 @@ class PersonalArchiveTest {
     )
 
     @Test
+    fun `未开提醒也没有打卡记录时仍能恢复全天模式和定时时限`() {
+        val allDay = MedicationState(anytime = true)
+        for (source in listOf(allDay, allDay.copy(reminderTime = LocalTime.of(22, 30), graceHours = 5))) {
+            val snapshot = PersonalArchive.medicationOf(source, RewardState())
+            val decoded = backupJson.decodeFromString<BackupMedication>(backupJson.encodeToString(snapshot))
+            val plan = PersonalArchive.planMedication(MedicationState(), RewardState(), decoded) { false }
+            assertEquals(source, plan.settings)
+        }
+        val merge = PersonalArchive.planMedication(allDay, RewardState(), sampleMedication()) { true }
+        assertNull(merge.settings)
+        assertEquals(setOf(day1, day2), merge.checkIns.keys)
+    }
+
+    @Test
+    fun `旧备份保留定时模式并限制过长的补打卡时限`() {
+        val old = backupJson.decodeFromString<BackupMedication>("""{"enabled":true,"graceHours":24}""")
+        val plan = PersonalArchive.planMedication(MedicationState(), RewardState(), old) { false }
+        assertEquals(MedicationState(enabled = true, graceHours = 12, anytime = false), plan.settings)
+    }
+
+    @Test
     fun `新手机上恢复全部记录与设置`() {
         val incoming = sampleMedication()
         val plan = PersonalArchive.planMedication(MedicationState(), RewardState(), incoming) { true }

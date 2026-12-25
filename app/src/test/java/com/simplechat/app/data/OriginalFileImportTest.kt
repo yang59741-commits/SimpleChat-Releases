@@ -19,6 +19,12 @@ import org.junit.rules.TemporaryFolder
 class OriginalFileImportTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun spaceErrorsAreRecognizedEvenWhenWrappedButOtherReadFailuresAreNot() {
+        assertTrue(IOException("write failed", IOException("ENOSPC (No space left on device)")).isStorageFull())
+        assertTrue(IOException("EDQUOT").isStorageFull())
+        assertFalse(IOException("EACCES").isStorageFull())
+    }
+
     private fun readOriginal(
         name: String,
         mime: String,

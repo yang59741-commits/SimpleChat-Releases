@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +67,7 @@ fun ZineReaderScreen(
     preparing: Boolean = false,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = remember(context) { (context.applicationContext as App).container }
     val zineState by container.zineStore.flow.collectAsStateWithLifecycle()
     val genProgress by container.zineGenerator.progress.collectAsStateWithLifecycle()
@@ -185,9 +187,9 @@ fun ZineReaderScreen(
         onRedrawCover = if (finalized) null else { showNotice ->
             container.zineGenerator.redrawCover(issue.id) { ok, err ->
                 val message = if (ok) {
-                    context.getString(R.string.zine_cover_redrawn)
+                    resources.getString(R.string.zine_cover_redrawn)
                 } else {
-                    err ?: context.getString(R.string.zine_cover_redraw_failed)
+                    err ?: resources.getString(R.string.zine_cover_redraw_failed)
                 }
                 showNotice(message)
             }

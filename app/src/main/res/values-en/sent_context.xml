@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sent_context_empty">Send a message to see the context used in this session.</string>
-    <string name="sent_context_open">Last request · %1$d messages · %2$d images</string>
+    <string name="sent_context_open">Last request · Messages %1$d · Images %2$d</string>
     <string name="sent_context_title">Last request context</string>
-    <string name="sent_context_counts">%1$d messages · %2$d images sent directly · %3$d image descriptions</string>
-    <string name="sent_context_trimmed">The first %1$d messages were left out to fit the context window.</string>
+    <string name="sent_context_counts">Messages %1$d · Images sent directly %2$d · Image descriptions %3$d</string>
+    <string name="sent_context_trimmed">Earlier messages omitted to fit the context window · %1$d</string>
     <string name="sent_context_hint">Excerpts appear in request order. Consecutive messages may be merged. System prompts, reasoning and tool records are omitted. Only recent requests are kept in memory.</string>
     <string name="sent_context_summary">Summary included in this request</string>
     <string name="sent_context_limit">This request was long. Showing the last %1$d messages.</string>

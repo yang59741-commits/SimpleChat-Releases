@@ -53,8 +53,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -245,6 +246,7 @@ private fun RootNavigation(
     showSplash: Boolean,
 ) {
     val rootContext = LocalContext.current
+    val resources = LocalResources.current
     val application = rootContext.applicationContext as App
     val container = application.container
     val scope = rememberCoroutineScope()
@@ -300,7 +302,7 @@ private fun RootNavigation(
 
     // Drawer anchors use pixels. Recreate them from the settled state when the window width changes.
     var settledDrawer by rememberSaveable { mutableStateOf(DrawerValue.Closed) }
-    val drawerState = key(LocalConfiguration.current.screenWidthDp) {
+    val drawerState = key(LocalWindowInfo.current.containerSize.width) {
         rememberDrawerState(settledDrawer)
     }
     LaunchedEffect(drawerState) {
@@ -806,7 +808,7 @@ private fun RootNavigation(
                                 onRollbackConnectivity = {
                                     assistantController.undoLastConnectivityChange()
                                     chatViewModel.showTransientNotice(
-                                        rootContext.getString(R.string.settings_assistant_rollback_done),
+                                        resources.getString(R.string.settings_assistant_rollback_done),
                                     )
                                 },
                                 requestedPanelRoute = pendingChatPanelRoute,
@@ -1100,7 +1102,7 @@ private fun RootNavigation(
             onRollbackConnectivity = {
                 assistantController.undoLastConnectivityChange()
                 chatViewModel.showTransientNotice(
-                    rootContext.getString(R.string.settings_assistant_rollback_done),
+                    resources.getString(R.string.settings_assistant_rollback_done),
                 )
             },
             onDismissPrefilledError = { assistantController.dismissPrefilledError() },

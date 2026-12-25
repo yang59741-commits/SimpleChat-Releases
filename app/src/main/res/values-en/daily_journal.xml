@@ -16,6 +16,7 @@
     <string name="daily_stamp">Daily stamp</string>
     <string name="daily_stamped">You checked in and earned a paw print.</string>
     <string name="daily_art_missing">Picture unavailable</string>
+    <string name="daily_sticker_missing">[Sticker unavailable]</string>
     <string name="daily_clips">Clips %1$d</string>
     <string name="daily_pictures">Pictures %1$d</string>
     <string name="daily_memories">Memories %1$d</string>

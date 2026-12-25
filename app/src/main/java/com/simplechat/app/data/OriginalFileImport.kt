@@ -15,6 +15,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+/** 空间预检和实际写入之间，可用字节数仍可能变化。 */
+internal fun IOException.isStorageFull(): Boolean = generateSequence<Throwable>(this) { it.cause }.any {
+    val detail = it.message.orEmpty()
+    "ENOSPC" in detail || "EDQUOT" in detail
+}
+
 /** 新选原件仅接受 PDF。旧音视频仍需在本地存储和备份恢复时识别。 */
 internal object OriginalFileImport {
     const val MAX_BYTES = 128 * 1024 * 1024
@@ -60,7 +66,7 @@ internal object OriginalFileImport {
             throw error
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            val reason = if (error is IOException && error.message.orEmpty().contains("ENOSPC")) {
+            val reason = if (error is IOException && error.isStorageFull()) {
                 R.string.chat_original_storage_full
             } else R.string.chat_original_unreadable
             throw AppTextException(reason).apply { initCause(error) }

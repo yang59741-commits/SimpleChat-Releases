@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -208,6 +210,7 @@ fun SettingsScreen(
     assistantContext: SettingsAssistantContext = SettingsAssistantContext(),
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = (context.applicationContext as App).container
     val scope = rememberCoroutineScope()
     val store = container.settingsStore
@@ -245,7 +248,7 @@ fun SettingsScreen(
     val activeHealth by container.gatewayKeyPool.healthFlow.collectAsState()
     val activeEntries = stored.activeProfile?.effectiveKeys.orEmpty().filter { it.enabled && it.key.isNotBlank() }
     val poolState = activeHealth[stored.activeProfileId].orEmpty()
-    var cooldownTime by remember { mutableStateOf(System.currentTimeMillis()) }
+    var cooldownTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(poolState) {
         cooldownTime = System.currentTimeMillis()
         while (true) {
@@ -294,7 +297,7 @@ fun SettingsScreen(
     var protectedExport by rememberSaveable { mutableStateOf(false) }
     var includeUsage by rememberSaveable { mutableStateOf(false) }
     val backupPrefs = remember(context) { context.getSharedPreferences("backup_transfer", android.content.Context.MODE_PRIVATE) }
-    var lastBackup by remember { mutableStateOf(backupPrefs.getLong("lastFullBackup", 0L)) }
+    var lastBackup by remember { mutableLongStateOf(backupPrefs.getLong("lastFullBackup", 0L)) }
     DisposableEffect(Unit) {
         onDispose {
             archivePassword?.fill('\u0000')
@@ -954,7 +957,7 @@ fun SettingsScreen(
                                 onMove = { preset, by -> scope.launch { repository.movePreset(preset.id, by) } },
                                 onCopy = { preset -> scope.launch {
                                     repository.upsertPreset(preset.copy(id = java.util.UUID.randomUUID().toString(),
-                                        name = context.getString(R.string.sw_copy_name, preset.name)), presets.size)
+                                        name = resources.getString(R.string.sw_copy_name, preset.name)), presets.size)
                                 } },
                                 onEdit = { dialog = SettingsDialog.PresetEditor(it) },
                                 onDelete = { dialog = SettingsDialog.DeletePreset(it) },
@@ -1052,7 +1055,7 @@ fun SettingsScreen(
             title = "Base URL",
             initial = stored.baseUrl.ifBlank { provider.defaultBaseUrl },
             placeholder = "https://api.deepseek.com",
-            validate = { raw -> if (raw.isNotBlank() && runCatching { com.simplechat.app.media.MediaApi.secureUrl(raw) }.isFailure) context.getString(R.string.media_err_https) else null },
+            validate = { raw -> if (raw.isNotBlank() && runCatching { com.simplechat.app.media.MediaApi.secureUrl(raw) }.isFailure) resources.getString(R.string.media_err_https) else null },
             onDismiss = { dialog = null },
             onConfirm = { value ->
                 dialog = null
@@ -1076,7 +1079,7 @@ fun SettingsScreen(
             title = "API Key",
             initial = stored.apiKey,
             placeholder = "sk-…",
-            validate = { raw -> if (raw.trim().any { it.code !in 33..126 }) context.getString(R.string.media_err_key_format) else null },
+            validate = { raw -> if (raw.trim().any { it.code !in 33..126 }) resources.getString(R.string.media_err_key_format) else null },
             secret = true,
             onDismiss = { dialog = null },
             onConfirm = { value ->

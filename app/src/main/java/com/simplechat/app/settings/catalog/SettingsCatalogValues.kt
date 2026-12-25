@@ -11,6 +11,7 @@ import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.embedding.SemanticIndexer
 import com.simplechat.app.mcp.McpServerConfig
 import com.simplechat.app.media.MediaConfig
+import com.simplechat.app.media.hasSpeechOutput
 import com.simplechat.app.media.offline.OfflineAsrModelState
 import com.simplechat.app.media.offline.OfflineAsrPrefs
 import com.simplechat.app.medication.MedicationNudge
@@ -420,7 +421,7 @@ internal class SettingsCatalogValues(
             Keys.VOICE_OFFLINE_ASR_HOLD -> SettingsCatalogLogic.formatBool(offlinePrefs.holdToSpeak)
             Keys.VOICE_OFFLINE_ASR_EMOTION_HINT -> SettingsCatalogLogic.formatBool(offlinePrefs.includeEmotionHint)
             Keys.MEDIA_DIAG_SERVICES -> {
-                val ready = listOf(media.hasImageApiKey, media.visionApiKey.isNotBlank(), media.speechApiKey.isNotBlank(), media.hasEmbedding).count { it }
+                val ready = listOf(media.hasImageApiKey, media.visionApiKey.isNotBlank(), media.hasSpeechOutput, media.hasEmbedding).count { it }
                 "$ready/4 项扩展服务就绪"
             }
             Keys.MEDIA_CREDENTIALS_AND_URLS -> "需前往服务页手动填写"

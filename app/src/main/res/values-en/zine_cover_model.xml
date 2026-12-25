@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="zine_cover_model_title">Magazine covers for the monthly shelf</string>
+    <string name="zine_cover_service_title">Weekly magazine covers · Providers and models</string>
+    <string name="zine_cover_service_location">Manage providers, keys and fallback in Settings → %1$s.</string>
+    <string name="zine_cover_save_independently">Cover settings save separately. Other edits on this page stay unsaved. Each draw is billed separately.</string>
     <string name="zine_cover_model_subtitle">Magazine covers are billed per draw.</string>
     <string name="zine_cover_save_both">Saving enables Monetwl first and Doubao as a paid fallback.</string>
     <string name="zine_cover_save_monetwl">Only Monetwl will be used.</string>
@@ -36,7 +39,7 @@
     <string name="zine_cover_privacy">Magazine drawing is off by default. Only enabled providers are used. When both are enabled, the app tries Monetwl first and can fall back to Doubao Seedream 5.5.\n\nEach provider contacted receives the same filtered material, including the original illustration, layout reference, issue number, dates, title, epigraph, topic names and mood tags. The app filters check-in terms and obvious sensitive identifiers, and excludes check-in photos, the postmark location and direct topic quotes.</string>
     <string name="zine_cover_route_title">Monetwl chat connection</string>
     <string name="zine_cover_route_add">In API settings, add an HTTPS connection with “猫猫” or “Monetwl” in its name.</string>
-    <string name="zine_magazine_route_missing">The Monetwl connection is unavailable or its address changed. Select a connection again in the weekly journal settings.</string>
+    <string name="zine_magazine_route_missing">The Monetwl connection is unavailable or its address changed. Select a connection again in Multimodal and extension services.</string>
     <string name="zine_cover_model_remove">Remove the saved Monetwl image key</string>
     <string name="zine_cover_model_key">Monetwl image API key</string>
     <string name="zine_cover_model_keep">Leave blank to keep the saved key</string>
@@ -45,7 +48,7 @@
     <string name="zine_cover_models_loaded">Available cover models (%1$d)</string>
     <string name="zine_cover_model_fetch_failed">Could not fetch models. Check the image key and chat network settings.</string>
     <string name="zine_cover_model_empty">This key has no supported cover image models.</string>
-    <string name="zine_cover_model_unsupported">The saved cover model is no longer supported. Fetch models to pick a new one, or remove this configuration.</string>
+    <string name="zine_cover_model_unsupported">The saved cover model is no longer supported. Fetch models to pick a new one.</string>
     <string name="zine_cover_model_save_failed">Could not save cover settings. Please try again.</string>
     <string name="zine_magazine_add">Add a magazine cover · %1$d available</string>
     <string name="zine_magazine_busy">Drawing magazine covers · %1$d in progress</string>

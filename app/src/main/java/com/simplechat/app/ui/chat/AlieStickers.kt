@@ -84,11 +84,14 @@ object AlieStickers {
     private const val keyChars = """[^\[\]【】\n]"""
     private const val doubleHeader = """$keyword[ \t]*[：:=\- \t]+[ \t]*"""
     private const val singleHeader = """(?:$keyword[ \t]*[：:=][ \t]*|(?i:sticker)[ \t]+)"""
-    private val complete = Regex(
+    private fun stickerPattern(singleEnd: String) = Regex(
         """(?:\\?\[\\?\[|【【)[ \t]*($doubleHeader)?($keyChars{1,48}?)[ \t]*(?:\\?]\\?]|】】)|""" +
-            """(?<!\[)(?<!\[\\)\\?\[[ \t]*($singleHeader)($keyChars{1,48}?)[ \t]*(?:\\?]){1,2}(?![\[(:])|""" +
+            """(?<!\[)(?<!\[\\)\\?\[[ \t]*($singleHeader)($keyChars{1,48}?)[ \t]*(?:\\?]){1,2}$singleEnd|""" +
             """(?<!【)【[ \t]*($singleHeader)($keyChars{1,48}?)[ \t]*】】?""",
     )
+    private val complete = stickerPattern("""(?![\[(:])""")
+    // 旧摘录里的 [表情：抱抱][表情：开心] 是两张相邻的贴纸，普通 [标签][引用] 仍按原文显示。
+    private val inlineComplete = stickerPattern("""(?![(:]|\[(?![ \t]*$singleHeader))""")
     private val keywords = listOf("sticker", "表情", "贴纸")
     private val doublePunctuated = Regex("""$keyword[ \t]*[：:=\-]$keyChars{0,48}""")
     private val singlePunctuated = Regex("""$keyword[ \t]*[：:=]$keyChars{0,48}""")
@@ -167,10 +170,10 @@ object AlieStickers {
 
     private data class Mark(val from: Int, val until: Int, val sticker: AlieSticker?)
 
-    private fun marks(raw: String, streaming: Boolean, preservePrefixLength: Int = 0): List<Mark> {
+    private fun marks(raw: String, streaming: Boolean, preservePrefixLength: Int = 0, pattern: Regex = complete): List<Mark> {
         if (!mayContainSticker(raw, streaming)) return emptyList()
         val partial = if (streaming) partialStart(raw) else raw.length
-        val matches = complete.findAll(raw).iterator()
+        val matches = pattern.findAll(raw).iterator()
         if (!matches.hasNext() && partial == raw.length) return emptyList()
         var protected: List<IntRange>? = null
         fun isProtected(offset: Int): Boolean {
@@ -199,8 +202,14 @@ object AlieStickers {
     }
 
     /** Null means that all characters can be passed through, including Markdown whitespace. */
-    private fun tokens(raw: String, streaming: Boolean, preservePrefixLength: Int = 0): List<StickerPart>? {
-        val marks = marks(raw, streaming, preservePrefixLength)
+    private fun tokens(
+        raw: String,
+        streaming: Boolean,
+        preservePrefixLength: Int = 0,
+        unavailable: String = "",
+        pattern: Regex = complete,
+    ): List<StickerPart>? {
+        val marks = marks(raw, streaming, preservePrefixLength, pattern)
         if (marks.isEmpty()) return null
         var last = 0
         val out = mutableListOf<StickerPart>()
@@ -214,9 +223,11 @@ object AlieStickers {
         }
         for (mark in marks) {
             text.append(raw, last, mark.from)
-            mark.sticker?.let {
+            if (mark.sticker == null) {
+                text.append(unavailable)
+            } else {
                 flushText()
-                out.add(StickerPart.Art(it))
+                out.add(StickerPart.Art(mark.sticker))
             }
             last = mark.until
         }
@@ -224,6 +235,11 @@ object AlieStickers {
         flushText()
         return out
     }
+
+    /** 行内展示保留每张贴纸的位置和周围的空白，已删除的贴纸就地替换。 */
+    internal fun inlineParts(raw: String, unavailable: String): List<StickerPart> =
+        tokens(raw, streaming = false, unavailable = unavailable, pattern = inlineComplete)
+            ?: listOf(StickerPart.Text(raw))
 
     private fun cleanCollapsedBody(raw: String, marks: List<Mark>): String {
         val segments = ArrayList<String>(marks.size + 1)

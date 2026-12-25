@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +77,7 @@ fun ZinePosterScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = remember(context) { (context.applicationContext as App).container }
     val zineState by container.zineStore.flow.collectAsStateWithLifecycle()
     val issue = zineState.issues.firstOrNull { it.id == issueId } ?: run {
@@ -119,7 +121,7 @@ fun ZinePosterScreen(
         try {
             previewBitmap = render(options, 0.7f)
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-        catch (_: Exception) { saveMessage = context.getString(R.string.zine_poster_save_failed) }
+        catch (_: Exception) { saveMessage = resources.getString(R.string.zine_poster_save_failed) }
         finally { rendering = false }
     }
 
@@ -143,10 +145,10 @@ fun ZinePosterScreen(
                             clipData = android.content.ClipData.newRawUri("poster", uri)
                             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        context.startActivity(android.content.Intent.createChooser(intent, context.getString(R.string.zr_share)))
+                        context.startActivity(android.content.Intent.createChooser(intent, resources.getString(R.string.zr_share)))
                     } else {
                         val name = ZinePosterRenderer.saveToGallery(context, bitmap, issue).getOrThrow()
-                        saveMessage = context.getString(R.string.zine_poster_saved, name)
+                        saveMessage = resources.getString(R.string.zine_poster_saved, name)
                     }
                 } finally {
                     bitmap.recycle()
@@ -154,7 +156,7 @@ fun ZinePosterScreen(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                saveMessage = context.getString(R.string.zine_poster_save_failed)
+                saveMessage = resources.getString(R.string.zine_poster_save_failed)
             } finally {
                 saving = false
             }
@@ -166,7 +168,7 @@ fun ZinePosterScreen(
         val selected = pendingExport
         pendingExport = null
         if (granted && selected != null) savePoster(selected)
-        else if (!granted) saveMessage = context.getString(R.string.zine_gallery_permission_needed)
+        else if (!granted) saveMessage = resources.getString(R.string.zine_gallery_permission_needed)
     }
 
     BackHandler { onBack() }
@@ -273,9 +275,9 @@ fun ZinePosterScreen(
                     onSelect = { options = options.copy(paper = it) },
                     label = { paper ->
                         when (paper) {
-                            ZinePosterPaper.FOLLOW -> context.getString(R.string.zine_paper_follow)
-                            ZinePosterPaper.DAY -> context.getString(R.string.zine_paper_day)
-                            ZinePosterPaper.NIGHT -> context.getString(R.string.zine_paper_night)
+                            ZinePosterPaper.FOLLOW -> resources.getString(R.string.zine_paper_follow)
+                            ZinePosterPaper.DAY -> resources.getString(R.string.zine_paper_day)
+                            ZinePosterPaper.NIGHT -> resources.getString(R.string.zine_paper_night)
                         }
                     },
                 )

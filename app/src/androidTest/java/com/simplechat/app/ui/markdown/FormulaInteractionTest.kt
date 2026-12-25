@@ -34,6 +34,7 @@ import com.simplechat.app.ui.chat.HorizontalScrollRegions
 import com.simplechat.app.ui.chat.MessageIndexDragState
 import com.simplechat.app.ui.chat.messageIndexDrag
 import com.simplechat.app.ui.chat.rememberMessageIndexDragState
+import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
@@ -61,7 +62,10 @@ class FormulaInteractionTest {
 
     private fun render(content: @Composable () -> Unit) = instrument.runOnMainSync {
         activity.setContent {
-            SimpleChatTheme { ProvideFormulaRendering { Column(Modifier.statusBarsPadding()) { content() } } }
+            // The default boxed-answer ink (#A34723) also matches the red endpoint detector.
+            SimpleChatTheme(accent = AccentColor.MOSS) {
+                ProvideFormulaRendering { Column(Modifier.statusBarsPadding()) { content() } }
+            }
         }
     }
 

@@ -114,9 +114,12 @@ class BackgroundTaskService : Service() {
             if (running) {
                 // 服务已在前台运行时直接刷新通知，避免反复走 startForegroundService 的系统调度开销。
                 val notification = LiveUpdates.buildBackgroundTaskNotification(appContext, summary)
-                runCatching {
+                try {
                     NotificationManagerCompat.from(appContext)
                         .notify(LiveUpdates.NOTIFY_ID_BACKGROUND_TASK, notification)
+                } catch (_: SecurityException) {
+                    // 用户可以在任务运行时撤销通知权限，后台任务本身仍应继续。
+                    return
                 }
                 return
             }

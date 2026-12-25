@@ -155,6 +155,27 @@ class CloudSpeechCacheTest {
     }
 
     @Test
+    fun `compatible cache follows the active endpoint voice model and speed only`() {
+        val native = MediaConfig(speakerId = "voice", ttsModel = TtsModelExpressive)
+        val service = native.copy(
+            ttsBaseUrl = "https://speech.example/v1", ttsApiKey = "key",
+            ttsVoice = native.speakerId, ttsCompatibleModel = native.ttsModel,
+        )
+        fun key(config: MediaConfig) = CloudSpeechCache.keyFor(config, "你好")
+        val cached = key(service)
+        assertEquals(cached, key(service.copy(ttsBaseUrl = service.ttsBaseUrl + "/audio/speech/")))
+        assertNotEquals(cached, key(native))
+        assertNotEquals(cached, key(service.copy(ttsBaseUrl = "https://other.example/v1")))
+        assertNotEquals(cached, key(service.copy(ttsVoice = "another")))
+        assertNotEquals(cached, key(service.copy(ttsCompatibleModel = "other")))
+        assertNotEquals(cached, key(service.copy(speechRate = 5)))
+        assertEquals(cached, key(service.copy(
+            ttsApiKey = "rotated", ttsBaseUrl = service.ttsBaseUrl + "/",
+            speakerId = "ignored", ttsModel = TtsModelStandard, ttsLoudnessRate = 20,
+        )))
+    }
+
+    @Test
     fun `prune removes expired files and stray tmp files and enforces max size oldest first`() = runBlocking {
         var now = 10_000_000L
         val dir = tempFolder.newFolder("tts-prune")

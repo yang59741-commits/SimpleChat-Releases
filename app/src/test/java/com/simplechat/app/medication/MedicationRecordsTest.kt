@@ -42,9 +42,9 @@ class MedicationRecordsTest {
 
     @Test
     fun `makeup window decodes hours and falls back to twelve`() {
-        assertEquals(1, MedicationRecords.decodeGrace(1))
-        assertEquals(6, MedicationRecords.decodeGrace(6))
-        assertEquals(24, MedicationRecords.decodeGrace(24))
+        for (hours in 1..12) assertEquals(hours, MedicationRecords.decodeGrace(hours))
+        // 旧版允许较长时限，恢复设置时沿用新上限。
+        for (hours in listOf(13, 16, 20, 24)) assertEquals(12, MedicationRecords.decodeGrace(hours))
         // 从没设置过（读不到）、被写坏：回到 12 小时，而不是 0 或者无限
         assertEquals(MedicationSchedule.DEFAULT_GRACE_HOURS, MedicationRecords.decodeGrace(-1))
         assertEquals(MedicationSchedule.DEFAULT_GRACE_HOURS, MedicationRecords.decodeGrace(0))

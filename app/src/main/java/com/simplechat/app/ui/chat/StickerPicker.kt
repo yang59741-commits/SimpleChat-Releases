@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -7,11 +8,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -23,11 +27,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.simplechat.app.App
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppSwitch
@@ -104,15 +112,17 @@ internal fun StickerPicker(
     var selected by rememberSaveable { mutableStateOf(StickerGroup.Daily) }
     val group = if (selected in groups) selected else StickerGroup.Daily
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
-    val customStickers by AlieStickers.customFlow.collectAsState()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val store = (context.applicationContext as App).container.customStickerStore
+    val customStickers by store.flow.collectAsState()
+    var folder by rememberSaveable { mutableStateOf<String?>(null) }
     val colors = LocalChatColors.current
     val assistantName = rememberAssistantProfile().name
-    val items = remember(group, recent, customStickers) {
+    val items = remember(group, folder, recent, customStickers) {
         when (group) {
             StickerGroup.Recent -> recent.mapNotNull(AlieStickers.byId::get)
             StickerGroup.Daily -> AlieStickers.builtIn
-            StickerGroup.Custom -> customStickers
+            StickerGroup.Custom -> customStickers.filter { folder == null || it.group == folder }.map { it.toAlieSticker() }
         }
     }
     val titles = groups.associateWith {
@@ -122,7 +132,7 @@ internal fun StickerPicker(
             stringResource(it.title)
         }
     }
-    val wide = LocalConfiguration.current.screenWidthDp >= 560
+    val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 560.dp.roundToPx() }
     val chinese = LocalConfiguration.current.locales[0].language == "zh"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         SegmentedSwitch(
@@ -134,19 +144,31 @@ internal fun StickerPicker(
             modifier = Modifier.weight(1f),
         )
     }
+    if (group == StickerGroup.Custom) {
+        StickerGroupBar(store, folder, onChange = { folder = it })
+    }
     if (items.isEmpty()) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(if (group == StickerGroup.Custom) R.string.custom_sticker_empty else R.string.sticker_empty),
+            Text(stringResource(when {
+                group != StickerGroup.Custom -> R.string.sticker_empty
+                customStickers.isEmpty() -> R.string.custom_sticker_empty
+                else -> R.string.sticker_group_empty
+            }),
                 color = colors.processText, style = MaterialTheme.typography.bodySmall)
-            if (group == StickerGroup.Custom) {
+            if (group == StickerGroup.Custom && customStickers.isEmpty()) {
                 com.simplechat.app.ui.common.CapsuleButton(stringResource(R.string.sticker_mint_action), onClick = onCreate)
             }
         }
-    } else key(group) {
+    } else key(group, folder) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(if (wide) 6 else 4),
-            modifier = Modifier.fillMaxWidth().heightIn(max = if (wide) 126.dp else 216.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = when {
+                wide -> 126.dp
+                group == StickerGroup.Custom -> 176.dp
+                else -> 216.dp
+            }),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(vertical = 4.dp),
@@ -156,7 +178,7 @@ internal fun StickerPicker(
                     Modifier.clip(SketchShapes.Small).combinedClickable(
                         onClick = { if (canPick) onPick(sticker) else preview = sticker.id },
                         onLongClick = { preview = sticker.id },
-                        onLongClickLabel = stringResource(R.string.sticker_enlarge),
+                        onLongClickLabel = stringResource(if (sticker.isCustom) R.string.sticker_custom_manage else R.string.sticker_enlarge),
                         role = Role.Button,
                     ).padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -170,7 +192,12 @@ internal fun StickerPicker(
         }
     }
     DashedDivider()
-    Text(stringResource(if (hasDraft) R.string.sticker_hint_draft else R.string.sticker_hint_pick),
+    Text(stringResource(when {
+        group == StickerGroup.Custom && hasDraft -> R.string.sticker_custom_hint_draft
+        group == StickerGroup.Custom -> R.string.sticker_custom_hint_pick
+        hasDraft -> R.string.sticker_hint_draft
+        else -> R.string.sticker_hint_pick
+    }),
         modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = colors.processText)
     preview?.let { id -> AlieStickers.byId[id]?.let { sticker ->
         StickerPreview(
@@ -178,8 +205,12 @@ internal fun StickerPicker(
             onDismiss = { preview = null },
             onSend = if (canPick) ({ onPick(sticker) }) else null,
             onDelete = if (sticker.isCustom) ({
-                scope.launch(Dispatchers.IO) {
-                    (context.applicationContext as com.simplechat.app.App).container.customStickerStore.delete(sticker.id)
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { store.delete(sticker.id) }
+                    } catch (_: java.io.IOException) {
+                        Toast.makeText(context, R.string.sticker_delete_failed, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }) else null,
         )
@@ -197,7 +228,7 @@ internal fun PendingSticker(sticker: AlieSticker, onRemove: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         StickerArt(sticker, Modifier.size(34.dp), sizeHint = 34.dp)
-        Text(label, fontSize = 13.sp)
+        Text(label, Modifier.weight(1f, fill = false), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconCircleButton(icon = AppIcons.Close, contentDescription = stringResource(R.string.sticker_remove),
             onClick = onRemove, size = 30.dp, iconSize = 15.dp)
     }

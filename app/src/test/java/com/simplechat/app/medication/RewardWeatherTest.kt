@@ -79,44 +79,55 @@ class RewardWeatherTest {
 
     private val zone = ZoneId.of("Asia/Shanghai")
     private fun at(day: Int, hour: Int, minute: Int = 0) = ZonedDateTime.of(2026, 11, day, hour, minute, 0, 0, zone)
-    private val evening = LocalTime.of(22, 12)
+    private val evening = MedicationState(enabled = true, reminderTime = LocalTime.of(22, 12))
 
     @Test
-    fun `prefetch starts two hours before the reminder`() {
+    fun `completed day prepares the next reward at three regardless of reminder time`() {
+        val day = at(18, 12).toLocalDate()
+        val records = mapOf(day to MedicationRecord(1L, "check.jpg"))
+        for (state in listOf(evening, evening.copy(anytime = true), evening.copy(reminderTime = LocalTime.of(1, 0)))) {
+            val plan = RewardPrefetch.plan(at(18, 23), state.copy(records = records))
+            assertEquals(at(19, 3), plan.at)
+            assertEquals(day.plusDays(1), plan.day)
+        }
+    }
+
+    @Test
+    fun `restart after preparation time catches up for the current day before check-in`() {
         val plan = RewardPrefetch.plan(at(18, 12), evening)
-        assertEquals(at(18, 20, 12), plan.at)
-        assertEquals(at(18, 22, 12), plan.reminder)
+        assertEquals(at(18, 12, 1), plan.at)
         assertEquals(at(18, 12).toLocalDate(), plan.day)
+        assertEquals(at(18, 3), RewardPrefetch.plan(at(18, 3), evening).at)
     }
 
     @Test
-    fun `prefetch inside the lead time starts in a minute`() {
-        val plan = RewardPrefetch.plan(at(18, 21), evening)
-        assertEquals(at(18, 21, 1), plan.at)
-        assertEquals(at(18, 22, 12), plan.reminder)
-    }
-
-    @Test
-    fun `prefetch after the reminder goes to tomorrow`() {
-        val plan = RewardPrefetch.plan(at(18, 23), evening)
-        assertEquals(at(19, 20, 12), plan.at)
+    fun `after dispatch or with an existing image the next preparation is tomorrow`() {
+        val plan = RewardPrefetch.plan(at(18, 3, 8), evening, prepared = true)
+        assertEquals(at(19, 3), plan.at)
         assertEquals(at(19, 0).toLocalDate(), plan.day)
     }
 
     @Test
-    fun `after a prefetch the next one is the following night`() {
-        // 20:30 刚画完今晚那张，从今晚的提醒时刻往后排
-        val plan = RewardPrefetch.plan(at(18, 20, 30), evening, after = at(18, 22, 12))
-        assertEquals(at(19, 20, 12), plan.at)
-        assertEquals(at(19, 0).toLocalDate(), plan.day)
+    fun `expired morning check-in waits until the next day without preparing tomorrow on page open`() {
+        val morning = evening.copy(reminderTime = LocalTime.of(8, 0), graceHours = 2)
+        val now = at(18, 14)
+        val visible = morning.todayDose(now)
+        assertEquals(now.toLocalDate(), visible.day)
+        assertTrue(visible.expired)
+        assertFalse(visible.open)
+        assertEquals(at(19, 3), RewardPrefetch.plan(now, morning).at)
     }
 
     @Test
-    fun `a past midnight reminder belongs to the evening before`() {
-        val plan = RewardPrefetch.plan(at(18, 12), LocalTime.of(1, 0))
-        assertEquals(at(18, 23), plan.at)
-        assertEquals(at(19, 1), plan.reminder)
-        // 凌晨 1 点的打卡归入 18 号
-        assertEquals(at(18, 0).toLocalDate(), plan.day)
+    fun `after midnight the reward still belongs to the previous day until three`() {
+        val early = evening.copy(reminderTime = LocalTime.of(1, 0))
+        val plan = RewardPrefetch.plan(at(19, 0, 30), early)
+        assertEquals(at(19, 0, 31), plan.at)
+        assertEquals(at(18, 12).toLocalDate(), plan.day)
+        assertEquals(at(19, 3), RewardPrefetch.plan(at(19, 1, 20), early, prepared = true).at)
+        val tooLate = RewardPrefetch.plan(at(19, 2, 59), early)
+        assertEquals(at(19, 3), tooLate.at)
+        assertEquals(at(19, 0).toLocalDate(), tooLate.day)
+        assertEquals(at(19, 12).toLocalDate(), RewardPrefetch.plan(at(19, 3), early).day)
     }
 }

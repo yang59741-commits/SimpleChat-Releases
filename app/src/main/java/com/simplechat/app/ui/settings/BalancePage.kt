@@ -75,7 +75,7 @@ internal fun BalancePage(
     deepSeekBalanceOptions: List<DeepSeekBalanceOption> = emptyList(),
     onDeepSeekBalanceShared: (String, String, Boolean) -> Unit = { _, _, _ -> },
 ) {
-    var ledgerRefresh by remember { mutableStateOf(0) }
+    var ledgerRefresh by remember { mutableIntStateOf(0) }
     val state by controller.state.collectAsState()
     val deepSeekState by deepSeek.state.collectAsState()
     val deepSeekCurrency = currencyMode.resolvedCode()

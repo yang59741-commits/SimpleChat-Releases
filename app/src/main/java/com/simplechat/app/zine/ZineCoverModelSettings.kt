@@ -99,7 +99,13 @@ internal fun formatCoverModelLabel(modelId: String): CoverModelDisplayInfo {
 }
 
 @Composable
-internal fun ZineCoverModelSettings(store: MediaConfigStore, mediaApi: MediaApi, stored: StoredSettings?) {
+internal fun ZineCoverModelSettings(
+    store: MediaConfigStore,
+    mediaApi: MediaApi,
+    stored: StoredSettings?,
+    manageConnections: Boolean = false,
+    enabled: Boolean = true,
+) {
     if (stored == null) return
     val colors = LocalChatColors.current
     val result by remember(store) {
@@ -115,24 +121,27 @@ internal fun ZineCoverModelSettings(store: MediaConfigStore, mediaApi: MediaApi,
     }
     val config = result?.getOrNull() ?: return
     val saved = config.monetwlCover
-    val routes = remember(stored) { MonetwlCoverConfig.routes(stored) }
+    val routes = remember(stored, saved, manageConnections) {
+        MonetwlCoverConfig.routes(stored).coverModelRoutes(saved, manageConnections)
+    }
     val savedRoute = routes.firstOrNull { it.matchesCover(saved) }
     val unsupported = saved != null && !saved.isSupportedModel()
     val savedDisplay = remember(saved?.model) { saved?.model?.let(::formatCoverModelLabel) }
-    var open by remember { mutableStateOf(false) }
+    val canOpen = manageConnections || savedRoute != null
+    var open by remember(manageConnections, savedRoute, saved, enabled) { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button) { open = true }
+            .then(if (canOpen) Modifier.clickable(enabled = enabled, role = Role.Button) { open = true } else Modifier)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                text = stringResource(R.string.zine_cover_model_title),
+                text = stringResource(if (manageConnections) R.string.zine_cover_service_title else R.string.zine_cover_model_title),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -180,15 +189,21 @@ internal fun ZineCoverModelSettings(store: MediaConfigStore, mediaApi: MediaApi,
             if (unsupported) {
                 Text(stringResource(R.string.zine_cover_model_unsupported), style = MaterialTheme.typography.bodySmall, color = colors.dangerText)
             }
+            Text(
+                text = if (manageConnections) stringResource(R.string.zine_cover_save_independently)
+                    else stringResource(R.string.zine_cover_service_location, stringResource(R.string.settings_services)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Icon(
+        if (canOpen) Icon(
             imageVector = AppIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
     }
-    if (open) {
+    if (open && enabled && canOpen) {
         CoverModelDialog(
             config = config,
             routes = routes,
@@ -196,6 +211,7 @@ internal fun ZineCoverModelSettings(store: MediaConfigStore, mediaApi: MediaApi,
             fetchModels = mediaApi::fetchMonetwlModels,
             saveCover = store::saveMagazineCover,
             onDismiss = { open = false },
+            manageConnections = manageConnections,
         )
     }
 }
@@ -208,6 +224,7 @@ internal fun CoverModelDialog(
     fetchModels: suspend (String, String) -> Result<List<String>>,
     saveCover: suspend (MonetwlCoverConfig?, Boolean) -> Unit,
     onDismiss: () -> Unit,
+    manageConnections: Boolean = true,
 ) {
     val colors = LocalChatColors.current
     val scope = rememberCoroutineScope()
@@ -240,7 +257,11 @@ internal fun CoverModelDialog(
         remove = remove,
         seedreamChoice = seedreamChoice,
     )
-    val canSave = remove || modelReady || (keepSaved && channels.useSeedream != config.seedreamCoverEnabled)
+    val canSave = if (manageConnections) {
+        remove || modelReady || (keepSaved && channels.useSeedream != config.seedreamCoverEnabled)
+    } else {
+        modelReady && connection.sameRoute && selected != saved?.model
+    }
 
     DisposableEffect(route, key) {
         onDispose { fetchJob?.cancel() }
@@ -299,6 +320,7 @@ internal fun CoverModelDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             MonetwlChannelCard(
+                manageConnections = manageConnections,
                 saved = saved,
                 routes = routes,
                 savedRoute = savedRoute,
@@ -347,7 +369,7 @@ internal fun CoverModelDialog(
                 onSelectModel = { selected = it },
             )
 
-            SeedreamChannelCard(
+            if (manageConnections) SeedreamChannelCard(
                 useSeedream = channels.useSeedream,
                 available = config.seedreamCoverAvailable,
                 isFallback = channels.hasPrimary && channels.useSeedream,
@@ -393,6 +415,7 @@ internal fun CoverModelDialog(
                 enabled = !busy && canSave,
                 onClick = {
                     val next = when {
+                        !manageConnections -> saved?.copy(model = selected) ?: return@JournalDialogAction
                         remove -> null
                         modelReady -> MonetwlCoverConfig(key, selected, route.profileId, route.baseUrl)
                         keepSaved -> saved
@@ -460,14 +483,11 @@ private fun SeedreamChannelCard(
                 fallbackIcon = AppIcons.Palette,
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.zine_cover_model_seedream),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
                     when {
                         !available -> CoverStatusTag(stringResource(R.string.zine_cover_status_unconfigured), danger = useSeedream)
@@ -479,8 +499,6 @@ private fun SeedreamChannelCard(
                     text = stringResource(R.string.zine_cover_seedream_sub, stringResource(R.string.settings_services), stringResource(R.string.services_group_image)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             AppSwitch(checked = useSeedream, onCheckedChange = null, enabled = !busy)

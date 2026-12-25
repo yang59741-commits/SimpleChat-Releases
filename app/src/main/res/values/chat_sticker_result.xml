@@ -1,6 +1,7 @@
 <resources>
     <string name="chat_sticker_confirm_title">画一张「%1$s」吗？</string>
     <string name="chat_sticker_confirm_body">发送 %1$d 张参考图，画好后自动加入「自制」</string>
+    <string name="chat_sticker_text_only">按文字描述绘制，画好后自动加入「自制」</string>
     <string name="chat_sticker_charge_unknown">生图可能收费</string>
     <string name="chat_sticker_charge_estimate">预计 ¥%1$.2f</string>
     <string name="chat_sticker_confirm">画一张</string>

@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +60,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -137,6 +139,7 @@ fun MemoryScreen(
     onOpenIssueAt: ((String, Rect) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val colors = LocalChatColors.current
     val container = remember { (context.applicationContext as App).container }
     val store = container.memoryStore
@@ -184,7 +187,7 @@ fun MemoryScreen(
     var noticePositive by remember { mutableStateOf(false) }
     val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (!MemoryReminderScheduler.canNotify(context)) {
-            notice = context.getString(R.string.memory_reminder_notifications_blocked)
+            notice = resources.getString(R.string.memory_reminder_notifications_blocked)
         }
         MemoryReminderScheduler.syncAsync(context)
     }
@@ -354,7 +357,7 @@ fun MemoryScreen(
     fun runWarehouseCompression() {
         if (busy || consolidating || compressingWarehouse || !state.enabled || warehouseStore == null) return
         if (!hasCompressionBatch) {
-            notice = context.getString(R.string.memory_warehouse_compress_insufficient)
+            notice = resources.getString(R.string.memory_warehouse_compress_insufficient)
             noticePositive = false
             return
         }
@@ -372,7 +375,7 @@ fun MemoryScreen(
                 )
                 when (result.status) {
                     "compressed" -> {
-                        notice = context.getString(
+                        notice = resources.getString(
                             R.string.memory_warehouse_compress_done,
                             result.entriesCompressed,
                             result.clustersCreated,
@@ -380,19 +383,19 @@ fun MemoryScreen(
                         noticePositive = true
                     }
                     "empty" -> {
-                        notice = context.getString(R.string.memory_warehouse_compress_empty)
+                        notice = resources.getString(R.string.memory_warehouse_compress_empty)
                         noticePositive = true
                     }
-                    "insufficient" -> notice = context.getString(R.string.memory_warehouse_compress_insufficient)
-                    "no_credentials" -> notice = context.getString(R.string.memory_warehouse_compress_need_key)
-                    "disabled" -> notice = context.getString(R.string.memory_warehouse_compress_disabled)
-                    "busy" -> notice = context.getString(R.string.memory_warehouse_compress_busy)
-                    else -> notice = context.getString(R.string.memory_warehouse_compress_failed)
+                    "insufficient" -> notice = resources.getString(R.string.memory_warehouse_compress_insufficient)
+                    "no_credentials" -> notice = resources.getString(R.string.memory_warehouse_compress_need_key)
+                    "disabled" -> notice = resources.getString(R.string.memory_warehouse_compress_disabled)
+                    "busy" -> notice = resources.getString(R.string.memory_warehouse_compress_busy)
+                    else -> notice = resources.getString(R.string.memory_warehouse_compress_failed)
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                notice = context.getString(R.string.memory_warehouse_compress_failed)
+                notice = resources.getString(R.string.memory_warehouse_compress_failed)
             } finally {
                 compressingWarehouse = false
             }
@@ -405,30 +408,30 @@ fun MemoryScreen(
             when (result.status) {
                 "promoted" -> {
                     notice = if (result.evictedEntry != null) {
-                        context.getString(R.string.memory_warehouse_promoted_evicted)
+                        resources.getString(R.string.memory_warehouse_promoted_evicted)
                     } else {
-                        context.getString(R.string.memory_warehouse_promoted)
+                        resources.getString(R.string.memory_warehouse_promoted)
                     }
                     noticePositive = true
                 }
                 "already_active" -> {
-                    notice = context.getString(R.string.memory_warehouse_already_active)
+                    notice = resources.getString(R.string.memory_warehouse_already_active)
                     noticePositive = true
                 }
                 "full" -> {
-                    notice = context.getString(R.string.memory_warehouse_promote_full, MemoryRules.MAX_ENTRIES)
+                    notice = resources.getString(R.string.memory_warehouse_promote_full, MemoryRules.MAX_ENTRIES)
                     noticePositive = false
                 }
                 "expired" -> {
-                    notice = context.getString(R.string.memory_warehouse_expired)
+                    notice = resources.getString(R.string.memory_warehouse_expired)
                     noticePositive = false
                 }
                 "duplicate" -> {
-                    notice = context.getString(R.string.memory_warehouse_promote_duplicate)
+                    notice = resources.getString(R.string.memory_warehouse_promote_duplicate)
                     noticePositive = false
                 }
                 else -> {
-                    notice = context.getString(R.string.memory_warehouse_not_found)
+                    notice = resources.getString(R.string.memory_warehouse_not_found)
                     noticePositive = false
                 }
             }
@@ -452,7 +455,7 @@ fun MemoryScreen(
     val warehouseTextLength = remember(warehouseState) { warehouseState.textLength }
     val hasWarehouseItems = warehouseEntries.isNotEmpty() || warehouseClusters.isNotEmpty()
 
-    var reviewedAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    var reviewedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val undoHistory = remember(state, warehouseState, reviewedAt) {
         state.availableUndoHistory(warehouseState, reviewedAt)
     }
@@ -463,7 +466,7 @@ fun MemoryScreen(
         execute {
             undoHistoryOpen = false
             val restored = store.undoHistorySnapshot(snapshot.id, expectedStepIds = steps)
-            notice = context.getString(
+            notice = resources.getString(
                 if (restored) R.string.memory_undo_history_done else R.string.memory_undo_history_unavailable,
             )
             noticePositive = restored
@@ -1449,7 +1452,7 @@ fun MemoryScreen(
                         if (Build.VERSION.SDK_INT >= 33 && !com.simplechat.app.medication.MedicationReminder.canPostNotifications(context)) {
                             requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            notice = context.getString(R.string.memory_reminder_notifications_blocked)
+                            notice = resources.getString(R.string.memory_reminder_notifications_blocked)
                         }
                     }
                 }
@@ -1541,7 +1544,7 @@ fun MemoryScreen(
                 execute {
                     val removed = store.deleteStaleGoals(reviewed)
                     notice = if (removed == 0) changedGoalText
-                        else context.getString(R.string.memory_stale_archived_all_notice, removed)
+                        else resources.getString(R.string.memory_stale_archived_all_notice, removed)
                     noticePositive = removed > 0
                 }
             },
@@ -1592,7 +1595,7 @@ fun MemoryScreen(
                 execute(reindex = false) {
                     val deleted = ws.deleteEntry(target.entry.id)
                     if (deleted) {
-                        notice = context.getString(R.string.memory_warehouse_deleted)
+                        notice = resources.getString(R.string.memory_warehouse_deleted)
                         noticePositive = true
                     }
                 }
@@ -1615,7 +1618,7 @@ fun MemoryScreen(
                     val updated = ws.editClusterSummary(cluster.id, topic, summary)
                     editingCluster = null
                     if (updated) {
-                        notice = context.getString(R.string.memory_cluster_summary_saved)
+                        notice = resources.getString(R.string.memory_cluster_summary_saved)
                         noticePositive = true
                     }
                 }
@@ -1649,7 +1652,7 @@ fun MemoryScreen(
                 deletingCluster = null
                 execute(reindex = false) {
                     if (ws.deleteCluster(cluster.id)) {
-                        notice = context.getString(R.string.memory_cluster_deleted)
+                        notice = resources.getString(R.string.memory_cluster_deleted)
                         noticePositive = true
                     }
                 }
@@ -1689,7 +1692,7 @@ internal fun MemoryJournalFrame(
     zineContent: @Composable () -> Unit,
     libraryContent: @Composable (MemoryArtwork) -> Unit,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val artwork = rememberMemoryArtwork(active = segment == MemorySegment.LIBRARY && !listViewMode)
     var menuOpen by remember { mutableStateOf(false) }
     Box(modifier = modifier.fillMaxSize().paper().navigationBarsPadding()) {
@@ -1772,8 +1775,8 @@ internal fun MemoryJournalFrame(
                     onSelect = onSegmentChange,
                     label = { seg ->
                         when (seg) {
-                            MemorySegment.LIBRARY -> context.getString(R.string.memory_seg_library, memoryCount)
-                            MemorySegment.ZINE -> context.getString(R.string.memory_seg_zine, zineCount)
+                            MemorySegment.LIBRARY -> resources.getString(R.string.memory_seg_library, memoryCount)
+                            MemorySegment.ZINE -> resources.getString(R.string.memory_seg_zine, zineCount)
                         }
                     },
                 )

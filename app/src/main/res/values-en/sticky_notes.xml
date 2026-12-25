@@ -26,11 +26,11 @@
     <string name="sticky_manage_bin_empty">Recycle bin is empty</string>
     <string name="sticky_manage_clear_done">Clear completed</string>
     <string name="sticky_manage_clear_done_title">Clear completed notes?</string>
-    <string name="sticky_manage_clear_done_body">Moves %1$d unlocked completed notes to the recycle bin (locked notes stay kept).</string>
+    <string name="sticky_manage_clear_done_body">Completed, unlocked notes (%1$d) will move to the recycle bin. Locked notes will stay in place.</string>
     <string name="sticky_manage_bin_retention">Notes in the recycle bin are kept for %1$d days before auto-purge</string>
     <string name="sticky_manage_empty_bin">Empty bin</string>
     <string name="sticky_manage_empty_bin_title">Empty recycle bin?</string>
-    <string name="sticky_manage_empty_bin_body">Permanently deletes %1$d notes in the recycle bin. This cannot be undone.</string>
+    <string name="sticky_manage_empty_bin_body">Notes in the recycle bin (%1$d) will be permanently deleted. This cannot be undone.</string>
     <string name="sticky_manage_days_left">%1$d d left</string>
     <string name="sticky_manage_days_left_today">Purges today</string>
     <string name="sticky_manage_deleted_by_model">Deleted by model</string>

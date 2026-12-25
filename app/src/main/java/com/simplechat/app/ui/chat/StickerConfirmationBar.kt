@@ -6,39 +6,92 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.simplechat.app.App
 import com.simplechat.app.R
+import com.simplechat.app.data.AppTextException
 import com.simplechat.app.media.PendingImageProposal
+import com.simplechat.app.media.StickerDesign
+import com.simplechat.app.media.StickerDrawing
+import com.simplechat.app.media.withDrawing
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.theme.LocalChatColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
 
 @Composable
 internal fun StickerConfirmationBar(
     proposal: PendingImageProposal,
     submitting: Boolean,
-    onConfirm: () -> Unit,
+    onAdjust: (StickerDrawing) -> Unit,
+    onConfirm: (PendingImageProposal) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val store = (LocalContext.current.applicationContext as App).container.stickerTemplates
+    var failed by remember(proposal.id) { mutableStateOf(false) }
+    val templates by remember(store, proposal.id) {
+        store.flow.catch { failed = true }
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val active = templates?.active
+    var editing by remember(proposal.id) { mutableStateOf(false) }
+    val chosen = proposal.stickerPlan?.adjustment
+    var initial by remember(proposal.id, active, chosen != null) { mutableStateOf<StickerDrawing?>(null) }
+    LaunchedEffect(proposal.id, templates != null, active, chosen != null) {
+        if (templates == null || chosen != null) return@LaunchedEffect
+        failed = false
+        try {
+            initial = StickerDrawing(active?.let { store.load(it) } ?: StickerDesign(), template = active)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    val drawing = chosen ?: initial
+    val templateChanged = templates?.let { chosen?.templateChanged(it.items) } == true
+    val ready = drawing?.takeIf { it.template == null || (templates != null && !templateChanged) }
+    val prepared = remember(proposal, ready) {
+        ready?.let { try { Result.success(proposal.withDrawing(it)) } catch (error: AppTextException) { Result.failure(error) } }
+    }
+    val preview = prepared?.getOrNull()
+    val error = prepared?.exceptionOrNull() as? AppTextException
+    if (editing) {
+        StickerTuningDialog(
+            proposal, drawing ?: StickerDrawing(), templates?.items.orEmpty(),
+            onDismiss = { editing = false },
+            onApply = { onAdjust(it); editing = false },
+        )
+    }
     val motion = rememberMotionEnabled()
     val fade = remember(proposal.id, motion) { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(fade) { if (motion) fade.animateTo(1f, tween(180)) }
@@ -52,6 +105,7 @@ internal fun StickerConfirmationBar(
             .graphicsLayer { alpha = fade.value }
             .background(colors.card, shape)
             .crayonBorder(shape, color = scheme.primary.copy(alpha = 0.55f), width = 1.4.dp, seed = 47)
+            .heightIn(max = 240.dp).verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -66,30 +120,54 @@ internal fun StickerConfirmationBar(
                 Icon(AppIcons.Sticker, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(17.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.chat_sticker_confirm_title, proposal.stickerLabel),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = if (preview == null || preview.estimatedCostFen < 0) stringResource(R.string.chat_sticker_charge_unknown)
+                            else stringResource(R.string.chat_sticker_charge_estimate, preview.estimatedCostFen / 100.0),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.processText,
+                    )
+                }
                 Text(
-                    text = stringResource(R.string.chat_sticker_confirm_title, proposal.stickerLabel),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.chat_sticker_confirm_body, proposal.references.size),
+                    text = when {
+                        templateChanged -> stringResource(R.string.sticker_tune_template_changed)
+                        error != null -> error.text.resolve()
+                        failed && preview == null -> stringResource(R.string.sticker_templates_error)
+                        preview == null -> stringResource(R.string.sticker_tune_loading)
+                        preview.references.isEmpty() -> stringResource(R.string.chat_sticker_text_only)
+                        else -> stringResource(R.string.chat_sticker_confirm_body, preview.references.size)
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
+                    color = if (templateChanged || error != null || (failed && preview == null)) colors.dangerText else scheme.onSurfaceVariant,
+                )
+                if (!templateChanged && (chosen != null || active != null)) Text(
+                    text = if (chosen != null) stringResource(R.string.sticker_tune_changed)
+                        else stringResource(R.string.sticker_tune_active, active?.name.orEmpty()),
+                    style = MaterialTheme.typography.labelSmall, color = scheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = if (proposal.estimatedCostFen < 0) stringResource(R.string.chat_sticker_charge_unknown)
-                    else stringResource(R.string.chat_sticker_charge_estimate, proposal.estimatedCostFen / 100.0),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.processText,
+            CapsuleButton(
+                text = stringResource(R.string.sticker_tune),
+                onClick = { editing = true },
+                enabled = !submitting && ((drawing != null && templates != null) || failed),
+                tintedPaper = true,
             )
             CapsuleButton(
                 text = stringResource(R.string.chat_sticker_cancel),
@@ -98,9 +176,9 @@ internal fun StickerConfirmationBar(
             )
             CapsuleButton(
                 text = stringResource(R.string.chat_sticker_confirm),
-                onClick = onConfirm,
+                onClick = { preview?.let(onConfirm) },
                 selected = true,
-                enabled = !submitting,
+                enabled = !submitting && preview != null,
             )
         }
     }

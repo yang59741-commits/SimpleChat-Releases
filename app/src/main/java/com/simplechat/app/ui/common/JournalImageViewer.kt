@@ -68,8 +68,8 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -166,9 +166,10 @@ internal fun JournalImageViewer(
                 }
                 if (chromeVisible && footer != null) {
                     CompositionLocalProvider(LocalContentColor provides ViewerFineInk) {
+                        val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
                         Column(
                             modifier = Modifier.widthIn(max = Space.ContentMaxWidth).fillMaxWidth()
-                                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.33f)
+                                .heightIn(max = windowHeight * 0.33f)
                                 .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             content = footer,

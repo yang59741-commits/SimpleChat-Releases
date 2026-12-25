@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="memory_manage_selected">Manage memories</string>
-    <string name="memory_delete_selected_body">This will permanently delete %1$d selected memories.</string>
+    <string name="memory_delete_selected_body">This permanently deletes your selection (%1$d).</string>
     <string name="memory_reminder_future_required">This reminder time has passed. Choose a future time or clear the reminder.</string>
 </resources>

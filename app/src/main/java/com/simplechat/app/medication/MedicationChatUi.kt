@@ -3,16 +3,21 @@ package com.simplechat.app.medication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,16 +37,12 @@ import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.selectedEdge
 import com.simplechat.app.ui.theme.LocalChatColors
 
-/**
- * 聊天输入栏上方的「该打卡了」提示条：过了提醒时间还没打卡就一直挂着，右侧直接拍照打卡。
- *
- * 不给关闭按钮 —— 它要做的就是挂在眼前，打完卡自己消失。
- */
+/** 提醒与操作在窄屏时分行，不让「稍后」和「拍照」挤掉目标名称。 */
 @Composable
 fun MedicationBanner(status: MedicationStatus, saving: Boolean, onCheckIn: () -> Unit, onSnooze: (() -> Unit)? = null) {
     val colors = LocalChatColors.current
     val shape = SketchShapes.CardNeat
-    Row(
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -50,26 +51,31 @@ fun MedicationBanner(status: MedicationStatus, saving: Boolean, onCheckIn: () ->
             .clip(shape)
             .paper(colors.fieldBackground)
             .padding(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(AppIcons.Bell, null, tint = colors.warningText, modifier = Modifier.size(19.dp))
-        Text(
-            text = bannerText(status),
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.warningText,
-            modifier = Modifier.weight(1f),
-        )
-        if (!saving && onSnooze != null) {
-            androidx.compose.material3.TextButton(onClick = onSnooze) { Text(stringResource(R.string.med_snooze)) }
+        Row(
+            modifier = Modifier.weight(1f).widthIn(min = 148.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(AppIcons.Bell, null, tint = colors.warningText, modifier = Modifier.size(19.dp))
+            Text(bannerText(status), style = MaterialTheme.typography.labelMedium, color = colors.warningText)
         }
         if (saving) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = colors.warningText, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
             }
-        } else {
+        } else FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onSnooze != null) {
+                androidx.compose.material3.TextButton(onClick = onSnooze) { Text(stringResource(R.string.med_snooze)) }
+            }
             MedicationAction(
-                text = stringResource(R.string.med_check_in),
+                text = stringResource(R.string.daily_window_check_in),
                 onClick = onCheckIn,
                 icon = AppIcons.Camera,
             )
@@ -107,11 +113,16 @@ fun MedicationGateDialog(
     onBypass: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // 弹窗打开时也可能换日、超时，或已从其他入口完成打卡。关闭时草稿留在输入框。
+    if (!MedicationNudge.showBanner(status) || status.gate != MedicationGate.STRICT) {
+        SideEffect { onDismiss() }
+        return
+    }
     val colors = LocalChatColors.current
     val scheme = MaterialTheme.colorScheme
     JournalDialog(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

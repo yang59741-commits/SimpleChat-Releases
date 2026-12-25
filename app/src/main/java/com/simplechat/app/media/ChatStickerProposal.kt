@@ -21,18 +21,15 @@ internal suspend fun prepareSuggestedSticker(
     val candidates = if (vault != null && reward != null) listOf(
         ChatImageReferenceSlot.VaultCardSlot(reward.toolId, reward.name, reward) { vault.loadAttachments(reward) },
     ) else emptyList()
-    val references = mutableListOf<Attachment>()
-    val prefix = style.appendTo(references, candidates, emptyList(), emptyMap(), singlePng = false)
+    val sources = style.prepare(emptyList(), candidates, emptyList(), emptyMap(), singlePng = false)
     return PendingImageProposal(
-        prompt = prefix + action,
+        prompt = action,
         userPrompt = action,
         sketchNote = action.take(60),
         options = options,
-        references = references,
-        estimatedCostFen = ImageOptions.estimatedCostFen(references.size, options, model),
         sourceConversationId = context.first,
         sourceMessageId = context.second,
         replyMessageId = context.third,
         stickerLabel = label,
-    )
+    ).prepareSticker(sources, model)
 }

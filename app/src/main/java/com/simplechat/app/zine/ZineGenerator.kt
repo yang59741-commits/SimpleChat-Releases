@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
-import android.media.ExifInterface
 import com.simplechat.app.R
 import com.simplechat.app.balance.BalanceSnapshots
 import com.simplechat.app.balance.TokenLedgerStore
@@ -18,6 +16,7 @@ import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.data.auxiliaryConnection
 import com.simplechat.app.data.auxiliaryModel
+import com.simplechat.app.data.exifOrientationMatrix
 import com.simplechat.app.media.ImageOptions
 import com.simplechat.app.media.MediaApi
 import com.simplechat.app.media.MediaConfigStore
@@ -37,7 +36,6 @@ import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.requestPlainText
 import com.simplechat.app.ui.common.CharacterKitStore
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
@@ -596,12 +594,6 @@ class ZineGenerator internal constructor(
         if (size <= 0L || size > MediaApi.MAX_IMAGE.toLong()) return null
         val raw = runCatching { file.readBytes() }.getOrNull() ?: return null
         if (raw.isEmpty()) return null
-        val orientation = runCatching {
-            ExifInterface(ByteArrayInputStream(raw)).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL,
-            )
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
         val longest = max(bounds.outWidth, bounds.outHeight)
@@ -615,7 +607,7 @@ class ZineGenerator internal constructor(
         var scaled: Bitmap? = null
         var flattened: Bitmap? = null
         return try {
-            val matrix = exifOrientationMatrix(orientation)
+            val matrix = exifOrientationMatrix { raw.inputStream() }
             val upright = if (matrix != null) {
                 Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also { oriented = it }
             } else {
@@ -653,17 +645,6 @@ class ZineGenerator internal constructor(
             oriented?.recycle()
             decoded.recycle()
         }
-    }
-
-    private fun exifOrientationMatrix(orientation: Int): Matrix? = when (orientation) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> Matrix().apply { postRotate(90f) }
-        ExifInterface.ORIENTATION_ROTATE_180 -> Matrix().apply { postRotate(180f) }
-        ExifInterface.ORIENTATION_ROTATE_270 -> Matrix().apply { postRotate(270f) }
-        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> Matrix().apply { postScale(-1f, 1f) }
-        ExifInterface.ORIENTATION_FLIP_VERTICAL -> Matrix().apply { postScale(1f, -1f) }
-        ExifInterface.ORIENTATION_TRANSPOSE -> Matrix().apply { postRotate(90f); postScale(-1f, 1f) }
-        ExifInterface.ORIENTATION_TRANSVERSE -> Matrix().apply { postRotate(270f); postScale(-1f, 1f) }
-        else -> null
     }
 
     private fun pickCoverStyle(rewardState: RewardState): RewardStyle? {

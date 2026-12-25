@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -79,6 +80,7 @@ fun ZineSettingsScreen(
     onOpenSample: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = remember(context) { (context.applicationContext as App).container }
     val zineState by container.zineStore.flow.collectAsStateWithLifecycle()
     val storedSettings by container.settingsStore.flow.collectAsStateWithLifecycle(initialValue = null)
@@ -240,8 +242,8 @@ fun ZineSettingsScreen(
                     },
                     label = { opt ->
                         when (opt) {
-                            ZineSettings.DELIVERY_MONDAY_MORNING -> context.getString(R.string.zine_delivery_mon_morning_short)
-                            else -> context.getString(R.string.zine_delivery_sun_time_short, opt)
+                            ZineSettings.DELIVERY_MONDAY_MORNING -> resources.getString(R.string.zine_delivery_mon_morning_short)
+                            else -> resources.getString(R.string.zine_delivery_sun_time_short, opt)
                         }
                     },
                 )
@@ -280,8 +282,8 @@ fun ZineSettingsScreen(
                     selected = settings.stampMode,
                     onSelect = { m -> container.zineStore.updateSettings { it.copy(stampMode = m) } },
                     label = { mode ->
-                        if (mode == ZineStampMode.SEASON) context.getString(R.string.zine_stamp_mode_season)
-                        else context.getString(R.string.zine_stamp_mode_mix)
+                        if (mode == ZineStampMode.SEASON) resources.getString(R.string.zine_stamp_mode_season)
+                        else resources.getString(R.string.zine_stamp_mode_mix)
                     },
                 )
 
@@ -349,9 +351,9 @@ fun ZineSettingsScreen(
                     onSelect = { t -> container.zineStore.updateSettings { it.copy(stampTone = t) } },
                     label = { tone ->
                         when (tone) {
-                            ZineStampTone.AUTO -> context.getString(R.string.zine_tone_auto)
-                            ZineStampTone.VINTAGE -> context.getString(R.string.zine_tone_vintage)
-                            ZineStampTone.BRIGHT -> context.getString(R.string.zine_tone_bright)
+                            ZineStampTone.AUTO -> resources.getString(R.string.zine_tone_auto)
+                            ZineStampTone.VINTAGE -> resources.getString(R.string.zine_tone_vintage)
+                            ZineStampTone.BRIGHT -> resources.getString(R.string.zine_tone_bright)
                         }
                     },
                 )

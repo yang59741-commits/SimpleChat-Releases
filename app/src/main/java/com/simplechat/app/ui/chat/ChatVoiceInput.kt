@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -163,7 +164,7 @@ internal fun rememberChatVoiceInput(
      */
     /** 松手后是否要直接发送；以及驱动发送的信号值。 */
     var sendAfterVoice by remember { mutableStateOf(false) }
-    var voiceSendSignal by remember { mutableStateOf(0) }
+    var voiceSendSignal by remember { mutableIntStateOf(0) }
 
     var hasMicrophonePermission by remember {
         mutableStateOf(

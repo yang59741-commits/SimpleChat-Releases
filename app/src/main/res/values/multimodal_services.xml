@@ -1,0 +1,19 @@
+<resources>
+    <string name="service_provider_ark">火山方舟</string>
+    <string name="service_provider_bailian">阿里云百炼</string>
+    <string name="service_provider_siliconflow">硅基流动</string>
+    <string name="service_provider_bigmodel">智谱开放平台</string>
+    <string name="service_native_speech">火山引擎 · 原生朗读</string>
+    <string name="service_model_manual">手动填写模型 ID</string>
+    <string name="service_fetch_models">拉取模型</string>
+    <string name="service_refresh_models">刷新列表</string>
+    <string name="service_choose_models">选择模型（%1$d）</string>
+    <string name="service_model_lookup_hint">只读取模型目录。也可以点上方模型名称手动填写。</string>
+    <string name="service_model_lookup_failed">%1$s。若渠道不提供目录，可点上方模型栏手动填写 ID。</string>
+    <string name="service_compatible_speech_hint">使用兼容 /audio/speech 的服务，音色 ID 以所选渠道为准。朗读文本会发送到该渠道。实时通话仍使用火山引擎的独立配置。</string>
+    <string name="service_speech_speed">语速 %1$.2f 倍</string>
+    <string name="service_image_model_required">请在图像生成中选择模型或填写模型 ID</string>
+    <string name="service_vision_model_required">请在图像识别中选择模型或填写模型 ID</string>
+    <string name="service_call_settings">实时通话 · 火山引擎</string>
+    <string name="service_call_hint">仅用于实时通话，和上方的朗读渠道分开保存。</string>
+</resources>

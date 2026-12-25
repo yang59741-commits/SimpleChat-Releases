@@ -60,7 +60,7 @@
     <string name="tour_title_memory">管理记忆，翻看周刊</string>
     <string name="tour_text_memory">「记忆」里可以查找、修改或删除长期记忆。切到「周刊」，能看本周草稿和以前的期刊，也能调整周刊设置。</string>
     <string name="tour_title_checkin">在日历上盖个爪印</string>
-    <string name="tour_text_checkin">先在「每日打卡」设置目标和提醒时间，点圆圈拍照打卡。完成后日历会留下爪印。想定制打卡奖励，可以打开这一页的奖励设置。</string>
+    <string name="tour_text_checkin">在「每日目标」选择全天随时或定时打卡，完成后拍张照，日历就会留下爪印。也可以在这里定制打卡奖励。</string>
     <string name="tour_title_more_tab">按需要学设置</string>
     <string name="tour_text_more_tab">点「更多」可以搜设置。第一次进入各个设置页，我会在那一页带你看。点标题旁的「？」可以重看本页，「更多」里也能重看核心教学。</string>
     <string name="tour_title_connect">第一次接模型</string>
@@ -121,9 +121,9 @@
     <string name="tour_title_main_service">这里显示主聊天连接</string>
     <string name="tour_text_main_service">上方显示当前用于聊天的连接。要切换主连接或管理它的密钥，回「API 配置」。下面各项能力可以单独接入。</string>
     <string name="tour_title_image_service">画图和看图分开配</string>
-    <string name="tour_text_image_service">想在画室出图就配图像生成。想让聊天读懂照片，检查识图服务或模型本身的看图能力。先看清正在编辑的服务，再填地址、模型和密钥。</string>
+    <string name="tour_text_image_service">选好生图渠道并填入密钥，点「拉取模型」就能搜索和选择。也可以手填模型 ID。周刊杂志封面的绘图站点在这张卡片下方单独设置。</string>
     <string name="tour_title_speech_service">听、说和检索各有分工</string>
-    <string name="tour_text_speech_service">语音识别把说话转成文字，语音合成负责读出回复。向量服务用于检索，按需要单独设置。用系统音色时，也可以去「语音与朗读」试听。</string>
+    <string name="tour_text_speech_service">朗读和向量检索可以分别选渠道。兼容朗读支持拉取模型，音色 ID 按渠道填写。离线语音输入和实时通话的设置互不影响。</string>
     <string name="tour_title_save_service">检查草稿，再保存</string>
     <string name="tour_text_save_service">从别处导入的配置会先放进草稿。检查每项服务的去向，确认后点「保存配置」。离开时若看到未保存提示，按需返回继续改。</string>
     <string name="tour_chapter_network">网络连接</string>
@@ -200,7 +200,7 @@
     <string name="tour_title_stamp">挑一套印章</string>
     <string name="tour_text_stamp">按季节盖章，或把不同印章混搭。平时可以让季节自动变化，想保留喜欢的季节，也能单独固定。</string>
     <string name="tour_title_cover">封面和分享范围</string>
-    <string name="tour_text_cover">自动绘制封面会使用图像服务额度，关闭后可以用打卡图或明信片封面。分享前看看默认隐私选项，确认要导出哪些内容。</string>
+    <string name="tour_text_cover">自动绘制封面会使用图像服务额度。到「多模态与扩展服务」配置杂志封面站点，在这里查看或切换已配置的模型。分享前请检查隐私选项。</string>
     <string name="tour_chapter_assistant">设置助手</string>
     <string name="tour_title_ask">用自己的话找设置</string>
     <string name="tour_text_ask">试试「我想换个朗读声音」。可以搜索本机设置，运行本地体检，或点结果直接去对应位置。没连模型时也能用本地查找。</string>
@@ -259,9 +259,9 @@
     <string name="tour_text_shelf">切到「周刊」看看本周草稿和往期内容。从书架右上角的齿轮进入周刊设置，调整送达时间、印章和封面。</string>
     <string name="tour_chapter_daily">每日打卡</string>
     <string name="tour_title_calendar">打完卡，来看看这周</string>
-    <string name="tour_text_calendar">点上方圆圈拍照完成打卡。这里可以查看连续记录和隐私选项。再往下翻日历，点日期回看当天，漏掉的日子也能按提示补记。</string>
+    <string name="tour_text_calendar">在上方拍照打卡。这里可以查看连续记录和隐私选项，往下翻日历，点盖过章的日期就能回看当天。</string>
     <string name="tour_title_reminder">把提醒调到合适的时间</string>
-    <string name="tour_text_reminder">打开提醒，选好时间和宽限范围。按提示检查通知权限，再往下可以决定打卡和聊天怎么联动。语音通话里只会提醒。</string>
+    <string name="tour_text_reminder">想完成就打卡，选「全天随时」。有固定计划，就选「定时打卡」并调整开始时间和可延迟时长。提醒可单独开启，提前完成就不会再催。</string>
     <string name="tour_title_daily_prize">每天拆开一张奖励图</string>
     <string name="tour_text_daily_prize">想给打卡加一点惊喜，点这里挑角色和画风。开启并配好图像服务后，生成奖励图会使用相应服务的额度。</string>
     <string name="tour_chapter_studio">画室</string>

@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -466,13 +467,13 @@ private val LocalBundledAssistantAvatar = compositionLocalOf<ImageBitmap?> { nul
 internal fun rememberBundledAssistantAvatar(): ImageBitmap? {
     LocalBundledAssistantAvatar.current?.let { return it }
     val night = rememberIsNightAvatarTime()
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val targetPx = with(LocalDensity.current) { BundledAvatarMaxDisplaySize.roundToPx().coerceIn(128, AvatarPx) }
     val cached = BundledAssistantAvatarCache.get(night, targetPx)
-    val loaded by produceState(initialValue = cached, key1 = night, key2 = targetPx) {
+    val loaded by produceState(initialValue = cached, key1 = night, key2 = targetPx, key3 = resources) {
         val hit = BundledAssistantAvatarCache.get(night, targetPx)
         value = hit ?: withContext(Dispatchers.IO) {
-            BundledAssistantAvatarCache.loadOrGet(context.resources, night, targetPx)
+            BundledAssistantAvatarCache.loadOrGet(resources, night, targetPx)
         }
     }
     return cached ?: loaded
@@ -482,13 +483,13 @@ internal fun rememberBundledAssistantAvatar(): ImageBitmap? {
 @Composable
 internal fun rememberPainterAssistantAvatar(): ImageBitmap? {
     rememberCharacterOverride()?.let { return it }
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val targetPx = with(LocalDensity.current) { BundledAvatarMaxDisplaySize.roundToPx().coerceIn(128, AvatarPx) }
     val cached = BundledAssistantAvatarCache.getPainter(targetPx)
-    val loaded by produceState(initialValue = cached, key1 = targetPx) {
+    val loaded by produceState(initialValue = cached, key1 = targetPx, key2 = resources) {
         val hit = BundledAssistantAvatarCache.getPainter(targetPx)
         value = hit ?: withContext(Dispatchers.IO) {
-            BundledAssistantAvatarCache.loadOrGetPainter(context.resources, targetPx)
+            BundledAssistantAvatarCache.loadOrGetPainter(resources, targetPx)
         }
     }
     return cached ?: loaded

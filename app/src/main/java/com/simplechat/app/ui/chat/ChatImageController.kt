@@ -13,6 +13,9 @@ import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.media.ImageGeneration
 import com.simplechat.app.media.ImageGenerationStatus
 import com.simplechat.app.media.MediaApi
+import com.simplechat.app.media.PendingImageProposal
+import com.simplechat.app.media.StickerDrawing
+import com.simplechat.app.media.adjustSticker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.job
@@ -26,7 +29,7 @@ internal class ChatImageController(private val chat: ChatSession) {
     private val imageGenerationController = chat.imageGenerationController
     private val switchGeneration get() = chat.conversations.switchGeneration
 
-    private val pendingImageProposals = mutableStateMapOf<String, com.simplechat.app.media.PendingImageProposal>()
+    private val pendingImageProposals = mutableStateMapOf<String, PendingImageProposal>()
     private val imageDirectionProposals = mutableStateMapOf<String, com.simplechat.app.media.ImageDirectionProposal>()
 
     val imageGenerations get() = imageGenerationController.state
@@ -96,7 +99,7 @@ internal class ChatImageController(private val chat: ChatSession) {
             ?.let { pendingImageProposals.remove(it.replyMessageId) }
     }
 
-    fun offerImage(replyId: String, proposal: com.simplechat.app.media.PendingImageProposal) {
+    fun offerImage(replyId: String, proposal: PendingImageProposal) {
         pendingImageProposals[replyId] = proposal
     }
 
@@ -127,23 +130,33 @@ internal class ChatImageController(private val chat: ChatSession) {
         }
     }
 
-    val pendingSticker: com.simplechat.app.media.PendingImageProposal?
+    val pendingSticker: PendingImageProposal?
         get() {
             if (chat.conversations.switching || pendingImageProposals.isEmpty() || chat.generation.submitting || chat.isStreaming) return null
             val latest = messages.lastOrNull() ?: return null
             return pendingImageProposals[latest.id]?.takeIf { it.isChatSticker && it.sourceConversationId == currentConversationId }
         }
 
-    fun confirmPendingImageProposal(replyId: String) {
-        val proposal = pendingImageProposals[replyId] ?: return
+    fun adjustPendingSticker(proposal: PendingImageProposal, drawing: StickerDrawing) {
+        if (pendingSticker !== proposal || submittingImage) return
+        pendingImageProposals[proposal.replyMessageId] = proposal.adjustSticker(drawing)
+    }
+
+    fun confirmPendingImageProposal(
+        replyId: String,
+        adjusted: PendingImageProposal? = null,
+    ) {
+        val original = pendingImageProposals[replyId] ?: return
+        if (adjusted != null && (pendingSticker !== original || adjusted.id != original.id)) return
+        val proposal = adjusted ?: original
         if (submittingImage || proposal.sourceConversationId != currentConversationId) return
         submittingImage = true
         chat.scope.launch {
             try {
                 imageGenerationController.awaitReady()
                 val exists = repository.hasImageReply(proposal.sourceConversationId, proposal.sourceMessageId, replyId)
-                if (pendingImageProposals[replyId] !== proposal) return@launch
-                if (proposal.isChatSticker && pendingSticker !== proposal) return@launch
+                if (pendingImageProposals[replyId] !== original) return@launch
+                if (proposal.isChatSticker && pendingSticker !== original) return@launch
                 if (!exists || proposal.sourceConversationId != currentConversationId || messages.none { it.id == replyId }) {
                     dismissPendingImageProposal(replyId)
                     return@launch

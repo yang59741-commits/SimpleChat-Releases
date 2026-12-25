@@ -280,7 +280,7 @@ class FormulaRenderingTest {
         val cachedBounds = AtomicReference<Rect>()
         val emptyNative = AtomicReference<Rect>()
         val emptyPrepared = AtomicReference<Rect>()
-        val pendingNative = AtomicReference<Rect>()
+        val pendingReference = AtomicReference<Rect>()
         val pendingPrepared = AtomicReference<Rect>()
         val markerBounds = AtomicReference<Rect>()
         val density = activity.resources.displayMetrics.density
@@ -343,7 +343,14 @@ class FormulaRenderingTest {
                                                     .onGloballyPositioned { pendingPrepared.set(it.boundsInWindow()) }
                                                     .drawWithContent { if (!nativeVisible) drawContent() })
                                             }
-                                            NativeFormulaReference("", nativeVisible, pendingNative)
+                                            // A fraction reserves a blank 72 dp viewport while measurement is
+                                            // suspended. Its size is independent of the native empty TeX canvas.
+                                            Box(Modifier.fillMaxWidth().padding(
+                                                horizontal = referenceHorizontalPadding, vertical = referenceVerticalPadding,
+                                            )) {
+                                                Spacer(Modifier.fillMaxWidth().height(72.dp)
+                                                    .onGloballyPositioned { pendingReference.set(it.boundsInWindow()) })
+                                            }
                                         }
                                     }
                                 }
@@ -391,7 +398,7 @@ class FormulaRenderingTest {
                         val pending = viewportOf(pendingShell)
                         if (bounds != nativeBounds.get() || bounds.height < 10f ||
                             empty != emptyNative.get() || empty.height <= 0f ||
-                            pending != pendingNative.get() || pending.height <= 0f) return@await false
+                            pending != pendingReference.get() || pending.height <= 0f) return@await false
                         val marker = markerBounds.get().center
                         val capture = instrument.uiAutomation.takeScreenshot() ?: return@await false
                         val shot = if (capture.config == Bitmap.Config.HARDWARE) {

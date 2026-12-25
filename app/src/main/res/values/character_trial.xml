@@ -1,0 +1,17 @@
+<resources>
+    <string name="character_trial_confirm">将人物参考图发给生图服务，只绘制 1 张日间头像。先预览，满意后再决定是否替换。</string>
+    <string name="character_trial_saved">已应用 %1$d 张角色素材</string>
+    <string name="character_trial_uniform">采用样图会关闭当前的统一形象，其他位置恢复分项显示，内置表情也会恢复原样。</string>
+    <string name="character_trial_title">日间头像试画</string>
+    <string name="character_trial_hint">先画 1 张看看效果，确认采用后才会替换。试画可能收费。</string>
+    <string name="character_trial_draw">先试画一张</string>
+    <string name="character_trial_reuse">日间头像尚未替换。采用样图时会直接使用这张，不会重复绘制或收费。</string>
+    <string name="character_trial_set">全套共 %1$d 张，包含日夜头像、6 张开屏图和 6 张侧边栏头像，不含聊天贴纸。</string>
+    <string name="character_trial_total">全套预计 %1$s（含试画）</string>
+    <string name="character_trial_extra">每张 %1$s · 预计还需 %2$s</string>
+    <string name="character_trial_more">已画 %1$d 张，还需绘制 %2$d 张</string>
+    <string name="character_trial_ready">已全部画好，直接应用无需再付费。</string>
+    <string name="character_trial_partial">另有 %1$d 张已画好。放弃或仅用日间头像会丢弃这些图片。</string>
+    <string name="character_trial_apply_all">满意，替换全套</string>
+    <string name="character_trial_apply">仅用这张</string>
+</resources>

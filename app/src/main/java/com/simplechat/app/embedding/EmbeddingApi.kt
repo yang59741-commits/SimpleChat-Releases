@@ -6,6 +6,7 @@ import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.AppTextIOException
 import com.simplechat.app.media.MediaApi
 import com.simplechat.app.media.MediaConfig
+import com.simplechat.app.media.serviceBase
 import com.simplechat.app.net.NetworkRouting
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -107,7 +109,7 @@ class EmbeddingApi(baseClient: OkHttpClient = OkHttpClient()) {
         batch: List<String>,
         dims: Int,
     ): List<ByteArray> {
-        val url = MediaApi.endpoint(config.embeddingBaseUrl, "embeddings")
+        val url = MediaApi.endpoint(serviceBase(config.embeddingBaseUrl, "embedding"), "embeddings")
         val payload = buildJsonObject {
             put("model", config.embeddingModel.trim())
             put("input", buildJsonArray { batch.forEach(::add) })
@@ -237,8 +239,8 @@ class EmbeddingApi(baseClient: OkHttpClient = OkHttpClient()) {
             raw.replace(Whitespace, " ").trim().take(MAX_QUERY_CHARS)
 
         internal fun isBailianCompatibleEndpoint(baseUrl: String): Boolean {
-            val trimmed = baseUrl.trim().lowercase()
-            return trimmed.contains("/compatible-mode") && trimmed.contains("aliyuncs.com")
+            val url = baseUrl.trim().toHttpUrlOrNull() ?: return false
+            return url.host.endsWith(".aliyuncs.com") && "compatible-mode" in url.encodedPathSegments
         }
     }
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="sent_original_open">Last request · %1$d msgs · %2$d images · %3$d files</string>
+    <string name="sent_original_open">Last request · Messages %1$d · Images %2$d · Files %3$d</string>
     <string name="sent_original_count_hint">Original files sent · %1$d\nThe local token estimate excludes server-side file processing.</string>
     <string name="sent_original_name">Original file · %1$s</string>
     <string name="sent_original_unnamed">Original file (unnamed)</string>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="service_picker_image">选择生图模型</string>
+    <string name="service_picker_vision">选择识图模型</string>
+    <string name="service_picker_embedding">选择向量模型</string>
+    <string name="service_picker_tts">选择朗读模型</string>
+    <string name="service_picker_current">当前 · %1$s</string>
+    <string name="service_picker_matches">适用 · %1$d</string>
+    <string name="service_picker_all">全部 · %1$d</string>
+    <string name="service_picker_unclassified">未识别出适用模型，已显示全部结果。</string>
+    <string name="service_picker_note">目录中的模型不一定可调用。轻量或快速标记仅根据名称判断，不能据此推断价格。</string>
+</resources>

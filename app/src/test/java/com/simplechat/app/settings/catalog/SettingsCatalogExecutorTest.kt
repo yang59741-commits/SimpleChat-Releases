@@ -249,6 +249,19 @@ class SettingsCatalogExecutorTest {
     }
 
     @Test
+    fun checkInGraceAcceptsEachHourUpToTwelveAndRejectsLegacyLongWindows() {
+        val grace = requireDescriptor(Keys.MEDICATION_GRACE_HOURS)
+        for (hours in 1..12) {
+            val result = SettingsCatalogLogic.validateStaticValue(grace, "${hours}h")
+            assertEquals(hours.toString(), (result as SettingsCatalogLogic.ValueValidation.Valid).normalizedRaw)
+        }
+        for (hours in listOf(0, 13, 16, 20, 24)) {
+            val result = SettingsCatalogLogic.validateStaticValue(grace, hours.toString())
+            assertTrue(result is SettingsCatalogLogic.ValueValidation.Invalid)
+        }
+    }
+
+    @Test
     fun couplingWarningsFlagShadowedSettingsAndClearWhenCoBatched() {
         val thinkingModel = ModelInfo(id = "deepseek-v4-pro", supportsThinking = true, contextWindow = 1_000_000, isKnownWindow = true)
 

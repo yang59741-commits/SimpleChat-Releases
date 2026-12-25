@@ -267,7 +267,11 @@ class ChatViewModel(
     internal val startingStudioConversation get() = session.images.firstStudioSubmission?.isActive == true
     val canGenerateImage get() = session.images.canGenerateImage
     internal val pendingSticker get() = session.images.pendingSticker
+    internal fun adjustSticker(proposal: com.simplechat.app.media.PendingImageProposal, drawing: com.simplechat.app.media.StickerDrawing) =
+        session.images.adjustPendingSticker(proposal, drawing)
     fun confirmPendingImageProposal(replyId: String) = session.images.confirmPendingImageProposal(replyId)
+    internal fun confirmSticker(proposal: com.simplechat.app.media.PendingImageProposal) =
+        session.images.confirmPendingImageProposal(proposal.replyMessageId, proposal)
     fun dismissPendingImageProposal(replyId: String) = session.images.dismissPendingImageProposal(replyId)
     fun selectImageDirection(replyId: String, option: com.simplechat.app.media.ImageDirectionOption) =
         session.images.selectImageDirection(replyId, option)

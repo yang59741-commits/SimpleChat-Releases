@@ -1,0 +1,19 @@
+<resources>
+    <string name="service_provider_ark">Volcengine Ark</string>
+    <string name="service_provider_bailian">Alibaba Cloud Model Studio</string>
+    <string name="service_provider_siliconflow">SiliconFlow</string>
+    <string name="service_provider_bigmodel">Zhipu BigModel</string>
+    <string name="service_native_speech">Volcengine · Native speech</string>
+    <string name="service_model_manual">Enter model ID</string>
+    <string name="service_fetch_models">Fetch models</string>
+    <string name="service_refresh_models">Refresh list</string>
+    <string name="service_choose_models">Choose model (%1$d)</string>
+    <string name="service_model_lookup_hint">Only the directory is fetched. Tap the model above to enter an ID manually.</string>
+    <string name="service_model_lookup_failed">%1$s. If the service has no directory, tap the model field above to enter an ID.</string>
+    <string name="service_compatible_speech_hint">Choose a service that supports /audio/speech and enter a voice ID from its catalog. Text for read-aloud goes to that service. Live calls keep their separate Volcengine settings.</string>
+    <string name="service_speech_speed">Speed %1$.2f×</string>
+    <string name="service_image_model_required">Choose or enter a model ID for image generation.</string>
+    <string name="service_vision_model_required">Choose or enter a model ID for image recognition.</string>
+    <string name="service_call_settings">Live calls · Volcengine</string>
+    <string name="service_call_hint">These settings apply only to live calls and are saved separately from the read-aloud provider.</string>
+</resources>

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
@@ -84,7 +86,7 @@ fun ZineShelfContent(
 
     val summary = remember(issues) { ZineCompiler.chronicleSummary(issues) }
     var find by rememberSaveable(privateCheckIns) { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(0) }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
     var monthsOpen by remember { mutableStateOf(false) }
     val filtered = remember(issues, filter, find, privateCheckIns) {
         val query = find.trim()
@@ -168,8 +170,9 @@ fun ZineShelfContent(
                     Box {
                         com.simplechat.app.ui.common.CapsuleButton(text = stringResource(R.string.zr_month), onClick = { monthsOpen = true })
                         com.simplechat.app.ui.common.AppMenu(expanded = monthsOpen, onDismissRequest = { monthsOpen = false }) {
+                            val locale = LocalConfiguration.current.locales[0]
                             monthGroups.asReversed().forEach { group ->
-                                com.simplechat.app.ui.common.AppMenuItem(group.shortHeaderLabel(java.util.Locale.getDefault(), true), AppIcons.ChevronRight) {
+                                com.simplechat.app.ui.common.AppMenuItem(group.shortHeaderLabel(locale, true), AppIcons.ChevronRight) {
                                     selectedMonthKey = group.key
                                     monthsOpen = false
                                 }

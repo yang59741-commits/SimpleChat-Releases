@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Build
 import java.io.File
 import java.io.FileInputStream
 import kotlinx.coroutines.CancellationException
@@ -62,9 +63,11 @@ private class AndroidSpeechPlayer : SpeechPlayer {
         media.setAudioAttributes(SpeechAudioAttributes)
         FileInputStream(file).use { media.setDataSource(it.fd) }
         media.setOnPreparedListener { onPrepared() }
-        media.setOnInfoListener { _, what, _ ->
-            if (what == MediaPlayer.MEDIA_INFO_STARTED_AS_NEXT) onStartedAsNext()
-            what == MediaPlayer.MEDIA_INFO_STARTED_AS_NEXT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            media.setOnInfoListener { _, what, _ ->
+                if (what == MediaPlayer.MEDIA_INFO_STARTED_AS_NEXT) onStartedAsNext()
+                what == MediaPlayer.MEDIA_INFO_STARTED_AS_NEXT
+            }
         }
         media.setOnCompletionListener { onCompletion() }
         media.setOnErrorListener { _, what, extra ->

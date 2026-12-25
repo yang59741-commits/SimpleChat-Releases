@@ -683,7 +683,7 @@
     <string name="memory_char_count">%1$d / %2$d 字</string>
     <string name="memory_duplicate">已有一条相同的记忆</string>
     <string name="memory_delete_action">删除记忆</string>
-    <string name="memory_delete_title">删除这条记忆？</string>
+    <string name="memory_delete_title">删除所选记忆？</string>
     <string name="memory_delete_body">删除后，对话中不会再用到这条记忆。</string>
     <string name="memory_clear_all">清空全部记忆</string>
     <string name="memory_clear_title">清空全部长期记忆？</string>
@@ -833,7 +833,7 @@
     <string name="services_image_account_2">账号 2</string>
     <string name="services_image_key_slot">API Key %1$d</string>
     <string name="services_image_slot_fallback_note">当前所选账号未填写密钥，生图时会自动使用另一个已填账号。</string>
-    <string name="services_image_hint">可填写两个豆包生图账号的 API Key，点选切换当前优先使用的账号；遇到额度不足、限流、模型未开通或鉴权失败时会自动回退到另一个账号。</string>
+    <string name="services_image_hint">选择渠道后，最多可填两个同站点的密钥。首选账号遇到额度不足、限流、模型未开通或鉴权失败时，会尝试另一个账号。参考图、透明背景和画幅支持因模型而异。</string>
     <string name="services_image_model_latest">5.5 最新</string>
     <string name="services_image_model_pro">5.0 Pro</string>
     <string name="services_save">保存配置</string>
@@ -922,7 +922,7 @@
     <string name="voicechat_speaking_status">正在说话 · %1$s</string>
     <string name="voicechat_muted_status">已静音 · %1$s</string>
     <string name="voicechat_background_paused">已切到后台，麦克风已关闭，点麦克风继续</string>
-    <string name="voicechat_need_config">请先在设置的「多模态与扩展服务」里配置朗读的 API Key 和音色 ID</string>
+    <string name="voicechat_need_config">请在「多模态与扩展服务」填写火山引擎的密钥和音色 ID。使用其他朗读渠道时，展开「实时通话」即可配置。</string>
     <string name="voicechat_permission">需要麦克风权限才能通话，允许后再点麦克风</string>
     <string name="voicechat_mute">静音</string>
     <string name="voicechat_unmute">取消静音</string>
@@ -1133,7 +1133,7 @@
     <string name="med_section_progress">打卡进度</string>
     <string name="med_progress_totals">最长 %1$d 天 · 累计 %2$d 天</string>
     <string name="med_section_calendar">打卡日历</string>
-    <string name="med_section_reminder">提醒</string>
+    <string name="med_section_reminder">打卡时段与提醒</string>
     <string name="med_reminder_switch">每天 %1$s 提醒</string>
     <string name="med_reminder_hint">没打卡每 30 分钟再催一次，最多 3 次；打过卡就不再提醒</string>
     <string name="med_test">发送测试提醒</string>
@@ -1147,9 +1147,9 @@
     <string name="med_deadline">最晚 %1$s 前完成</string>
     <string name="med_not_yet">还没到打卡时间，%1$s 起才能打卡</string>
     <string name="med_too_late">已超过 %1$d 小时的补打卡时限，这次不算打卡</string>
-    <string name="med_grace_label">最晚补打卡</string>
+    <string name="med_grace_label">可延迟</string>
     <plurals name="med_grace_value">
-        <item quantity="other">%1$d 小时内</item>
+        <item quantity="other">%1$d 小时</item>
     </plurals>
     <string name="med_notify_title">该完成每日打卡了</string>
     <string name="med_notify_body">完成今天的每日打卡后拍一张照片完成打卡</string>
@@ -1240,7 +1240,7 @@
     <string name="reward_section_other">其他</string>
     <string name="reward_watermark">AI 生成水印</string>
     <string name="reward_watermark_hint">右下角的「AI 生成」标识</string>
-    <string name="reward_scene_hint">每天自动搭配室内外场景（夏日海滩、田野、公园、街道、林间、湖边……按季节和天气变化，7 天内不重复），确定白天到傍晚的具体时段和光线。保留人物特征，穿着和神态随场景自然变化；连续打卡到 3、7、14、30、100 天这些里程碑时画纪念版。提醒前 1～2 小时会在后台先画好，提醒通知里就能看到模糊的预览。</string>
+    <string name="reward_scene_hint">每天根据季节和天气挑选场景，7 天内不重复。人物特征保持一致，穿着、神态和光线随场景变化。连续打卡达到里程碑时会画纪念版。开启打卡提醒和奖励图后，每天 %1$s 起在后台准备，实际时间取决于系统调度和网络。</string>
     <string name="reward_privacy">生成时会把参考图和描述发给 %1$s（%2$s）。成品只存在本机，揭晓后收进打卡相册。</string>
     <string name="media_err_too_many_references">参考图太多了</string>
     <string name="reward_section_weather">天气</string>

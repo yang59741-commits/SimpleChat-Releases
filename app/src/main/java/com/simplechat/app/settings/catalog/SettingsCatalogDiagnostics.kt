@@ -10,6 +10,7 @@ import com.simplechat.app.balance.TokenLedgerStore
 import com.simplechat.app.balance.TokenLedgerWindow
 import com.simplechat.app.data.ContextBudget
 import com.simplechat.app.embedding.SemanticIndexer
+import com.simplechat.app.media.hasSpeechOutput
 import com.simplechat.app.medication.MedicationNudge
 import com.simplechat.app.medication.MedicationReminder
 import com.simplechat.app.memory.MemoryReminderTime
@@ -190,8 +191,8 @@ internal class SettingsCatalogDiagnostics(
                     put("asr_model", env.media.asrModel)
                     put("vision_configured", env.media.visionBaseUrl.isNotBlank() && env.media.visionApiKey.isNotBlank())
                     put("vision_model", env.media.visionModel)
-                    put("tts_configured", env.media.speechApiKey.isNotBlank())
-                    put("tts_model", env.media.ttsModel)
+                    put("tts_configured", env.media.hasSpeechOutput)
+                    put("tts_model", if (env.media.useCompatibleTts) env.media.ttsCompatibleModel else env.media.ttsModel)
                     put("embedding_enabled", env.media.embeddingEnabled)
                     put("embedding_ready", env.media.hasEmbedding)
                     put("embedding_model", env.media.embeddingModel)
@@ -255,6 +256,7 @@ internal class SettingsCatalogDiagnostics(
                     if (!env.medication.privacyEnabled) {
                         val medStatus = MedicationNudge.status(env.medication, ZonedDateTime.now())
                         put("medication_enabled", env.medication.enabled)
+                        put("medication_anytime", env.medication.anytime)
                         put("medication_reminder_time", env.medication.reminderTime.format(DateTimeFormatter.ofPattern("HH:mm")))
                         put("medication_gate", env.medication.gate.name)
                         put("medication_grace_hours", env.medication.graceHours)

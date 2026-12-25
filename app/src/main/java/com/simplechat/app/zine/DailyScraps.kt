@@ -77,14 +77,14 @@ internal fun ScrapNote(clip: ZineExcerpt, onChat: (String, String) -> Unit, remo
                     Icon(AppIcons.Trash, stringResource(R.string.action_delete), Modifier.size(17.dp), tint = ink.copy(.72f))
                 }
             }
-            Text(clip.text, Modifier.padding(end = 12.dp), color = ink, style = MaterialTheme.typography.bodyLarge,
-                fontSize = 17.sp, lineHeight = 27.sp)
+            JournalStickerText(clip.text, Modifier.padding(end = 12.dp), color = ink, seed = clip.createdAt,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp))
             if (clip.note.isNotBlank()) {
                 HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 9.dp, end = 10.dp), color = ink.copy(.17f))
                 Row(Modifier.padding(end = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Icon(AppIcons.Edit, null, Modifier.size(17.dp), tint = ink.copy(.78f))
-                    Text(clip.note, color = ink.copy(.85f), style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold)
+                    JournalStickerText(clip.note, color = ink.copy(.85f), seed = clip.createdAt + 1,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
                 }
             }
             JournalExcerptSource(clip.source, ink, onChat)
@@ -136,10 +136,9 @@ internal fun ScrapLink(at: Long, text: String, memory: Boolean, onOpen: () -> Un
             drawCircle(accent, 3.6.dp.toPx(), Offset(x, y))
             drawLine(colors.outline, Offset(25.dp.toPx(), size.height), Offset(size.width, size.height), 1.dp.toPx())
         }.padding(start = 25.dp, top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        JournalStickerText(text, Modifier.weight(1f), color = ink, seed = at,
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp), maxLines = 3) {
             Text(clockLabel(at), color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            Text(text, color = ink, style = MaterialTheme.typography.bodyLarge, lineHeight = 25.sp,
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         Icon(AppIcons.ChevronRight, null, Modifier.padding(start = 10.dp).size(18.dp), tint = ink.copy(.58f))
     }

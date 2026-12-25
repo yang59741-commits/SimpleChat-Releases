@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -35,7 +35,7 @@ internal fun ServiceTestRow(
     missing: String? = null,
     test: suspend () -> String,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     var testing by remember { mutableStateOf(false) }
     var result by remember(draft) { mutableStateOf<String?>(null) }
     SettingsActionRow(
@@ -57,9 +57,9 @@ internal fun ServiceTestRow(
                         is AppTextException -> error.text.resolve()
                         is GatewayHttpException -> httpErrorText(error.code, null)
                         is IOException -> error.networkText()
-                        else -> context.getString(R.string.services_failed)
+                        else -> resources.getString(R.string.services_failed)
                     }
-                    result = context.getString(R.string.api_test_failed, reason)
+                    result = resources.getString(R.string.api_test_failed, reason)
                 } finally {
                     testing = false
                 }

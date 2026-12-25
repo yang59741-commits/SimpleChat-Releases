@@ -52,7 +52,7 @@ object MedicationNudge {
     private val TimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     fun status(state: MedicationState, now: ZonedDateTime): MedicationStatus {
-        val dose = MedicationSchedule.currentDose(now, state.reminderTime, state.graceHours)
+        val dose = state.currentDose(now)
         val day = dose.day
         val days = state.records.keys
         return MedicationStatus(
@@ -60,9 +60,9 @@ object MedicationNudge {
             gate = state.gate,
             day = day,
             // 到点了、还在补打卡时限内、这一次没打：时限一过这次作废，不再拦聊天
-            overdue = dose.open && day !in days,
+            overdue = dose.isOverdue(now, days, state.reminderTime),
             streak = MedicationSchedule.streak(state.streakDays, day),
-            reminderTime = state.reminderTime,
+            reminderTime = MedicationSchedule.reminderAt(day, now, state.reminderTime).toLocalTime(),
             record = state.records[day],
             projectName = state.visibleGoal,
             privacyEnabled = state.privacyEnabled,

@@ -154,9 +154,7 @@ private fun WallNote(note: StickyNote, privateCheckIns: Boolean, zone: ZoneId) {
     val ink = if (dark) Color(0xFFFFF2DF) else Color(0xFF43372D)
     val paperColor = (if (dark) DarkPapers else LightPapers)[tone]
     val done = note.status == StickyNoteStatus.DONE
-    val text = remember(note.content, privateCheckIns) {
-        ZineCompiler.sanitizeDisplayText(if (privateCheckIns) note.content.checkInText() else note.content)
-    }
+    val text = if (privateCheckIns) note.content.checkInText() else note.content
     val due = remember(note.dueAt, zone) { note.dueAt?.let { ZineCompiler.formatStickyDueLabel(it, zone) } }
     Box(Modifier.fillMaxWidth()) {
         Column(
@@ -169,10 +167,12 @@ private fun WallNote(note: StickyNote, privateCheckIns: Boolean, zone: ZoneId) {
                 Modifier.fillMaxWidth().padding(start = 11.dp, end = 11.dp, top = 7.dp, bottom = 15.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Text(
-                    text, color = if (done) ink.copy(alpha = .76f) else ink,
-                    style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, lineHeight = 22.sp,
-                    textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
+                JournalStickerText(
+                    text, color = if (done) ink.copy(alpha = .76f) else ink, seed = note.createdAt,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 15.sp, lineHeight = 22.sp,
+                        textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
+                    ),
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

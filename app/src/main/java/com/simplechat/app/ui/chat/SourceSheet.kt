@@ -80,7 +80,8 @@ fun SourceSheet(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = stringResource(R.string.search_read_many, sources.size),
+                text = if (sources.size == 1) stringResource(R.string.search_read_one)
+                    else stringResource(R.string.search_read_many, sources.size),
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
                 color = colors.processText,
             )

@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -224,7 +225,7 @@ internal fun ApiKeysPage(
 
     }
     var batchPreview by remember(profileId) { mutableStateOf(emptyList<String>()) }
-    var skippedKeys by remember { mutableStateOf(0) }
+    var skippedKeys by remember { mutableIntStateOf(0) }
     // ── 当前服务商概览 ──
     Spacer(Modifier.size(14.dp))
     SettingsCard {

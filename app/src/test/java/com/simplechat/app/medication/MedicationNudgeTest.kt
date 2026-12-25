@@ -125,17 +125,15 @@ class MedicationNudgeTest {
     }
 
     @Test
-    fun `an unchecked task stops nagging once the makeup window closes`() {
-        // 17 号 22:00 的每日事宜，12 小时补打卡：18 号 10:00 之前都还能补
-        val last = ZonedDateTime.of(LocalDate.of(2026, 11, 18), java.time.LocalTime.of(10, 0), zone)
-        val within = MedicationNudge.status(state(), last)
+    fun `an unchecked task stops nagging and loses its streak at reward preparation`() {
+        val cutoff = at(3, 0).plusDays(1)
+        val within = MedicationNudge.status(state(), cutoff.minusSeconds(1))
         assertTrue(within.overdue)
         assertEquals(today, within.day)
         assertEquals(3, within.streak)
         assertTrue(MedicationNudge.shouldHold(within, 0L, 0L))
 
-        // 过了 1 分钟：当天补打卡窗口关闭，聊天不再拦、不再提醒；连续天数归零
-        val after = MedicationNudge.status(state(), last.plusMinutes(1))
+        val after = MedicationNudge.status(state(), cutoff)
         assertFalse(after.overdue)
         assertEquals(LocalDate.of(2026, 11, 18), after.day)
         assertEquals(0, after.streak)
@@ -161,10 +159,29 @@ class MedicationNudgeTest {
 
     @Test
     fun `makeup window length comes from the settings`() {
-        val s = state().copy(graceHours = 6)
-        val edge = ZonedDateTime.of(LocalDate.of(2026, 11, 18), java.time.LocalTime.of(4, 0), zone)
+        val s = state().copy(graceHours = 3)
+        val edge = at(1, 0).plusDays(1)
         assertTrue(MedicationNudge.status(s, edge).overdue)
         assertFalse(MedicationNudge.status(s, edge.plusMinutes(1)).overdue)
+    }
+
+    @Test
+    fun `anytime allows early completion without an early reminder or a later chat hold`() {
+        val free = state().copy(anytime = true, graceHours = 1)
+        val morning = at(7, 30)
+        assertTrue(free.todayDose(morning).open)
+        val early = MedicationNudge.status(free, morning)
+        assertFalse(early.overdue)
+        assertFalse(MedicationNudge.shouldHold(early, 0L, 0L))
+        assertTrue(MedicationNudge.status(free, at(22, 0)).overdue)
+        assertTrue(MedicationNudge.status(free, at(2, 59).plusDays(1)).overdue)
+        val finished = free.copy(records = history + (today to MedicationRecord(morning.toInstant().toEpochMilli(), "morning.jpg")))
+        assertFalse(MedicationNudge.status(finished, at(22, 0)).overdue)
+        assertFalse(MedicationNudge.showBanner(MedicationNudge.status(finished, at(23, 30))))
+        assertEquals(4, MedicationNudge.status(finished, at(23, 30)).streak)
+        val next = MedicationNudge.status(free, at(3, 0).plusDays(1))
+        assertEquals(today.plusDays(1), next.day)
+        assertFalse(next.overdue)
     }
 
     @Test

@@ -422,7 +422,18 @@ object CharacterKitPrompts {
         customStylePrompt: String,
         hasReference: Boolean,
         english: Boolean,
+        template: com.simplechat.app.media.StickerTemplate? = null,
     ): String {
+        if (template?.customStyle == true) {
+            val subject = if (english) "Image 1 defines the character. Preserve its identity and signature features."
+                else "图1是角色参考图，保留角色身份、五官和标志性特征。"
+            val styleRef = if (template.styleFile == null) "" else if (english)
+                "Use image 2 only for its art style, colors and linework." else "图2仅参考画风、色彩和笔触，不沿用其中的人物。"
+            val framing = if (english) "Draw one square sticker with a clear silhouette, space around the edges and no text."
+                else "绘制一枚正方形表情，轮廓清楚，四周留白，不加文字。"
+            return listOf(subject, styleRef, template.stylePrompt, framing, if (english) preset.promptEn else preset.promptZh)
+                .filter(String::isNotBlank).joinToString("\n\n")
+        }
         val style = effectiveStylePrompt(customStylePrompt, english)
         val guide = categoryGuide(CharacterAssetCategory.STICKER, english)
         val detail = if (english) preset.promptEn else preset.promptZh
@@ -647,6 +658,12 @@ class CharacterKitStore private constructor(context: Context) {
         } finally {
             decoded.recycle()
         }
+    }
+
+    internal suspend fun prepareTrialBitmap(source: Bitmap): Bitmap = withContext(Dispatchers.Default) {
+        val result = checkNotNull(centerCropSquare(source, SLOT_EDGE_PX))
+        if (result !== source) source.recycle()
+        result
     }
 
     suspend fun saveSlotBitmap(slot: CharacterAssetSlot, source: Bitmap): Boolean = withContext(Dispatchers.IO) {

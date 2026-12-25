@@ -3,6 +3,7 @@ package com.simplechat.app.ui.chat
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
@@ -14,6 +15,7 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 
 /** Uses the same offline conversation as ChatStickerConfirmationTest, with the production chat composer. */
@@ -72,6 +74,69 @@ internal class StickerConfirmationBarUiTest {
                         }
                     }
                 }
+                if (button == confirm) {
+                    val tune = activity.getString(R.string.sticker_tune)
+                    val apply = activity.getString(R.string.sticker_tune_apply)
+                    val pose = "两手捧脸，靠画面左侧"
+                    val watercolor = activity.getString(R.string.sticker_design_watercolor_prompt)
+                    fun awaitPose() {
+                        await("tuning dialog") { action(apply) != null }
+                        awaitInDialog("retained pose") { editor()?.text?.toString()?.contains(pose) == true }
+                    }
+                    fun applyDrawing() {
+                        click(apply)
+                        await("updated offer") {
+                            text(activity.getString(R.string.sticker_tune_changed)) != null && action(confirm) != null
+                        }
+                    }
+                    click(tune)
+                    await("tuning dialog") { action(apply) != null }
+                    awaitInDialog("pose field") { editor() != null }
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, pose)
+                    }
+                    assertTrue(checkNotNull(editor()).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+                    await("pose change") { editor()?.text?.toString()?.contains(pose) == true }
+                    click(activity.getString(R.string.sticker_tune_create_template))
+                    // The launcher and the editor title can share a translation. Check the editor-only action too.
+                    await("new template editor") {
+                        text(activity.getString(R.string.sticker_templates_new)) != null &&
+                            text(activity.getString(R.string.sticker_tune_save_pick)) != null
+                    }
+                    click(activity.getString(R.string.action_cancel))
+                    awaitPose()
+
+                    click(activity.getString(R.string.sticker_tune_customize))
+                    val ok = activity.getString(R.string.action_ok)
+                    await("temporary style dialog") { action(ok) != null }
+                    awaitInDialog("pixel preset") { action(activity.getString(R.string.sticker_design_pixel)) != null }
+                    click(activity.getString(R.string.sticker_design_watercolor))
+                    awaitInDialog("watercolor description") {
+                        text(activity.getString(R.string.sticker_design_description)) != null &&
+                            editor()?.text?.toString()?.contains(watercolor) == true
+                    }
+                    click(ok)
+                    awaitPose()
+                    applyDrawing()
+                    device.runOnMainSync {
+                        val prompt = requireNotNull(vm.pendingSticker).prompt
+                        assertTrue(prompt.contains(pose))
+                        assertTrue(prompt.contains(watercolor))
+                        assertEquals("27", vm.composerFor(conversation).input.value)
+                    }
+
+                    click(tune)
+                    awaitPose()
+                    click(activity.getString(R.string.sticker_templates_default))
+                    applyDrawing()
+                    device.runOnMainSync {
+                        val restored = requireNotNull(vm.pendingSticker)
+                        assertTrue(restored.prompt.contains(pose))
+                        assertFalse(restored.prompt.contains(watercolor))
+                        assertEquals(2, restored.references.size)
+                        assertEquals("27", vm.composerFor(conversation).input.value)
+                    }
+                }
                 assertTrue(checkNotNull(action(button)).performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 await("bar dismissed and draft retained") { text(title) == null && keyboardReady() }
                 device.runOnMainSync { assertEquals("27", vm.composerFor(conversation).input.value) }
@@ -90,6 +155,18 @@ internal class StickerConfirmationBarUiTest {
 
     private fun action(label: String) = generateSequence(text(label)) { it.parent }
         .firstOrNull { it.isClickable && it.isEnabled }
+
+    private fun click(label: String) {
+        awaitInDialog(label) { action(label) != null }
+        assertTrue("Click $label", checkNotNull(action(label)).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    // Scroll the form when the IME limits its height, without focusing fields that need no typing.
+    private fun awaitInDialog(label: String, condition: () -> Boolean) = await(label) {
+        if (condition()) return@await true
+        find { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+        false
+    }
 
     private fun find(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         fun visit(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {

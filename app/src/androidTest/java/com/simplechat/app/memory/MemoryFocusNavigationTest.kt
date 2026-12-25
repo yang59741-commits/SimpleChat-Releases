@@ -281,7 +281,15 @@ class MemoryFocusNavigationTest {
                     false
                 }
                 click(filter)
-                click(pinnedLabel)
+                // "Pinned" is also the red pin icon's description in the underlying list.
+                // Wait for the popup and click its text, never the memory row behind it.
+                val manual = activity.getString(R.string.memory_filter_manual)
+                await("pinned filter menu item") {
+                    if (label(manual) == null) return@await false
+                    val item = find { it.text?.toString() == pinnedLabel }
+                    generateSequence(item) { it.parent }.firstOrNull { it.isClickable && it.isEnabled }
+                        ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                }
             } else {
                 clickMemoryControl(activity.getString(R.string.memory_zone_short_pinned))
             }

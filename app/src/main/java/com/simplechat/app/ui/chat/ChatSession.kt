@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -59,7 +60,7 @@ internal class ChatSession(
         private set
 
     /** 当前已启用且同步到工具的 Remote MCP 工具总数。 */
-    var mcpAvailableToolCount by mutableStateOf(0)
+    var mcpAvailableToolCount by mutableIntStateOf(0)
         private set
 
     /** 当前已启用的 Remote MCP 工具定义（用于上下文统计中的工具 Schema 估算）。 */

@@ -1,0 +1,22 @@
+<resources>
+    <string name="sticker_tune">Pose &amp; style</string>
+    <string name="sticker_tune_title">Adjust “%1$s”</string>
+    <string name="sticker_tune_loading">Loading sticker design…</string>
+    <string name="sticker_tune_changed">Adjusted for this sticker</string>
+    <string name="sticker_tune_active">Design · %1$s</string>
+    <string name="sticker_tune_hint">Optional. Use a photo for the expression, pose and framing. References go directly to the image service only after you confirm drawing. Changes apply to this sticker only.</string>
+    <string name="sticker_tune_pose">Pose reference</string>
+    <string name="sticker_tune_pose_add">Tap to add (optional)</string>
+    <string name="sticker_tune_pose_replace">Tap to replace</string>
+    <string name="sticker_tune_pose_text">Expression, pose and framing</string>
+    <string name="sticker_tune_pose_example">For example, smile with eyes closed, cheeks in both hands.</string>
+    <string name="sticker_tune_schemes_help">Picking a template or adjusting the style affects this sticker only. New templates are saved in Character Studio without changing the default. Edits and deletions also apply in the studio.</string>
+    <string name="sticker_tune_manage_templates">Manage</string>
+    <string name="sticker_tune_create_template">New</string>
+    <string name="sticker_tune_save_pick">Save and pick</string>
+    <string name="sticker_tune_customize">Adjust style once</string>
+    <string name="sticker_tune_custom">Custom</string>
+    <string name="sticker_tune_template_changed">This template was edited or deleted. Please pick a template again.</string>
+    <string name="sticker_tune_apply">Apply once</string>
+    <string name="sticker_tune_subject">The subject is already set. Only the style from this design will be used.</string>
+</resources>

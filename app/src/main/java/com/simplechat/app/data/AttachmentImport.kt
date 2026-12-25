@@ -6,9 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
-import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -111,7 +109,6 @@ object AttachmentImport {
      * 手机竖着拍的照片才不会躺着进模型。
      * API 26–27 回落到 `BitmapFactory`，方向要自己读 EXIF 补。
      */
-    @Suppress("DEPRECATION")
     internal fun decodeImage(context: Context, uri: Uri, maxSide: Int = IMAGE_MAX_SIDE): Bitmap {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -139,21 +136,10 @@ object AttachmentImport {
             BitmapFactory.decodeStream(it, null, options)
         } ?: throw AppTextException(R.string.err_image_read)
 
-        val degrees = context.contentResolver.openInputStream(uri)?.use { input ->
-            when (ExifInterface(input).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL,
-            )) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                else -> 0f
-            }
-        } ?: 0f
-
-        if (degrees == 0f) return raw
-        val matrix = Matrix().apply { postRotate(degrees) }
-        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+        val matrix = exifOrientationMatrix { context.contentResolver.openInputStream(uri) } ?: return raw
+        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also {
+            if (it !== raw) raw.recycle()
+        }
     }
 
     private fun sampleSize(width: Int, height: Int, maxSide: Int): Int {

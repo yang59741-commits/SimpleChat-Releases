@@ -43,7 +43,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -102,7 +102,7 @@ internal fun ZineReaderPages(
     openingFromPreview: Boolean = false,
 ) {
     val sample = onSampleStart != null
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val colors = LocalChatColors.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -147,7 +147,7 @@ internal fun ZineReaderPages(
 
     var showMemorySection by remember(issue.id) { mutableStateOf(false) }
     fun turnPage(page: Int) {
-        if (issue.sealed && page != 0) notice = context.getString(R.string.zr_unseal)
+        if (issue.sealed && page != 0) notice = resources.getString(R.string.zr_unseal)
         else scope.launch { pagerState.animateScrollToPage(page) }
     }
     LaunchedEffect(notice) {
@@ -266,8 +266,8 @@ internal fun ZineReaderPages(
                                 haptic.performToggle(on = true)
                                 paperDipTrigger++
                                 onSealCapsule()
-                                notice = if (sample) context.getString(R.string.sample_zine_stamp)
-                                else context.getString(R.string.zine_capsule_sealed_toast, issue.vol)
+                                notice = if (sample) resources.getString(R.string.sample_zine_stamp)
+                                else resources.getString(R.string.zine_capsule_sealed_toast, issue.vol)
                             }),
                         )
                     }

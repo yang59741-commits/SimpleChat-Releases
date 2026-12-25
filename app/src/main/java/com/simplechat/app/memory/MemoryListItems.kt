@@ -53,7 +53,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -331,9 +332,10 @@ private fun ActiveScrollableMemoryCard(
     onArchiveToWarehouse: ((MemoryEntry) -> Unit)?,
 ) {
     val colors = LocalChatColors.current
-    val configuration = LocalConfiguration.current
     val motion = rememberMotionEnabled()
-    val maxActiveCardHeight = (configuration.screenHeightDp * 0.56f).dp.coerceIn(420.dp, 560.dp)
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    // 外层也是滚动列表，短窗口内不能让 420dp 的最小高度吞掉整个视口。
+    val maxActiveCardHeight = (windowHeight * 0.56f).coerceIn(420.dp, 560.dp).coerceAtMost(windowHeight * 0.8f)
     val canScrollBackward by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     val canScrollForward by remember(listState) { derivedStateOf { listState.canScrollForward } }
     val topFadeAlpha by animateFloatAsState(

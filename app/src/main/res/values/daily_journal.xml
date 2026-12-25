@@ -16,6 +16,7 @@
     <string name="daily_stamp">这天的爪印</string>
     <string name="daily_stamped">打卡完成，盖上了一枚爪印。</string>
     <string name="daily_art_missing">暂时找不到这幅画</string>
+    <string name="daily_sticker_missing">〔贴纸已失效〕</string>
     <string name="daily_clips">摘录 %1$d 条</string>
     <string name="daily_pictures">画作 %1$d 幅</string>
     <string name="daily_memories">记忆 %1$d 条</string>

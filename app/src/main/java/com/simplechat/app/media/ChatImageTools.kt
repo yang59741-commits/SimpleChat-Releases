@@ -41,6 +41,7 @@ data class PendingImageProposal(
     val replyMessageId: String = "",
     val userPrompt: String = prompt,
     val stickerLabel: String = "",
+    val stickerPlan: StickerPlan? = null,
 ) {
     val isChatSticker: Boolean get() = stickerLabel.isNotBlank()
 }
@@ -339,6 +340,12 @@ class ChatImageTools private constructor(
         }
         val assembled = resolveReferences(selectedIds, includeWeather, transparent) ?: return needsReference()
         if (assembled.references.size > MediaApi.MAX_REFERENCES) return rejected("参考图超过上限（含素材卡和锚点），最多 ${MediaApi.MAX_REFERENCES} 张。")
+        if (assembled.stickerSources?.singlePng == true) {
+            val primary = assembled.references.firstOrNull() ?: assembled.stickerSources.appearance
+            if (assembled.references.size > 1 || (primary != null && !primary.mime.equals("image/png", true))) {
+                return rejected("当前模型绘制透明表情只能使用一张 PNG 参考图。")
+            }
+        }
         consumed = true
         previousSignature = signature
         val preset = ImageAspectPreset.fromLabel(aspectRatio)
@@ -361,7 +368,7 @@ class ChatImageTools private constructor(
                 stickerLabel = if (sticker == null) "" else chatStickerName(
                     (args["sticker_label"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
                 ),
-            )
+            ).prepareSticker(assembled.stickerSources, pricingModel)
             onPendingProposal.invoke(proposal)
             val pendingReceipt = buildJsonObject {
                 put("status", "pending_confirmation")
@@ -478,6 +485,7 @@ class ChatImageTools private constructor(
         val references: List<Attachment>,
         val anchorImage: Attachment?,
         val vaultLabels: List<String>,
+        val stickerSources: StickerSources?,
     )
 
     private suspend fun resolveReferences(
@@ -534,11 +542,11 @@ class ChatImageTools private constructor(
             }
         }
 
-        val stickerPrefix = sticker?.appendTo(
+        val stickerSources = sticker?.prepare(
             finalRefs, slots.values, selectedVaultCards, vaultRanges,
             singlePng = transparent && MediaApi.requiresSingleTransparentReference(pricingModel),
         )
-        val promptCards = if (stickerPrefix == null) selectedVaultCards else selectedVaultCards.filterNot { it.fromReward }
+        val promptCards = if (stickerSources == null) selectedVaultCards else selectedVaultCards.filterNot { it.fromReward }
         val weatherNote = if (includeWeather) try { weatherNoteProvider?.invoke() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null }
@@ -547,14 +555,15 @@ class ChatImageTools private constructor(
             prompt = { base ->
                 val composed = VisualVaultPrompt.compose(base, promptCards, vaultRanges, weatherNote)
                 val anchored = anchorPair?.let { (original, previous) ->
-                    val preserve = if (stickerPrefix == null) "原始人物长相、构图与核心画风" else "人物特征"
+                    val preserve = if (stickerSources == null) "原始人物长相、构图与核心画风" else "人物特征"
                     "保持图${original}的${preserve}，基于图${previous}仅执行本轮修改要求：\n$composed"
                 } ?: composed
-                stickerPrefix.orEmpty() + anchored
+                anchored
             },
             references = finalRefs,
             anchorImage = anchorImage,
             vaultLabels = promptCards.map { it.name },
+            stickerSources = stickerSources,
         )
     }
 

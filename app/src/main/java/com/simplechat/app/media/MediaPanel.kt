@@ -46,6 +46,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -201,6 +202,7 @@ internal fun MediaPanel(
     container: AppContainer = (LocalContext.current.applicationContext as App).container,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val controller = container.imageGenerationController
@@ -376,7 +378,7 @@ internal fun MediaPanel(
                 if (!primaryCharacterName.isNullOrBlank()) {
                     add(
                         StudioInspiration(
-                            prompt = context.getString(R.string.studio_inspire_char, primaryCharacterName),
+                            prompt = resources.getString(R.string.studio_inspire_char, primaryCharacterName),
                             scene = PostcardScene.Cocoa,
                             subject = primaryCharacterName,
                             sourceLabel = R.string.inspiration_source_character,
@@ -399,7 +401,7 @@ internal fun MediaPanel(
                 if (recentTopic != null) {
                     add(
                         StudioInspiration(
-                            prompt = context.getString(R.string.studio_inspire_topic, recentTopic),
+                            prompt = resources.getString(R.string.studio_inspire_topic, recentTopic),
                             scene = PostcardScene.Photo,
                             subject = recentTopic,
                             sourceLabel = R.string.inspiration_source_memory,
@@ -411,7 +413,7 @@ internal fun MediaPanel(
                 if (zine != null) {
                     add(
                         StudioInspiration(
-                            prompt = context.getString(R.string.studio_inspire_zine, zine.title.take(10)),
+                            prompt = resources.getString(R.string.studio_inspire_zine, zine.title.take(10)),
                             scene = PostcardScene.Cover,
                             subject = zine.title.take(10),
                             sourceLabel = R.string.inspiration_source_weekly,
@@ -443,7 +445,7 @@ internal fun MediaPanel(
         noticeToken++
     }
     LaunchedEffect(generationState.damagedCount) {
-        if (generationState.damagedCount > 0) tell(context.getString(R.string.studio_history_damaged, generationState.damagedCount), error = true)
+        if (generationState.damagedCount > 0) tell(resources.getString(R.string.studio_history_damaged, generationState.damagedCount), error = true)
     }
     LaunchedEffect(generationState.error) {
         generationState.error?.let { tell(it, error = true) }
@@ -656,7 +658,7 @@ internal fun MediaPanel(
                 catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { failed++ }
             }
-            reportSave(if (images.size == 1 && failed == 0) savedText else context.getString(R.string.studio_batch_saved, images.size - failed, failed),
+            reportSave(if (images.size == 1 && failed == 0) savedText else resources.getString(R.string.studio_batch_saved, images.size - failed, failed),
                 error = failed > 0)
         }
     }
@@ -722,11 +724,11 @@ internal fun MediaPanel(
             onSubmitted()
         }
     }
-    val pricingModel by remember(container) {
-        container.mediaConfigStore.flow.map { ImageOptions.pricingModel(it) }.catch { emit("") }
-    }.collectAsState(initial = "")
-
-    val transparencySupported = MediaApi.supportsTransparentOutput(pricingModel)
+    val capability by remember(container) {
+        container.mediaConfigStore.flow.map { ImageOptions.pricingModel(it) to MediaApi.supportsTransparentOutput(it) }
+            .catch { emit("" to false) }
+    }.collectAsState(initial = "" to true)
+    val (pricingModel, transparencySupported) = capability
     LaunchedEffect(transparencySupported) { if (!transparencySupported) transparent = false }
     val nextOptions = ImageOptions.fromPreset(aspectPreset, watermark = watermark, transparent = transparent && transparencySupported)
 

@@ -1,0 +1,11 @@
+<resources>
+    <string name="service_site_title">Service provider</string>
+    <string name="service_site_custom">Custom / relay</string>
+    <string name="service_site_saved">Saved connections</string>
+    <string name="service_site_invalid">Invalid URL</string>
+    <string name="service_site_hint">Saved connections supply only the URL. Chat keys stay separate. Changing the URL clears the previous key in this draft. Choose a model and tap “%1$s” to apply.</string>
+    <string name="service_site_tts_hint">Changing the URL clears the compatible service key, voice and model in this draft. Volcengine settings stay intact. Chat keys stay separate. Tap “%1$s” to apply.</string>
+    <string name="service_site_input_hint">Enter the HTTPS base URL with any required path prefix, such as /v1. Omit passwords, query parameters and fragments.</string>
+    <string name="service_site_native">Leave blank to switch back to Volcengine.</string>
+    <string name="service_site_unset">Leave blank to clear the URL.</string>
+</resources>

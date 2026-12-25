@@ -50,7 +50,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -663,8 +664,8 @@ private fun BubbleThumb(image: Attachment, number: Int?, size: Dp, onClick: (() 
 @Preview(name = "Reference strip · night", locale = "zh", widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun ReferenceStripPreview() {
-    val resources = LocalContext.current.resources
-    val samples = remember(resources) {
+    val resources = LocalResources.current
+    val samples = remember(resources, LocalConfiguration.current) {
         listOf(R.drawable.assistant_avatar_1, R.drawable.assistant_avatar_2, R.drawable.assistant_avatar_3)
             .mapIndexed { index, id ->
                 val image = resources.openRawResource(id).use { it.readBytes() }

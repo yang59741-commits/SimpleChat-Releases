@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.simplechat.app.R
+import com.simplechat.app.data.AppText
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.ContextBudget
 import com.simplechat.app.data.Res
@@ -24,6 +25,10 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal fun partialModelFetchHint(requestCount: Int, failures: List<String>) = AppText.of(
+    R.string.models_fetch_partial, requestCount - failures.size, failures.size, failures.joinToString("\n"),
+)
 
 /** 全局连接与会话锁在这里合并。对话级提示词和预设保存前先固定目标会话。 */
 internal class ChatSettingsController(private val chat: ChatSession) {
@@ -445,7 +450,7 @@ internal class ChatSettingsController(private val chat: ChatSession) {
                 modelHint = when {
                     requests.isEmpty() -> Res.get(R.string.service_directory_missing)
                     failures.isEmpty() -> Res.get(R.string.models_fetched, count)
-                    else -> Res.get(R.string.models_fetch_partial, requests.size - failures.size, failures.joinToString("\n"))
+                    else -> partialModelFetchHint(requests.size, failures).resolve()
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled

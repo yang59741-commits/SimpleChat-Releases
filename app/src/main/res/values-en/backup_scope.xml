@@ -5,7 +5,7 @@
     <string name="backup_archive_scope">Includes the JSON categories plus journal issues and excerpts, check-ins, artwork, selected preferences and Markdown transcripts. Encryption is optional. API keys are excluded.</string>
     <string name="backup_archive_details">Includes all chat versions, attachments, presets, memories and warehouse, sticky notes, journal issues and pending excerpts, check-ins and available photos, rewards, generated images, visual cards and custom stickers. Also includes assistant details, global prompt, selected appearance and voice preferences, and portable MCP endpoints.</string>
     <string name="backup_exclusions">Service connections and keys, MCP credentials, birthdays, unsent drafts and pending suggestions are excluded. Deleted originals cannot be recovered. Usage and balances are optional. A plain ZIP contains private data without encryption.</string>
-    <string name="backup_archive_days">Last ZIP or encrypted export was %1$d days ago</string>
+    <string name="backup_archive_days">Days since the last ZIP or encrypted export · %1$d</string>
     <string name="backup_section_memory">Long-term memory</string>
     <string name="backup_section_warehouse">Memory warehouse</string>
     <string name="backup_section_notes">Sticky notes</string>
@@ -20,7 +20,7 @@
     <string name="backup_section_usage">Usage or balances</string>
     <string name="backup_found_sections">Also found in this backup — %1$s.</string>
     <string name="backup_personal_merge">The selected mode applies to chats. Personal records are merged with local records taking priority. Only eligible settings are filled in. Storage limits or missing files may prevent a full restore.</string>
-    <string name="backup_import_partial">Incomplete import from %1$s · Saved %2$d chats and %3$d messages</string>
+    <string name="backup_import_partial">Incomplete import from %1$s · Chats saved %2$d · Messages saved %3$d</string>
     <string name="backup_presets_count">" · Presets written %1$d"</string>
     <string name="backup_personal_counts">\nPersonal records — %1$d in backup, %2$d added, %3$d not added (duplicates, invalid or unrestored). Settings and usage are counted separately.</string>
     <string name="backup_needs_zip">" · Some personal records were skipped because the ZIP was unavailable"</string>
@@ -28,8 +28,8 @@
     <string name="backup_covers_count">" · Pending covers %1$d"</string>
     <string name="backup_zine_settings">" · Journal settings restored"</string>
     <string name="backup_zine_failed">" · Could not read or save journal data"</string>
-    <string name="backup_memory_skipped">" · %1$d memories skipped due to capacity limits"</string>
+    <string name="backup_memory_skipped">" · Memories skipped (%1$d) due to capacity limits"</string>
     <string name="backup_memory_failed">" · Memory restore failed. Check local memory and the warehouse."</string>
     <string name="backup_checkin_settings">" · Check-in or reward settings restored"</string>
-    <string name="backup_checkin_missing">" · %1$d check-in or reward records skipped due to missing or unreadable images"</string>
+    <string name="backup_checkin_missing">" · Check-in or reward records skipped (%1$d) due to missing or unreadable images"</string>
 </resources>

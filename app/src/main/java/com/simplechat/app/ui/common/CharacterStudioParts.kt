@@ -256,10 +256,12 @@ internal fun CategorySegmentedSelector(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CategoryActionBar(
     category: CharacterAssetCategory,
-    kitState: CharacterKitState,
+    batch: CharacterDrawBatch,
+    estimate: String,
     stickerCount: Int,
     canDraw: Boolean,
     busy: Boolean,
@@ -267,63 +269,25 @@ internal fun CategoryActionBar(
     onBatchDraw: () -> Unit,
     onPreviewSplash: () -> Unit,
 ) {
-    val progressText = when (category) {
-        CharacterAssetCategory.AVATAR -> "${kitState.avatarCount}/${CharacterAssetSlot.AvatarSlots.size}"
-        CharacterAssetCategory.SPLASH -> "${kitState.splashCount}/${CharacterAssetSlot.SplashSlots.size}"
-        CharacterAssetCategory.DRAWER -> "${kitState.drawerCount}/${CharacterAssetSlot.DrawerSlots.size}"
-        CharacterAssetCategory.STICKER -> stickerCount.toString()
-    }
     val categoryTitle = stringResource(category.labelRes)
-    val helpMessage = if (category == CharacterAssetCategory.STICKER) {
+    val stickers = category == CharacterAssetCategory.STICKER
+    val helpMessage = if (stickers) {
         "${stringResource(category.descriptionRes)}\n\n${stringResource(R.string.fu_studio_sticker_count_tip, stickerCount)}"
     } else {
         stringResource(category.descriptionRes)
     }
+    val progressText = if (stickers) stringResource(R.string.character_studio_library_count, stickerCount)
+        else "${batch.replacements}/${batch.count}"
 
     SettingsCard {
-        if (category == CharacterAssetCategory.SPLASH) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    StudioTitleWithHelp(
-                        title = "$categoryTitle · $progressText",
-                        message = helpMessage,
-                        bold = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    StudioMoreMenuButton { dismiss ->
-                        AppMenuItem(stringResource(R.string.fu_studio_copy_category_prompt), icon = AppIcons.Copy, onClick = { dismiss(); onCopyCategoryPrompt() })
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    SheetButton(
-                        text = stringResource(R.string.fu_studio_preview_splash),
-                        onClick = onPreviewSplash,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SheetButton(
-                        text = stringResource(R.string.fu_studio_batch_short),
-                        primary = canDraw,
-                        enabled = !busy,
-                        onClick = onBatchDraw,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        } else {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 StudioTitleWithHelp(
                     title = "$categoryTitle · $progressText",
@@ -331,12 +295,29 @@ internal fun CategoryActionBar(
                     bold = true,
                     modifier = Modifier.weight(1f),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CapsuleButton(stringResource(R.string.fu_studio_batch_short), selected = canDraw, enabled = !busy, onClick = onBatchDraw)
-                    StudioMoreMenuButton { dismiss ->
-                        AppMenuItem(stringResource(R.string.fu_studio_copy_category_prompt), icon = AppIcons.Copy, onClick = { dismiss(); onCopyCategoryPrompt() })
-                    }
+                StudioMoreMenuButton { dismiss ->
+                    AppMenuItem(stringResource(R.string.fu_studio_copy_category_prompt), icon = AppIcons.Copy, onClick = { dismiss(); onCopyCategoryPrompt() })
                 }
+            }
+            Text(
+                text = estimate,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (category == CharacterAssetCategory.SPLASH) {
+                    CapsuleButton(stringResource(R.string.fu_studio_preview_splash), onClick = onPreviewSplash)
+                }
+                CapsuleButton(
+                    text = stringResource(R.string.fu_studio_batch_short, batch.count),
+                    selected = canDraw,
+                    enabled = !busy,
+                    onClick = onBatchDraw,
+                )
             }
         }
     }

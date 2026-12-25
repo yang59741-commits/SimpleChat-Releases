@@ -1,6 +1,7 @@
 <resources>
     <string name="chat_sticker_confirm_title">Draw a “%1$s” sticker?</string>
-    <string name="chat_sticker_confirm_body">Send %1$d reference images and save the result to Custom.</string>
+    <string name="chat_sticker_confirm_body">Send reference images (%1$d) and save the result to Custom.</string>
+    <string name="chat_sticker_text_only">Draw from the description and save to Custom.</string>
     <string name="chat_sticker_charge_unknown">Charges may apply</string>
     <string name="chat_sticker_charge_estimate">Est. ¥%1$.2f</string>
     <string name="chat_sticker_confirm">Draw one</string>

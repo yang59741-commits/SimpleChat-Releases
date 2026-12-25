@@ -26,6 +26,7 @@ import com.simplechat.app.BuildConfig
 import com.simplechat.app.MainActivity
 import com.simplechat.app.R
 import com.simplechat.app.data.LocaleHelper
+import com.simplechat.app.ui.guide.TourCompleted
 import com.simplechat.app.db.ZineMessageRow
 import com.simplechat.app.medication.MedicationRecord
 import com.simplechat.app.medication.MedicationState
@@ -115,7 +116,7 @@ class ZineDraftShelfTest {
     fun manualGenerationConfirmsFromBothShelvesAndBindsOneLocalIssue() {
         val target = instrument.targetContext
         assumeTrue("Requires the isolated debug emulator", BuildConfig.DEBUG &&
-            target.packageName == "com.simplechat.app.debug" && Build.HARDWARE in setOf("goldfish", "ranchu"))
+            target.packageName == "com.simplechat.app.publicedition.debug" && Build.HARDWARE in setOf("goldfish", "ranchu"))
         val container = (target.applicationContext as App).container
         val store = container.zineStore
         val generator = container.zineGenerator
@@ -133,8 +134,27 @@ class ZineDraftShelfTest {
                 container.medicationStore.read().records.isEmpty() && container.rewardStore.read().images.isEmpty()
         })
 
+        // The shelf is behind the first-run and page tours on a fresh public-edition install.
+        val prefs = target.journalPrefs()
+        val old = prefs.all
+        val pages = listOf("tour.page.LIBRARY", "tour.page.ZINE")
+        prefs.edit().apply {
+            putBoolean("met", true)
+            pages.forEach { putInt(it, TourCompleted) }
+        }.apply()
+        try {
+            checkManualShelfFlow(store, generator)
+        } finally {
+            prefs.edit().apply {
+                if ("met" in old) putBoolean("met", old["met"] as Boolean) else remove("met")
+                pages.forEach { if (it in old) putInt(it, old[it] as Int) else remove(it) }
+            }.apply()
+        }
+    }
+
+    private fun checkManualShelfFlow(store: ZineStore, generator: ZineGenerator) {
         val activity = instrument.startActivitySync(
-            Intent(target, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(instrument.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         ) as MainActivity
         val localized = LocaleHelper.localizedContext(activity)
         fun text(id: Int, vararg args: Any) = localized.getString(id, *args)
@@ -155,7 +175,7 @@ class ZineDraftShelfTest {
         }
         fun awaitConfirm() {
             label(text(R.string.zine_generate_confirm_title))
-            label(text(R.string.zine_generate_confirm_message))
+            label(text(R.string.zine_generate_confirm_message) + "\n\n" + text(R.string.zine_sticky_manual_notice))
         }
         val generate = text(R.string.zine_generate_now)
         val settingsTitle = text(R.string.zine_settings_title)

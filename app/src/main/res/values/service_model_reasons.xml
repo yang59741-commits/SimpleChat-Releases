@@ -1,0 +1,5 @@
+<resources>
+    <string name="service_model_reason_rate">优先推荐 · 可比报价中单价最低</string>
+    <string name="service_model_reason_light">推荐试用 · 名称标为轻量或快速版</string>
+    <string name="service_model_reason_estimate">推荐 · 本机估算的 2K 文生图费用较低，不含参考图</string>
+</resources>

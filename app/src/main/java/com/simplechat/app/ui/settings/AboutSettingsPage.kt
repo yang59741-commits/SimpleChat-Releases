@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -21,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.BuildConfig
 import com.simplechat.app.R
+import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.primary
@@ -35,7 +37,23 @@ internal fun AboutPage() {
         InfoRow(label = stringResource(R.string.about_package), value = BuildConfig.APPLICATION_ID)
     }
 
-    if (!BuildConfig.DEBUG) {
+    if (BuildConfig.DEBUG) {
+        val context = LocalContext.current
+        val console = remember(context) {
+            Intent().setClassName(context, "com.simplechat.app.dev.DeveloperConsoleActivity")
+        }
+        remember(console) { console.resolveActivityInfo(context.packageManager, 0) }?.let { info ->
+            Spacer(Modifier.size(8.dp))
+            SettingsCard {
+                SettingsNavRow(
+                    icon = AppIcons.Sliders,
+                    label = stringResource(info.labelRes),
+                    value = null,
+                    onClick = { context.startActivity(console) },
+                )
+            }
+        }
+    } else {
         Spacer(Modifier.size(8.dp))
         AppUpdateRow()
     }

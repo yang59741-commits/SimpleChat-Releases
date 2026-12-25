@@ -116,7 +116,7 @@
     <string name="compact_mode_literary">Literary</string>
     <string name="compact_mode_follow_global">Follow global</string>
     <string name="stats_compact_threshold">Auto-compact at %1$s tokens</string>
-    <string name="stats_compact_threshold_off">Auto-compact is off (95% hard guard still active)</string>
+    <string name="stats_compact_threshold_off" formatted="false">Auto-compact is off (95% hard guard still active)</string>
     <string name="settings_conversation_summaries">Conversation search summaries</string>
     <string name="settings_recent_directory">Recent chat directory</string>
     <string name="settings_recent_directory_hint">On every send, tells the model the titles and dates of your 8 most recent other chats (~150 tokens) so it proactively looks up relevant past chats. On by default.</string>
@@ -148,18 +148,18 @@
     <string name="import_mode_merge">Add new only (skip conversations already here)</string>
     <string name="import_mode_replace_same">Replace existing chats (match by ID first, then by title)</string>
     <string name="import_mode_rename">Keep both (imported one gets a copy suffix)</string>
-    <string name="import_done">Imported from %1$s: %2$d conversations · %3$d messages</string>
-    <string name="import_done_expected"> · %1$d conversations in the archive</string>
+    <string name="import_done">Imported from %1$s · Chats %2$d · Messages %3$d</string>
+    <string name="import_done_expected">" · Chats in the archive %1$d"</string>
     <string name="import_done_duplicates"> · %1$d already present</string>
     <string name="import_done_preserved_title_conflicts"> · %1$d matched by ID. Other chats with the same title were kept.</string>
-    <string name="import_personal_memory"> · %1$d memories</string>
+    <string name="import_personal_memory">" · Memories %1$d"</string>
     <string name="import_personal_memory_full"> · %1$d memories skipped (limit of %2$d reached)</string>
     <string name="import_personal_memory_failed"> · Local memory could not be read, so memories from the backup were not imported</string>
-    <string name="import_personal_checkins"> · %1$d check-in days</string>
-    <string name="import_personal_rewards"> · %1$d reward images</string>
+    <string name="import_personal_checkins">" · Check-in days %1$d"</string>
+    <string name="import_personal_rewards">" · Reward images %1$d"</string>
     <string name="import_personal_missing"> · %1$d photos missing from the backup; their records were skipped</string>
     <string name="import_personal_artwork"> · Image records: %1$d, reference cards: %2$d, custom stickers: %3$d</string>
-    <string name="import_personal_artwork_missing"> · %1$d artwork files could not be restored</string>
+    <string name="import_personal_artwork_missing">" · Artwork files not restored %1$d"</string>
     <string name="import_personal_settings"> · Check-in reminder and reward settings restored</string>
     <string name="import_done_failed"> · %1$d could not be imported: %2$s</string>
     <string name="import_fail_item">%1$s ×%2$d</string>
@@ -247,7 +247,7 @@
     <string name="err_docx_too_long">Document too long (%1$d characters, limit %2$d)</string>
 
     <!-- ── Model list / stats / compaction ──────────────── -->
-    <string name="models_fetched">Fetched %1$d models</string>
+    <string name="models_fetched">Models fetched · %1$d</string>
     <string name="models_fetch_failed">Fetch failed: %1$s</string>
     <string name="models_fetch_needs_key">(API key required first)</string>
     <string name="compact_too_few">Not enough messages to compact yet.</string>
@@ -286,7 +286,7 @@
 
     <!-- ── Markdown rendering ───────────────────────────── -->
     <string name="md_code_label">Code</string>
-    <string name="md_line_count">· %1$d lines</string>
+    <string name="md_line_count">· Lines %1$d</string>
     <string name="md_copied">Copied</string>
     <string name="md_copy_code">Copy code</string>
     <string name="md_collapse">Collapse</string>
@@ -405,7 +405,7 @@
     <string name="context_pricing_cliff_warn">Above 200K tokens; some models (e.g. Gemini) apply 2× long-context pricing.</string>
     <string name="context_hard_trimmed_banner">Context near limit: omitted the oldest %1$d message(s) for this turn (full history kept locally).</string>
     <string name="compact_pre_send_running">Context near limit, compacting earlier history first…</string>
-    <string name="compact_divider_label">%1$d earlier messages compacted · View</string>
+    <string name="compact_divider_label">Earlier messages summarized (%1$d) · View</string>
     <string name="stats_compacting_hint">Compacting earlier turns in the background; usage will drop once done…</string>
     <string name="stats_compacted_saving">Compaction saved about %1$s tokens</string>
     <string name="stats_title">Conversation statistics</string>
@@ -419,7 +419,7 @@
     <string name="stats_avg_ttft">Average time to first token</string>
     <string name="stats_avg_tps">Average generation speed</string>
     <string name="stats_total_thinking">Total thinking time</string>
-    <string name="stats_seconds">%1$d seconds</string>
+    <string name="stats_seconds">%1$d s</string>
 
     <!-- Context compaction -->
     <string name="compact_title">Context compaction</string>
@@ -472,7 +472,7 @@
 
     <!-- ── Attachments ───────────────────────────────────────── -->
     <string name="attach_remove">Remove attachment</string>
-    <string name="attach_char_count">%1$d characters</string>
+    <string name="attach_char_count">Characters %1$d</string>
     <string name="attach_camera">Camera</string>
     <string name="attach_gallery">Photos</string>
     <string name="attach_file">File</string>
@@ -501,7 +501,7 @@
     <string name="assistant_global_prompt_save_failed">Could not save. Try again.</string>
     <string name="assistant_card_model">Model</string>
     <string name="assistant_card_messages">This chat</string>
-    <string name="assistant_card_messages_value">%1$d messages</string>
+    <string name="assistant_card_messages_value">Messages %1$d</string>
 
     <!-- ── Empty state ───────────────────────────────────────── -->
     <string name="empty_greeting">Let\'s chat and start creating</string>
@@ -518,7 +518,7 @@
     <string name="hist_tab_image_chats">Image chats</string>
     <string name="hist_empty">No general chats yet</string>
     <string name="hist_empty_image_chats">No image chats yet</string>
-    <string name="hist_selected_count">Selected %1$d items</string>
+    <string name="hist_selected_count">Selected (%1$d)</string>
     <string name="hist_multi_select">Select multiple</string>
     <string name="drawer_me_initial">Me</string>
     <string name="drawer_me">Me &amp; settings</string>
@@ -529,7 +529,7 @@
     <string name="hist_delete_title">Once deleted, this conversation cannot be recovered</string>
     <string name="hist_delete_body">All messages and versions in this conversation will be removed as well</string>
     <string name="hist_delete_confirm">Delete this conversation</string>
-    <string name="hist_delete_selected_title">Once deleted, these %1$d conversations cannot be recovered</string>
+    <string name="hist_delete_selected_title">Permanently delete the selected chats (%1$d)?</string>
     <string name="hist_delete_selected_body">All their messages and versions will be removed as well</string>
 
     <!-- ── Full-screen search page ──────────────────────── -->
@@ -683,7 +683,7 @@
     <string name="memory_char_count">%1$d / %2$d</string>
     <string name="memory_duplicate">This memory already exists</string>
     <string name="memory_delete_action">Delete memory</string>
-    <string name="memory_delete_title">Delete this memory?</string>
+    <string name="memory_delete_title">Delete from memory?</string>
     <string name="memory_delete_body">It will no longer be used in chats.</string>
     <string name="memory_clear_all">Clear all memories</string>
     <string name="memory_clear_title">Clear all memories?</string>
@@ -722,7 +722,7 @@
     <string name="memory_consolidate_running">Reviewing memories for duplicates…</string>
     <string name="memory_consolidate_title">Memory tidy suggestions</string>
     <string name="memory_consolidate_empty">Your memories already look tidy — nothing needs merging or cleanup.</string>
-    <string name="memory_consolidate_summary">%1$d memories after tidying (was %2$d). Nothing changes until you confirm.</string>
+    <string name="memory_consolidate_summary">Memories after cleanup · %1$d (previously %2$d). Nothing changes until you confirm.</string>
     <string name="memory_consolidate_apply">Apply</string>
     <string name="memory_consolidate_need_key">Set up a helper model in Settings before using AI Tidy.</string>
     <string name="memory_consolidate_failed">Could not generate tidy suggestions. Existing memories were not changed.</string>
@@ -734,7 +734,7 @@
     <string name="memory_voice_suggest_title">Voice call memory suggestions</string>
     <string name="memory_voice_suggest_hint">Extracted from your voice call. Choose what to save long-term:</string>
     <string name="memory_voice_suggest_save">Save selected (%1$d)</string>
-    <string name="memory_voice_suggest_saved">Saved %1$d voice call memories</string>
+    <string name="memory_voice_suggest_saved">Voice call memories saved · %1$d</string>
     <string name="memory_source_deleted">Source conversation was deleted</string>
     <string name="memory_suggest_bar_title">Found %1$d memory suggestion(s)</string>
     <string name="memory_suggest_bar_save">Save</string>
@@ -762,7 +762,7 @@
     <string name="memory_conv_pause_hint">Disable reading, writing, and extracting long-term memories for this conversation</string>
     <string name="memory_mutation_status_undone">Undone</string>
     <string name="memory_mutation_status_superseded">Superseded by later edit</string>
-    <string name="memory_mutation_fold_expand_more">Show %1$d more memory updates (%2$d total)</string>
+    <string name="memory_mutation_fold_expand_more">Show more memory updates (%1$d hidden, %2$d total)</string>
     <string name="memory_mutation_fold_collapse">Show fewer memory updates</string>
     <string name="memory_mutation_topic_change">Topic: %1$s → %2$s</string>
     <string name="memory_suggest_clear_reminder">Remove the existing reminder</string>
@@ -833,7 +833,7 @@
     <string name="services_image_account_2">Account 2</string>
     <string name="services_image_key_slot">API Key %1$d</string>
     <string name="services_image_slot_fallback_note">Selected account has no key set; generation will use the other configured key.</string>
-    <string name="services_image_hint">Add up to two Doubao image API keys and pick the preferred account. Automatically falls back to the other key on quota, rate-limit, model-not-open, or auth errors.</string>
+    <string name="services_image_hint">Add up to two keys for the same provider. The other key is tried on quota, rate limit, model access or authentication errors. Reference images, transparency and sizes depend on the model.</string>
     <string name="services_image_model_latest">5.5 latest</string>
     <string name="services_image_model_pro">5.0 Pro</string>
     <string name="services_save">Save configuration</string>
@@ -922,7 +922,7 @@
     <string name="voicechat_speaking_status">Speaking · %1$s</string>
     <string name="voicechat_muted_status">Muted · %1$s</string>
     <string name="voicechat_background_paused">Paused in background. Tap the mic to resume.</string>
-    <string name="voicechat_need_config">Set up read-aloud API key and speaker ID under Multimodal and extension services in Settings first.</string>
+    <string name="voicechat_need_config">Enter a Volcengine key and voice ID in Multimodal and extension services. If you use another read-aloud provider, expand Live calls.</string>
     <string name="voicechat_permission">Microphone access is needed for a voice call. Allow it, then tap the mic.</string>
     <string name="voicechat_mute">Mute microphone</string>
     <string name="voicechat_unmute">Unmute microphone</string>
@@ -1029,7 +1029,7 @@
     <string name="imagegen_reference_move_next">Move later</string>
     <string name="imagegen_reference_drop">Remove</string>
     <string name="imagegen_reference_full">%1$d images already — remove some first</string>
-    <string name="imagegen_reference_trimmed">Up to %1$d images; only %2$d were added this time</string>
+    <string name="imagegen_reference_trimmed">Image limit %1$d · Added this time %2$d</string>
     <string name="imagegen_reference_removed_cited">Reference images removed. Check the \"Image N\" mentions in your prompt</string>
     <string name="imagegen_reference_reordered_cited">The order changed, so the \"Image N\" mentions in your prompt now point to different images</string>
     <string name="imagegen_reference_duplicate">That image is already a reference</string>
@@ -1054,7 +1054,7 @@
     <string name="history_lookup_reading">Checking candidate conversation messages…</string>
     <string name="services_search_provider_tavily">Tavily</string>
     <string name="services_search_provider_bocha">Bocha</string>
-    <string name="search_references_count">References (%1$d pages)</string>
+    <string name="search_references_count">Source pages (%1$d)</string>
     <string name="search_preparing_answer">Search complete, preparing answer…</string>
     <string name="search_fallback_answer">No live sources available, preparing answer…</string>
     <string name="search_in_progress">Searching the web…</string>
@@ -1067,7 +1067,7 @@
     <string name="mermaid_fit">Fit to screen</string>
     <string name="mermaid_gestures">Pinch to zoom · Drag to pan · Double-tap for actual size</string>
     <string name="reference_memory">Memory</string>
-    <string name="reference_fold_expand_more">Show %1$d more references (%2$d total)</string>
+    <string name="reference_fold_expand_more">Show more references (%1$d hidden, %2$d total)</string>
     <string name="reference_fold_collapse">Show fewer references</string>
     <string name="reference_open_conversation">Open source chat</string>
     <string name="imagegen_history_open">View history</string>
@@ -1132,9 +1132,9 @@
     <string name="med_retake">Retake photo</string>
     <string name="med_undo">Undo check-in (deletes photo)</string>
     <string name="med_section_progress">Progress</string>
-    <string name="med_progress_totals">Best %1$d · Total %2$d days</string>
+    <string name="med_progress_totals">Best streak %1$d · Days logged %2$d</string>
     <string name="med_section_calendar">Calendar</string>
-    <string name="med_section_reminder">Reminder</string>
+    <string name="med_section_reminder">Check-in window and reminders</string>
     <string name="med_reminder_switch">Remind me at %1$s every day</string>
     <string name="med_reminder_hint">Nudges again every 30 minutes, up to 3 times, until you check in</string>
     <string name="med_test">Send a test reminder</string>
@@ -1148,10 +1148,10 @@
     <string name="med_deadline">Check in by %1$s at the latest</string>
     <string name="med_not_yet">It isn\'t check-in time yet. Check-in opens at %1$s.</string>
     <string name="med_too_late">The %1$d-hour makeup limit has passed, so this doesn\'t count as a check-in</string>
-    <string name="med_grace_label">Latest makeup check-in</string>
+    <string name="med_grace_label">Grace period</string>
     <plurals name="med_grace_value">
-        <item quantity="one">Within %1$d hour</item>
-        <item quantity="other">Within %1$d hours</item>
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
     </plurals>
     <string name="med_notify_title">Time for your daily check-in</string>
     <string name="med_notify_body">Take a photo after you finish today\'s task to check in</string>
@@ -1185,7 +1185,7 @@
     <string name="med_month_format">MMMM yyyy</string>
     <string name="med_month_prev">Previous month</string>
     <string name="med_month_next">Next month</string>
-    <string name="med_month_summary">Checked in %1$d of %2$d days this month</string>
+    <string name="med_month_summary">Days checked in this month · %1$d of %2$d</string>
     <string name="med_month_empty">No check-ins this month yet</string>
     <string name="med_reminder_time">Check-in time</string>
     <string name="med_gate_label">Chat link</string>
@@ -1244,7 +1244,7 @@
     <string name="reward_section_other">Other</string>
     <string name="reward_watermark">AI-generated watermark</string>
     <string name="reward_watermark_hint">The “AI generated” mark in the bottom-right corner</string>
-    <string name="reward_scene_hint">Daily scenes mix indoor and outdoor moments (summer beaches, fields, parks, streets, forests, lakesides…), following the season and weather without repeating within 7 days. Each scene has a specific time and lighting between morning and dusk. Character features stay consistent while clothing and expression vary naturally with the scene. Streak milestones (3, 7, 14, 30, 100 days…) get a special edition. The picture is drawn in the background 1–2 hours before the reminder, so the reminder shows a blurred preview.</string>
+    <string name="reward_scene_hint">Scenes follow the season and weather without repeating within 7 days. Character features stay consistent while clothing, expression and lighting vary. Streak milestones get a special edition. With reminders and rewards on, background drawing can start at %1$s each day, depending on network access and system scheduling.</string>
     <string name="reward_privacy">Generating sends the references and descriptions to %1$s (%2$s). The pictures stay on this device and go into the check-in album once revealed.</string>
     <string name="media_err_too_many_references">Too many reference images.</string>
     <string name="reward_section_weather">Weather</string>
@@ -1283,20 +1283,20 @@
     <string name="med_save_failed">Couldn\'t save image. Please try again.</string>
     <string name="med_photo_archived_title">Archived as default check-in icon</string>
     <string name="med_photo_archived_hint">Check-in photos older than 30 days are replaced with this check-in icon to save space; your record and streak stay forever.</string>
-    <string name="med_reward_auto_cleaned">Cleaned %1$d old saved reward pictures (milestone editions are kept forever)</string>
+    <string name="med_reward_auto_cleaned">Removed old reward pictures already saved to Photos (%1$d). Milestone pictures are always kept.</string>
     <string name="med_reward_cleanup_title">Old reward pictures ready to clean</string>
-    <string name="med_reward_cleanup_body">%1$d regular reward pictures from Jan–Sep of previous years are due for annual cleanup, and %2$d haven\'t been saved to Photos yet. Milestone editions are kept forever.\n\nUnsaved pictures can\'t be recovered once deleted.</string>
+    <string name="med_reward_cleanup_body">Annual cleanup covers regular reward pictures from Jan–Sep of previous years. Milestone pictures are always kept.\n\nDue for cleanup · %1$d\nNot saved to Photos · %2$d\n\nDeleting unsaved pictures is permanent.</string>
     <string name="med_reward_cleanup_progress">Saving to Photos (%1$d / %2$d)…</string>
     <string name="med_reward_cleanup_download_and_clean">Save remaining &amp; clean</string>
     <string name="med_reward_cleanup_skip">Clean without saving</string>
     <string name="med_reward_cleanup_later">Later</string>
-    <string name="med_reward_cleanup_partial_fail">Saved %1$d pictures, but %2$d failed. Nothing was deleted so no pictures are lost.</string>
-    <string name="med_reward_cleanup_done">Cleaned %1$d old reward pictures</string>
+    <string name="med_reward_cleanup_partial_fail">Saved %1$d · Failed %2$d. No pictures were deleted.</string>
+    <string name="med_reward_cleanup_done">Old reward pictures removed · %1$d</string>
     <string name="med_reward_batch_save">Save unsaved reward pictures</string>
     <string name="med_reward_batch_save_count">%1$d unsaved</string>
     <string name="med_reward_batch_save_all_done">All saved</string>
-    <string name="med_reward_batch_save_done">Saved %1$d reward pictures to Photos</string>
-    <string name="med_reward_batch_save_partial">Saved %1$d pictures; %2$d failed</string>
+    <string name="med_reward_batch_save_done">Reward pictures saved to Photos · %1$d</string>
+    <string name="med_reward_batch_save_partial">Saved %1$d · Failed %2$d</string>
     <string name="med_reward_storage_hint">Check-in proof photos older than 30 days are replaced with a default check-in icon. Starting each January, regular reward pictures from Jan–Sep of earlier years are cleaned up (you\'ll be warned first if any aren\'t saved). Milestone editions and zine-referenced images are kept forever.</string>
     <!-- 底部标签栏 -->
     <string name="tab_chat">Chat</string>
@@ -1307,7 +1307,7 @@
     <string name="search_running_label">Searching</string>
     <string name="search_revealing_label">Found pages</string>
     <string name="search_gathering">Sorting results</string>
-    <string name="search_found_count">Found %1$d pages</string>
+    <string name="search_found_count">Pages found · %1$d</string>
     <string name="imagegen_stage_compose">Composing</string>
     <string name="imagegen_stage_color">Coloring</string>
     <string name="imagegen_stage_refine">Refining</string>
@@ -1389,12 +1389,12 @@
     <string name="memory_seg_library">Memories (%1$d)</string>
     <string name="memory_seg_zine">Weekly (%1$d)</string>
     <string name="zine_tab_title">Weekly Journal</string>
-    <string name="zine_month_count">%1$d issues</string>
+    <string name="zine_month_count">Issues (%1$d)</string>
     <string name="zine_month_prev">Previous month</string>
     <string name="zine_month_next">Next month</string>
     <string name="zine_month_slot_placeholder">Week %1$d</string>
-    <string name="zine_month_note_fallback">%1$d stamps and %2$d memories tucked neatly into this month\'s pages.</string>
-    <string name="zine_month_note_meta">%1$d stamps · +%2$d mem</string>
+    <string name="zine_month_note_fallback">This month’s pages hold your stamps (%1$d) and memories (%2$d).</string>
+    <string name="zine_month_note_meta">Stamps %1$d · Mem +%2$d</string>
     <string name="zine_month_head_desc">%1$s\'s sticker expression, tap to switch</string>
     <string name="zine_footprint_paw_filled">Issue VOL.%1$d: %2$s</string>
     <string name="zine_footprint_paw_empty">Issue VOL.%1$d (upcoming)</string>
@@ -1421,7 +1421,7 @@
     <string name="zine_draft_day_med_pending">Check in to stamp</string>
     <string name="zine_draft_day_future">Coming up</string>
     <string name="zine_draft_day_missed">No entries logged this day</string>
-    <string name="zine_empty_tag_memories">%1$d memories saved</string>
+    <string name="zine_empty_tag_memories">Memories saved · %1$d</string>
     <string name="zine_empty_tag_stamps">Stamps %1$d/7</string>
     <string name="zine_empty_tag_sunday">Auto-binds Sun %1$s</string>
     <string name="zine_empty_tag_schedule">Auto-binds %1$s</string>
@@ -1480,7 +1480,7 @@
     <string name="zine_page3_topics_title">Top topics this week</string>
     <string name="zine_page3_topics_hint">Tap to expand quote</string>
     <string name="zine_page3_topics_empty">Conversations for this week are still gathering.</string>
-    <string name="zine_topic_turns">%1$d turns</string>
+    <string name="zine_topic_turns">Turns %1$d</string>
     <string name="zine_page3_memories_title">New memories (%1$d)</string>
     <string name="zine_page3_memories_hint">Tap a bottle to read</string>
     <string name="zine_page3_memories_empty">No new long-term memories recorded this week.</string>
@@ -1656,7 +1656,7 @@
     <string name="vault_saved_char">Saved character “%1$s”</string>
     <string name="vault_saved_style">Saved style “%1$s”</string>
     <string name="vault_attached_toast">Attached “%1$s”</string>
-    <string name="vault_ref_count">%1$d refs</string>
+    <string name="vault_ref_count">Refs %1$d</string>
     <string name="vault_use_card">Add ref</string>
     <string name="image_confirm_title">Ready to draw?</string>
     <string name="image_confirm_draw">Draw now</string>
@@ -1705,11 +1705,11 @@
     <string name="media_err_transparent_reference">This model needs one PNG reference with an alpha channel to generate a transparent image. You can also switch to Seedream 5.5.</string>
     <string name="media_err_transparent_model">This model does not support transparent images. Choose a different image model.</string>
     <string name="image_cost_unknown">Cost unknown</string>
-    <string name="ledger_image_unknown_cost_count">Cost unknown for %1$d additional images</string>
+    <string name="ledger_image_unknown_cost_count">Images with unknown prices excluded from the estimate · %1$d</string>
     <string name="ledger_image_section">Image generation</string>
-    <string name="ledger_image_count">%1$d images</string>
+    <string name="ledger_image_count">%1$d</string>
     <string name="ledger_image_cost">Est. ¥%1$.2f</string>
-    <string name="ledger_image_refs">incl. %1$d refs</string>
+    <string name="ledger_image_refs">Cost incl. refs (%1$d)</string>
     <string name="image_card_journal">Journal</string>
     <string name="imagegen_studio_name">%1$s Studio</string>
     <string name="imagegen_studio_empty_sub">Describe a scene, or tap + for reference images and cards</string>
@@ -1744,8 +1744,8 @@
     <string name="api_keys_summary_single_cooling">Cooling (%1$s)</string>
     <string name="api_keys_summary_all_disabled">All disabled (%1$d total)</string>
     <string name="api_keys_current_gateway">Current provider: %1$s</string>
-    <string name="api_keys_gateway_stats">%1$d keys total · %2$d enabled</string>
-    <string name="api_keys_gateway_stats_cooling">%1$d keys total · %2$d enabled · %3$d cooling</string>
+    <string name="api_keys_gateway_stats">Keys %1$d · Enabled %2$d</string>
+    <string name="api_keys_gateway_stats_cooling">Keys %1$d · Enabled %2$d · Cooling down %3$d</string>
     <string name="api_keys_strategy_section">Routing strategy</string>
     <string name="api_keys_strategy_label">Multi-key routing</string>
     <string name="api_keys_strategy_priority">Priority failover (recommended)</string>
@@ -1804,7 +1804,7 @@
     <string name="api_models_row_value">Showing %1$d / %2$d</string>
     <string name="api_show_in_picker">Show in model picker</string>
     <string name="api_show_in_picker_hint">When off, this provider stays out of chat model pickers unless it is active or locked by a chat</string>
-    <string name="api_test_curate_prompt">Fetched %1$d models — tap to curate your picker</string>
+    <string name="api_test_curate_prompt">Models fetched (%1$d) · Choose which ones to show</string>
     <string name="api_models_search_placeholder">Search model name or ID…</string>
     <string name="api_models_filter_all">All (%1$d)</string>
     <string name="api_models_filter_visible">Shown (%1$d)</string>

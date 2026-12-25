@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 3.1 Document extraction: Native PDF text + EPUB / PPTX / XLSX -->
-    <string name="note_pdf_text_extracted">Extracted PDF text (%1$d pages)</string>
-    <string name="warn_pdf_text_truncated">PDF has %1$d pages; extracted first %2$d pages (%3$d chars)</string>
+    <string name="note_pdf_text_extracted">PDF text extracted · Pages %1$d</string>
+    <string name="warn_pdf_text_truncated">PDF pages %1$d · First %2$d extracted (about %3$d characters)</string>
     <string name="warn_document_text_truncated">Document has %1$d chars; kept first %2$d chars</string>
 
     <!-- 3.2 Interactive HTML / SVG offline artifact sandbox -->
@@ -38,8 +38,8 @@
     <string name="mcp_edit_server">Edit MCP server</string>
     <string name="mcp_configured_servers">Configured servers</string>
     <string name="mcp_test_and_sync">Test &amp; sync tools</string>
-    <string name="mcp_tools_count">%1$d tools</string>
-    <string name="mcp_sync_ok">Connected, synced %1$d tools</string>
+    <string name="mcp_tools_count">Tools (%1$d)</string>
+    <string name="mcp_sync_ok">Connected · Tools synced %1$d</string>
     <string name="mcp_sync_failed">Sync failed: %1$s</string>
     <string name="mcp_delete_title">Delete this MCP server?</string>
     <string name="mcp_delete_body">Removes \"%1$s\", its encrypted token, and cached tool list.</string>
@@ -102,7 +102,7 @@
     <string name="ledger_by_model">By model</string>
     <string name="ledger_model_row_stat">%1$s (%2$d%%)</string>
     <string name="ledger_top_conversations">Top conversations</string>
-    <string name="ledger_conv_row_stat">%1$s · %2$d turns</string>
+    <string name="ledger_conv_row_stat">%1$s · Turns %2$d</string>
     <string name="ledger_footnote">Tracked purely on-device. New replies record exact server usage and cache hits; older turns are estimated by text length.</string>
 
     <!-- 4.5 Memory stale-goal self-cleanup -->

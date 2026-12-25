@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -236,6 +237,7 @@ internal fun ClipToZineDialog(
     onDone: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = remember(context) { (context.applicationContext as App).container }
     val colors = LocalChatColors.current
     val scope = rememberCoroutineScope()
@@ -359,7 +361,7 @@ internal fun ClipToZineDialog(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (_: ZineFinalizedException) {
-                                errorText = context.getString(R.string.zine_issue_finalized)
+                                errorText = resources.getString(R.string.zine_issue_finalized)
                             } catch (error: Exception) {
                                 errorText = error.userMessage()
                             } finally {

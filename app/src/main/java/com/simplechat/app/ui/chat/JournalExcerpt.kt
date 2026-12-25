@@ -13,7 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
@@ -30,6 +32,46 @@ import kotlinx.coroutines.withContext
 private val stickyColors = listOf(Color(0xFFFFDD89), Color(0xFFFFB9C7), Color(0xFFAFD6F8), Color(0xFFAFE0B9))
 private const val MaxExcerpt = 2000
 private const val MaxAnnotation = 160
+private const val ExcerptSticker = "excerpt-sticker"
+
+/** 选区显示可读名称，完整选中的贴纸保留原 ID，避免重名的自制贴纸被替换。 */
+internal fun UiMessage.journalExcerptText(): AnnotatedString {
+    val raw = withoutAssistantCitations(visibleStickerText())
+    if (!AlieStickers.mayContainSticker(raw)) return AnnotatedString(raw)
+    val assistant = if (role == MessageRole.ASSISTANT) AlieStickers.parse(raw, singleTrailing = true) else null
+    return buildAnnotatedString {
+        fun sticker(item: AlieSticker) {
+            val start = length
+            append("[表情：${item.label}]")
+            addStringAnnotation(ExcerptSticker, item.token, start, length)
+        }
+        for (part in assistant?.parts ?: AlieStickers.inlineParts(raw, unavailable = "")) when (part) {
+            is StickerPart.Text -> append(part.value)
+            is StickerPart.Art -> sticker(part.sticker)
+        }
+        assistant?.trailing?.firstOrNull()?.let {
+            if (length > 0) append("\n")
+            sticker(it)
+        }
+    }
+}
+
+internal fun AnnotatedString.selectedExcerpt(range: TextRange): String {
+    val start = if (range.collapsed) 0 else range.min
+    val end = if (range.collapsed) length else range.max
+    val tags = getStringAnnotations(ExcerptSticker, start, end)
+    if (tags.isEmpty()) return text.substring(start, end).trim()
+    return buildString {
+        var cursor = start
+        for (tag in tags) {
+            if (tag.start < start || tag.end > end) continue
+            append(text, cursor, tag.start)
+            append(tag.item)
+            cursor = tag.end
+        }
+        append(text, cursor, end)
+    }.trim()
+}
 
 internal suspend fun ZineStore.clipChatExcerpt(
     conversationId: String,
@@ -52,7 +94,7 @@ internal suspend fun ZineStore.clipChatExcerpt(
 
 @Composable
 internal fun JournalExcerptDialog(
-    text: String,
+    text: AnnotatedString,
     onDismiss: () -> Unit,
     onSave: suspend (String, String, Int) -> Unit,
 ) {
@@ -62,10 +104,7 @@ internal fun JournalExcerptDialog(
     var note by rememberSaveable(text) { mutableStateOf("") }
     var color by rememberSaveable(text) { mutableIntStateOf(0) }
     val value = remember(text, start, end) { TextFieldValue(text, TextRange(start, end)) }
-    val excerpt = remember(value) {
-        val range = value.selection
-        if (range.collapsed) text.trim() else text.substring(range.min, range.max).trim()
-    }
+    val excerpt = remember(value) { text.selectedExcerpt(value.selection) }
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }

@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.test.platform.app.InstrumentationRegistry
 import com.simplechat.app.MainActivity
+import com.simplechat.app.R
 import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.WebSource
@@ -77,7 +78,13 @@ class CitationInteractionTest {
             await("the renumbered memory badge opens M2's original entry") { selected.toList() == listOf(memory) }
             assertTrue(opened.isEmpty())
             tapText("Web fixture", "1")
-            await("web badge opens the canonical URL") { opened.toList() == listOf(canonical) }
+            await("web badge previews the selected source") {
+                val root = ui.rootInActiveWindow
+                findText(root, activity.getString(R.string.search_results)) != null && findText(root, valid.title) != null
+            }
+            assertTrue("Preview must wait for a second tap", opened.isEmpty())
+            tapText(valid.title, valid.title)
+            await("preview row opens the canonical URL") { opened.toList() == listOf(canonical) }
 
             instrument.runOnMainSync { showSheet.value = true }
             tapText(invalid.title, invalid.title)

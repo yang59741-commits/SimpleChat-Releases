@@ -25,7 +25,7 @@
     <string name="memory_undo_kind_consolidation">Consolidate</string>
     <string name="memory_undo_kind_delete">Delete</string>
     <string name="memory_undo_kind_archive">Archive</string>
-    <string name="memory_undo_count_change">%1$d → %2$d entries</string>
+    <string name="memory_undo_count_change">Entries · %1$d → %2$d</string>
     <string name="memory_undo_action">Undo</string>
     <string name="memory_undo_history_done">Action undone</string>
     <string name="memory_undo_history_unavailable">Cannot undo. The memories have changed or there is not enough space.</string>
@@ -36,7 +36,7 @@
     <string name="memory_warehouse_pending_reminder">This memory has a pending reminder. Clear the reminder before moving it to the warehouse.</string>
 
     <!-- Bottom public warehouse section -->
-    <string name="memory_warehouse_section_header">Warehouse · %1$d items · %2$d chars</string>
+    <string name="memory_warehouse_section_header">Warehouse · Entries %1$d · Characters %2$d</string>
     <string name="memory_category_daily">Daily life</string>
     <string name="memory_category_daily_filter">Daily life (warehouse)</string>
     <string name="memory_warehouse_help">Archived memories go to the helper model (DeepSeek Flash directly by default) for processing. Pending memories and uncompressed notes can return to active memory for 7 days after archiving. There is no item limit. Above 100,000 characters, compression runs when idle with a target of 80,000. Only summaries and keywords remain after compression.</string>
@@ -64,7 +64,7 @@
 
     <string name="memory_warehouse_compress">Compress</string>
     <string name="memory_warehouse_compressing">Combining notes and summaries…</string>
-    <string name="memory_warehouse_compress_done">Compressed %1$d items into %2$d summaries</string>
+    <string name="memory_warehouse_compress_done">Warehouse compression complete · Entries %1$d → Summaries %2$d</string>
     <string name="memory_warehouse_compress_empty">No memories to combine this time</string>
     <string name="memory_warehouse_compress_insufficient">At least 2 notes or summaries are needed for compression</string>
     <string name="memory_warehouse_compress_need_key">Set up a model connection in Settings first</string>

@@ -2,6 +2,9 @@
     <string name="sticker_art_preview">看大表情</string>
     <string name="sticker_art_core">日常表情 · 透明 WebP</string>
     <string name="sticker_art_send">发送这张表情</string>
+    <string name="sticker_art_save">保存到相册</string>
+    <string name="sticker_art_saving">正在保存…</string>
+    <string name="sticker_art_saved">已将 PNG 贴纸保存到相册。</string>
     <string name="sticker_art_alie_hug">暖心安慰 · 张开双臂抱抱</string>
     <string name="sticker_art_alie_happy">元气招手 · 眯眼大笑</string>
     <string name="sticker_art_alie_pat">伸爪顺毛 · 温柔安抚</string>

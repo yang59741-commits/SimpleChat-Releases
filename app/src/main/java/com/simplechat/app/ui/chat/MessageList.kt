@@ -50,6 +50,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -521,6 +522,7 @@ private fun MessageRow(
     onOpenMutation: (com.simplechat.app.net.MemoryMutation) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     var selectTextOpen by remember(message.id) { mutableStateOf(false) }
     var preview by remember(message.id) { mutableStateOf<AlieSticker?>(null) }
     preview?.let { sticker ->
@@ -543,7 +545,7 @@ private fun MessageRow(
     }
     if (excerptOpen && onClipText != null) {
         JournalExcerptDialog(
-            text = remember(message) { message.copyableText() },
+            text = remember(message) { message.journalExcerptText() },
             onDismiss = { excerptOpen = false },
             onSave = { excerpt, note, color ->
                 onClipText(message, excerpt, note, color)
@@ -562,9 +564,9 @@ private fun MessageRow(
             if (sticker != null) {
                 add(
                     MessageAction(
-                        label = context.getString(R.string.sticker_art_preview),
+                        label = resources.getString(R.string.sticker_art_preview),
                         icon = AppIcons.ImageZoom,
-                        shortLabel = context.getString(R.string.bookmark_action_preview_sticker),
+                        shortLabel = resources.getString(R.string.bookmark_action_preview_sticker),
                         onClick = { preview = sticker },
                     ),
                 )

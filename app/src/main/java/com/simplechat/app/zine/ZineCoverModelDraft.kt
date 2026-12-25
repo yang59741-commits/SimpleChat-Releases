@@ -10,6 +10,12 @@ import com.simplechat.app.ui.settings.maskKey
 internal fun MonetwlCoverRoute.matchesCover(saved: MonetwlCoverConfig?): Boolean =
     saved != null && profileId == saved.profileId && baseUrl == saved.baseUrl
 
+/** 周刊只能切换已绑定站点的模型，不向它提供候选站点或替换地址。 */
+internal fun List<MonetwlCoverRoute>.coverModelRoutes(
+    saved: MonetwlCoverConfig?,
+    manageConnections: Boolean,
+): List<MonetwlCoverRoute> = if (manageConnections) this else filter { it.matchesCover(saved) }
+
 internal class CoverConnectionDraft(
     routes: List<MonetwlCoverRoute>,
     saved: MonetwlCoverConfig?,

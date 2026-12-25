@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -226,12 +227,13 @@ internal fun RewardCard(
                     }
                 }
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 2.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f).widthIn(min = 148.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     val task = projectName.trim()
                     val checkInHint = if (task.isNotEmpty()) {
                         stringResource(R.string.v3_med_check_in_hint_named, task)
@@ -253,7 +255,7 @@ internal fun RewardCard(
                         color = colors.actionText,
                     )
                     record == null -> MedicationAction(
-                        stringResource(R.string.med_check_in),
+                        stringResource(R.string.daily_window_check_in),
                         onTakePhoto,
                         icon = AppIcons.Camera,
                         enabled = !locked,

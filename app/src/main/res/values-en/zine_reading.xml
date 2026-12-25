@@ -16,7 +16,7 @@
     <string name="zr_locate">View in memory library</string>
     <string name="zr_bottle_return">Put back</string>
     <string name="zr_replay">Transcript replay</string>
-    <string name="zr_selected_mem">Selected %1$d of %2$d memories</string>
+    <string name="zr_selected_mem">Memories selected · %1$d of %2$d</string>
     <string name="zr_share">Share poster</string>
     <string name="zr_preview">Full poster preview</string>
     <string name="zr_full">Full attendance</string>
@@ -35,7 +35,7 @@
     <string name="zp_habit_summary">Habits this week: %1$d/%2$d</string>
     <string name="zp_private">Check-in times are hidden</string>
     <string name="zp_average">Average: %1$s · %2$s</string>
-    <string name="zp_turns">%1$d turns</string>
+    <string name="zp_turns">Turns %1$d</string>
     <string name="zp_letter">A weekly letter from %1$s</string>
     <string name="zp_written">Written on Sunday evening</string>
     <string name="zp_foot">Fu chat · CRAYON JOURNAL VOL.%1$02d · %2$s</string>

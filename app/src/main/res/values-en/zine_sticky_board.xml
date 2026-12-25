@@ -4,7 +4,7 @@
     <string name="zine_sticky_section_done_only">%1$d done</string>
     <string name="zine_sticky_saved_count">%1$d done · %2$d saved</string>
     <string name="zine_sticky_remark_all_done">Nicely done!</string>
-    <string name="zine_sticky_a11y_board">Hand-drawn weekly sticky-note board with %1$d notes</string>
+    <string name="zine_sticky_a11y_board">Hand-drawn weekly sticky-note board with a total of %1$d.</string>
     <string name="zine_sticky_previous">Previous note</string>
     <string name="zine_sticky_next">Lift the top clipboard to see the next note</string>
     <string name="zine_sticky_restack">Restack the clipboards</string>

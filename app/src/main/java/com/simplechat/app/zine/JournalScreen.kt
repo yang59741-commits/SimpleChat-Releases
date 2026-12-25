@@ -25,7 +25,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -242,9 +241,9 @@ internal fun JournalScreen(
                         Row(Modifier.fillMaxWidth().background(Color(paper[clip.color.coerceIn(0, 3)]), ZineInnerCardShape)
                             .padding(start = 14.dp, top = 8.dp, bottom = 10.dp)) {
                             Column(Modifier.weight(1f).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(clip.text, color = ink)
-                                if (clip.note.isNotBlank()) Text(clip.note, color = ink.copy(alpha = .78f),
-                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                JournalStickerText(clip.text, color = ink)
+                                if (clip.note.isNotBlank()) JournalStickerText(clip.note, color = ink.copy(alpha = .78f),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
                                 JournalExcerptSource(clip.source, ink, onChat)
                             }
                             if (remove != null) IconButton(onClick = remove) {
@@ -395,7 +394,7 @@ private fun JournalLink(text: String, time: Long?, memory: Boolean, onClick: () 
     if (time != null) return ScrapLink(time, text, memory, onClick)
     Row(Modifier.fillMaxWidth().clip(ZineInnerCardShape).background(LocalChatColors.current.card)
         .clickable(onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        JournalStickerText(text, Modifier.weight(1f), maxLines = 3)
         Icon(AppIcons.ChevronRight, null, Modifier.size(18.dp))
     }
 }

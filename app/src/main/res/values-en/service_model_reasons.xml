@@ -1,0 +1,5 @@
+<resources>
+    <string name="service_model_reason_rate">Recommended · Lowest comparable unit price</string>
+    <string name="service_model_reason_light">Worth trying · Name suggests a smaller or faster variant</string>
+    <string name="service_model_reason_estimate">Recommended · Lower local estimate for a 2K image without references</string>
+</resources>

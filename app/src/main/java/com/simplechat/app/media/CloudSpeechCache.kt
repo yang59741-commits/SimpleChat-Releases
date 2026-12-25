@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 /**
  * 普通聊天朗读（云端单向 TTS）的本地磁盘缓存。
  *
- * - 缓存键由 `(音色 ID, TTS 模型, 语速, 分段文本)` 计算 SHA-256：换音色、调语速或改文字都会自然分流，
+ * - 缓存键按服务、实际使用的合成参数和分段文本计算 SHA-256，
  *   绝不把密钥写进文件名或落盘元数据；
  * - 默认保留 **7 天**（[DEFAULT_TTL_MS]），另设总容量上限（[DEFAULT_MAX_BYTES]）按最旧优先淘汰；
  * - 写入采用同目录临时文件原子替换，避免协程取消或进程中断留下半截损坏的 MP3。
@@ -166,12 +166,21 @@ class CloudSpeechCache(
                 digest.update(bytes)
                 digest.update('|'.code.toByte())
             }
-            feed(CACHE_SCHEMA)
-            feed(config.speakerId.trim())
-            feed(config.ttsModel.trim())
-            feed(config.speechRate.toString())
-            feed(config.ttsLoudnessRate.coerceIn(-50, 100).toString())
-            feed((config.effectiveTtsTone ?: SpeechToneMode.OFF).name)
+            if (config.useCompatibleTts) {
+                feed("$CACHE_SCHEMA/audio/speech")
+                feed(serviceBase(config.ttsBaseUrl, "tts"))
+                feed(config.ttsVoice.trim())
+                feed(config.ttsCompatibleModel.trim())
+                feed(config.compatibleSpeechSpeed.toString())
+            } else {
+                // 保持火山朗读原有的磁盘缓存键。
+                feed(CACHE_SCHEMA)
+                feed(config.speakerId.trim())
+                feed(config.ttsModel.trim())
+                feed(config.speechRate.toString())
+                feed(config.ttsLoudnessRate.coerceIn(-50, 100).toString())
+                feed((config.effectiveTtsTone ?: SpeechToneMode.OFF).name)
+            }
             feed(text)
             return digest.digest().joinToString("") { "%02x".format(it) }
         }

@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -25,6 +26,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun OfflineSpeechTrial(hold: Boolean) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val owner = LocalLifecycleOwner.current
     val engine = remember(context) { (context.applicationContext as App).container.offlineSenseVoice }
     val scope = rememberCoroutineScope()
@@ -44,18 +46,18 @@ internal fun OfflineSpeechTrial(hold: Boolean) {
         val started = engine.startRecording()
         transcript = null
         message = null
-        if (started == null) { message = context.getString(R.string.offline_asr_mic_failed); return }
+        if (started == null) { message = resources.getString(R.string.offline_asr_mic_failed); return }
         capture = started
         scope.launch {
             try {
                 val result = engine.transcribeRecording(started)
                 if (!started.cancelled) {
-                    if (result.text.isBlank()) message = context.getString(R.string.asr_no_speech) else transcript = result
+                    if (result.text.isBlank()) message = resources.getString(R.string.asr_no_speech) else transcript = result
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                message = context.getString(R.string.asr_trial_failed)
+                message = resources.getString(R.string.asr_trial_failed)
             } finally {
                 started.stop()
                 capture = null
@@ -63,7 +65,7 @@ internal fun OfflineSpeechTrial(hold: Boolean) {
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) message = context.getString(R.string.offline_asr_mic_denied) else if (!hold) start()
+        if (!granted) message = resources.getString(R.string.offline_asr_mic_denied) else if (!hold) start()
     }
     if (!opened) {
         SettingsActionRow(

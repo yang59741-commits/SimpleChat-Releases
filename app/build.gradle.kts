@@ -34,8 +34,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.6.1-public"
+        versionCode = 10
+        versionName = "1.7.0-public"
         vectorDrawables { useSupportLibrary = true }
     }
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
@@ -127,6 +127,14 @@ android {
     }
 }
 
+// 开发包独立标识，不改变正式发布的版本信息。
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    variant.outputs.forEach { output ->
+        output.versionCode.set(12)
+        output.versionName.set("1.7.0-public-dev.3")
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
@@ -150,6 +158,7 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

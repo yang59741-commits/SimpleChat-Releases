@@ -66,7 +66,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -1105,16 +1105,16 @@ internal fun StudioFloatingToast(
 
 @Composable
 private fun rememberPreviewDrawableBitmap(resId: Int): ImageBitmap? {
-    val resources = LocalContext.current.resources
-    return remember(resources, resId) {
+    val resources = LocalResources.current
+    return remember(resources, LocalConfiguration.current, resId) {
         runCatching { BitmapFactory.decodeResource(resources, resId)?.asImageBitmap() }.getOrNull()
     }
 }
 
 @Composable
 private fun rememberPreviewAttachment(resId: Int, name: String): Attachment {
-    val resources = LocalContext.current.resources
-    return remember(resources, resId) {
+    val resources = LocalResources.current
+    return remember(resources, LocalConfiguration.current, resId, name) {
         val bytes = resources.openRawResource(resId).use { it.readBytes() }
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="zine_cover_model_title">月份栏杂志封面</string>
+    <string name="zine_cover_service_title">周刊杂志封面 · 绘图站点与模型</string>
+    <string name="zine_cover_service_location">在「设置 → %1$s」管理绘图站点、密钥和备用渠道。</string>
+    <string name="zine_cover_save_independently">封面设置单独保存，不会提交本页其他修改。绘图按量计费。</string>
     <string name="zine_cover_model_subtitle">绘制杂志封面按量另计费</string>
     <string name="zine_cover_save_both">保存后优先使用猫猫站，豆包作为付费备用渠道。</string>
     <string name="zine_cover_save_monetwl">保存后仅使用猫猫站。</string>
@@ -28,7 +31,7 @@
     <string name="zine_cover_seedream_sub">沿用「%1$s → %2$s」方舟账号</string>
     <string name="zine_cover_model_original">未启用</string>
     <string name="zine_cover_model_monetwl">猫猫站 · %1$s</string>
-    <string name="zine_cover_model_hint">杂志封面按量另计费。要随周刊一起绘制，请开启「自动绘制周刊封面」。自动装订时还需开启「允许后台使用云端模型」。\n\n%1$s\n\n猫猫站拉取模型和绘图沿用下方连接与聊天网络设置。生图密钥在本机加密保存。</string>
+    <string name="zine_cover_model_hint">杂志封面按量另计费。要随周刊一起绘制，请开启「自动绘制周刊封面」。自动装订时还需开启「允许后台使用云端模型」。\n\n%1$s\n\n猫猫站拉取模型和绘图使用所选连接与聊天网络设置。生图密钥在本机加密保存。</string>
     <string name="zine_cover_model_both">猫猫站 · %1$s → 豆包 Seedream 5.5</string>
     <string name="zine_cover_model_seedream">豆包 Seedream 5.5</string>
     <string name="zine_cover_seedream_hint">沿用「设置 → %1$s → %2$s」中的豆包账号。只用豆包时，无需填写猫猫站密钥。已有密钥请勾选移除，再勾选豆包并保存。</string>
@@ -36,7 +39,7 @@
     <string name="zine_cover_privacy">默认不绘制杂志封面。仅使用你启用的渠道。若同时启用两个渠道，先用猫猫站，无法绘制时再用豆包 Seedream 5.5。\n\n两个渠道按需调用，收到的素材相同，包括原封面插画、排版参考图、期号、日期、标题、题记、话题名和心情标签。应用会过滤打卡相关词和明显的敏感标识，不发送打卡实拍、邮戳地点或话题原话。</string>
     <string name="zine_cover_route_title">猫猫站聊天连接</string>
     <string name="zine_cover_route_add">请在 API 设置中添加名称含「猫猫」或「Monetwl」的 HTTPS 连接。</string>
-    <string name="zine_magazine_route_missing">猫猫站连接已失效或地址已变，请在周刊设置中重新选择连接。</string>
+    <string name="zine_magazine_route_missing">猫猫站连接已失效或地址已变，请在「多模态与扩展服务」中重新选择连接。</string>
     <string name="zine_cover_model_remove">移除本机保存的猫猫站生图密钥</string>
     <string name="zine_cover_model_key">猫猫站生图 API Key</string>
     <string name="zine_cover_model_keep">留空沿用已保存的密钥</string>
@@ -45,7 +48,7 @@
     <string name="zine_cover_models_loaded">已拉取 %1$d 个可用封面模型</string>
     <string name="zine_cover_model_fetch_failed">拉取失败，请检查生图密钥和聊天网络设置。</string>
     <string name="zine_cover_model_empty">该密钥下没有可用于封面的生图模型。</string>
-    <string name="zine_cover_model_unsupported">当前保存的封面模型已不再支持，请重新拉取并选择模型，或移除该配置。</string>
+    <string name="zine_cover_model_unsupported">当前封面模型已不再支持，请重新拉取并选择模型。</string>
     <string name="zine_cover_model_save_failed">未能保存封面设置，请重试。</string>
     <string name="zine_magazine_add">补画杂志封面 · %1$d 期可选</string>
     <string name="zine_magazine_busy">正在绘制杂志封面 · %1$d 期</string>

@@ -7,8 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -58,6 +58,7 @@ import com.simplechat.app.ui.theme.LocalChatColors
 
 @Composable
 internal fun MonetwlChannelCard(
+    manageConnections: Boolean,
     saved: MonetwlCoverConfig?,
     routes: List<MonetwlCoverRoute>,
     savedRoute: MonetwlCoverRoute?,
@@ -97,22 +98,28 @@ internal fun MonetwlChannelCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = stringResource(R.string.zine_cover_channel_monetwl),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            when {
-                remove -> CoverStatusTag(stringResource(R.string.zine_cover_status_removing), danger = true)
-                connection.changed -> CoverStatusTag(stringResource(R.string.zine_cover_status_unsaved), accent = true)
-                needsAttention -> CoverStatusTag(stringResource(R.string.zine_cover_status_fix_needed), danger = true)
-                saved != null -> CoverStatusTag(stringResource(R.string.zine_cover_status_configured), accent = true)
-                else -> CoverStatusTag(stringResource(R.string.zine_cover_status_primary))
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.zine_cover_channel_monetwl),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                when {
+                    remove -> CoverStatusTag(stringResource(R.string.zine_cover_status_removing), danger = true)
+                    connection.changed -> CoverStatusTag(stringResource(R.string.zine_cover_status_unsaved), accent = true)
+                    needsAttention -> CoverStatusTag(stringResource(R.string.zine_cover_status_fix_needed), danger = true)
+                    saved != null -> CoverStatusTag(stringResource(R.string.zine_cover_status_configured), accent = true)
+                    else -> CoverStatusTag(stringResource(R.string.zine_cover_status_primary))
+                }
             }
-            Spacer(Modifier.weight(1f))
-            if (saved != null) {
+            if (manageConnections && saved != null) {
                 Row(
                     modifier = Modifier
+                        .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (remove) colors.capsuleSelected else colors.danger.copy(alpha = 0.10f))
                         .clickable(enabled = !busy, role = Role.Button, onClick = onToggleRemove)
@@ -149,7 +156,7 @@ internal fun MonetwlChannelCard(
                 Text(stringResource(R.string.zine_cover_model_unsupported), style = MaterialTheme.typography.bodySmall, color = colors.dangerText)
             }
 
-            MonetwlConnectionSection(
+            if (manageConnections) MonetwlConnectionSection(
                 routes = routes,
                 connection = connection,
                 revealKey = revealKey,
@@ -160,14 +167,22 @@ internal fun MonetwlChannelCard(
                 onEnteredKeyChange = onEnteredKeyChange,
                 onToggleRevealKey = onToggleRevealKey,
                 onToggleEditor = onToggleEditingConnection,
-            )
+            ) else if (savedRoute != null) {
+                Text(
+                    text = savedRoute.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
             if (connection.route != null) {
                 DashedDivider()
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     val loaded = !fetching && models.isNotEmpty()
                     Text(
@@ -175,7 +190,7 @@ internal fun MonetwlChannelCard(
                             else stringResource(R.string.zine_cover_models_section),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = if (loaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        modifier = Modifier.align(Alignment.CenterVertically).semantics { liveRegion = LiveRegionMode.Polite },
                     )
                     CapsuleButton(
                         text = stringResource(if (fetching) R.string.models_refreshing else R.string.zine_cover_model_fetch),
@@ -303,7 +318,7 @@ private fun MonetwlConnectionSection(
                     Icon(AppIcons.Server, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(single.name, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(single.baseUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(single.baseUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (canCollapse) CollapseToggle(enabled = !busy, onClick = onToggleEditor)
                 }
@@ -330,7 +345,7 @@ private fun MonetwlConnectionSection(
                             Icon(AppIcons.Server, contentDescription = null, tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(item.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal), color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(item.baseUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.baseUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (isSelected) Icon(AppIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                         }
@@ -456,7 +471,7 @@ private fun CoverModelOptionRow(
         selected -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurface
     }
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -469,47 +484,36 @@ private fun CoverModelOptionRow(
             )
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .alpha(if (enabled) 1f else 0.65f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        ModelVendorBadge(modelId = modelId, selected = selected && !danger, size = 24.dp, iconSize = 14.dp, fallbackIcon = AppIcons.Palette)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (info.isFormatted) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = info.title,
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
-                        color = titleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    info.hostTag?.let { CoverStatusTag(it, accent = selected && !danger) }
-                }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ModelVendorBadge(modelId = modelId, selected = selected && !danger, size = 24.dp,
+                iconSize = 14.dp, fallbackIcon = AppIcons.Palette)
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = info.rawId,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
-                    color = colors.placeholder,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                Text(
-                    text = info.rawId,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    ),
+                    text = info.title,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
                     color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
+                info.hostTag?.let { CoverStatusTag(it, accent = selected && !danger) }
+                if (statusTag != null) CoverStatusTag(statusTag, accent = selected && !danger, danger = danger)
+            }
+            if (selected && statusTag == null) {
+                Icon(AppIcons.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             }
         }
-        when {
-            statusTag != null -> CoverStatusTag(statusTag, accent = selected && !danger, danger = danger)
-            selected -> Icon(AppIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-        }
+        if (info.isFormatted) Text(
+            text = info.rawId,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

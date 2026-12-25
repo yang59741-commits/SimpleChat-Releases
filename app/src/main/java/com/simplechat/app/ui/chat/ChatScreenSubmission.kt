@@ -160,7 +160,6 @@ internal fun rememberChatSubmission(
     val medicationCapture = rememberMedicationCapture { result ->
         checkIn.checkInSucceeded = result is MedicationCaptureResult.Success
         checkIn.capturedRewardDay = (result as? MedicationCaptureResult.Success)?.day?.takeIf { appContainer.rewardStore.read().settings.enabled }
-        if (result is MedicationCaptureResult.Success) appContainer.rewardEngine.prepare(result.day)
         val resume = checkIn.sendAfterCheckIn
         checkIn.sendAfterCheckIn = false
         checkIn.medicationNotice = if (result is MedicationCaptureResult.Success || !resume) {

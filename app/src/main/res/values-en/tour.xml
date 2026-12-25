@@ -60,7 +60,7 @@
     <string name="tour_title_memory">Review memories and issues</string>
     <string name="tour_text_memory">Open Memory to find, edit or remove long-term memories. Switch to the weekly shelf for this week’s draft, earlier issues and weekly settings.</string>
     <string name="tour_title_checkin">Stamp your calendar</string>
-    <string name="tour_text_checkin">Set a goal and reminder time in Daily check-in, then tap the circle to take a photo. Look for a paw print on the calendar. Customize rewards on the same page.</string>
+    <string name="tour_text_checkin">Choose Anytime or Scheduled in Daily goal. Take a photo when you finish to stamp your calendar with a paw print. Customize rewards on the same page.</string>
     <string name="tour_title_more_tab">Learn settings as you go</string>
     <string name="tour_text_more_tab">Open More to search settings. Each settings page has its own first-visit tour. Use the question mark to replay a page or return to More to replay this introduction.</string>
     <string name="tour_title_connect">Connect a model</string>
@@ -121,9 +121,9 @@
     <string name="tour_title_main_service">Check the chat connection</string>
     <string name="tour_text_main_service">The top section reflects the active chat connection. Use API settings to change it or manage its keys. Other capabilities have separate settings below.</string>
     <string name="tour_title_image_service">Drawing and vision are separate</string>
-    <string name="tour_text_image_service">Configure image generation for the studio. To discuss photos, check the vision service or built-in model support. Verify the service before entering its endpoint, model and key.</string>
+    <string name="tour_text_image_service">Choose an image provider and enter a key. Fetch models to search and select one, or enter the model ID manually. Magazine cover providers are managed separately below this card.</string>
     <string name="tour_title_speech_service">Speech and retrieval</string>
-    <string name="tour_text_speech_service">Recognition turns speech into text. Synthesis reads replies aloud. Embeddings support retrieval. You can preview system voices under Speech and read-aloud.</string>
+    <string name="tour_text_speech_service">Choose separate providers for read-aloud and embeddings. Compatible speech services let you fetch models and enter a voice ID. Offline dictation and live calls keep their own settings.</string>
     <string name="tour_title_save_service">Review your draft and save</string>
     <string name="tour_text_save_service">Imported service settings start as a draft. Check where each service sends requests, then save. If warned about unsaved changes, you can go back to editing.</string>
     <string name="tour_chapter_network">Network</string>
@@ -200,7 +200,7 @@
     <string name="tour_title_stamp">Pick your stamps</string>
     <string name="tour_text_stamp">Use seasonal stamps or mix styles. Keep the season automatic or lock it to a favorite.</string>
     <string name="tour_title_cover">Covers and sharing</string>
-    <string name="tour_text_cover">Generated covers use image credits. Turn them off to use a check-in image or postcard cover. Review privacy defaults before exporting.</string>
+    <string name="tour_text_cover">Generated covers use image credits. Manage magazine cover providers in Multimodal and extension services. View or switch configured models here. Review privacy options before sharing.</string>
     <string name="tour_chapter_assistant">Settings assistant</string>
     <string name="tour_title_ask">Describe what you need</string>
     <string name="tour_text_ask">Try “I want a different reading voice.” Search settings, run a local check or follow a result to the control. Local search works without a model.</string>
@@ -259,9 +259,9 @@
     <string name="tour_text_shelf">Switch to Weekly for drafts and past issues. Open the gear on the shelf to adjust delivery, stamps and covers.</string>
     <string name="tour_chapter_daily">Daily check-in</string>
     <string name="tour_title_calendar">Check your progress</string>
-    <string name="tour_text_calendar">Tap the circle above to take a photo and check in. Review your streak and privacy options. Tap a calendar date to look back or log a missed day.</string>
+    <string name="tour_text_calendar">Take a photo above to check in. Review your streak and privacy options. Tap a stamped calendar date to look back.</string>
     <string name="tour_title_reminder">Set a reminder</string>
-    <string name="tour_text_reminder">Enable reminders and choose a time and grace period. Review notification permissions, then choose how check-ins interact with chat. Voice calls use reminders only.</string>
+    <string name="tour_text_reminder">Choose Anytime to check in as soon as you finish, or Scheduled to set a start time and grace period. Reminders are optional and stop once you check in.</string>
     <string name="tour_title_daily_prize">Reveal a daily picture</string>
     <string name="tour_text_daily_prize">Open reward settings to choose a character and style. After setup, generated rewards use credits from your image service.</string>
     <string name="tour_chapter_studio">Image studio</string>

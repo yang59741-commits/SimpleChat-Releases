@@ -24,9 +24,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -214,7 +214,7 @@ internal fun rememberReadingBookmark(
     }
 
     val hostWidthPx = insets.bounds.hostWidthPx.takeIf { it > 0 }
-        ?: with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+        ?: LocalWindowInfo.current.containerSize.width
     val tolerancePx = with(density) { ChipUnobstructedTolerance.toPx() }
     val chipUnobstructed = !statsChipInRoot.isEmpty &&
         isStatsChipUnobstructed(insets.bounds.composerTopInRoot, statsChipInRoot.top, tolerancePx)

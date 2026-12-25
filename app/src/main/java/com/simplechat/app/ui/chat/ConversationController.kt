@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -74,7 +75,7 @@ internal class ConversationController(private val chat: ChatSession) {
      * 前者要跟到底部，后者要停在原处。用 `messages.size` 分辨不出来
      * （换版本时条数常常一样）。
      */
-    var pathRevision by mutableStateOf(0)
+    var pathRevision by mutableIntStateOf(0)
         private set
 
     /**

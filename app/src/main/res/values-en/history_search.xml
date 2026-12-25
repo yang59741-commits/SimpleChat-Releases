@@ -3,11 +3,11 @@
     <string name="history_search_all">All</string>
     <string name="history_search_hint">Search all conversations…</string>
     <string name="history_searching">Searching…</string>
-    <string name="history_semantic_searching">%1$d matches · finding related conversations…</string>
-    <string name="history_match_count">%1$d matches</string>
+    <string name="history_semantic_searching">Matches (%1$d) · Finding related chats…</string>
+    <string name="history_match_count">Matches (%1$d)</string>
     <string name="history_semantic_match">Semantic match</string>
     <string name="history_select_all">Select all</string>
     <string name="history_deselect_all">Deselect all</string>
-    <string name="history_pending_delete">Removed %1$d conversations</string>
+    <string name="history_pending_delete">Chats removed · %1$d</string>
     <string name="history_delete_failed">Deletion did not finish. Check the conversation list and try again.</string>
 </resources>

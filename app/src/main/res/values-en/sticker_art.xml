@@ -2,6 +2,9 @@
     <string name="sticker_art_preview">Preview sticker</string>
     <string name="sticker_art_core">Everyday · Transparent WebP</string>
     <string name="sticker_art_send">Send this sticker</string>
+    <string name="sticker_art_save">Save to gallery</string>
+    <string name="sticker_art_saving">Saving…</string>
+    <string name="sticker_art_saved">PNG sticker saved to gallery.</string>
     <string name="sticker_art_alie_hug">Arms open for a comforting hug</string>
     <string name="sticker_art_alie_happy">Waving with a big grin</string>
     <string name="sticker_art_alie_pat">A gentle head pat</string>

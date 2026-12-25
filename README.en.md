@@ -4,12 +4,12 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.6.1-public/Fu-chat-1.6.1-public.apk) · [v1.6.1-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.6.1-public)
+[Download the public APK](https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.7.0-public/Fu-chat-1.7.0-public.apk) · [v1.7.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.7.0-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
 
-**Fu chat** is a native Android AI chat client designed for long-form creative writing, everyday companionship, and deep thinking. Crafted with a warm crayon-journal visual aesthetic, it connects directly to any OpenAI- or Anthropic-compatible endpoint (BYOK) with zero bundled keys, no accounts, and no cloud sync — all data and credentials stay on your device.
+**Fu chat** is a native Android AI chat client designed for long-form creative writing, everyday companionship, and deep thinking. Crafted with a warm crayon-journal visual aesthetic, it connects directly to any OpenAI- or Anthropic-compatible endpoint (BYOK) with zero bundled keys, no accounts, and no cloud sync. The app stores chat history and credentials on your device. Online features send the content they need, such as text and reference images, directly to the services you configure.
 
 Good for:
 
@@ -37,9 +37,11 @@ Good for:
 
 - **Crayon-journal UI & deep 120Hz performance tuning**: Hand-drawn crayon borders, paper grain textures, and light/dark themes built natively in Jetpack Compose, tuned end to end for high-refresh screens — zero-lag IME transitions, instant tab switching with preserved state, uncompressed `mmap` TTF font loading, Startup DEX optimization, and tiered bitmap/AST caches.
 - **Switch characters in one step.** Preview a local image in More → Character Studio and apply it to the avatar, splash, drawer and built-in stickers. Restore individual images at any time. Your custom stickers stay in the library.
-- **Create a sticker in chat.** Try telling a tool-capable model “I wish I had a sticker of you waving.” The model suggests a short name such as “Wave.” A bar above the message box shows the name, reference count and cost information without interrupting typing. Only **Draw one** sends the prompt and references to your image provider. Choose **Not now** or send another message to skip the offer. The finished sticker appears in the original reply and is saved under the same name in Custom. Built-in stickers guide the style. Character references guide identity only.
+- **Try a character first.** Choose a reference in Character Studio, then select **Draw one sample** to preview the day avatar. Discard it, keep it on its own, or draw 13 more images to replace both avatars, the splash images and sidebar portraits together. Stickers are excluded. When a per-image rate is available, the preview shows estimates for the full set and the remaining images.
+- **Create a sticker in chat.** Try telling a tool-capable model “I wish I had a sticker of you waving.” The bar above the message box shows the name, reference count and cost information. Use **Pose & style** to adjust this sticker. Selecting **Draw one** sends the pose image directly to your image provider. Choose **Not now** or send another message to skip the offer. The result appears in the original reply and in Custom. Long-press a custom sticker to save it to your gallery or move it to a group.
+- **Sticker templates.** Save a character image, a style image and a style description separately in Character Studio → Sticker templates. Templates apply only to new stickers. The original style remains available as the default.
 - **Weekly Zine & Badge Customization**: Automatically or manually binds each week's chat topics, new memories, daily check-in stamps, and voice highlights into a time-capsule zine with 2x long-poster export and one-tap privacy redaction. Ships with illustrated journal badges and built-in stamp style prompts in Zine settings so you can upload or generate custom seasonal and full-week attendance badges with your own image model.
-- **Daily goals.** After finishing or skipping the Check-in tour, choose water, exercise or reading, or enter your own goal. Pick your own time. If you skip setup, check-in opens at 09:00 with reminders off. Change the time, reminders or chat behavior later under Daily Goal. Existing entries are preserved.
+- **Daily goals.** Choose Anytime to check in as soon as you finish. Reminders stop once you check in. Scheduled lets you choose a start time and a grace period of 1–12 hours. Each day ends at 03:00 local time, even if the grace period would run longer. Skipping setup keeps the 09:00 start with reminders off. Existing plans stay scheduled until you switch modes in Daily goal.
 - **Multi-Provider BYOK (Zero Bundled Keys)**: Save and switch freely among multiple OpenAI-compatible endpoints plus DeepSeek and OpenCode Go presets; the official DeepSeek endpoint also supports the **Anthropic-compatible extended channel** (smart web search, link reading, and inline `[ⁿ]` citations). Balance monitoring and the local Token Ledger use only user-provided read-only credentials or pure on-device accounting.
 - **MCP Tool Support**: Connect custom Streamable HTTP Model Context Protocol (MCP) servers and call external tools directly inside chat.
 - **Proactive Memory & Hybrid Cross-Chat Search**: Local long-term memory with hybrid confirmation, auto-save, or read-only modes, gentle reminder check-ins, and stale-goal review; FTS4 full-text search combined with optional semantic vector retrieval lets the model look up past conversations.
@@ -105,6 +107,21 @@ Chat and helper tasks default to DeepSeek Flash at `https://api.deepseek.com`. C
 
 If the helper connection is unavailable, tasks run locally where possible or pause. Image generation, vision, voice and embeddings have separate settings. Paid backup cover generation requires an explicit opt-in.
 
+### Multimodal and extension services
+
+Choose a provider for image generation, vision, embeddings or compatible read-aloud. Saved connections supply the address only. Enter a key for that provider and select **Fetch models** to search the catalog. You can also enter a model ID manually. Recommendations compare prices in the same currency and unit when available. Lightweight labels do not indicate actual prices. Save the configuration to apply your choices.
+
+Manage magazine cover providers and keys separately below Image generation. Journal settings show the current choice and let you switch models on the linked provider.
+
+### Upgrading to 1.7.0-public
+
+- Install over 1.6.1-public to keep your settings and data. Existing daily goals stay in Scheduled mode. You can switch to Anytime in Daily goal.
+- Scheduled check-ins allow a grace period of 1–12 hours and close no later than 03:00 local time the next day. With reminders and reward images both enabled, the app can start preparing the new day’s image in the background from 03:00, subject to Android scheduling and network availability.
+- Daily journal entries and weekly zine excerpts now show stickers in place of raw name tags. Long-press a custom sticker to move it to a group or save it to your gallery.
+- In Character Studio, apply a local image for free or draw one sample avatar before deciding whether to draw the remaining 13 images. Before you confirm, you can see how many images will be drawn, how many custom images they’ll replace and the estimated total when a unit price is available.
+- Save multiple sticker templates with separate character and style references. In chat, adjust the pose and composition for a single sticker before you confirm.
+- Choose providers, fetch models and browse recommendations separately for image generation, vision, embeddings and compatible read-aloud. Fetching the catalog does not run a model. Configure the weekly zine’s magazine cover provider and key separately under Image generation.
+
 ### Upgrading to 1.6.1-public
 
 - With Smart search on, ask a question like “What’s in the news today?” The model can use web search based on the question and context, without a special command. Tap the search activity in Chat to inspect sources.
@@ -157,6 +174,8 @@ sh gradlew :app:assembleRelease      # release build (com.simplechat.app.publice
 ```
 
 Unit tests cover pure logic, protocol parsing, update verification, backup/import, and state machines with no emulator required.
+
+The public Debug build uses `com.simplechat.app.publicedition.debug`. Open **Fu Dev Console** from the launcher or **More → About** to simulate check-ins, the daily cutoff, journal stickers, sticker offers, character previews, interrupted batches and model selection offline. Try dark mode, larger text or the other language. Prices are examples. Stickers and templates stay in the test app unless you explicitly export a sticker to the gallery.
 
 ## Tech stack
 

@@ -1,9 +1,11 @@
 package com.simplechat.app.medication
 
 import androidx.compose.runtime.Immutable
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
@@ -16,72 +18,103 @@ object MedicationSchedule {
     /** 跳过目标设置时使用的打卡起点，提醒仍默认关闭。 */
     val REMINDER_TIME: LocalTime = LocalTime.of(9, 0)
 
-    /**
-     * 提醒时间早于它（比如设成 01:00）时，那次提醒属于**前一天**的打卡 —— 实际时刻落在次日。
-     * 只用来给「提醒时间」归日；此刻该打哪一天的卡看 [currentDose]。
-     */
-    val DAY_BOUNDARY: LocalTime = LocalTime.of(4, 0)
+    /** 同一时刻结束前一天的打卡、开启全天打卡并允许准备当天奖励图。 */
+    val DAY_BOUNDARY: LocalTime = LocalTime.of(3, 0)
 
     /** 默认的最晚补打卡时限（小时）：过了打卡时间这么久还没打卡，这一次就不能再补了。 */
     const val DEFAULT_GRACE_HOURS = 12
 
-    /** 时限的上下限。上限 24：再长就和第二天那次重叠了。 */
+    /** 定时打卡的延迟上限，全天模式直接按打卡日换日。 */
     const val MIN_GRACE_HOURS = 1
-    const val MAX_GRACE_HOURS = 24
+    const val MAX_GRACE_HOURS = 12
 
     /** 设置里可选的时限（小时）。 */
-    val GRACE_OPTIONS: List<Int> = listOf(1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24)
+    val GRACE_OPTIONS: List<Int> = (MIN_GRACE_HOURS..MAX_GRACE_HOURS).toList()
 
     /** 连续天数的里程碑。达到时打卡页和聊天里都会庆祝一下。 */
     val MILESTONES: List<Int> = listOf(3, 7, 14, 21, 30, 60, 100, 180, 365)
 
     /** [now] 之后（严格晚于）最近的一次提醒时刻。按 [now] 的时区计算，夏令时由 java.time 处理。 */
     fun nextTrigger(now: ZonedDateTime, time: LocalTime = REMINDER_TIME): ZonedDateTime {
-        val today = ZonedDateTime.of(now.toLocalDate(), time, now.zone)
-        return if (today.isAfter(now)) today else ZonedDateTime.of(now.toLocalDate().plusDays(1), time, now.zone)
+        val date = now.toLocalDate()
+        val today = triggerOn(date, time, now.zone)
+        return if (today.isAfter(now)) today else triggerOn(date.plusDays(1), time, now.zone)
+    }
+
+    private fun triggerOn(date: LocalDate, time: LocalTime, zone: ZoneId): ZonedDateTime {
+        val requested = date.atTime(time)
+        val actual = requested.atZone(zone)
+        // 夏令时跳过 02:00–02:59 时，默认顺延会把 02:30 移到截止后的 03:30。
+        // 只在顺延会跨过换日点时反向平移同样的时差，仍给前一天留出打卡时间。
+        if (time < DAY_BOUNDARY && !actual.isBefore(preparationAt(date, zone))) {
+            return actual.minus(Duration.between(requested, actual.toLocalDateTime()))
+        }
+        return actual
+    }
+
+    fun preparationAt(day: LocalDate, zone: ZoneId): ZonedDateTime = day.atTime(DAY_BOUNDARY).atZone(zone)
+
+    /** 凌晨分界点前完成的任务仍属于上一打卡日。 */
+    fun doseDay(reminder: ZonedDateTime): LocalDate {
+        val date = reminder.toLocalDate()
+        return if (reminder.isBefore(preparationAt(date, reminder.zone))) date.minusDays(1) else date
     }
 
     /**
-     * 某个**提醒时刻**属于哪一天的打卡（早于 [DAY_BOUNDARY] 的提醒算前一天）。
-     * 只用于把提醒时刻映射回天；此刻该打哪一天的卡不要用它，看 [currentDose]。
-     */
-    fun doseDay(reminder: ZonedDateTime): LocalDate =
-        if (reminder.toLocalTime().isBefore(DAY_BOUNDARY)) reminder.toLocalDate().minusDays(1) else reminder.toLocalDate()
-
-    /**
-     * [day] 这一天的打卡，提醒落在哪一刻（也是它开放打卡的那一刻）。
+     * [day] 这一天的提醒时刻。只有定时模式同时用它作为开放时刻。
      *
      * 提醒时间早于分界点（比如设成 01:00）时，它属于**前一天**的打卡 —— 实际时刻在 [day] 的次日。
      */
     fun reminderAt(day: LocalDate, now: ZonedDateTime, time: LocalTime = REMINDER_TIME): ZonedDateTime {
         val date = if (time.isBefore(DAY_BOUNDARY)) day.plusDays(1) else day
-        return ZonedDateTime.of(date, time, now.zone)
+        return triggerOn(date, time, now.zone)
     }
 
-    /**
-     * [now] 这一刻的「当前打卡窗口」。
-     *
-     * - 最近一次到点的那次还没过 [graceHours] 时限：就是它，[Dose.open] 为 true；
-     * - 过了时限：那次作废，「当前」换成下一次 —— 还没到点，[Dose.open] 为 false，打卡被锁住。
-     *
-     * 例如上午九点开放、时限十二小时，晚上九点后切换到次日。
-     * 窗口不会越过下一次的开放时刻（时限最多 [MAX_GRACE_HOURS]），所以任一时刻只有一次是「当前」。
-     */
+    internal fun closesAt(
+        day: LocalDate,
+        now: ZonedDateTime,
+        time: LocalTime,
+        graceHours: Int,
+        anytime: Boolean = false,
+    ): ZonedDateTime {
+        val cutoff = preparationAt(day.plusDays(1), now.zone)
+        if (anytime) return cutoff
+        val hours = graceHours.coerceIn(MIN_GRACE_HOURS, MAX_GRACE_HOURS)
+        return minOf(reminderAt(day, now, time).plusHours(hours.toLong()), cutoff)
+    }
+
+    /** 例如 22:30 开始，最后一档实际为 4 小时 30 分。再往后的档位截止时间相同，不重复展示。 */
+    internal fun lastGraceOption(day: LocalDate, now: ZonedDateTime, time: LocalTime): Int {
+        val start = reminderAt(day, now, time)
+        val minutes = Duration.between(start, preparationAt(day.plusDays(1), now.zone)).toMinutes().toInt()
+        return ((minutes + 59) / 60).coerceIn(MIN_GRACE_HOURS, MAX_GRACE_HOURS)
+    }
+
+    /** 页面在换日前保留本次的完成或错过状态，避免提前为下一天作画。 */
+    internal fun doseForDay(
+        day: LocalDate,
+        now: ZonedDateTime,
+        time: LocalTime,
+        graceHours: Int,
+        anytime: Boolean,
+    ): Dose {
+        val opens = if (anytime) preparationAt(day, now.zone) else reminderAt(day, now, time)
+        val closes = closesAt(day, now, time, graceHours, anytime)
+        // 普通时限沿用包含截止瞬间的规则，换日时刻则只属于新一天。
+        val expired = now.isAfter(closes) || !now.isBefore(preparationAt(day.plusDays(1), now.zone))
+        return Dose(day, opens, closes, open = !now.isBefore(opens) && !expired, expired = expired)
+    }
+
+    /** 仍可打卡或即将开放的那一次。超时后切换到下一次，聊天联动和连续天数立即更新。 */
     fun currentDose(
         now: ZonedDateTime,
         time: LocalTime = REMINDER_TIME,
         graceHours: Int = DEFAULT_GRACE_HOURS,
+        anytime: Boolean = false,
     ): Dose {
-        val grace = graceHours.coerceIn(MIN_GRACE_HOURS, MAX_GRACE_HOURS).toLong()
-        // 最近一次已经到点的窗口：从今天往前找，最多回退两三天
-        var day = now.toLocalDate()
-        while (reminderAt(day, now, time).isAfter(now)) day = day.minusDays(1)
-        val opens = reminderAt(day, now, time)
-        val closes = opens.plusHours(grace)
-        if (!now.isAfter(closes)) return Dose(day, opens, closes, open = true)
-        val next = day.plusDays(1)
-        val nextOpens = reminderAt(next, now, time)
-        return Dose(next, nextOpens, nextOpens.plusHours(grace), open = false)
+        val day = doseDay(now)
+        val dose = doseForDay(day, now, time, graceHours, anytime)
+        return if (dose.expired) doseForDay(day.plusDays(1), now, time, graceHours, anytime) else dose
     }
 
     /**
@@ -95,9 +128,9 @@ object MedicationSchedule {
         days: Set<LocalDate>,
         time: LocalTime = REMINDER_TIME,
         graceHours: Int = DEFAULT_GRACE_HOURS,
+        anytime: Boolean = false,
     ): Boolean {
-        val dose = currentDose(now, time, graceHours)
-        return dose.open && dose.day !in days
+        return currentDose(now, time, graceHours, anytime).isOverdue(now, days, time)
     }
 
     /**
@@ -162,20 +195,24 @@ object MedicationSchedule {
     }
 }
 
-/**
- * 当前打卡窗口：哪一天的、什么时候开放打卡、最晚什么时候、**此刻能不能打**（见 [MedicationSchedule.currentDose]）。
- *
- * 每天的打卡只在 `[opensAt, closesAt]` 里开放：到点才开，过了 [closesAt]（提醒时间 + 补打卡时限）
- * 就不能再补，这一天算漏打卡。
- *
- * @property open 此刻在窗口内（可以打卡 / 已经打过）。false 表示这一次还没到点，打卡被锁住。
- */
+internal fun MedicationState.currentDose(now: ZonedDateTime) =
+    MedicationSchedule.currentDose(now, reminderTime, graceHours, anytime)
+
+internal fun MedicationState.todayDose(now: ZonedDateTime) =
+    MedicationSchedule.doseForDay(MedicationSchedule.doseDay(now), now, reminderTime, graceHours, anytime)
+
+/** 全天可以提前完成，提醒和聊天联动仍等到设定的时刻。 */
+internal fun Dose.isOverdue(now: ZonedDateTime, days: Set<LocalDate>, time: LocalTime): Boolean =
+    open && day !in days && !now.isBefore(MedicationSchedule.reminderAt(day, now, time))
+
+/** [open] 表示现在可以打卡，[expired] 表示这一天已经不能再补。 */
 @Immutable
 data class Dose(
     val day: LocalDate,
     val opensAt: ZonedDateTime,
     val closesAt: ZonedDateTime,
     val open: Boolean,
+    val expired: Boolean = false,
 )
 
 @Immutable
