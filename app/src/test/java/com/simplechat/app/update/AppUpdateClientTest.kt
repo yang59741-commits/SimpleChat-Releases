@@ -6,12 +6,17 @@ import java.security.MessageDigest
 import java.security.Signature
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -22,7 +27,7 @@ import org.junit.rules.TemporaryFolder
 class AppUpdateClientTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private val contents = "verified APK test bytes".toByteArray()
+    private val contents = "PK\u0003\u0004verified APK test bytes".toByteArray()
     private val digest = MessageDigest.getInstance("SHA-256").digest(contents).joinToString("") { "%02x".format(it) }
 
     private companion object {
@@ -51,9 +56,28 @@ class AppUpdateClientTest {
         OkHttpClient.Builder().addInterceptor { respond(it.request()) }.build(),
     ) { keys.public }
 
-    private fun Request.response(data: ByteArray, code: Int = 200, range: String? = null): Response {
+    private fun Request.response(
+        data: ByteArray,
+        code: Int = 200,
+        range: String? = null,
+        contentType: String? = null,
+        chunked: Boolean = false,
+    ): Response {
+        val mediaType = contentType?.toMediaTypeOrNull()
+        val body = if (!chunked) {
+            data.toResponseBody(mediaType)
+        } else {
+            object : ResponseBody() {
+                override fun contentType() = mediaType
+                override fun contentLength() = -1L
+                override fun source(): BufferedSource = Buffer().write(data)
+            }
+        }
         return Response.Builder().request(this).protocol(Protocol.HTTP_1_1).code(code).message("Test")
-            .apply { if (range != null) header("Content-Range", range) }.body(data.toResponseBody()).build()
+            .apply {
+                if (range != null) header("Content-Range", range)
+                if (contentType != null) header("Content-Type", contentType)
+            }.body(body).build()
     }
 
     @Test fun `site signed release is authoritative including notes and version code`() = runBlocking {
@@ -206,20 +230,112 @@ class AppUpdateClientTest {
         assertEquals(listOf(apk.name), dir.list()!!.toList())
     }
 
+    @Test fun `signed manifest ignores unknown future fields while still authenticating them`() {
+        val extended = payload.replace("\"urls\":[", "\"schemaVersion\":2,\"minSdk\":26,\"urls\":[")
+        val envelope = signed(extended).replace("}", ",\"keyId\":\"v1\"}")
+        val release = verifyPublicManifest(envelope, keys.public)
+        assertEquals(VERSION, release.versionName)
+        assertEquals(11, release.versionCode)
+        assertEquals(urls, release.urls)
+        val tampered = signed(extended.replace("\"minSdk\":26", "\"minSdk\":28"), extended)
+        assertEquals(UpdateFailure.Reason.INVALID_SIGNATURE, assertThrows(UpdateFailure::class.java) {
+            verifyPublicManifest(tampered, keys.public)
+        }.reason)
+    }
+
+    @Test fun `direct route fallback IO error does not mask an earlier signature failure`() {
+        val failure = assertThrows(UpdateFailure::class.java) {
+            runBlocking {
+                withUpdateRoutes(domestic = true) { direct ->
+                    if (!direct) throw UpdateFailure(UpdateFailure.Reason.INVALID_SIGNATURE)
+                    throw IOException("No physical network")
+                }
+            }
+        }
+        assertEquals(UpdateFailure.Reason.INVALID_SIGNATURE, failure.reason)
+    }
+
     @Test fun `200 replaces partial data and bad digest never becomes installable`() = runBlocking {
         val release = verifyPublicManifest(signed(), keys.public)
         val dir = folder.newFolder()
         val part = dir.resolve("${release.fileName}.part")
-        part.writeBytes(ByteArray(4))
+        part.writeBytes(contents.copyOf(4))
         val apk = client {
             assertEquals("bytes=4-", it.header("Range"))
             it.response(contents)
         }.download(release, dir) {}
         assertTrue(contents.contentEquals(apk.readBytes()))
-        val corrupt = client { it.response(ByteArray(contents.size)) }
-        assertThrows(UpdateFailure::class.java) { runBlocking { corrupt.download(release, dir) {} } }
-        assertEquals(listOf(apk.name), dir.list()!!.toList())
-        assertTrue(contents.contentEquals(apk.readBytes()))
+        val badSha = contents.copyOf().apply { this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte() }
+        for (bad in listOf(ByteArray(contents.size), badSha)) {
+            val corrupt = client { it.response(bad) }
+            assertThrows(UpdateFailure::class.java) { runBlocking { corrupt.download(release, dir) {} } }
+            assertEquals(listOf(apk.name), dir.list()!!.toList())
+            assertTrue(contents.contentEquals(apk.readBytes()))
+        }
+    }
+
+    @Test fun `chunked HTML non-ZIP and oversized replies never poison subsequent mirrors`() = runBlocking {
+        val release = verifyPublicManifest(signed(), keys.public)
+        // 1. Fresh download: HTML text/html + non-ZIP application/octet-stream must not leave .part behind.
+        val freshDir = folder.newFolder()
+        val freshRanges = mutableListOf<String?>()
+        val freshApk = client {
+            when (it.url.toString()) {
+                urls[0] -> it.response("<html>portal</html>".toByteArray(), contentType = "text/html; charset=utf-8", chunked = true)
+                urls[1] -> it.response("<html>502</html>".toByteArray(), contentType = "application/octet-stream", chunked = true)
+                else -> {
+                    freshRanges.add(it.header("Range"))
+                    it.response(contents)
+                }
+            }
+        }.download(release, freshDir) {}
+        assertEquals(listOf<String?>(null), freshRanges)
+        assertTrue(contents.contentEquals(freshApk.readBytes()))
+
+        // 2. Existing valid ZIP prefix: portal HTML or non-ZIP 200 must preserve the good .part prefix for mirror 3.
+        val resumeDir = folder.newFolder()
+        resumeDir.resolve("${release.fileName}.part").writeBytes(contents.copyOf(6))
+        val resumeRanges = mutableListOf<String?>()
+        val resumedApk = client {
+            when (it.url.toString()) {
+                urls[0] -> it.response("<html>portal</html>".toByteArray(), contentType = "text/html", chunked = true)
+                urls[1] -> it.response("{\"error\":502}".toByteArray(), contentType = "application/octet-stream", chunked = true)
+                else -> {
+                    resumeRanges.add(it.header("Range"))
+                    it.response(contents.copyOfRange(6, contents.size), 206, "bytes 6-${contents.lastIndex}/${contents.size}")
+                }
+            }
+        }.download(release, resumeDir) {}
+        assertEquals(listOf("bytes=6-"), resumeRanges)
+        assertTrue(contents.contentEquals(resumedApk.readBytes()))
+
+        // 3. Chunked clean-EOF short ZIP and oversized chunked stream must delete .part before mirror 3.
+        val shortAndBigDir = folder.newFolder()
+        val fallbackRanges = mutableListOf<String?>()
+        val recoveredApk = client {
+            when (it.url.toString()) {
+                urls[0] -> it.response(contents.copyOf(8), contentType = "application/octet-stream", chunked = true)
+                urls[1] -> it.response(contents + ByteArray(8), contentType = "application/octet-stream", chunked = true)
+                else -> {
+                    fallbackRanges.add(it.header("Range"))
+                    it.response(contents)
+                }
+            }
+        }.download(release, shortAndBigDir) {}
+        assertEquals(listOf<String?>(null), fallbackRanges)
+        assertTrue(contents.contentEquals(recoveredApk.readBytes()))
+
+        // 4. Pre-existing corrupted non-ZIP .part on disk is purged before requesting Range.
+        val dirtyDir = folder.newFolder()
+        dirtyDir.resolve("${release.fileName}.part").writeBytes("<html>stale</html>".toByteArray())
+        val dirtyRanges = mutableListOf<String?>()
+        val cleanApk = client {
+            dirtyRanges.add(it.header("Range"))
+            it.response(contents)
+        }.download(release, dirtyDir) {}
+        assertEquals(listOf<String?>(null), dirtyRanges)
+        assertTrue(contents.contentEquals(cleanApk.readBytes()))
+        assertFalse(dirtyDir.resolve("${release.fileName}.part").exists())
     }
 
     @Test fun `interruption leaves only a resumable signed prefix and encoded replies cannot corrupt it`() {

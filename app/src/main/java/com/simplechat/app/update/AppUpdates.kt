@@ -25,6 +25,7 @@ import okhttp3.OkHttpClient
 
 private const val CHECK_INTERVAL = 24 * 60 * 60 * 1000L
 private const val RETRY_DELAY = 30 * 60 * 1000L
+private val cacheJson = Json { ignoreUnknownKeys = true }
 
 internal fun updateCheckCooldown(checked: Long, now: Long): Long {
     val age = now - checked
@@ -86,7 +87,7 @@ internal class AppUpdates(private val context: Context, base: OkHttpClient) {
             }.forEach { it.delete() }
         }
         if (sameInstall && mutable.value.release == null) {
-            val cached = prefs.getString("signed_release", null)?.let { runCatching { Json.decodeFromString<AppRelease>(it) }.getOrNull() }
+            val cached = prefs.getString("signed_release", null)?.let { runCatching { cacheJson.decodeFromString<AppRelease>(it) }.getOrNull() }
             if (cached != null) publish(cached)
         }
         if (quiet && sameInstall && updateCheckCooldown(prefs.getLong("checked", 0), now) > 0) return null

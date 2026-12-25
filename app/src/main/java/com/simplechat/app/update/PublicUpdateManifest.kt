@@ -7,6 +7,8 @@ import java.util.Base64
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+private val manifestJson = Json { ignoreUnknownKeys = true }
+
 @Serializable
 private data class SignedManifest(val payload: String, val signature: String)
 
@@ -25,7 +27,7 @@ private data class PublicManifest(
 
 internal fun verifyPublicManifest(json: String, signingKey: PublicKey): AppRelease {
     val envelope = try {
-        Json.decodeFromString<SignedManifest>(json)
+        manifestJson.decodeFromString<SignedManifest>(json)
     } catch (_: IllegalArgumentException) {
         invalidRelease()
     }
@@ -45,7 +47,7 @@ internal fun verifyPublicManifest(json: String, signingKey: PublicKey): AppRelea
         throw UpdateFailure(UpdateFailure.Reason.INVALID_SIGNATURE)
     }
     val info = try {
-        Json.decodeFromString<PublicManifest>(bytes.toString(Charsets.UTF_8))
+        manifestJson.decodeFromString<PublicManifest>(bytes.toString(Charsets.UTF_8))
     } catch (_: IllegalArgumentException) {
         invalidRelease()
     }

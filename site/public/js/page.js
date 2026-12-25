@@ -278,7 +278,9 @@
     if (manifest) {
       const v = manifest.versionName.replace(/-public$/, "");
       if (!newer(latest.v, v)) {
-        const notes = manifest.notes.split(/\r?\n/).map((s) => s.trim().replace(/^([-*]|#+)\s+/, "")).filter(Boolean);
+        const notes = manifest.notes.split(/\r?\n/)
+          .map((s) => s.trim().replace(/^([-*]|#+)\s+/, ""))
+          .filter((line, idx) => line && !(idx === 0 && /^发布日期\s+\d{4}-\d{2}-\d{2}$/.test(line)));
         const description = v === latest.v ? latest : {
           title: ["最新公开版", "Latest public release"],
           notes: notes.map((line) => [line, line]),

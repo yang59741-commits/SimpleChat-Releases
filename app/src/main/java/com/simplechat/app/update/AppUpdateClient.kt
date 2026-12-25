@@ -217,10 +217,10 @@ internal class AppUpdateClient(
             .readTimeout(if (download) 30 else 10, TimeUnit.SECONDS)
             .callTimeout(if (download) 0 else 15, TimeUnit.SECONDS)
             .build()
-        // 在 IO 线程上等待写入结束，取消时同时中断网络，避免下一次下载与旧回调争写同一 .part。
+        // 在 IO 线程上等待写入结束，取消时在后台线程中断网络，避免主线程关 socket 或与旧回调争写同一 .part。
         return suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
-            continuation.invokeOnCancellation { call.cancel() }
+            continuation.invokeOnCancellation { base.dispatcher.executorService.execute { call.cancel() } }
             continuation.resumeWith(runCatching {
                 call.execute().use {
                     if (it.code == 429 || (it.code == 403 && it.header("X-RateLimit-Remaining") == "0")) {
@@ -240,6 +240,14 @@ internal suspend fun <T> withUpdateRoutes(domestic: Boolean, attempt: suspend (d
     } catch (e: IOException) {
         currentCoroutineContext().ensureActive()
         if (!domestic || e.isLocalFailure()) throw e
-        return attempt(true)
+        try {
+            return attempt(true)
+        } catch (fallback: IOException) {
+            currentCoroutineContext().ensureActive()
+            if (e is UpdateFailure && e.reason == UpdateFailure.Reason.INVALID_SIGNATURE && fallback !is UpdateFailure) {
+                throw e
+            }
+            throw fallback
+        }
     }
 }

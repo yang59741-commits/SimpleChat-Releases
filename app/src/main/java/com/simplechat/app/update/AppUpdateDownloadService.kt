@@ -5,8 +5,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.simplechat.app.App
 import com.simplechat.app.R
 import kotlinx.coroutines.CoroutineScope
@@ -43,7 +46,8 @@ class AppUpdateDownloadService : Service() {
             .addAction(0, getString(android.R.string.cancel), cancel)
         try {
             // Even a transfer that finished before service startup must acknowledge the foreground request.
-            startForeground(ID, builder.setProgress(100, 0, true).build())
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
+            ServiceCompat.startForeground(this, ID, builder.setProgress(100, 0, true).build(), type)
         } catch (_: RuntimeException) {
             updates.interrupted()
             stopSelf(startId)

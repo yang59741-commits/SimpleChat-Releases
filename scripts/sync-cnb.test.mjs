@@ -70,8 +70,8 @@ function fixture({ badOrigin = false, badDownload = false, pointerResponse } = {
     return new Response(null);
   }
   const run = (releaseTag = tag) => syncCnb({ ...env, RELEASE_TAG: releaseTag }, request,
-    path => Buffer.from(`${releaseTag}:${path}`));
-  return { files, uploads, reads, run };
+    path => Buffer.from(`${releaseTag}:${path}`), async () => {});
+  return { files, uploads, reads, run, releases };
 }
 
 test("verify anonymous downloads before moving the pointer and skip identical uploads", async () => {
@@ -126,6 +126,22 @@ test("a corrupt APK or a cross-origin confirmation never advances public-manifes
 
 test("missing token and personal tags stop before any file or network access", async () => {
   for (const change of [{ CNB_TOKEN: "" }, { RELEASE_TAG: "v1.2.24-personal" }]) {
-    await assert.rejects(syncCnb({ ...env, ...change }, assert.fail, assert.fail), /configuration/);
+    await assert.rejects(syncCnb({ ...env, ...change }, assert.fail, assert.fail, async () => {}), /configuration/);
   }
+});
+
+test("stale 404 pointer self-heals via overwrite and brief propagation delay recovers on retry", async () => {
+  let pointerReads = 0;
+  const { run, releases, uploads } = fixture({
+    pointerResponse(bytes) {
+      pointerReads++;
+      // 1st read: orphaned 404 before upload; 2nd read: brief 404 propagation lag; 3rd read: consistent bytes.
+      if (pointerReads <= 2) return new Response(null, { status: 404 });
+      return new Response(bytes);
+    },
+  });
+  releases.set("public-manifest", { id: "99", tag_name: "public-manifest", assets: [{ name: manifest }] });
+  assert.equal(await run(), tag);
+  assert.equal(uploads.at(-1), pointer);
+  assert.equal(pointerReads, 3);
 });

@@ -10,7 +10,9 @@ const apiOrigin = "https://api.cnb.cool";
 
 class SyncError extends Error {}
 
-export async function syncCnb(env, request = fetch, read = readFile) {
+const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export async function syncCnb(env, request = fetch, read = readFile, sleep = defaultSleep) {
   const { CNB_TOKEN: token, CNB_REPO_SLUG: repo, RELEASE_TAG: tag, RELEASE_DIR: dir } = env;
   if (!token || repo !== "fuchat-app/releases" || !dir ||
       !/^v\d+\.\d+\.\d+-public$/.test(tag)) throw new SyncError("Invalid CNB release configuration");
@@ -51,12 +53,13 @@ export async function syncCnb(env, request = fetch, read = readFile) {
     const expected = createHash("sha256").update(bytes).digest("hex");
 
     // Check the anonymous path used by clients, including when resuming an interrupted sync.
-    async function matches() {
+    async function matches({ allowMissing = false } = {}) {
       const url = `https://cnb.cool${root}/download/${version}/${name}`;
       const response = await request(url, {
         headers: { "Accept-Encoding": "identity", "Cache-Control": "no-cache" },
         credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(180_000),
       });
+      if (allowMissing && (response.status === 404 || response.status === 410)) return false;
       if (response.status !== 200 || !response.body) {
         throw new SyncError(`Anonymous CNB download failed for ${version}/${name} (HTTP ${response.status})`);
       }
@@ -71,7 +74,7 @@ export async function syncCnb(env, request = fetch, read = readFile) {
     }
 
     if (assets?.some(asset => asset.name === name)) {
-      if (await matches()) return;
+      if (await matches({ allowMissing: mutable })) return;
       if (!mutable) throw new SyncError(`Refusing to replace a different ${name} in ${version}`);
     }
     const base = `${root}/${encodeURIComponent(id)}`;
@@ -89,7 +92,11 @@ export async function syncCnb(env, request = fetch, read = readFile) {
     if (!put.ok) throw new SyncError(`CNB upload failed for ${name} (HTTP ${put.status})`);
     verify.searchParams.set("ttl", "0");
     await api(verify, {});
-    if (!await matches()) throw new SyncError(`CNB SHA-256 mismatch for ${version}/${name}`);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (await matches({ allowMissing: attempt < 3 })) return;
+      if (attempt < 3) await sleep(1500);
+    }
+    throw new SyncError(`CNB SHA-256 mismatch for ${version}/${name}`);
   }
 
   const metadata = await read(join(dir, manifest));
