@@ -47,6 +47,7 @@ enum class AppSettingRoute(val wireName: String, val labelZh: String, val labelE
     CHAT_PANEL_THINKING("chat_panel_thinking", "思考与模型面板", "Thinking & Model Panel"),
     CHAT_PANEL_STATS("chat_panel_stats", "上下文与压缩面板", "Context & Compaction"),
     CHAT_PANEL_SETTINGS("chat_panel_settings", "当前对话设置面板", "Chat Settings Panel"),
+    CHAT_PANEL_ATTACH("chat_panel_attach", "聊天输入框加号面板", "Chat Plus Panel"),
     ASSISTANT_PROFILE("assistant_profile", "助手名片与形象", "Assistant Profile"),
     ;
 

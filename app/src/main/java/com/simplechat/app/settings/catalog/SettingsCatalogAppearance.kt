@@ -146,11 +146,11 @@ internal fun appearanceDescriptors(): List<SettingDescriptor> = listOf(
         titleEn = "Assistant Stickers in Replies",
         summaryZh = "允许助手在聊天回复中穿插内置与自制手账表情贴纸。",
         summaryEn = "Allow the assistant to include stickers in replies.",
-        keywords = listOf("表情包", "贴纸", "stickers", "助手表情", "关闭表情"),
+        keywords = listOf("表情包", "贴纸", "stickers", "助手表情", "主动表情", "助手主动发表情", "关闭表情"),
         scope = SettingScope.GLOBAL,
         riskLevel = SettingRiskLevel.L1_SAFE,
         valueSpec = SettingValueSpec.Bool,
-        route = AppSettingRoute.ASSISTANT_PROFILE,
+        route = AppSettingRoute.CHAT_PANEL_ATTACH,
     ),
     SettingDescriptor(
         key = Keys.CHARACTER_STUDIO,

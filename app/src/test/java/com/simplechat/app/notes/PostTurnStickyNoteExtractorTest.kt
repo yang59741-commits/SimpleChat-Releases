@@ -56,110 +56,74 @@ class PostTurnStickyNoteExtractorTest {
     )
 
     @Test
-    fun `hasFuturePlanCue catches Chinese and English future plans intentions errands and deadlines`() {
-        val positives = listOf(
-            "我打算下周开始学 Rust",
-            "准备下个月考驾照",
-            "周五前要交项目报告",
-            "明天下午3点约了牙医",
-            "后天晚上8点记得开会",
-            "别忘了月底前把房租交了",
-            "想开始每天背 30 个单词",
-            "想学弹吉他",
-            "想买一台新显示器",
-            "下周一要去银行办卡",
-            "今晚要复习高数",
-            "这周把体检预约了",
-            "报名参加下个月的半程马拉松",
-            "把交报告的时间改到下周三",
-            "这个任务的 ddl 是 12 月 20 号",
-            "昨天忘交了，明天一定要把报销单提交上去",
-            "上周复习了前半本，下周打算把剩下的刷完",
-            "我已经约了明天下午3点的牙医",
-            "I plan to finish the draft by Friday",
-            "I'm going to renew my passport next week",
-            "Need to submit the reimbursement form before the deadline",
-            "Remind me to buy coffee beans tomorrow",
-        )
-        for (text in positives) {
-            assertTrue("Expected cue match for: $text", PostTurnStickyNoteExtractor.hasFuturePlanCue(text))
+    fun `model can suggest notes for implicit plans without trigger words or a fixed date`() = runBlocking {
+        val store = newStore()
+        val queued = PostTurnStickyNoteExtractor.extractAndQueueWith(
+            store, testModel, "chat", "u2", "靠窗那桌，咱俩", "那就坐窗边。",
+            previousAssistantText = "聚餐要订哪一桌？",
+        ) { _, prompt ->
+            assertTrue(prompt.contains("聚餐要订哪一桌"))
+            assertTrue(prompt.contains("靠窗那桌"))
+            """{"proposals":[{"action":"ADD","content":"聚餐订靠窗的双人桌"}]}"""
         }
-
-        // User short confirmation of an assistant-laid-out concrete plan also passes pre-screen.
-        assertTrue(
-            PostTurnStickyNoteExtractor.hasFuturePlanCue(
-                userText = "好，就这么定吧",
-                assistantText = "那你明天晚上先整理大纲，周五前把初稿交上去。",
-            ),
-        )
+        assertEquals("聚餐订靠窗的双人桌", queued.single().proposedContent)
+        assertNull(queued.single().proposedDueAt)
+        assertTrue(store.read().notes.isEmpty())
     }
 
     @Test
-    fun `hasFuturePlanCue filters out casual chat past tense hypotheticals refusals and credentials`() {
-        val negatives = listOf(
-            "",
-            "   ",
-            "好呀",
-            "谢谢你",
-            "明天天气怎么样？",
-            "后天会下雨吗？",
-            "这周过得好快啊",
-            "好累啊",
-            "好想去玩",
-            "要是明天不用上班就好了",
-            "如果明天中了彩票我就买游艇",
-            "昨天去了图书馆",
-            "上周考完试了",
-            "去年打算学游泳，后来放弃了",
-            "之前准备买那台相机，昨天已经买到了",
-            "已经把周报提交完了",
-            "什么是计划经济？",
-            "你准备好了吗？",
-            "How is the weather tomorrow?",
-            "Yesterday I went to the dentist",
-            "Explain how a planet forms.",
-            "我打算下周去旅行，但别记进便签",
-            "我明天要考驾照，不要记住这件事",
-            "明天要换一下 API Key: sk-abcdefghijk123456",
+    fun `only safe text reaches the model and it can decline a suggestion`() = runBlocking {
+        val store = newStore()
+        val requests = mutableListOf<String>()
+        val safe = listOf("明天要去医院", "谢谢你", "What about the blue one?", "要是明天不用上班就好了", "昨天去了图书馆")
+        val blocked = listOf(
+            "", "   ", "我打算下周去旅行，但别记进便签", "我明天要考驾照，不要记住这件事",
+            "明天要换一下 API Key: sk-abcdefghijk123456", "Don't add the appointment to my notes",
         )
-        for (text in negatives) {
-            assertFalse("Expected NO cue match for: $text", PostTurnStickyNoteExtractor.hasFuturePlanCue(text))
+        for (text in safe + blocked) {
+            val queued = PostTurnStickyNoteExtractor.extractAndQueueWith(
+                store, testModel, "chat", "u", text, "好的",
+                previousUserText = "刚才的机票别记进便签",
+                previousAssistantText = "机票的事不会记下来",
+            ) { _, prompt ->
+                assertFalse(prompt.contains("机票"))
+                requests += Json.parseToJsonElement(prompt).jsonObject.getValue("user_message").jsonPrimitive.content
+                """{"proposals":[]}"""
+            }
+            assertTrue(queued.isEmpty())
         }
-
-        // Unsolicited assistant advice when user only complained must NOT trigger extraction.
-        assertFalse(
-            PostTurnStickyNoteExtractor.hasFuturePlanCue(
-                userText = "好累啊，今天加班太久了",
-                assistantText = "辛苦了，明天记得早点休息，周末可以安排放松一下。",
-            ),
-        )
+        assertEquals(safe, requests)
+        assertTrue(store.read().pendingProposals.isEmpty())
     }
 
     @Test
-    fun `hasFuturePlanCueInTranscript detects user plans including split turns while ignoring visual and refused turns`() {
-        val visualOnly = listOf(
-            VoiceMemoryExtractor.Turn("visual", "屏幕上写着周五前提交报告", "v1"),
-            VoiceMemoryExtractor.Turn("user", "帮我看看这张图讲了什么", "u1"),
-        )
-        assertFalse(PostTurnStickyNoteExtractor.hasFuturePlanCueInTranscript(visualOnly))
+    fun `voice passes implicit and split turns to the model but excludes visual and refused content`() = runBlocking {
+        val store = newStore()
+        val transcripts = mutableListOf<String>()
+        suspend fun extract(vararg turns: VoiceMemoryExtractor.Turn) =
+            PostTurnStickyNoteExtractor.extractFromVoiceTranscriptWith(store, testModel, "voice", turns.toList()) { _, prompt ->
+                transcripts += Json.parseToJsonElement(prompt).jsonObject.getValue("transcript").jsonPrimitive.content
+                """{"proposals":[]}"""
+            }
 
-        val refused = listOf(
-            VoiceMemoryExtractor.Turn("user", "我打算下周考驾照", "u1"),
-            VoiceMemoryExtractor.Turn("user", "刚才那句不要记住", "u2"),
-        )
-        assertFalse(PostTurnStickyNoteExtractor.hasFuturePlanCueInTranscript(refused))
+        val visual = VoiceMemoryExtractor.Turn("visual", "屏幕上写着周五前提交报告", "v1")
+        extract(visual)
+        for (refusal in listOf("刚才那句不要记住", "刚才那句别记进便签")) {
+            extract(
+                VoiceMemoryExtractor.Turn("user", "我打算下周考驾照", "u1"),
+                VoiceMemoryExtractor.Turn("user", refusal, "u2"),
+            )
+        }
+        extract(VoiceMemoryExtractor.Turn("user", "明天要换 API Key: sk-abcdefghijk123456", "u1"))
+        assertTrue(transcripts.isEmpty())
 
-        val refusedSticky = listOf(
-            VoiceMemoryExtractor.Turn("user", "我打算下周考驾照", "u1"),
-            VoiceMemoryExtractor.Turn("user", "刚才那句别记进便签", "u2"),
-        )
-        assertFalse(PostTurnStickyNoteExtractor.hasFuturePlanCueInTranscript(refusedSticky))
-
-        val splitUserPlan = listOf(
+        extract(visual, VoiceMemoryExtractor.Turn("user", "靠窗那桌", "u1"))
+        assertEquals("用户：靠窗那桌", transcripts.single())
+        extract(
             VoiceMemoryExtractor.Turn("user", "我下周", "u1"),
             VoiceMemoryExtractor.Turn("user", "要去医院体检", "u2"),
         )
-        assertTrue(PostTurnStickyNoteExtractor.hasFuturePlanCueInTranscript(splitUserPlan))
+        assertEquals("用户：我下周\n用户：要去医院体检", transcripts.last())
     }
 
     @Test
@@ -186,6 +150,7 @@ class PostTurnStickyNoteExtractorTest {
         assertEquals("n1", activeArr[0].jsonObject["id"]!!.jsonPrimitive.content)
         assertEquals(1, obj["pending_proposals"]!!.jsonArray.size)
         assertEquals("明天下午3点约了牙医", obj["user_message"]!!.jsonPrimitive.content)
+        assertEquals("好的，明天下午3点记得提前出发。", obj["assistant_reply"]!!.jsonPrimitive.content)
         assertFalse(prompt.contains("已完成的旧任务"))
         assertFalse(prompt.contains("回收站条目"))
     }
@@ -317,19 +282,96 @@ class PostTurnStickyNoteExtractorTest {
     }
 
     @Test
+    fun `short agreement only refers to the preceding assistant plan`() = runBlocking {
+        val store = newStore()
+        val newPlan = "明天要去体检。"
+        val agreedPlan = "周五前交项目报告。"
+        val prompts = mutableListOf<String>()
+        for (previous in listOf(null, "你好。", agreedPlan)) {
+            PostTurnStickyNoteExtractor.extractAndQueueWith(
+                store, testModel, "chat", "user", "好，就这么定吧", newPlan,
+                previousAssistantText = previous,
+            ) { _, prompt ->
+                prompts += prompt
+                """{"proposals":[]}"""
+            }
+        }
+        val previousMessages = prompts.map { prompt ->
+            assertFalse(prompt.contains(newPlan))
+            Json.parseToJsonElement(prompt).jsonObject["previous_assistant_message"]?.jsonPrimitive?.content
+        }
+        assertEquals(listOf(null, "你好。", agreedPlan), previousMessages)
+    }
+
+    @Test
+    fun `text and voice skip changed and unseen edit targets but keep independent additions`() = runBlocking {
+        val now = epochUtc(2026, 12, 16)
+        val plan = "周五前交报告，明天要买猫粮"
+        for (channel in listOf("text", "voice")) {
+            val store = newStore(File(tempFolder.root, "$channel.enc")) { now }
+            val note = store.createManual("交报告")
+            val request: suspend (String, String) -> String = { _, prompt ->
+                assertTrue(prompt.contains(note.id))
+                store.updateManual(note.id, "交最终版报告")
+                val unseen = store.createManual("体检")
+                """{"proposals":[
+                    {"action":"EDIT","target_note_id":"${note.id}","content":"周五交报告"},
+                    {"action":"EDIT","target_note_id":"${unseen.id}","content":"周六体检"},
+                    {"action":"ADD","content":"买猫粮"}
+                ]}"""
+            }
+            val queued = if (channel == "text") {
+                PostTurnStickyNoteExtractor.extractAndQueueWith(
+                    store, testModel, channel, "user", plan, "好的", nowMs = { now }, requestText = request,
+                )
+            } else {
+                PostTurnStickyNoteExtractor.extractFromVoiceTranscriptWith(
+                    store, testModel, channel, listOf(VoiceMemoryExtractor.Turn("user", plan, "user")),
+                    nowMs = { now }, requestText = request,
+                )
+            }
+            assertEquals(NoteProposalAction.ADD, queued.single().action)
+            assertEquals("买猫粮", queued.single().proposedContent)
+            assertEquals(queued, store.read().pendingProposals[channel])
+        }
+    }
+
+    @Test
+    fun `late response cannot replace a more recent reschedule for the same note`() = runBlocking {
+        val now = epochUtc(2026, 12, 16)
+        val store = newStore { now }
+        val note = store.createManual("交报告")
+        fun edit(day: Int) =
+            """{"proposals":[{"action":"EDIT","target_note_id":"${note.id}","due_at":"2026-12-$day 15:00"}]}"""
+        val late = PostTurnStickyNoteExtractor.extractAndQueueWith(
+            store, testModel, "chat", "first", "交报告改到周四", "好", nowMs = { now }, zone = utc,
+        ) { _, _ ->
+            val newer = PostTurnStickyNoteExtractor.extractAndQueueWith(
+                store, testModel, "chat", "second", "交报告改到周五", "好", nowMs = { now + 1 }, zone = utc,
+            ) { _, _ -> edit(18) }
+            assertEquals(epochUtc(2026, 12, 18, 15), newer.single().proposedDueAt)
+            edit(17)
+        }
+        assertTrue(late.isEmpty())
+        val retained = store.read().pendingProposals.getValue("chat").single()
+        assertEquals("second", retained.messageId)
+        assertEquals(epochUtc(2026, 12, 18, 15), retained.proposedDueAt)
+    }
+
+    @Test
     fun `extractAndQueueWith and extractFromVoiceTranscriptWith queue proposals into StickyNoteStore and guard races`() = runBlocking {
         val now = epochUtc(2026, 12, 16, 10, 0)
         val store = newStore(clock = { now })
 
-        // 1. Casual chat skips LLM completely (0 requests).
+        // 1. An explicit opt-out remains local.
         var llmCalls = 0
         val skipped = PostTurnStickyNoteExtractor.extractAndQueueWith(
             store = store,
             model = testModel,
             conversationId = "conv-1",
             userMessageId = "u1",
-            userText = "明天天气怎么样？",
-            assistantText = "明天晴天。",
+            userText = "明天去超市买牛奶，别记进便签。",
+            assistantText = "好的。",
             nowMs = { now },
             zone = utc,
         ) { _, _ ->

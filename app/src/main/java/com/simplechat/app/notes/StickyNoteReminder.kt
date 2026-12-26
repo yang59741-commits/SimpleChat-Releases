@@ -284,12 +284,15 @@ object StickyNoteReminderRules {
     fun matchesDeliveredTrigger(
         note: StickyNote,
         expectedTriggerAt: Long,
+        expectedUpdatedAt: Long,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Boolean {
-        if (note.status != StickyNoteStatus.ACTIVE || note.dueAt == null) return false
+        if (note.updatedAt != expectedUpdatedAt || note.status != StickyNoteStatus.ACTIVE || note.dueAt == null) return false
         val remindedAt = note.remindedAt ?: return false
         if (remindedAt < expectedTriggerAt) return false
-        if (note.snoozedUntil != null && note.snoozedUntil == expectedTriggerAt) return true
+        if (note.snoozedUntil != null && note.snoozedUntil >= expectedTriggerAt) {
+            return note.snoozedUntil == expectedTriggerAt
+        }
         return baseMilestonesFor(note, zone).any { it.triggerAt == expectedTriggerAt }
     }
 
@@ -465,7 +468,16 @@ data class StickyNoteReminderLaunch(
     val content: String,
     val dueAt: Long,
     val triggerAt: Long,
-)
+    val noteUpdatedAt: Long,
+) {
+    fun currentNote(state: StickyNoteState): StickyNote? {
+        if (!state.remindersEnabled) return null
+        return state.notes.firstOrNull {
+            it.id == noteId && it.dueAt == dueAt &&
+                StickyNoteReminderRules.matchesDeliveredTrigger(it, triggerAt, noteUpdatedAt)
+        }
+    }
+}
 
 /** 进程内前台弹窗事件总线：App 在前台时到点的便签提醒直接弹出手账风弹窗。 */
 object StickyNoteReminderEvents {
@@ -505,6 +517,7 @@ object StickyNoteReminderScheduler {
 
     internal const val EXTRA_NOTE_ID = "sticky_note_id"
     internal const val EXTRA_TRIGGER_AT = "sticky_note_trigger_at"
+    internal const val EXTRA_NOTE_UPDATED_AT = "com.simplechat.app.extra.STICKY_NOTE_UPDATED_AT"
 
     private const val EXTRA_LAUNCH_NOTE_ID = "com.simplechat.app.extra.STICKY_NOTE_REMINDER_ID"
     private const val EXTRA_LAUNCH_CONTENT = "com.simplechat.app.extra.STICKY_NOTE_REMINDER_CONTENT"
@@ -588,6 +601,7 @@ object StickyNoteReminderScheduler {
                     content = claimed.content,
                     dueAt = dueAt,
                     triggerAt = item.triggerAt,
+                    noteUpdatedAt = claimed.updatedAt,
                 )
                 var delivered = false
                 if (canNotify(app)) {
@@ -599,7 +613,11 @@ object StickyNoteReminderScheduler {
                     StickyNoteReminderEvents.emit(launch)
                     delivered = true
                 }
-                if (!delivered) {
+                // 认领与实际投递之间用户可能已经编辑了便签，写入时还撤不掉尚未发出的提醒。
+                if (delivered && launch.currentNote(store.flow.value) == null) {
+                    StickyNoteReminderEvents.dismiss(claimed.id, item.triggerAt)
+                    dismissNotification(app, claimed.id, item.triggerAt)
+                } else if (!delivered) {
                     runCatching {
                         store.rollbackReminderDelivery(
                             noteId = claimed.id,
@@ -661,6 +679,7 @@ object StickyNoteReminderScheduler {
             .authority("sticky-note-reminder")
             .appendPath(note.id)
             .appendPath(triggerAt.toString())
+            .appendPath(note.updatedAt.toString())
             .build()
 
         val openIntent = PendingIntent.getActivity(
@@ -672,29 +691,20 @@ object StickyNoteReminderScheduler {
                 .putExtra(EXTRA_LAUNCH_CONTENT, note.content)
                 .putExtra(EXTRA_LAUNCH_DUE_AT, dueAt)
                 .putExtra(EXTRA_LAUNCH_TRIGGER_AT, triggerAt)
+                .putExtra(EXTRA_NOTE_UPDATED_AT, note.updatedAt)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val doneIntent = PendingIntent.getBroadcast(
+        fun actionIntent(action: String) = PendingIntent.getBroadcast(
             context,
             NOTIFICATION_ID,
             Intent(context, StickyNoteReminderReceiver::class.java)
                 .setData(identity)
-                .setAction(ACTION_MARK_DONE)
+                .setAction(action)
                 .putExtra(EXTRA_NOTE_ID, note.id)
-                .putExtra(EXTRA_TRIGGER_AT, triggerAt),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val snoozeIntent = PendingIntent.getBroadcast(
-            context,
-            NOTIFICATION_ID,
-            Intent(context, StickyNoteReminderReceiver::class.java)
-                .setData(identity)
-                .setAction(ACTION_SNOOZE)
-                .putExtra(EXTRA_NOTE_ID, note.id)
-                .putExtra(EXTRA_TRIGGER_AT, triggerAt),
+                .putExtra(EXTRA_TRIGGER_AT, triggerAt)
+                .putExtra(EXTRA_NOTE_UPDATED_AT, note.updatedAt),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -709,27 +719,17 @@ object StickyNoteReminderScheduler {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
-            .addAction(0, text.getString(R.string.sticky_reminder_action_done), doneIntent)
-            .addAction(0, text.getString(R.string.sticky_reminder_action_snooze), snoozeIntent)
+            .addAction(0, text.getString(R.string.sticky_reminder_action_done), actionIntent(ACTION_MARK_DONE))
+            .addAction(0, text.getString(R.string.sticky_reminder_action_snooze), actionIntent(ACTION_SNOOZE))
 
         // Android 16+ 灵动岛 / 超级岛实时活动晋升（严禁 setColorized / BigPictureStyle / RemoteViews）。
         if (LiveUpdates.shouldPromoteStickyNoteReminder(context, liveUpdatesEnabled)) {
-            val dismissIntent = PendingIntent.getBroadcast(
-                context,
-                NOTIFICATION_ID,
-                Intent(context, StickyNoteReminderReceiver::class.java)
-                    .setData(identity)
-                    .setAction(ACTION_DISMISS)
-                    .putExtra(EXTRA_NOTE_ID, note.id)
-                    .putExtra(EXTRA_TRIGGER_AT, triggerAt),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
             builder
                 .setOngoing(true)
                 .setRequestPromotedOngoing(true)
                 .setShortCriticalText(copy.chipText)
                 .setTimeoutAfter(PROMOTED_TIMEOUT_MS)
-                .addAction(0, text.getString(R.string.sticky_reminder_action_dismiss), dismissIntent)
+                .addAction(0, text.getString(R.string.sticky_reminder_action_dismiss), actionIntent(ACTION_DISMISS))
         }
 
         return try {
@@ -761,16 +761,19 @@ object StickyNoteReminderScheduler {
         val content = intent.getStringExtra(EXTRA_LAUNCH_CONTENT).orEmpty()
         val dueAt = intent.getLongExtra(EXTRA_LAUNCH_DUE_AT, 0L)
         val triggerAt = intent.getLongExtra(EXTRA_LAUNCH_TRIGGER_AT, dueAt)
+        val updatedAt = intent.getLongExtra(EXTRA_NOTE_UPDATED_AT, Long.MIN_VALUE)
         intent.removeExtra(EXTRA_LAUNCH_NOTE_ID)
         intent.removeExtra(EXTRA_LAUNCH_CONTENT)
         intent.removeExtra(EXTRA_LAUNCH_DUE_AT)
         intent.removeExtra(EXTRA_LAUNCH_TRIGGER_AT)
-        if (dueAt <= 0L) return null
+        intent.removeExtra(EXTRA_NOTE_UPDATED_AT)
+        if (dueAt <= 0L || updatedAt == Long.MIN_VALUE) return null
         return StickyNoteReminderLaunch(
             noteId = id,
             content = content,
             dueAt = dueAt,
             triggerAt = triggerAt,
+            noteUpdatedAt = updatedAt,
         )
     }
 
@@ -813,25 +816,25 @@ class StickyNoteReminderReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 when (intent.action) {
-                    StickyNoteReminderScheduler.ACTION_MARK_DONE -> {
-                        val id = intent.getStringExtra(StickyNoteReminderScheduler.EXTRA_NOTE_ID) ?: return@launch
-                        if (!intent.hasExtra(StickyNoteReminderScheduler.EXTRA_TRIGGER_AT)) return@launch
-                        val triggerAt = intent.getLongExtra(StickyNoteReminderScheduler.EXTRA_TRIGGER_AT, 0L)
-                        (app as? App)?.container?.stickyNoteStore?.applyReminderMarkDone(id, triggerAt)
-                        StickyNoteReminderScheduler.dismissNotification(app, id, triggerAt)
-                        StickyNoteReminderEvents.dismissForNote(id)
-                        StickyNoteReminderScheduler.sync(app)
-                    }
-
+                    StickyNoteReminderScheduler.ACTION_MARK_DONE,
                     StickyNoteReminderScheduler.ACTION_SNOOZE -> {
                         val id = intent.getStringExtra(StickyNoteReminderScheduler.EXTRA_NOTE_ID) ?: return@launch
                         if (!intent.hasExtra(StickyNoteReminderScheduler.EXTRA_TRIGGER_AT)) return@launch
+                        if (!intent.hasExtra(StickyNoteReminderScheduler.EXTRA_NOTE_UPDATED_AT)) return@launch
                         val triggerAt = intent.getLongExtra(StickyNoteReminderScheduler.EXTRA_TRIGGER_AT, 0L)
-                        val now = System.currentTimeMillis()
-                        val snoozeUntil = now + StickyNoteReminderRules.SNOOZE_DURATION_MS
-                        (app as? App)?.container?.stickyNoteStore?.applyReminderSnooze(id, triggerAt, snoozeUntil, now)
+                        val updatedAt = intent.getLongExtra(StickyNoteReminderScheduler.EXTRA_NOTE_UPDATED_AT, 0L)
+                        val store = (app as? App)?.container?.stickyNoteStore ?: return@launch
+                        if (intent.action == StickyNoteReminderScheduler.ACTION_MARK_DONE) {
+                            store.applyReminderMarkDone(id, triggerAt, expectedUpdatedAt = updatedAt)
+                        } else {
+                            val now = System.currentTimeMillis()
+                            store.applyReminderSnooze(
+                                id, triggerAt, now + StickyNoteReminderRules.SNOOZE_DURATION_MS, now,
+                                expectedUpdatedAt = updatedAt,
+                            )
+                        }
                         StickyNoteReminderScheduler.dismissNotification(app, id, triggerAt)
-                        StickyNoteReminderEvents.dismissForNote(id)
+                        StickyNoteReminderEvents.dismiss(id, triggerAt)
                         StickyNoteReminderScheduler.sync(app)
                     }
 

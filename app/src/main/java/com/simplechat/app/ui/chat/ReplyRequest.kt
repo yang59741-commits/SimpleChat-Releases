@@ -141,6 +141,7 @@ internal class ReplyRequest(
             anthropic = turn.extendedRequested,
             historyAuthorized = turn.historyAuthorized,
             searchEnabled = web.serverTool || web.openAiSearch != null,
+            immersiveHistory = turn.immersiveRoleplay,
         )
         val turnContextRaw = (inputs.turnContext?.text?.let { TokenEstimate.of(it, family) } ?: 0) +
             (turn.reminder?.let { TokenEstimate.of(it, family) } ?: 0)

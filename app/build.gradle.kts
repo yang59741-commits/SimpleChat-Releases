@@ -137,7 +137,7 @@ android {
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
     variant.outputs.forEach { output ->
         output.versionCode.set(12)
-        output.versionName.set("1.7.0-public-dev.3")
+        output.versionName.set("1.8.1-public-dev.1")
     }
 }
 

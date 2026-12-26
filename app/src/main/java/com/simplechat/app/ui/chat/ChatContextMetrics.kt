@@ -220,6 +220,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
                 memoryWriteMode = currentMemoryWriteMode,
                 memoryReadOnly = memoryReadOnlyForConversation,
                 apiStyle = apiStyle,
+                immersiveHistory = chat.configuration.immersiveRoleplay,
             ) + mcpSchemaRaw
 
         // —— 分项 2：长期记忆、最近目录与本轮应用背景 ——
@@ -398,6 +399,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
                 memoryWriteMode = currentMemoryWriteMode,
                 memoryReadOnly = convMemoryReadOnly,
                 apiStyle = connection.resolvedApiStyle,
+                immersiveHistory = connection.immersiveRoleplay,
             )
         val memoryAndContextRaw = chat.memory.estimateMemoryAndContextRawFor(
             conversationId = conversationId,

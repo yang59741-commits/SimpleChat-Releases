@@ -367,6 +367,31 @@ class StickyNoteReminderScheduleTest {
     // ── 5. StickyNoteStore atomic reminder operations & zero spurious conflicts ───────
 
     @Test
+    fun contentChangeInvalidatesOldReminderButKeepsNextDeadline() = runBlocking {
+        var now = epoch(2026, 12, 20, 10)
+        val store = newStore(clock = { now })
+        val due = epoch(2026, 12, 20, 18)
+        val note = store.createManual("交报告", dueAt = due)
+        val trigger = due - StickyNoteReminderRules.HOUR_BEFORE_LEAD_MS
+        now = trigger
+        val delivered = requireNotNull(store.claimReminderDelivery(note.id, trigger, now, zone))
+        val launch = StickyNoteReminderLaunch(note.id, note.content, due, trigger, delivered.updatedAt)
+        assertEquals(delivered, launch.currentNote(store.read()))
+
+        val edited = requireNotNull(store.updateManual(note.id, "预约体检"))
+        assertNull(launch.currentNote(store.read()))
+        assertFalse(store.applyReminderSnooze(note.id, trigger, now + 60_000, now, zone, delivered.updatedAt))
+        assertFalse(store.applyReminderMarkDone(note.id, trigger, now, zone, delivered.updatedAt))
+        assertEquals(edited, store.read().notes.single())
+        assertEquals(due, StickyNoteReminderRules.nextUpcoming(listOf(edited), now, zone)?.triggerAt)
+
+        now = due
+        val fresh = requireNotNull(store.claimReminderDelivery(note.id, due, now, zone))
+        assertTrue(store.applyReminderMarkDone(note.id, due, now, zone, fresh.updatedAt))
+        assertEquals(StickyNoteStatus.DONE, store.read().notes.single().status)
+    }
+
+    @Test
     fun storeAtomicReminderMethodsPreserveUpdatedAtAndAvoidSpuriousConflicts() = runBlocking {
         var now = epoch(2026, 12, 20, 10, 0)
         val dueAt = epoch(2026, 12, 20, 18, 0)
@@ -408,13 +433,13 @@ class StickyNoteReminderScheduleTest {
 
         // Snooze +30m preserves dueAt AND does NOT bump updatedAt
         val snoozeUntil = now + 2_000L + StickyNoteReminderRules.SNOOZE_DURATION_MS
-        assertTrue(store.applyReminderSnooze(created.id, hourBefore, snoozeUntil, now + 2_000L, zone))
+        assertTrue(store.applyReminderSnooze(created.id, hourBefore, snoozeUntil, now + 2_000L, zone, initialUpdatedAt))
         val afterSnooze = store.read().notes.single()
         assertEquals(dueAt, afterSnooze.dueAt)
         assertEquals(snoozeUntil, afterSnooze.snoozedUntil)
         assertEquals(initialUpdatedAt, afterSnooze.updatedAt)
         // Duplicate snooze on same trigger is rejected
-        assertFalse(store.applyReminderSnooze(created.id, hourBefore, snoozeUntil + 60_000L, now + 3_000L, zone))
+        assertFalse(store.applyReminderSnooze(created.id, hourBefore, snoozeUntil + 60_000L, now + 3_000L, zone, initialUpdatedAt))
 
         // Tool cross-off using pre-reminder snapshot MUST NOT fail with read_required!
         // (Verify contentIdentity() equality on mutateFromTool and resolveCrossedNotesForBoard)
@@ -441,12 +466,12 @@ class StickyNoteReminderScheduleTest {
         assertNull(rescheduled.snoozedUntil)
 
         // Old notification Mark Done action is rejected after dueAt reschedule
-        assertFalse(store.applyReminderMarkDone(created.id, hourBefore, now + 10_000L, zone))
+        assertFalse(store.applyReminderMarkDone(created.id, hourBefore, now + 10_000L, zone, initialUpdatedAt))
 
         // Deliver new AT_DUE and Mark Done
         now = newDueAt
         assertNotNull(store.claimReminderDelivery(created.id, newDueAt, now, zone))
-        assertTrue(store.applyReminderMarkDone(created.id, newDueAt, now + 5_000L, zone))
+        assertTrue(store.applyReminderMarkDone(created.id, newDueAt, now + 5_000L, zone, rescheduled.updatedAt))
         val finished = store.read().notes.single()
         assertEquals(StickyNoteStatus.DONE, finished.status)
         assertEquals(now + 5_000L, finished.remindedAt)
@@ -464,7 +489,7 @@ class StickyNoteReminderScheduleTest {
         val original = store2.createManual("准备周会材料", dueAt = due2)
         val trigger2 = due2 - StickyNoteReminderRules.HOUR_BEFORE_LEAD_MS
         assertNotNull(store2.claimReminderDelivery(original.id, trigger2, trigger2 + 1_000L, zone))
-        assertTrue(store2.applyReminderSnooze(original.id, trigger2, trigger2 + 31 * 60_000L, trigger2 + 1_000L, zone))
+        assertTrue(store2.applyReminderSnooze(original.id, trigger2, trigger2 + 31 * 60_000L, trigger2 + 1_000L, zone, original.updatedAt))
         val toolResult = store2.crossOffFromTool(original)
         assertEquals("completed", toolResult.status)
         assertEquals(StickyNoteStatus.DONE, store2.read().notes.single().status)

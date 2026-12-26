@@ -16,6 +16,9 @@ if (!html.includes('data-cnb-version=""')) problems.push('index.html missing emp
 if (!html.includes('id="versions"')) problems.push('index.html missing #versions anchor for in-app RELEASE_PAGE');
 if (!html.includes('href="https://platform.deepseek.com/"')) problems.push('index.html missing DeepSeek platform link');
 if (!html.includes('href="https://console.volcengine.com/ark"')) problems.push('index.html missing Volcengine Ark link');
+const sourceLink = `href="https://github.com/${page.FU_REPO}/tree/codex/source"`;
+if (!html.match(/<nav\b.*?<\/nav>/s)?.[0].includes(sourceLink)) problems.push("missing navigation source link");
+if (!html.match(/<footer\b.*?<\/footer>/s)?.[0].includes(sourceLink)) problems.push("missing footer source link");
 for (const [, path] of html.matchAll(/(?:src|href)="((?:assets|js)\/[^"]+|style\.css|icon\.svg)"/g)) {
   if (!existsSync(new URL(`public/${path}`, here))) problems.push(`missing ${path}`);
 }

@@ -76,8 +76,7 @@ internal class ChatVoiceCalls(private val chat: ChatSession) {
                                 memoryPaused = conversationPaused,
                                 roleplay = isRoleplay,
                                 isContinuation = false,
-                            ) &&
-                            PostTurnStickyNoteExtractor.hasFuturePlanCueInTranscript(turns)
+                            )
                         ) {
                             launch {
                                 PostTurnStickyNoteExtractor.extractFromVoiceTranscript(

@@ -80,7 +80,6 @@ import com.simplechat.app.notes.StickyNoteReminderEvents
 import com.simplechat.app.notes.StickyNoteReminderLaunch
 import com.simplechat.app.notes.StickyNoteReminderRules
 import com.simplechat.app.notes.StickyNoteReminderScheduler
-import com.simplechat.app.notes.StickyNoteStatus
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry
 import com.simplechat.app.settings.catalog.AppSettingRoute
 import com.simplechat.app.settings.catalog.SettingHealthSeverity
@@ -550,6 +549,7 @@ private fun RootNavigation(
             AppSettingRoute.CHAT_PANEL_THINKING,
             AppSettingRoute.CHAT_PANEL_STATS,
             AppSettingRoute.CHAT_PANEL_SETTINGS,
+            AppSettingRoute.CHAT_PANEL_ATTACH,
             AppSettingRoute.ASSISTANT_PROFILE,
             -> {
                 zineRoute = null
@@ -590,7 +590,6 @@ private fun RootNavigation(
     var activeMemoryCheckIn by remember { mutableStateOf<MemoryCheckInLaunch?>(null) }
     /** 点通知或前台到点触发的便签截止弹窗。 */
     var activeStickyNoteReminder by remember { mutableStateOf<StickyNoteReminderLaunch?>(null) }
-    var stickyStoreLoadedForDialog by remember { mutableStateOf(false) }
     val foregroundStickyReminders by StickyNoteReminderEvents.pending.collectAsStateWithLifecycle()
     val stickyNoteState by container.stickyNoteStore.flow.collectAsStateWithLifecycle()
 
@@ -599,36 +598,19 @@ private fun RootNavigation(
         val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { container.stickyNoteStore.read() }.getOrNull()
         }
-        dismissFullscreenOverlays()
-        StickyNoteReminderEvents.dismissForNote(launch.noteId)
-        val live = loaded?.notes?.firstOrNull { it.id == launch.noteId }
-        val stale = loaded != null && (
-            !loaded.remindersEnabled ||
-                live == null ||
-                live.status != StickyNoteStatus.ACTIVE ||
-                live.dueAt == null ||
-                live.dueAt != launch.dueAt
-            )
-        if (stale) {
+        if (loaded == null || launch.currentNote(loaded) == null) {
             StickyNoteReminderScheduler.dismissNotification(rootContext, launch.noteId, launch.triggerAt)
-            StickyNoteReminderScheduler.dismissAllForNote(rootContext, launch.noteId)
         } else {
-            stickyStoreLoadedForDialog = loaded != null
+            dismissFullscreenOverlays()
+            StickyNoteReminderEvents.dismiss(launch.noteId, launch.triggerAt)
             activeStickyNoteReminder = launch
         }
         onStickyNoteReminderHandled()
     }
 
-    LaunchedEffect(activeStickyNoteReminder, stickyNoteState, stickyStoreLoadedForDialog) {
+    LaunchedEffect(activeStickyNoteReminder, stickyNoteState) {
         val current = activeStickyNoteReminder ?: return@LaunchedEffect
-        if (!stickyStoreLoadedForDialog) return@LaunchedEffect
-        val live = stickyNoteState.notes.firstOrNull { it.id == current.noteId }
-        if (!stickyNoteState.remindersEnabled ||
-            live == null ||
-            live.status != StickyNoteStatus.ACTIVE ||
-            live.dueAt == null ||
-            live.dueAt != current.dueAt
-        ) {
+        if (current.currentNote(stickyNoteState) == null) {
             activeStickyNoteReminder = null
         }
     }
@@ -1139,33 +1121,32 @@ private fun RootNavigation(
     // ── 弹窗 ─────────────────────────────────────────────
 
     val displayedStickyReminder = activeStickyNoteReminder ?: foregroundStickyReminders.firstOrNull()
-    if (displayedStickyReminder != null && !showSplash) {
-        val liveNote = stickyNoteState.notes.firstOrNull { it.id == displayedStickyReminder.noteId }
-            ?: chatViewModel.stickyNotes.firstOrNull { it.id == displayedStickyReminder.noteId }
+    val liveNote = displayedStickyReminder?.currentNote(stickyNoteState)
+    if (displayedStickyReminder != null && liveNote != null && !showSplash) {
         fun clearDisplayedReminder() {
             if (activeStickyNoteReminder?.noteId == displayedStickyReminder.noteId) {
                 activeStickyNoteReminder = null
             }
-            StickyNoteReminderEvents.dismissForNote(displayedStickyReminder.noteId)
+            StickyNoteReminderEvents.dismiss(displayedStickyReminder.noteId, displayedStickyReminder.triggerAt)
             StickyNoteReminderScheduler.dismissNotification(
                 rootContext,
                 displayedStickyReminder.noteId,
                 displayedStickyReminder.triggerAt,
             )
-            StickyNoteReminderScheduler.dismissAllForNote(rootContext, displayedStickyReminder.noteId)
         }
         key(displayedStickyReminder.noteId, displayedStickyReminder.triggerAt) {
             StickyNoteDeadlineDialog(
                 launch = displayedStickyReminder,
-                noteContent = liveNote?.content ?: displayedStickyReminder.content,
-                noteDueAt = liveNote?.dueAt ?: displayedStickyReminder.dueAt,
-                noteColorIndex = liveNote?.colorIndex ?: 0,
+                noteContent = liveNote.content,
+                noteColorIndex = liveNote.colorIndex,
                 onMarkDone = {
                     val target = displayedStickyReminder
                     clearDisplayedReminder()
                     scope.launch {
                         runCatching {
-                            container.stickyNoteStore.applyReminderMarkDone(target.noteId, target.triggerAt)
+                            container.stickyNoteStore.applyReminderMarkDone(
+                                target.noteId, target.triggerAt, expectedUpdatedAt = target.noteUpdatedAt,
+                            )
                         }
                     }
                 },
@@ -1180,6 +1161,7 @@ private fun RootNavigation(
                                 expectedTriggerAt = target.triggerAt,
                                 snoozeUntil = now + StickyNoteReminderRules.SNOOZE_DURATION_MS,
                                 nowMs = now,
+                                expectedUpdatedAt = target.noteUpdatedAt,
                             )
                         }
                     }

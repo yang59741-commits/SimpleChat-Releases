@@ -44,8 +44,15 @@ internal class ReplyToolSession(
     private val stickyNoteRoleplay = turn.settings.mode == ConversationMode.ROLEPLAY
     private val stickyNoteContinuation = prefix != null
 
-    var previousUserTextForPostTurn: String? = null
-        private set
+    val previousUserTextForPostTurn: String?
+    val previousAssistantTextForPostTurn: String?
+
+    init {
+        val beforeUser = turn.ancestors.takeWhile { it.id != userTurn?.id }
+        previousUserTextForPostTurn = beforeUser.lastOrNull { it.role == MessageRole.USER }?.content
+        previousAssistantTextForPostTurn = beforeUser.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }?.content
+    }
+
     val turnStartedPaused = chat.memory.isMemoryPaused(conversationId)
     private val turnSuggestions = mutableListOf<VoiceMemoryExtractor.Candidate>()
     private val turnNoteProposals = mutableListOf<PendingNoteProposal>()
@@ -93,9 +100,6 @@ internal class ReplyToolSession(
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { "" }
         } else ""
-        val beforeUser = turn.ancestors.takeWhile { it.id != userTurn?.id }
-        val previousUserText = beforeUser.lastOrNull { it.role == MessageRole.USER }?.content
-        previousUserTextForPostTurn = previousUserText
         val memory = userTurn?.takeUnless { turnStartedPaused }?.let { user ->
             memoryEngine.contextWithSources(
                 query = user.content,
@@ -107,7 +111,7 @@ internal class ReplyToolSession(
         }
         val system = turn.systemAtSend.withSystemMemory(memory?.systemMemory.orEmpty())
         turnSemanticScores = memory?.semanticScores.orEmpty()
-        val guardedMemoryTools = memoryTools(memory, previousUserText, beforeUser)
+        val guardedMemoryTools = memoryTools(memory)
         val (stickyNoteContext, stickyNoteTools) = stickyNoteTools(pausedAtStart)
         // 本地搜索块与服务端从 0 开始的流式块分开编号。
         var localIndex = -1
@@ -200,11 +204,7 @@ internal class ReplyToolSession(
         return ReplyInputs(web.systemPrompt(system), currentUserId, turnContext, memoryTools, historySearch, historyRead, web)
     }
 
-    private suspend fun memoryTools(
-        memory: MemoryContext?,
-        previousUserText: String?,
-        beforeUser: List<UiMessage>,
-    ): MemoryTools? {
+    private suspend fun memoryTools(memory: MemoryContext?): MemoryTools? {
         val aliasResolver: (String) -> String? = { raw ->
             val token = raw.trim()
             if (token.isEmpty()) null
@@ -222,8 +222,8 @@ internal class ReplyToolSession(
                 conversationId = conversationId,
                 userMessageId = userTurn.id,
                 userText = userTurn.content,
-                previousUserText = previousUserText,
-                previousAssistantText = beforeUser.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }?.content,
+                previousUserText = previousUserTextForPostTurn,
+                previousAssistantText = previousAssistantTextForPostTurn,
                 aliasOf = { refAliases.memoryAlias(it.id) },
                 onMutation = { mutation ->
                     receipts.recordMutation(mutation)

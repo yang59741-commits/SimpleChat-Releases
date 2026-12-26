@@ -987,7 +987,7 @@ class StickyNoteStoreAndToolsTest {
         val snoozeUntil = now + StickyNoteReminderRules.SNOOZE_DURATION_MS
         for (note in listOf(nEdit, nCross, nDelete)) {
             assertNotNull(store.claimReminderDelivery(note.id, hourBefore, now, utc))
-            assertTrue(store.applyReminderSnooze(note.id, hourBefore, snoozeUntil, now, utc))
+            assertTrue(store.applyReminderSnooze(note.id, hourBefore, snoozeUntil, now, utc, note.updatedAt))
             val latest = store.read().notes.first { it.id == note.id }
             assertEquals(now, latest.remindedAt)
             assertEquals(snoozeUntil, latest.snoozedUntil)

@@ -198,6 +198,11 @@ internal fun ChatPanelRouteEffects(
             AppSettingRoute.CHAT_PANEL_THINKING -> controls.openPanel(InputPanelState.THINKING)
             AppSettingRoute.CHAT_PANEL_STATS -> controls.openPanel(InputPanelState.STATS)
             AppSettingRoute.CHAT_PANEL_SETTINGS -> controls.openPanel(InputPanelState.SETTINGS)
+            AppSettingRoute.CHAT_PANEL_ATTACH -> {
+                if (controls.panels.panel != InputPanelState.ATTACH && controls.panels.pendingPanel != InputPanelState.ATTACH) {
+                    controls.openPanel(InputPanelState.ATTACH)
+                }
+            }
             AppSettingRoute.ASSISTANT_PROFILE -> {
                 controls.panels.close()
                 controls.panels.assistantCardOpen = true

@@ -319,17 +319,27 @@ class StickyNoteStore(
             if (sanitized.isEmpty()) {
                 return@mutate state to state.pendingProposals[convId].orEmpty()
             }
-            val merged = StickyNoteRules.mergePendingProposals(
-                existing = state.pendingProposals[convId].orEmpty(),
-                incoming = sanitized,
-            )
-            val nextMap = if (merged.isEmpty()) {
-                state.pendingProposals - convId
-            } else {
-                state.pendingProposals + (convId to merged)
-            }
-            state.copy(pendingProposals = nextMap) to merged
+            val next = state.withProposals(convId, sanitized)
+            next to next.pendingProposals.getValue(convId)
         }
+    }
+
+    /** 请求在锁外完成。回包时用同一份最新状态校验目标、去重并入队。 */
+    internal suspend fun queueExtractedProposals(
+        conversationId: String,
+        select: (StickyNoteState) -> List<PendingNoteProposal>,
+    ): List<PendingNoteProposal> = mutate { state ->
+        val accepted = select(state)
+        state.withProposals(conversationId, accepted) to accepted
+    }
+
+    private fun StickyNoteState.withProposals(
+        conversationId: String,
+        proposals: List<PendingNoteProposal>,
+    ): StickyNoteState {
+        if (proposals.isEmpty()) return this
+        val merged = StickyNoteRules.mergePendingProposals(pendingProposals[conversationId].orEmpty(), proposals)
+        return copy(pendingProposals = pendingProposals + (conversationId to merged))
     }
 
     /**
@@ -552,14 +562,12 @@ class StickyNoteStore(
         snoozeUntil: Long,
         nowMs: Long = clock(),
         zone: ZoneId = ZoneId.systemDefault(),
+        expectedUpdatedAt: Long,
     ): Boolean = mutate { state ->
-        if (snoozeUntil <= nowMs) return@mutate state to false
+        if (!state.remindersEnabled || snoozeUntil <= nowMs) return@mutate state to false
         val existing = state.notes.firstOrNull { it.id == noteId && it.status == StickyNoteStatus.ACTIVE }
             ?: return@mutate state to false
-        if (!StickyNoteReminderRules.matchesDeliveredTrigger(existing, expectedTriggerAt, zone)) {
-            return@mutate state to false
-        }
-        if (existing.snoozedUntil != null && existing.snoozedUntil > expectedTriggerAt) {
+        if (!StickyNoteReminderRules.matchesDeliveredTrigger(existing, expectedTriggerAt, expectedUpdatedAt, zone)) {
             return@mutate state to false
         }
         val snoozed = existing.copy(snoozedUntil = snoozeUntil)
@@ -572,10 +580,12 @@ class StickyNoteStore(
         expectedTriggerAt: Long,
         nowMs: Long = clock(),
         zone: ZoneId = ZoneId.systemDefault(),
+        expectedUpdatedAt: Long,
     ): Boolean = mutate { state ->
+        if (!state.remindersEnabled) return@mutate state to false
         val existing = state.notes.firstOrNull { it.id == noteId && it.status == StickyNoteStatus.ACTIVE }
             ?: return@mutate state to false
-        if (!StickyNoteReminderRules.matchesDeliveredTrigger(existing, expectedTriggerAt, zone)) {
+        if (!StickyNoteReminderRules.matchesDeliveredTrigger(existing, expectedTriggerAt, expectedUpdatedAt, zone)) {
             return@mutate state to false
         }
         val completed = existing.copy(
@@ -755,6 +765,7 @@ class StickyNoteStore(
             val invalidated = !persisted.remindersEnabled ||
                 current == null ||
                 current.status != StickyNoteStatus.ACTIVE ||
+                current.updatedAt != old.updatedAt ||
                 current.dueAt != old.dueAt ||
                 current.snoozedUntil != old.snoozedUntil
             val replacedDelivery = current != null &&

@@ -13,6 +13,7 @@ import com.simplechat.app.net.GatewayKeyHealthStatus
 import com.simplechat.app.net.GatewayKeyRuntimeHealth
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry.Keys
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -559,6 +560,16 @@ class SettingsCatalogExecutorTest {
 
         assertEquals(Keys.MEDIA_TTS_SILENT_CONDENSE, topSearchKeys("口语精简").firstOrNull())
         assertEquals(Keys.MEDIA_TTS_SILENT_CONDENSE, topSearchKeys("silent condense").firstOrNull())
+    }
+
+    @Test
+    fun assistantStickersNavigateToChatPlusPanelFromSearchAndAssistant() {
+        val key = Keys.APPEARANCE_ASSISTANT_STICKERS_ENABLED
+        assertEquals(key, topSearchKeys("主动表情").firstOrNull())
+        assertEquals(key, topSearchKeys("助手主动发表情").firstOrNull())
+        val desc = requireDescriptor(key)
+        assertEquals(AppSettingRoute.CHAT_PANEL_ATTACH, desc.route)
+        assertEquals(JsonPrimitive("chat_panel_attach"), SettingsCatalogRegistry.descriptorDetailJson(desc)["route"])
     }
 
     @Test

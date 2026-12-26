@@ -6,6 +6,8 @@ import com.simplechat.app.data.TokenCalibration
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.memory.MemoryEntry
 import com.simplechat.app.memory.MemorySelection
+import com.simplechat.app.memory.MemoryWriteMode
+import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.HistoryToolRunner
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.TokenizerFamily
@@ -46,24 +48,45 @@ class ContextStatsStabilityTest {
     )
 
     @Test
-    fun `两个协议对同一套历史工具只计一次预算`() {
+    fun `普通和沉浸模式的两个协议及面板都只计一次实际历史策略和工具定义`() {
         val family = TokenizerFamily.DEEPSEEK
-        val history = HistoryToolRunner(search = { "" }, read = { "" })
-        val nativeTools = checkNotNull(history.asClientTools { })
-        val anthropic = estimateRequestToolTokens(
-            nativeTools, family, anthropic = true, historyAuthorized = true, searchEnabled = false,
-        )
-        val openAi = estimateRequestToolTokens(
-            null, family, anthropic = false, historyAuthorized = true, searchEnabled = false,
-        )
-        assertTrue(anthropic > 0)
-        assertEquals(anthropic, openAi)
-        assertEquals(
-            0,
-            estimateRequestToolTokens(
-                null, family, anthropic = false, historyAuthorized = false, searchEnabled = false,
-            ),
-        )
+        for (immersive in listOf(false, true)) {
+            val history = HistoryToolRunner(search = { "" }, read = { "" }, immersive = immersive)
+            val expected = TokenEstimate.ofAll(
+                listOf(history.policy()) + history.definitions(alwaysRead = true).map { it.function.toString() },
+                family,
+            )
+            assertTrue(expected > 0)
+            for (style in ApiStyle.entries) {
+                val anthropic = style == ApiStyle.ANTHROPIC
+                val tools = if (anthropic) checkNotNull(history.asClientTools { }) else null
+                val request = estimateRequestToolTokens(
+                    tools, family, anthropic, historyAuthorized = true, searchEnabled = false, immersiveHistory = immersive,
+                )
+                val baseline = estimateToolPolicyBaselineTokens(
+                    includeHistory = true, includeMemory = false, includeWebSearch = false, family = family,
+                    memoryWriteMode = MemoryWriteMode.AUTO, apiStyle = style, immersiveHistory = immersive,
+                )
+                assertEquals(expected, request)
+                assertEquals(expected, baseline)
+            }
+        }
+    }
+
+    @Test
+    fun `拒绝跨会话后两种模式均不声明历史工具 联网时只加拒绝策略`() {
+        val family = TokenizerFamily.OPENAI
+        for (immersive in listOf(false, true)) {
+            fun request(search: Boolean) = estimateRequestToolTokens(
+                null, family, anthropic = false, historyAuthorized = false, searchEnabled = search, immersiveHistory = immersive,
+            )
+            val webOnly = estimateToolPolicyBaselineTokens(
+                includeHistory = false, includeMemory = false, includeWebSearch = true, family = family,
+                memoryWriteMode = MemoryWriteMode.AUTO, apiStyle = ApiStyle.OPENAI, immersiveHistory = immersive,
+            )
+            assertEquals(0, request(search = false))
+            assertEquals(webOnly + TokenEstimate.of(HistoryToolRunner.DENIED_POLICY, family), request(search = true))
+        }
     }
 
     // ── TurnCalibrationSampler ────────────────────────────

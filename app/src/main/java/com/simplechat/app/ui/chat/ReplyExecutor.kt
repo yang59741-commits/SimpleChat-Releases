@@ -275,7 +275,6 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
             isContinuation = prefix != null,
         )
         if (!allowed) return
-        if (!PostTurnStickyNoteExtractor.hasFuturePlanCue(turnUser.content, finalReply.content)) return
         chat.scope.launch {
             PostTurnStickyNoteExtractor.extractAndQueue(
                 store = stickyNoteStore,
@@ -288,6 +287,7 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
                 userText = turnUser.content,
                 assistantText = finalReply.content,
                 previousUserText = tools.previousUserTextForPostTurn,
+                previousAssistantText = tools.previousAssistantTextForPostTurn,
                 contextCapTokens = chat.context.effectiveContextCapTokensFor(conversationId),
                 immersiveRoleplay = turn.immersiveRoleplay,
                 canCommit = {

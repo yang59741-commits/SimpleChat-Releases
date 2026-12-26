@@ -19,11 +19,12 @@ internal fun estimateRequestToolTokens(
     anthropic: Boolean,
     historyAuthorized: Boolean,
     searchEnabled: Boolean,
+    immersiveHistory: Boolean,
 ): Int {
     val schemas = tools?.let { clientToolsCharacterCounts(it).estimate(family) } ?: 0
     if (anthropic) return schemas + if (searchEnabled) ANTHROPIC_SEARCH_TOOL_BASELINE_TOKENS else 0
     if (!searchEnabled && !historyAuthorized && tools == null) return 0
-    val history = if (historyAuthorized) historyToolsCounts.estimate(family)
+    val history = if (historyAuthorized) historyToolsCounts.getValue(immersiveHistory).estimate(family)
         else TokenEstimate.of(HistoryToolRunner.DENIED_POLICY, family)
     return schemas + history + if (searchEnabled) searchToolsCounts.estimate(family) else 0
 }
@@ -37,9 +38,10 @@ internal fun estimateToolPolicyBaselineTokens(
     memoryWriteMode: String,
     memoryReadOnly: Boolean = false,
     apiStyle: ApiStyle,
+    immersiveHistory: Boolean,
 ): Int {
     var tokens = 0
-    if (includeHistory) tokens += historyToolsCounts.estimate(family)
+    if (includeHistory) tokens += historyToolsCounts.getValue(immersiveHistory).estimate(family)
     if (includeMemory) {
         val counts = when {
             memoryReadOnly || memoryWriteMode == MemoryWriteMode.READ_ONLY -> memoryReadOnlyToolsCounts
@@ -122,13 +124,11 @@ private fun clientToolsCharacterCounts(tools: MemoryTools): TokenEstimate.Charac
 }
 
 /** 由真实工具政策与序列化 JSON Schema 推算的字符统计（按模型分词家族折算 token）。 */
-private val historyToolsCounts: TokenEstimate.CharacterCounts by lazy {
-    val runner = HistoryToolRunner(search = { "" }, read = { "" })
-    var total = TokenEstimate.countCharacters(runner.policy())
-    for (definition in runner.definitions(alwaysRead = true)) {
-        total += TokenEstimate.countCharacters(definition.function.toString())
+private val historyToolsCounts by lazy {
+    listOf(false, true).associateWith { immersive ->
+        val runner = HistoryToolRunner(search = { "" }, read = { "" }, immersive = immersive)
+        clientToolsCharacterCounts(checkNotNull(runner.asClientTools { }))
     }
-    total
 }
 private val memoryHybridToolsCounts: TokenEstimate.CharacterCounts by lazy {
     memoryToolsCharacterCounts(MemoryWriteMode.HYBRID, readOnly = false)
