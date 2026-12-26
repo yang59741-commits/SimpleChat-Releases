@@ -148,9 +148,30 @@ internal object PostTurnStickyNoteExtractor {
         return false
     }
 
+    /** 过滤语音通话记录：在复用长期记忆拒存与凭据过滤基础上，同样拦截针对便签/待办的拒存与回溯拒存。 */
+    private fun safeVoiceTurns(turns: List<VoiceMemoryExtractor.Turn>): List<VoiceMemoryExtractor.Turn> {
+        val base = VoiceMemoryExtractor.extractionTurns(turns)
+        if (base.isEmpty()) return emptyList()
+        val excluded = mutableSetOf<Int>()
+        base.forEachIndexed { i, turn ->
+            if (turn.role == "user" && deniesNoteSave(turn.text)) {
+                excluded += i
+                if (listOf("刚才", "上一句", "前面", "刚刚").any(turn.text::contains)) {
+                    (i - 1 downTo 0).firstOrNull { base[it].role == "user" }?.let(excluded::add)
+                }
+            }
+        }
+        if (excluded.isEmpty()) return base
+        var contextAllowed = false
+        return base.filterIndexed { i, turn ->
+            if (turn.role == "user") contextAllowed = i !in excluded
+            contextAllowed
+        }
+    }
+
     /** 语音通话记录预筛：复用安全轮次过滤，支持相邻短用户片段拼接识别。 */
     fun hasFuturePlanCueInTranscript(turns: List<VoiceMemoryExtractor.Turn>): Boolean {
-        val safe = VoiceMemoryExtractor.extractionTurns(turns)
+        val safe = safeVoiceTurns(turns)
         if (safe.isEmpty()) return false
         var lastAssistant = ""
         val consecutiveUser = StringBuilder()
@@ -532,7 +553,7 @@ internal object PostTurnStickyNoteExtractor {
     ): List<PendingNoteProposal> {
         val convId = conversationId.trim()
         if (convId.isEmpty()) return emptyList()
-        val safeTurns = VoiceMemoryExtractor.extractionTurns(transcript)
+        val safeTurns = safeVoiceTurns(transcript)
         if (!hasFuturePlanCueInTranscript(safeTurns)) return emptyList()
         if (!canCommit()) return emptyList()
         val initialState = safeRead(store) ?: return emptyList()

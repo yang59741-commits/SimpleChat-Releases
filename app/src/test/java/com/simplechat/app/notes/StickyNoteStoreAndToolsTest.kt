@@ -947,4 +947,83 @@ class StickyNoteStoreAndToolsTest {
         assertNull(notes.first { it.id == existing.id }.dueAt)
         assertEquals("提交报销单并附发票", notes.first { it.id == existing.id }.content)
     }
+
+    @Test
+    fun `background claimReminderDelivery and applyReminderSnooze never trigger spurious read_required or CONFLICT`() = runBlocking {
+        var now = epochUtc(2026, 12, 20, 10, 0)
+        val dueAt = epochUtc(2026, 12, 20, 13, 0)
+        val hourBefore = dueAt - StickyNoteReminderRules.HOUR_BEFORE_LEAD_MS
+        val store = StickyNoteStore(
+            file = File(tempFolder.root, "notes/reminder_tool_compat.enc"),
+            encryptBytes = ::xorEncrypt,
+            decryptBytes = ::xorDecrypt,
+            clock = { now },
+            zone = utc,
+        )
+        val nEdit = store.createManual("提交月度复盘", dueAt = dueAt)
+        val nCross = store.createManual("整理会议纪要", dueAt = dueAt)
+        val nDelete = store.createManual("打印报销凭证", dueAt = dueAt)
+        val nRealEdit = store.createManual("准备评审材料", dueAt = dueAt)
+
+        val ctx = StickyNoteContext.build(store.read().notes, nowMs = now, zone = utc)
+        val proposals = mutableListOf<PendingNoteProposal>()
+        val crossed = mutableListOf<StickyNote>()
+        val deleted = mutableListOf<StickyNote>()
+        val session = StickyNoteToolSession(
+            conversationId = "conv-rem",
+            messageId = "msg-rem",
+            store = store,
+            preseededNotes = ctx.injectedNotes,
+            preseededAliases = ctx.aliases,
+            onProposal = { proposals += it },
+            onDeleted = { note, _ -> deleted += note },
+            onCrossedOff = { crossed += it },
+            clock = { now },
+            zone = utc,
+        )
+
+        // Simulate background reminder delivery + user snooze between preseed and tool execution.
+        now = hourBefore + 5_000L
+        val snoozeUntil = now + StickyNoteReminderRules.SNOOZE_DURATION_MS
+        for (note in listOf(nEdit, nCross, nDelete)) {
+            assertNotNull(store.claimReminderDelivery(note.id, hourBefore, now, utc))
+            assertTrue(store.applyReminderSnooze(note.id, hourBefore, snoozeUntil, now, utc))
+            val latest = store.read().notes.first { it.id == note.id }
+            assertEquals(now, latest.remindedAt)
+            assertEquals(snoozeUntil, latest.snoozedUntil)
+            assertEquals(note.updatedAt, latest.updatedAt)
+        }
+
+        // 1. propose_edit_note queues cleanly without read_required, and confirmProposal applies without CONFLICT.
+        val editAlias = ctx.aliases.getValue(nEdit.id)
+        val editResp = session.execute(
+            "propose_edit_note",
+            """{"note_id":"$editAlias","content":"提交月度复盘与数据表"}""",
+        )
+        assertEquals("queued_for_confirmation", statusOf(editResp))
+        val queuedProposal = proposals.single()
+        store.queueProposals("conv-rem", listOf(queuedProposal))
+        assertEquals(NoteConfirmResult.APPLIED, store.confirmProposal("conv-rem", queuedProposal.id))
+        val confirmed = store.read().notes.first { it.id == nEdit.id }
+        assertEquals("提交月度复盘与数据表", confirmed.content)
+        assertEquals(now, confirmed.remindedAt)
+        assertEquals(snoozeUntil, confirmed.snoozedUntil)
+
+        // 2. Direct cross-off (status=DONE) succeeds without read_required.
+        val crossAlias = ctx.aliases.getValue(nCross.id)
+        val crossResp = session.execute("propose_edit_note", """{"note_id":"$crossAlias","status":"DONE"}""")
+        assertEquals("completed", statusOf(crossResp))
+        assertEquals(listOf(nCross.id), crossed.map { it.id })
+
+        // 3. Direct delete_note succeeds without read_required.
+        val deleteAlias = ctx.aliases.getValue(nDelete.id)
+        val delResp = session.execute("delete_note", """{"note_id":"$deleteAlias"}""")
+        assertEquals("deleted", statusOf(delResp))
+        assertEquals(listOf(nDelete.id), deleted.map { it.id })
+
+        // 4. Genuine content change STILL triggers read_required as expected.
+        store.updateManual(nRealEdit.id, "准备评审材料（新版）")
+        val realEditAlias = ctx.aliases.getValue(nRealEdit.id)
+        assertEquals("read_required", statusOf(session.execute("delete_note", """{"note_id":"$realEditAlias"}""")))
+    }
 }

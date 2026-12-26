@@ -567,7 +567,7 @@ class StickyNoteToolSession(
         }
         return when {
             liveTarget == null -> TargetLookup.NotFound("未找到对应的活跃或已完成便签（可能已被删除）。")
-            liveTarget != seenNote -> TargetLookup.ReadRequired(STALE_NOTE)
+            liveTarget.contentIdentity() != seenNote.contentIdentity() -> TargetLookup.ReadRequired(STALE_NOTE)
             else -> TargetLookup.Found(seenNote)
         }
     }

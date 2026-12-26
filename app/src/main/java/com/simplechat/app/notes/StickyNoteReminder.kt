@@ -137,6 +137,7 @@ object StickyNoteReminderRules {
     ): List<StickyReminderMilestone> {
         if (note.status != StickyNoteStatus.ACTIVE) return emptyList()
         val dueAt = note.dueAt ?: return emptyList()
+        if (dueAt < note.createdAt) return emptyList()
         val span = dueAt - note.createdAt
         val result = mutableListOf<StickyReminderMilestone>()
 
@@ -260,6 +261,24 @@ object StickyNoteReminderRules {
                 .thenByDescending { it.note.updatedAt }
                 .thenBy { it.note.id },
         )
+
+    /**
+     * 修改既有便签的 `dueAt` 时计算初始 `remindedAt`：
+     * - 若所有里程碑均晚于 `nowMs`，保持 `null`；
+     * - 若因便签 `createdAt` 较早或新设时间已过导致存在 `triggerAt <= nowMs` 的历史里程碑，
+     *   写入 `nowMs` 抑制这些保存前就已过期的里程碑，避免用户刚保存便签就被立刻弹窗打扰，
+     *   同时完全保留 `triggerAt > nowMs` 的未来里程碑。
+     */
+    internal fun initialRemindedAtForDueChange(
+        noteWithNewDue: StickyNote,
+        nowMs: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long? {
+        if (noteWithNewDue.dueAt == null) return null
+        val normalized = noteWithNewDue.copy(remindedAt = null, snoozedUntil = null)
+        val hasPastMilestone = baseMilestonesFor(normalized, zone).any { it.triggerAt <= nowMs }
+        return if (hasPastMilestone) nowMs else null
+    }
 
     /** 校验通知或弹窗动作携带的 `expectedTriggerAt` 是否对应当前便签已投递的有效提醒（防旧通知误操作）。 */
     fun matchesDeliveredTrigger(
@@ -601,7 +620,11 @@ object StickyNoteReminderScheduler {
 
         val intent = alarmIntent(app)
         if (MedicationReminder.canScheduleExact(app)) {
-            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.triggerAt, intent)
+            try {
+                alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.triggerAt, intent)
+            } catch (_: SecurityException) {
+                alarm.setWindow(AlarmManager.RTC_WAKEUP, next.triggerAt, 10 * 60_000L, intent)
+            }
         } else {
             alarm.setWindow(AlarmManager.RTC_WAKEUP, next.triggerAt, 10 * 60_000L, intent)
         }
@@ -817,6 +840,7 @@ class StickyNoteReminderReceiver : BroadcastReceiver() {
                         if (!intent.hasExtra(StickyNoteReminderScheduler.EXTRA_TRIGGER_AT)) return@launch
                         val triggerAt = intent.getLongExtra(StickyNoteReminderScheduler.EXTRA_TRIGGER_AT, 0L)
                         StickyNoteReminderScheduler.dismissNotification(app, id, triggerAt)
+                        StickyNoteReminderEvents.dismiss(id, triggerAt)
                     }
 
                     StickyNoteReminderScheduler.ACTION_DUE,

@@ -41,6 +41,7 @@ class StickyNoteStore(
     private val decryptBytes: (ByteArray) -> ByteArray? = SecretBox::decryptBytes,
     private val clock: () -> Long = System::currentTimeMillis,
     private val appContext: Context? = null,
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     constructor(context: Context) : this(
         file = File(context.applicationContext.filesDir, "notes/sticky_notes.enc"),
@@ -154,9 +155,10 @@ class StickyNoteStore(
         ) {
             return@mutate state to existing
         }
-        val nextUpdatedAt = maxOf(clock(), existing.updatedAt + 1L)
+        val now = clock()
+        val nextUpdatedAt = maxOf(now, existing.updatedAt + 1L)
         val dueChanged = nextDueAt != existing.dueAt
-        val updated = existing.copy(
+        val updatedBase = existing.copy(
             content = cleaned,
             colorIndex = nextColor,
             dueAt = nextDueAt,
@@ -165,6 +167,13 @@ class StickyNoteStore(
             remindedAt = if (dueChanged) null else existing.remindedAt,
             snoozedUntil = if (dueChanged) null else existing.snoozedUntil,
         )
+        val updated = if (dueChanged) {
+            updatedBase.copy(
+                remindedAt = StickyNoteReminderRules.initialRemindedAtForDueChange(updatedBase, now, zone),
+            )
+        } else {
+            updatedBase
+        }
         state.copy(notes = state.notes.map { if (it.id == id) updated else it }) to updated
     }
 
@@ -426,7 +435,7 @@ class StickyNoteStore(
                 val resolvedDueAt = if (effectiveClearDueAt) null else overrideDueAt ?: proposal.proposedDueAt ?: target.dueAt
                 val resolvedColor = overrideColorIndex?.let(StickyNoteRules::normalizeColorIndex) ?: target.colorIndex
                 val dueChanged = resolvedDueAt != target.dueAt
-                val updated = target.copy(
+                val updatedBase = target.copy(
                     content = cleanedContent,
                     status = resolvedStatus,
                     dueAt = resolvedDueAt,
@@ -435,6 +444,13 @@ class StickyNoteStore(
                     remindedAt = if (dueChanged) null else target.remindedAt,
                     snoozedUntil = if (dueChanged) null else target.snoozedUntil,
                 )
+                val updated = if (dueChanged) {
+                    updatedBase.copy(
+                        remindedAt = StickyNoteReminderRules.initialRemindedAtForDueChange(updatedBase, now, zone),
+                    )
+                } else {
+                    updatedBase
+                }
                 val next = withoutProposal(state).copy(
                     notes = state.notes.map { if (it.id == target.id) updated else it },
                 )

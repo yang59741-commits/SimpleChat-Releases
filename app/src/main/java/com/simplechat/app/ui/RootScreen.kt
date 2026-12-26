@@ -80,6 +80,7 @@ import com.simplechat.app.notes.StickyNoteReminderEvents
 import com.simplechat.app.notes.StickyNoteReminderLaunch
 import com.simplechat.app.notes.StickyNoteReminderRules
 import com.simplechat.app.notes.StickyNoteReminderScheduler
+import com.simplechat.app.notes.StickyNoteStatus
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry
 import com.simplechat.app.settings.catalog.AppSettingRoute
 import com.simplechat.app.settings.catalog.SettingHealthSeverity
@@ -589,15 +590,47 @@ private fun RootNavigation(
     var activeMemoryCheckIn by remember { mutableStateOf<MemoryCheckInLaunch?>(null) }
     /** 点通知或前台到点触发的便签截止弹窗。 */
     var activeStickyNoteReminder by remember { mutableStateOf<StickyNoteReminderLaunch?>(null) }
+    var stickyStoreLoadedForDialog by remember { mutableStateOf(false) }
     val foregroundStickyReminders by StickyNoteReminderEvents.pending.collectAsStateWithLifecycle()
     val stickyNoteState by container.stickyNoteStore.flow.collectAsStateWithLifecycle()
 
     LaunchedEffect(stickyNoteReminder) {
         val launch = stickyNoteReminder ?: return@LaunchedEffect
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { container.stickyNoteStore.read() }.getOrNull()
+        }
         dismissFullscreenOverlays()
         StickyNoteReminderEvents.dismissForNote(launch.noteId)
-        activeStickyNoteReminder = launch
+        val live = loaded?.notes?.firstOrNull { it.id == launch.noteId }
+        val stale = loaded != null && (
+            !loaded.remindersEnabled ||
+                live == null ||
+                live.status != StickyNoteStatus.ACTIVE ||
+                live.dueAt == null ||
+                live.dueAt != launch.dueAt
+            )
+        if (stale) {
+            StickyNoteReminderScheduler.dismissNotification(rootContext, launch.noteId, launch.triggerAt)
+            StickyNoteReminderScheduler.dismissAllForNote(rootContext, launch.noteId)
+        } else {
+            stickyStoreLoadedForDialog = loaded != null
+            activeStickyNoteReminder = launch
+        }
         onStickyNoteReminderHandled()
+    }
+
+    LaunchedEffect(activeStickyNoteReminder, stickyNoteState, stickyStoreLoadedForDialog) {
+        val current = activeStickyNoteReminder ?: return@LaunchedEffect
+        if (!stickyStoreLoadedForDialog) return@LaunchedEffect
+        val live = stickyNoteState.notes.firstOrNull { it.id == current.noteId }
+        if (!stickyNoteState.remindersEnabled ||
+            live == null ||
+            live.status != StickyNoteStatus.ACTIVE ||
+            live.dueAt == null ||
+            live.dueAt != current.dueAt
+        ) {
+            activeStickyNoteReminder = null
+        }
     }
 
     LaunchedEffect(openZineIssueId) {
@@ -1121,42 +1154,44 @@ private fun RootNavigation(
             )
             StickyNoteReminderScheduler.dismissAllForNote(rootContext, displayedStickyReminder.noteId)
         }
-        StickyNoteDeadlineDialog(
-            launch = displayedStickyReminder,
-            noteContent = liveNote?.content ?: displayedStickyReminder.content,
-            noteDueAt = liveNote?.dueAt ?: displayedStickyReminder.dueAt,
-            noteColorIndex = liveNote?.colorIndex ?: 0,
-            onMarkDone = {
-                val target = displayedStickyReminder
-                clearDisplayedReminder()
-                scope.launch {
-                    runCatching {
-                        container.stickyNoteStore.applyReminderMarkDone(target.noteId, target.triggerAt)
+        key(displayedStickyReminder.noteId, displayedStickyReminder.triggerAt) {
+            StickyNoteDeadlineDialog(
+                launch = displayedStickyReminder,
+                noteContent = liveNote?.content ?: displayedStickyReminder.content,
+                noteDueAt = liveNote?.dueAt ?: displayedStickyReminder.dueAt,
+                noteColorIndex = liveNote?.colorIndex ?: 0,
+                onMarkDone = {
+                    val target = displayedStickyReminder
+                    clearDisplayedReminder()
+                    scope.launch {
+                        runCatching {
+                            container.stickyNoteStore.applyReminderMarkDone(target.noteId, target.triggerAt)
+                        }
                     }
-                }
-            },
-            onSnooze = {
-                val target = displayedStickyReminder
-                clearDisplayedReminder()
-                scope.launch {
-                    val now = System.currentTimeMillis()
-                    runCatching {
-                        container.stickyNoteStore.applyReminderSnooze(
-                            noteId = target.noteId,
-                            expectedTriggerAt = target.triggerAt,
-                            snoozeUntil = now + StickyNoteReminderRules.SNOOZE_DURATION_MS,
-                            nowMs = now,
-                        )
+                },
+                onSnooze = {
+                    val target = displayedStickyReminder
+                    clearDisplayedReminder()
+                    scope.launch {
+                        val now = System.currentTimeMillis()
+                        runCatching {
+                            container.stickyNoteStore.applyReminderSnooze(
+                                noteId = target.noteId,
+                                expectedTriggerAt = target.triggerAt,
+                                snoozeUntil = now + StickyNoteReminderRules.SNOOZE_DURATION_MS,
+                                nowMs = now,
+                            )
+                        }
                     }
-                }
-            },
-            onOpenNote = {
-                val noteId = displayedStickyReminder.noteId
-                clearDisplayedReminder()
-                openStickyNotesManage(focusNoteId = noteId)
-            },
-            onDismiss = ::clearDisplayedReminder,
-        )
+                },
+                onOpenNote = {
+                    val noteId = displayedStickyReminder.noteId
+                    clearDisplayedReminder()
+                    openStickyNotesManage(focusNoteId = noteId)
+                },
+                onDismiss = ::clearDisplayedReminder,
+            )
+        }
     }
 
     if (settingsAssistantOpen) {

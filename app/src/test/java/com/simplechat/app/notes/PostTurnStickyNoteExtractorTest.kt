@@ -149,6 +149,12 @@ class PostTurnStickyNoteExtractorTest {
         )
         assertFalse(PostTurnStickyNoteExtractor.hasFuturePlanCueInTranscript(refused))
 
+        val refusedSticky = listOf(
+            VoiceMemoryExtractor.Turn("user", "我打算下周考驾照", "u1"),
+            VoiceMemoryExtractor.Turn("user", "刚才那句别记进便签", "u2"),
+        )
+        assertFalse(PostTurnStickyNoteExtractor.hasFuturePlanCueInTranscript(refusedSticky))
+
         val splitUserPlan = listOf(
             VoiceMemoryExtractor.Turn("user", "我下周", "u1"),
             VoiceMemoryExtractor.Turn("user", "要去医院体检", "u2"),

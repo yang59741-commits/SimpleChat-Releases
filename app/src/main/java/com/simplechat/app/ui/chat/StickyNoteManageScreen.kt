@@ -269,21 +269,23 @@ fun StickyNoteManageScreen(
     var confirmEmptyBin by remember { mutableStateOf(false) }
     var confirmClearDone by remember { mutableStateOf(false) }
 
-    LaunchedEffect(initialFocusNoteId, initialOpenNewEditor) {
+    var initialFocusHandled by remember(initialFocusNoteId, initialOpenNewEditor) { mutableStateOf(false) }
+    LaunchedEffect(initialFocusNoteId, initialOpenNewEditor, notes) {
+        if (initialFocusHandled) return@LaunchedEffect
         if (initialFocusNoteId != null) {
-            val found = notes.firstOrNull { it.id == initialFocusNoteId }
-            if (found != null) {
-                selectedTab = when (found.status) {
-                    StickyNoteStatus.ACTIVE -> StickyManageTab.ACTIVE
-                    StickyNoteStatus.DONE -> StickyManageTab.DONE
-                    StickyNoteStatus.DELETED -> StickyManageTab.BIN
-                }
-                if (found.status != StickyNoteStatus.DELETED) {
-                    editingNote = found
-                    editorOpen = true
-                }
+            val found = notes.firstOrNull { it.id == initialFocusNoteId } ?: return@LaunchedEffect
+            initialFocusHandled = true
+            selectedTab = when (found.status) {
+                StickyNoteStatus.ACTIVE -> StickyManageTab.ACTIVE
+                StickyNoteStatus.DONE -> StickyManageTab.DONE
+                StickyNoteStatus.DELETED -> StickyManageTab.BIN
+            }
+            if (found.status != StickyNoteStatus.DELETED) {
+                editingNote = found
+                editorOpen = true
             }
         } else if (initialOpenNewEditor) {
+            initialFocusHandled = true
             editingNote = null
             editorOpen = true
         }

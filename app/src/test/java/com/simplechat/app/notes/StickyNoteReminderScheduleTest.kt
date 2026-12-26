@@ -49,6 +49,7 @@ class StickyNoteReminderScheduleTest {
         encryptBytes = ::xorEncrypt,
         decryptBytes = ::xorDecrypt,
         clock = clock,
+        zone = zone,
     )
 
     // ── 1. All 6 proximity urgency tiers & exact boundary checks ──────────────────────
@@ -515,5 +516,81 @@ class StickyNoteReminderScheduleTest {
             ),
         )
         assertNull(noIssueWhenDisabled.firstOrNull { it.id == "notification_permission_missing" })
+    }
+
+    @Test
+    fun createdAtAfterDueAtProducesNoSpuriousImmediateReminder() {
+        // e.g. date-only "2026-12-20" parsed as 09:00 while note is confirmed at 14:00.
+        val createdAt = epoch(2026, 12, 20, 14, 0)
+        val pastDue = epoch(2026, 12, 20, 9, 0)
+        val createdAfterDue = StickyNote(
+            id = "past-create",
+            content = "今天提交报告",
+            createdAt = createdAt,
+            updatedAt = createdAt,
+            dueAt = pastDue,
+        )
+        assertTrue(StickyNoteReminderRules.milestonesFor(createdAfterDue, zone).isEmpty())
+        assertTrue(StickyNoteReminderRules.dueNotes(listOf(createdAfterDue), createdAt, zone).isEmpty())
+        assertNull(StickyNoteReminderRules.nextUpcoming(listOf(createdAfterDue), createdAt, zone))
+        assertFalse(StickyNoteReminderRules.isPending(createdAfterDue, createdAt, zone))
+
+        // Exact equality (dueAt == createdAt) still keeps AT_DUE intact.
+        val atExactCreate = createdAfterDue.copy(id = "exact-create", dueAt = createdAt)
+        assertEquals(
+            listOf(StickyReminderMilestoneKind.AT_DUE),
+            StickyNoteReminderRules.milestonesFor(atExactCreate, zone).map { it.kind },
+        )
+    }
+
+    @Test
+    fun updateManualAndConfirmProposalOnOlderNoteSuppressPastLeadMilestonesWhileKeepingFutureOnes() = runBlocking {
+        var now = epoch(2026, 12, 15, 10, 0)
+        val store = newStore(file = File(tempFolder.root, "store/older_due_update.enc"), clock = { now })
+
+        val manualNote = store.createManual("补开发票")
+        val proposalNote = store.createManual("提交报销单")
+
+        // 5 days later at 14:00, set dueAt = today 18:00 (4h from now).
+        // Because createdAt was Dec 15, span >= 36h would produce DAY_BEFORE = Dec 19 18:00 (20h ago).
+        // That already-past lead milestone must be suppressed so saving does NOT fire an immediate popup,
+        // while HOUR_BEFORE (17:00) and AT_DUE (18:00) remain scheduled!
+        now = epoch(2026, 12, 20, 14, 0)
+        val todaySixPm = epoch(2026, 12, 20, 18, 0)
+        val updatedManual = store.updateManual(manualNote.id, manualNote.content, dueAt = todaySixPm)!!
+        assertTrue(StickyNoteReminderRules.dueNotes(listOf(updatedManual), now, zone).isEmpty())
+        val nextManual = StickyNoteReminderRules.nextUpcoming(listOf(updatedManual), now, zone)
+        assertEquals(StickyReminderMilestoneKind.HOUR_BEFORE, nextManual?.milestone?.kind)
+        assertEquals(epoch(2026, 12, 20, 17, 0), nextManual?.triggerAt)
+
+        // At 17:30, updating dueAt to 18:05 (35m away) suppresses both DAY_BEFORE and HOUR_BEFORE (17:05),
+        // keeping AT_DUE (18:05) as next upcoming!
+        now = epoch(2026, 12, 20, 17, 30)
+        val sixOhFive = epoch(2026, 12, 20, 18, 5)
+        val updatedNear = store.updateManual(manualNote.id, manualNote.content, dueAt = sixOhFive)!!
+        assertTrue(StickyNoteReminderRules.dueNotes(listOf(updatedNear), now, zone).isEmpty())
+        val nextNear = StickyNoteReminderRules.nextUpcoming(listOf(updatedNear), now, zone)
+        assertEquals(StickyReminderMilestoneKind.AT_DUE, nextNear?.milestone?.kind)
+        assertEquals(sixOhFive, nextNear?.triggerAt)
+
+        // Same guarantee for confirmProposal(EDIT) adding a dueAt to an older note.
+        now = epoch(2026, 12, 20, 14, 0)
+        val editProposal = PendingNoteProposal(
+            id = "p-old-due",
+            action = NoteProposalAction.EDIT,
+            targetNoteId = proposalNote.id,
+            expectedTargetUpdatedAt = proposalNote.updatedAt,
+            proposedContent = proposalNote.content,
+            proposedDueAt = todaySixPm,
+            conversationId = "c-old",
+            createdAt = now,
+        )
+        store.queueProposals("c-old", listOf(editProposal))
+        assertEquals(NoteConfirmResult.APPLIED, store.confirmProposal("c-old", editProposal.id))
+        val confirmed = store.read().notes.first { it.id == proposalNote.id }
+        assertTrue(StickyNoteReminderRules.dueNotes(listOf(confirmed), now, zone).isEmpty())
+        val nextConfirmed = StickyNoteReminderRules.nextUpcoming(listOf(confirmed), now, zone)
+        assertEquals(StickyReminderMilestoneKind.HOUR_BEFORE, nextConfirmed?.milestone?.kind)
+        assertEquals(epoch(2026, 12, 20, 17, 0), nextConfirmed?.triggerAt)
     }
 }
