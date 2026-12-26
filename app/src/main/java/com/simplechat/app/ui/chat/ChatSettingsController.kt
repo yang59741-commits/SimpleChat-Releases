@@ -156,6 +156,9 @@ internal class ChatSettingsController(private val chat: ChatSession) {
     var assistantStickersEnabled by mutableStateOf(true)
         private set
 
+    var immersiveRoleplay by mutableStateOf(false)
+        private set
+
     val providerKind: ProviderKind
         get() = runCatching { ProviderKind.valueOf(stored.providerId) }
             .getOrDefault(ProviderKind.DEEPSEEK)
@@ -217,6 +220,7 @@ internal class ChatSettingsController(private val chat: ChatSession) {
         apiStyle = ApiStyle.resolve(kind, value.apiStyleId, value.baseUrl)
         webSearch = value.webSearch
         assistantStickersEnabled = value.assistantStickersEnabled
+        immersiveRoleplay = value.immersiveRoleplay
         chat.memory.setRecentDirectory(value.recentDirectory)
         chat.context.applyLimits(value, global)
         autoCollapseThinking = value.autoCollapseThinking

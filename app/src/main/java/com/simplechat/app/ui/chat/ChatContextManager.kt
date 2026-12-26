@@ -227,6 +227,7 @@ internal class ChatContextManager(private val chat: ChatSession) {
         conversationId: String?,
         conversationMode: ConversationMode,
         enabledPresetIds: List<String>,
+        immersiveRoleplay: Boolean = globalSettings.immersiveRoleplay,
     ): CompactionPromptMode {
         val presetNamesById = presets.associate { it.id to it.name }
         val enabledPresetNames = enabledPresetIds.mapNotNull { presetNamesById[it] }
@@ -235,6 +236,7 @@ internal class ChatContextManager(private val chat: ChatSession) {
             conversationMode = conversationMode,
             enabledPresetIds = enabledPresetIds,
             enabledPresetNames = enabledPresetNames,
+            immersiveRoleplay = immersiveRoleplay,
         )
     }
 
@@ -316,6 +318,7 @@ internal class ChatContextManager(private val chat: ChatSession) {
             conversationId = conversationId,
             conversationMode = conversationSettings.mode,
             enabledPresetIds = conversationSettings.enabledPresetIds,
+            immersiveRoleplay = connection.immersiveRoleplay,
         )
         return PreparedCompaction(
             conversationId = conversationId,
@@ -333,12 +336,14 @@ internal class ChatContextManager(private val chat: ChatSession) {
         conversationSettings: ConversationSettings,
         connection: StoredSettings,
         stickersEnabled: Boolean = connection.assistantStickersEnabled,
+        immersiveRoleplay: Boolean = connection.immersiveRoleplay,
     ): String = composeChatSystemPrompt(
         conversationSettings = conversationSettings,
         presets = presets,
         connection = connection,
         stickersEnabled = stickersEnabled,
         medicationPrivacyEnabled = chat.medicationStore.read().privacyEnabled,
+        immersiveRoleplay = immersiveRoleplay,
     )
 }
 
@@ -348,15 +353,17 @@ internal fun composeChatSystemPrompt(
     connection: StoredSettings,
     stickersEnabled: Boolean,
     medicationPrivacyEnabled: Boolean = false,
+    immersiveRoleplay: Boolean = connection.immersiveRoleplay,
 ): String {
     val persona = conversationSettings.composedSystemPrompt(presets).ifBlank {
         if (connection.resolvedApiStyle == ApiStyle.ANTHROPIC &&
             com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(DeepSeekBuiltInPrompt.effectiveBaseUrl(connection))
         ) DefaultSystemPrompt else ""
     }
+    val immersivePrompt = ImmersiveRoleplayPrompt.systemInstruction(immersiveRoleplay)
     val deepSeekPrompt = DeepSeekBuiltInPrompt.systemInstruction(conversationSettings.model, connection)
     val stickerPrompt = AlieStickers.systemInstruction(stickersEnabled, medicationPrivacyEnabled)
-    return listOf(persona, deepSeekPrompt, stickerPrompt)
+    return listOf(persona, immersivePrompt, deepSeekPrompt, stickerPrompt)
         .filter(String::isNotBlank).joinToString("\n\n")
 }
 

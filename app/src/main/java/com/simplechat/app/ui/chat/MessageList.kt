@@ -154,6 +154,7 @@ fun MessageList(
      * 连历史消息的初态也跟着变（用户在设置里刚改完，回头看旧会话该是新行为）。
      */
     autoCollapseThinking: Boolean = true,
+    hideLocalCitations: Boolean = false,
     onOpenReference: (com.simplechat.app.net.LocalReference) -> Unit = {},
     onOpenMutation: (com.simplechat.app.net.MemoryMutation) -> Unit = {},
     liveMemoryUndoOperations: Map<String, String> = emptyMap(),
@@ -302,6 +303,7 @@ fun MessageList(
                             }
                         } else null,
                         autoCollapseThinking = autoCollapseThinking,
+                        hideLocalCitations = hideLocalCitations,
                         onFoldToggle = onFoldToggle,
                         onTogglePeek = {
                             peekedId = if (peekedId == message.id) null else message.id
@@ -490,6 +492,7 @@ private fun MessageRow(
     speaking: Boolean,
     speechNote: (@Composable () -> Unit)?,
     autoCollapseThinking: Boolean,
+    hideLocalCitations: Boolean = false,
     onTogglePeek: () -> Unit,
     onRegenerate: () -> Unit,
     onRewriteWithModel: (() -> Unit)?,
@@ -634,6 +637,7 @@ private fun MessageRow(
                     sideNote = sideNote,
                     interactive = actionable,
                     autoCollapseThinking = autoCollapseThinking,
+                    hideLocalCitations = hideLocalCitations,
                     onClick = onTogglePeek,
                     onLongClick = { openBookmark() },
                     onOpenImage = onOpenImage,
@@ -666,6 +670,7 @@ private fun MessageRow(
                 sideNote = sideNote,
                 interactive = actionable,
                 autoCollapseThinking = autoCollapseThinking,
+                hideLocalCitations = hideLocalCitations,
                 // 点一下 = 展开/收起底部快捷操作栏与模型/token 元信息
                 onClick = onTogglePeek,
                 onLongClick = { openBookmark() },

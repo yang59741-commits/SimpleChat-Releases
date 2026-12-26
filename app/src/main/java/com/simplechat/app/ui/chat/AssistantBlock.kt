@@ -83,6 +83,8 @@ fun AssistantBlock(
     onFoldToggle: () -> Unit = {},
     /** 思考内容是否自动收起；见 `MessageList` 的同名参数。 */
     autoCollapseThinking: Boolean = true,
+    /** 沉浸式角色扮演开启时隐藏记忆/跨会话本地引用与只读查阅状态条（保留网页引用与记忆变动撤销胶囊）。 */
+    hideLocalCitations: Boolean = false,
     onOpenReference: (com.simplechat.app.net.LocalReference) -> Unit = {},
     onOpenMutation: (com.simplechat.app.net.MemoryMutation) -> Unit = {},
     liveMemoryUndoOperations: Map<String, String> = emptyMap(),
@@ -98,6 +100,10 @@ fun AssistantBlock(
     var replyWasStreaming by remember(message.id) { mutableStateOf(message.streaming) }
     if (message.streaming && !replyWasStreaming) SideEffect { replyWasStreaming = true }
 
+    val memoryReadingLabel = stringResource(R.string.memory_tool_reading)
+    val visibleHistoryStatus = visibleHistoryLookupStatus(message.historyLookupStatus, hideLocalCitations)
+    val visibleMemoryStatus = visibleMemoryToolStatus(message.memoryToolStatus, hideLocalCitations, memoryReadingLabel)
+
     // Keep an explicit user choice across stream deltas and the arrival of search blocks.
     var reasoningExpansion by remember(message.id, autoCollapseThinking) { mutableStateOf<Boolean?>(null) }
     val hasReasoning = !message.reasoning.isNullOrBlank()
@@ -105,8 +111,8 @@ fun AssistantBlock(
         !message.reasoningDone &&
         message.reasoningTimerStartedAt != null &&
         !hasReasoning &&
-        message.historyLookupStatus == null &&
-        message.memoryToolStatus == null && message.mcpToolStatus == null
+        visibleHistoryStatus == null &&
+        visibleMemoryStatus == null && message.mcpToolStatus == null
     val hasOpaqueThinkingDone = !hasReasoning &&
         message.reasoningSeconds != null &&
         (message.content.isNotBlank() || message.status == MessageStatus.DONE)
@@ -199,8 +205,8 @@ fun AssistantBlock(
         remember(answerText, webSources) { resolveCitationLinks(answerText, webSources) }
     }
     val availableLocalSources = remember(message.timeline) { localReferences(message.timeline) }
-    val localDisplay = remember(rawAnswer, availableLocalSources, message.streaming) {
-        localCitationDisplay(rawAnswer, availableLocalSources, message.streaming)
+    val localDisplay = remember(rawAnswer, availableLocalSources, message.streaming, hideLocalCitations) {
+        localCitationDisplay(rawAnswer, availableLocalSources, message.streaming, hideLocalCitations = hideLocalCitations)
     }
     val citedSources = localDisplay.sources
     val answer = remember(localDisplay.markdown, message.status, message.stopReason, message.streaming) {
@@ -232,8 +238,8 @@ fun AssistantBlock(
     val hasBubble = parsed?.pure != true || message.attachments.isNotEmpty() || stickerResult != null ||
         hasThinkingPanel || processStepsState?.hasSteps == true || citedSources.isNotEmpty() ||
         mutations.isNotEmpty() ||
-        !timeline?.sources.isNullOrEmpty() || message.historyLookupStatus != null ||
-        message.memoryToolStatus != null || message.mcpToolStatus != null || message.errorMessage != null
+        !timeline?.sources.isNullOrEmpty() || visibleHistoryStatus != null ||
+        visibleMemoryStatus != null || message.mcpToolStatus != null || message.errorMessage != null
     Column(modifier = modifier.fillMaxWidth()) {
     // demo `.a .bub.sk`：最宽 88%，左上角收尖；过程、图、正文、引用都装在这一个气泡里
     if (hasBubble) Row(verticalAlignment = Alignment.Bottom) {
@@ -263,8 +269,8 @@ fun AssistantBlock(
             Spacer(Modifier.size(8.dp))
         }
         val hasProcessBodyBelow = answer.isNotEmpty() || stickerResult != null ||
-            message.historyLookupStatus != null ||
-            message.memoryToolStatus != null ||
+            visibleHistoryStatus != null ||
+            visibleMemoryStatus != null ||
             message.mcpToolStatus != null ||
             mutations.isNotEmpty() ||
             citedSources.isNotEmpty() ||
@@ -319,11 +325,11 @@ fun AssistantBlock(
          * 流式的开销靠两道闸压住：上游按固定节奏采样（见 `MarkdownText`），
          * 下游逐块渲染、只有尾块重解析（见 `MarkdownTextBlocks`）。
          */
-        message.historyLookupStatus?.let { stage ->
+        visibleHistoryStatus?.let { stage ->
             HistoryLookupRow(reading = stage == "reading")
             Spacer(Modifier.size(8.dp))
         }
-        message.memoryToolStatus?.let { status ->
+        visibleMemoryStatus?.let { status ->
             MemoryToolStatusRow(status = status)
             Spacer(Modifier.size(8.dp))
         }
@@ -331,7 +337,7 @@ fun AssistantBlock(
             Text(stringResource(R.string.chat_mcp_running, tool), style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.size(8.dp))
         }
-        if (message.historyLookupStatus == null && message.memoryToolStatus == null && message.mcpToolStatus == null &&
+        if (visibleHistoryStatus == null && visibleMemoryStatus == null && message.mcpToolStatus == null &&
             message.status == MessageStatus.STREAMING && message.content.isBlank() &&
             !hasThinkingPanel && renderBlocks.isEmpty() && stickerResult == null
         ) {
@@ -491,6 +497,35 @@ private fun AssistantMemoryMutationSection(
         undoneOperationIds = live?.undoneOperationIds ?: fallbackUndoneOperationIds,
     )
 }
+
+/** 沉浸式角色扮演开启时仅隐藏跨会话检索阶段（searching/reading），保留发送前压缩等系统提示。 */
+internal fun visibleHistoryLookupStatus(
+    stage: String?,
+    hideLocalCitations: Boolean,
+): String? {
+    if (stage == null) return null
+    if (hideLocalCitations && (stage == "searching" || stage == "reading")) return null
+    return stage
+}
+
+/** 沉浸式角色扮演开启时仅隐藏只读查阅记忆状态，保留写入/删除/便签等状态提示。 */
+internal fun visibleMemoryToolStatus(
+    status: String?,
+    hideLocalCitations: Boolean,
+    readingLabel: String,
+): String? {
+    if (status == null) return null
+    if (hideLocalCitations && isMemoryReadOnlyStatus(status, readingLabel)) return null
+    return status
+}
+
+internal fun isMemoryReadOnlyStatus(
+    status: String,
+    readingLabel: String,
+): Boolean = status == "reading" ||
+    status == "searching" ||
+    status == "正在查阅记忆…" ||
+    (readingLabel.isNotBlank() && status == readingLabel)
 
 /** 查找旧会话时快翻，读到原文时放慢，文字沿用原来的状态切换。 */
 @Composable

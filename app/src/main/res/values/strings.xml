@@ -495,6 +495,8 @@
     <string name="assistant_avatar_reset">用回默认</string>
     <string name="assistant_avatar_failed">这张图片读不出来，换一张试试</string>
     <string name="assistant_edit_profile">编辑形象</string>
+    <string name="assistant_immersive_roleplay">沉浸式角色扮演</string>
+    <string name="assistant_immersive_roleplay_hint">强化角色一致性与场景延续，隐藏记忆与跨会话引用展示</string>
     <string name="assistant_global_prompt">全局系统提示词</string>
     <string name="assistant_global_prompt_hint">保存后，所有对话从下一条回复起使用这份人设。</string>
     <string name="assistant_global_prompt_placeholder">描述助手的身份、语气或行为习惯…</string>

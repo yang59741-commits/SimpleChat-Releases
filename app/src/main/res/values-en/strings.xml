@@ -494,6 +494,8 @@
     <string name="assistant_avatar_reset">Use default</string>
     <string name="assistant_avatar_failed">Couldn\'t read that image, try another one</string>
     <string name="assistant_edit_profile">Edit profile</string>
+    <string name="assistant_immersive_roleplay">Immersive roleplay</string>
+    <string name="assistant_immersive_roleplay_hint">Stay in character with scene continuity and hide memory/chat citation chips</string>
     <string name="assistant_global_prompt">Global system prompt</string>
     <string name="assistant_global_prompt_hint">Applies to the next reply in every conversation, including existing chats.</string>
     <string name="assistant_global_prompt_placeholder">Describe the assistant’s role, tone, or behavior…</string>

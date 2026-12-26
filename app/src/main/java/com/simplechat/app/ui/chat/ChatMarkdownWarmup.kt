@@ -72,6 +72,7 @@ internal suspend fun warmChatMarkdown(
     renderer: FormulaRenderer? = null,
     warmCodeDark: Boolean? = null,
     emphasizedColor: Color? = null,
+    hideLocalCitations: Boolean = false,
 ): Int {
     if (candidates.isEmpty() || maxBlocks <= 0) return 0
     return withContext(Dispatchers.Default) {
@@ -87,7 +88,9 @@ internal suspend fun warmChatMarkdown(
                 resolveCitationLinks(timeline.answer, timeline.sources)
             }
             val available = localReferences(message.timeline)
-            val resolved = message.visibleStickerText(localCitationDisplay(answer, available).markdown)
+            val resolved = message.visibleStickerText(
+                localCitationDisplay(answer, available, hideLocalCitations = hideLocalCitations).markdown,
+            )
             // 与 AssistantBlock + MessageStickerBody 保持一致的贴纸剥离键，确保带贴纸回复命中预热缓存。
             val textParts = if (AlieStickers.mayContainSticker(resolved, streaming = false)) {
                 AlieStickers.parse(resolved, streaming = false, singleTrailing = true)
@@ -121,6 +124,7 @@ private suspend fun warmActivePath(
     renderer: FormulaRenderer?,
     warmCodeDark: Boolean,
     emphasizedColor: Color,
+    hideLocalCitations: Boolean,
 ) = withContext(Dispatchers.Default) {
     val visited = HashSet<String>()
     val recentBlocks = warmChatMarkdown(
@@ -129,6 +133,7 @@ private suspend fun warmActivePath(
         renderer = renderer,
         warmCodeDark = warmCodeDark,
         emphasizedColor = emphasizedColor,
+        hideLocalCitations = hideLocalCitations,
     )
     var remaining = MarkdownStateCacheMax - MarkdownWarmCacheReserve - recentBlocks
     var end = messages.size
@@ -139,6 +144,7 @@ private suspend fun warmActivePath(
         remaining -= warmChatMarkdown(
             candidates, remaining, visited, renderer,
             warmCodeDark = warmCodeDark, emphasizedColor = emphasizedColor,
+            hideLocalCitations = hideLocalCitations,
         )
         end = start
     }
@@ -150,10 +156,11 @@ internal fun ChatMarkdownWarmup(vm: ChatViewModel, listState: LazyListState, cov
     // 公式排版与代码块高亮预热使用当前主题和字号，与页面共享同一缓存。
     val formulaRenderer = LocalFormulaRenderer.current
     val darkTheme = LocalIsDarkTheme.current
+    val hideLocalCitations = vm.immersiveRoleplay
     SideEffect { vm.isDarkTheme = darkTheme }
     if (covered) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(vm, listState, lifecycle, formulaRenderer, darkTheme, colors.sayText) {
+    LaunchedEffect(vm, listState, lifecycle, formulaRenderer, darkTheme, colors.sayText, hideLocalCitations) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             snapshotFlow {
                 if (vm.switching || vm.isStreaming) null else vm.messages.toList()
@@ -161,7 +168,11 @@ internal fun ChatMarkdownWarmup(vm: ChatViewModel, listState: LazyListState, cov
                 if (messages.isNullOrEmpty()) return@collectLatest
                 coroutineScope {
                     val initial = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
-                    launch { warmActivePath(messages, initial, formulaRenderer, darkTheme, colors.sayText) }
+                    launch {
+                        warmActivePath(
+                            messages, initial, formulaRenderer, darkTheme, colors.sayText, hideLocalCitations,
+                        )
+                    }
                     // 初次预热已覆盖当前视口。滚动只更新附近的消息，不重启整条路径。
                     var lastAnchor = initial
                     snapshotFlow {
@@ -171,7 +182,10 @@ internal fun ChatMarkdownWarmup(vm: ChatViewModel, listState: LazyListState, cov
                         withContext(Dispatchers.Default) {
                             warmChatMarkdown(
                                 markdownWarmCandidatesAt(messages, anchor),
-                                renderer = formulaRenderer, warmCodeDark = darkTheme, emphasizedColor = colors.sayText,
+                                renderer = formulaRenderer,
+                                warmCodeDark = darkTheme,
+                                emphasizedColor = colors.sayText,
+                                hideLocalCitations = hideLocalCitations,
                             )
                         }
                         lastAnchor = anchor

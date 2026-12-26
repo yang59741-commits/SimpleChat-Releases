@@ -289,6 +289,7 @@ internal fun ChatScreenMessages(
                 onResumeSpeech = speech.actions::resume,
                 onForgetSpeech = speech.actions::forget,
                 autoCollapseThinking = vm.autoCollapseThinking,
+                hideLocalCitations = vm.immersiveRoleplay,
                 onSpeak = speech.actions::toggle,
                 onRespeak = speech.actions::regenerate,
                 onOpenBookmark = { request ->

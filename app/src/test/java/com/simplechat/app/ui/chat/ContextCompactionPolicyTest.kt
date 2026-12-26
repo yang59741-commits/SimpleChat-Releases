@@ -100,6 +100,26 @@ class ContextCompactionPolicyTest {
                 enabledPresetNames = listOf("Kotlin 架构助手"),
             ),
         )
+        assertEquals(
+            CompactionPromptMode.LITERARY,
+            ContextCompactionPolicy.resolveCompactionMode(
+                configured = CompactionPromptMode.AUTO,
+                conversationMode = ConversationMode.CREATIVE,
+                enabledPresetIds = listOf("coding"),
+                enabledPresetNames = listOf("Kotlin 架构助手"),
+                immersiveRoleplay = true,
+            ),
+        )
+        assertEquals(
+            CompactionPromptMode.GENERAL,
+            ContextCompactionPolicy.resolveCompactionMode(
+                configured = CompactionPromptMode.GENERAL,
+                conversationMode = ConversationMode.CREATIVE,
+                enabledPresetIds = emptyList(),
+                enabledPresetNames = emptyList(),
+                immersiveRoleplay = true,
+            ),
+        )
     }
 
     // ── Tier-1 Reversible Old Bulk Attachment Masking ─────

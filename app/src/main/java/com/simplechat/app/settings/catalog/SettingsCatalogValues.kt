@@ -139,6 +139,7 @@ internal class SettingsCatalogValues(
             Keys.CHAT_CONVERSATION_TITLE -> (env.conversationTitle.orEmpty()) to (env.conversationTitle?.ifBlank { "(未命名)" } ?: "(未命名)")
 
             Keys.PROMPT_GLOBAL_SYSTEM -> stored.globalSystemPrompt to previewText(stored.globalSystemPrompt)
+            Keys.PROMPT_IMMERSIVE_ROLEPLAY -> stored.immersiveRoleplay.toString() to SettingsCatalogLogic.formatBool(stored.immersiveRoleplay)
             Keys.PROMPT_DEFAULT_PREFERENCES -> stored.defaultPreferences to previewText(stored.defaultPreferences)
             Keys.PROMPT_CONVERSATION_SYSTEM -> (env.conversationSystemPrompt.orEmpty()) to previewText(env.conversationSystemPrompt.orEmpty())
             Keys.PROMPT_CONVERSATION_PRESETS -> {
@@ -401,6 +402,7 @@ internal class SettingsCatalogValues(
             Keys.CHAT_DIAG_CONTEXT_BUDGET -> "窗口 ${SettingsCatalogLogic.formatContextCap(stored.contextCapTokens)}"
 
             Keys.PROMPT_GLOBAL_SYSTEM -> previewText(stored.globalSystemPrompt)
+            Keys.PROMPT_IMMERSIVE_ROLEPLAY -> SettingsCatalogLogic.formatBool(stored.immersiveRoleplay)
             Keys.PROMPT_DEFAULT_PREFERENCES -> previewText(stored.defaultPreferences)
             Keys.PROMPT_CONVERSATION_SYSTEM -> "会话级提示词"
             Keys.PROMPT_CONVERSATION_PRESETS -> "会话挂载预设"

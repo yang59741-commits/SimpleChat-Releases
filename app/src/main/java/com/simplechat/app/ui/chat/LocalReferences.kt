@@ -428,8 +428,9 @@ internal fun localCitationDisplay(
     markdown: String,
     available: List<LocalReference>,
     streaming: Boolean = false,
+    hideLocalCitations: Boolean = false,
 ): LocalCitationDisplay {
-    if (streaming || available.isEmpty() || ('【' !in markdown && '[' !in markdown)) {
+    if (hideLocalCitations || streaming || available.isEmpty() || ('【' !in markdown && '[' !in markdown)) {
         return LocalCitationDisplay(withoutLocalCitationMarkers(markdown, streaming, available), emptyList())
     }
     val sources = mutableListOf<LocalReference>()

@@ -328,7 +328,11 @@ internal class ConversationController(private val chat: ChatSession) {
                 if (generation != switchGeneration) return@launch
 
                 // 贴底或跳转打开前，先在后台解析首屏/目标附近的助手正文与代码块高亮，避免首次测量卡住主线程。
-                warmChatMarkdown(markdownWarmCandidates(loaded, messageId), warmCodeDark = isDarkTheme)
+                warmChatMarkdown(
+                    markdownWarmCandidates(loaded, messageId),
+                    warmCodeDark = isDarkTheme,
+                    hideLocalCitations = chat.configuration.immersiveRoleplay,
+                )
 
                 if (generation != switchGeneration) return@launch
                 // 冷启首帧等待设置（校准系数 / 上限）与长期记忆就绪（仅首轮等待一次，避免存储异常时反复卡顿）。

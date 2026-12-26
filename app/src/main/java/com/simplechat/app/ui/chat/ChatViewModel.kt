@@ -143,6 +143,7 @@ class ChatViewModel(
     val autoCollapseThinking get() = session.configuration.autoCollapseThinking
     val refreshingModels get() = session.configuration.refreshingModels
     val modelHint get() = session.configuration.modelHint
+    val immersiveRoleplay get() = session.configuration.immersiveRoleplay
     internal val assistantStickersEnabled get() = session.configuration.assistantStickersEnabled
     fun refreshAfterExternalSettingsMutation() = session.configuration.refreshAfterExternalSettingsMutation()
     val canSelectModel get() = session.configuration.canSelectModel

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -783,8 +784,8 @@ fun AssistantCardSheet(
             }
             DashedDivider()
             stored?.let { settings ->
-                com.simplechat.app.ui.chat.StickerPreference(settings.assistantStickersEnabled) { enabled ->
-                    scope.launch { store.setAssistantStickersEnabled(enabled) }
+                ImmersiveRoleplayPreference(settings.immersiveRoleplay) { enabled ->
+                    scope.launch { store.setImmersiveRoleplay(enabled) }
                 }
                 DashedDivider()
             }
@@ -1049,6 +1050,33 @@ fun AssistantProfileSheet(
                 onClick = { saveProfile() },
             )
         }
+    }
+}
+
+@Composable
+private fun ImmersiveRoleplayPreference(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 3.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = stringResource(R.string.assistant_immersive_roleplay),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.assistant_immersive_roleplay_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.processText,
+            )
+        }
+        AppSwitch(checked = enabled, onCheckedChange = null)
     }
 }
 

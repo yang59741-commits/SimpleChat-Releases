@@ -194,7 +194,12 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
         // 读取自定义贴纸版本号，确保贴纸增删时触发系统提示词 token 重算
         val memoryActiveForConversation = chat.memory.cachedMemoryEnabled && !chat.memory.currentConversationMemoryPaused
         val system = if (customStickerRevision >= 0) {
-            chat.context.chatSystemPromptFor(settings, stored, chat.configuration.assistantStickersEnabled)
+            chat.context.chatSystemPromptFor(
+                settings,
+                stored,
+                chat.configuration.assistantStickersEnabled,
+                chat.configuration.immersiveRoleplay,
+            )
                 .withSystemMemory(birthdayPreview(stored, memoryActiveForConversation))
         } else ""
         val mcpSchemaRaw = if (chat.mcpToolsEnabled) {
@@ -234,6 +239,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
                 conversationId = currentConversationId,
                 conversationMode = settings.mode,
                 enabledPresetIds = settings.enabledPresetIds,
+                immersiveRoleplay = chat.configuration.immersiveRoleplay,
             )
             TokenEstimate.of(recapIntroFor(compactionMode) + summary, family)
         }
@@ -407,6 +413,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
                 conversationId = conversationId,
                 conversationMode = convSettings.mode,
                 enabledPresetIds = convSettings.enabledPresetIds,
+                immersiveRoleplay = connection.immersiveRoleplay,
             )
             TokenEstimate.of(recapIntroFor(compactionMode) + summaryText, family)
         }

@@ -26,6 +26,38 @@ class LocalReferencesTest {
         assertTrue(stream.sources.isEmpty())
     }
 
+    @Test fun `display hides local memory and chat citations when hideLocalCitations is true while preserving web citations`() {
+        val m1 = LocalReference("memory", "m-a", "称呼", "叫我阿明", alias = "M1")
+        val c1 = LocalReference("conversation", "c-a", "雨夜对话", "一起喝热可可", "chat-1", alias = "C1")
+        val available = listOf(m1, c1)
+        val webLink = "[\u202F1\u202F](https://example.org/weather)"
+        val rawWeb = "[1] [2](https://example.org/news)"
+        val text = "我记得你喜欢热可可【记忆：M1】，上次雨夜聊过【会话：C1】[M1][C1]，今天天气见 $webLink 和 $rawWeb，示例 `[M1]` [M99]"
+
+        val visible = localCitationDisplay(text, available, streaming = false, hideLocalCitations = false)
+        assertEquals(listOf(m1, c1), visible.sources)
+        assertTrue(visible.markdown.contains("simplechat-local://memory/0"))
+        assertTrue(visible.markdown.contains("simplechat-local://conversation/1"))
+
+        val hidden = localCitationDisplay(text, available, streaming = false, hideLocalCitations = true)
+        assertTrue(hidden.sources.isEmpty())
+        assertEquals(
+            "我记得你喜欢热可可，上次雨夜聊过，今天天气见 $webLink 和 $rawWeb，示例 `[M1]` [M99]",
+            hidden.markdown,
+        )
+        assertFalse(hidden.markdown.contains("simplechat-local://"))
+
+        // Streaming with hideLocalCitations=true also strips unclosed local citation tail while keeping web citations
+        val hiddenStreaming = localCitationDisplay(
+            "今天晴天 $rawWeb【记忆：M1",
+            available,
+            streaming = true,
+            hideLocalCitations = true,
+        )
+        assertTrue(hiddenStreaming.sources.isEmpty())
+        assertEquals("今天晴天 $rawWeb", hiddenStreaming.markdown)
+    }
+
     @Test fun `display keeps ambiguous bare markers while stripping invalid explicit markers`() {
         val a = LocalReference("memory", "m-a", "A", "a", alias = "M1")
         val b = LocalReference("memory", "m-b", "B", "b", alias = "M1")

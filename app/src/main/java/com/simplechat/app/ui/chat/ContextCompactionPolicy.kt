@@ -91,15 +91,16 @@ object ContextCompactionPolicy {
         }
     }
 
-    /** 根据用户显式配置、会话模式及已挂载预设解析实际压缩提示词模式。 */
+    /** 根据用户显式配置、会话模式、沉浸式扮演开关及已挂载预设解析实际压缩提示词模式。 */
     fun resolveCompactionMode(
         configured: CompactionPromptMode,
         conversationMode: ConversationMode,
         enabledPresetIds: List<String>,
         enabledPresetNames: List<String>,
+        immersiveRoleplay: Boolean = false,
     ): CompactionPromptMode {
         if (configured != CompactionPromptMode.AUTO) return configured
-        if (conversationMode == ConversationMode.ROLEPLAY) return CompactionPromptMode.LITERARY
+        if (immersiveRoleplay || conversationMode == ConversationMode.ROLEPLAY) return CompactionPromptMode.LITERARY
         if (enabledPresetIds.any { it.trim().lowercase(Locale.ROOT) in LITERARY_PRESET_IDS }) {
             return CompactionPromptMode.LITERARY
         }

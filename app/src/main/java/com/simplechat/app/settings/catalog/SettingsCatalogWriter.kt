@@ -167,6 +167,7 @@ internal class SettingsCatalogWriter(
             }
 
             Keys.PROMPT_GLOBAL_SYSTEM -> settingsStore.setGlobalSystemPrompt(rawValue)
+            Keys.PROMPT_IMMERSIVE_ROLEPLAY -> settingsStore.setImmersiveRoleplay(rawValue.toBoolean())
             Keys.PROMPT_DEFAULT_PREFERENCES -> settingsStore.setDefaultPreferences(rawValue)
             Keys.PROMPT_CONVERSATION_SYSTEM -> {
                 requireNotNull(convId) { "缺少当前会话 ID" }

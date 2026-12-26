@@ -560,4 +560,28 @@ class SettingsCatalogExecutorTest {
         assertEquals(Keys.MEDIA_TTS_SILENT_CONDENSE, topSearchKeys("口语精简").firstOrNull())
         assertEquals(Keys.MEDIA_TTS_SILENT_CONDENSE, topSearchKeys("silent condense").firstOrNull())
     }
+
+    @Test
+    fun immersiveRoleplayDefaultsOffAndValidatesThroughCatalog() {
+        assertFalse(StoredSettings().immersiveRoleplay)
+        assertEquals(
+            Keys.PROMPT_IMMERSIVE_ROLEPLAY,
+            SettingsCatalogRegistry.fieldBindings["StoredSettings.immersiveRoleplay"],
+        )
+
+        val desc = requireDescriptor(Keys.PROMPT_IMMERSIVE_ROLEPLAY)
+        assertEquals(SettingCategory.PROMPTS_PRESETS, desc.category)
+        assertEquals(SettingScope.GLOBAL, desc.scope)
+        assertEquals(SettingRiskLevel.L1_SAFE, desc.riskLevel)
+        assertEquals(SettingValueSpec.Bool, desc.valueSpec)
+        assertEquals(AppSettingRoute.ASSISTANT_PROFILE, desc.route)
+
+        val on = SettingsCatalogLogic.validateStaticValue(desc, "开启")
+        assertEquals("true", (on as SettingsCatalogLogic.ValueValidation.Valid).normalizedRaw)
+        val off = SettingsCatalogLogic.validateStaticValue(desc, "关闭")
+        assertEquals("false", (off as SettingsCatalogLogic.ValueValidation.Valid).normalizedRaw)
+
+        assertEquals(Keys.PROMPT_IMMERSIVE_ROLEPLAY, topSearchKeys("沉浸式角色扮演").firstOrNull())
+        assertEquals(Keys.PROMPT_IMMERSIVE_ROLEPLAY, topSearchKeys("immersive roleplay").firstOrNull())
+    }
 }

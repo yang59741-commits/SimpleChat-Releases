@@ -58,6 +58,7 @@ object SettingsCatalogRegistry {
 
         // ── 提示词与预设 (PROMPTS_PRESETS) ──
         const val PROMPT_GLOBAL_SYSTEM = "prompt.global_system"
+        const val PROMPT_IMMERSIVE_ROLEPLAY = "prompt.immersive_roleplay"
         const val PROMPT_DEFAULT_PREFERENCES = "prompt.default_preferences"
         const val PROMPT_CONVERSATION_SYSTEM = "prompt.conversation_system"
         const val PROMPT_CONVERSATION_PRESETS = "prompt.conversation_presets"
@@ -223,6 +224,7 @@ object SettingsCatalogRegistry {
         "StoredSettings.assistantName" to Keys.APPEARANCE_ASSISTANT_NAME,
         "StoredSettings.assistantAvatarVersion" to Keys.APPEARANCE_ASSISTANT_AVATAR,
         "StoredSettings.globalSystemPrompt" to Keys.PROMPT_GLOBAL_SYSTEM,
+        "StoredSettings.immersiveRoleplay" to Keys.PROMPT_IMMERSIVE_ROLEPLAY,
         "StoredSettings.assistantStickersEnabled" to Keys.APPEARANCE_ASSISTANT_STICKERS_ENABLED,
         "StoredSettings.liveUpdatesEnabled" to Keys.SYSTEM_LIVE_UPDATES,
         "StoredSettings.backgroundVoiceCallEnabled" to Keys.SYSTEM_BACKGROUND_VOICE_CALL,
