@@ -1,8 +1,15 @@
 package com.simplechat.app.ui.chat
 
+import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -65,9 +72,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.simplechat.app.R
 import com.simplechat.app.data.userMessage
+import com.simplechat.app.medication.MedicationReminder
 import com.simplechat.app.notes.StickyNote
+import com.simplechat.app.notes.StickyNoteReminderScheduler
 import com.simplechat.app.notes.StickyNoteStatus
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
@@ -204,11 +214,52 @@ fun StickyNoteManageScreen(
     initialOpenNewEditor: Boolean = false,
     maxLiveNotes: Int = STICKY_NOTE_MAX_LIVE_COUNT,
     nowMillis: Long = System.currentTimeMillis(),
+    remindersEnabled: Boolean = true,
+    onToggleRemindersEnabled: ((Boolean) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val colors = LocalChatColors.current
     val dark = LocalIsDarkTheme.current
 
     BackHandler(onBack = onBack)
+
+    var notificationsAllowed by remember { mutableStateOf(StickyNoteReminderScheduler.canNotify(context)) }
+    LifecycleResumeEffect(context) {
+        notificationsAllowed = StickyNoteReminderScheduler.canNotify(context)
+        onPauseOrDispose {}
+    }
+    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationsAllowed = granted || StickyNoteReminderScheduler.canNotify(context)
+        if (!notificationsAllowed) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.sticky_reminder_notifications_blocked),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        StickyNoteReminderScheduler.syncAsync(context)
+    }
+    fun promptNotificationsIfNeeded() {
+        if (StickyNoteReminderScheduler.canNotify(context)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !MedicationReminder.canPostNotifications(context)) {
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            Toast.makeText(
+                context,
+                context.getString(R.string.sticky_reminder_notifications_blocked),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+    fun openNotificationSettings() {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
 
     var selectedTab by rememberSaveable { mutableStateOf(StickyManageTab.ACTIVE) }
     var editorOpen by remember { mutableStateOf(false) }
@@ -249,6 +300,7 @@ fun StickyNoteManageScreen(
     }
 
     val liveCount = activeNotes.size + doneNotes.size
+    val hasActiveDueNotes = remember(activeNotes) { activeNotes.any { it.dueAt != null } }
     val unlockedDoneCount = remember(doneNotes) { countUnlockedDoneStickyNotes(doneNotes) }
     val currentList = when (selectedTab) {
         StickyManageTab.ACTIVE -> activeNotes
@@ -284,6 +336,29 @@ fun StickyNoteManageScreen(
                             .background(colors.fieldBackground, SketchShapes.Small)
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
+                    if (onToggleRemindersEnabled != null) {
+                        TopBarCircleButton(
+                            icon = if (remindersEnabled) AppIcons.Bell else AppIcons.BellOff,
+                            contentDescription = stringResource(
+                                if (remindersEnabled) R.string.sticky_reminder_toggle_on_desc
+                                else R.string.sticky_reminder_toggle_off_desc,
+                            ),
+                            seed = 17,
+                            onClick = {
+                                val next = !remindersEnabled
+                                onToggleRemindersEnabled(next)
+                                Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        if (next) R.string.sticky_reminder_toggle_on_toast
+                                        else R.string.sticky_reminder_toggle_off_toast,
+                                    ),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                if (next) promptNotificationsIfNeeded()
+                            },
+                        )
+                    }
                     TopBarCircleButton(
                         icon = AppIcons.Add,
                         contentDescription = stringResource(R.string.sticky_board_new),
@@ -319,6 +394,81 @@ fun StickyNoteManageScreen(
             )
 
             // ── 分组辅助操作条 ────────────────────────────────
+            if (selectedTab == StickyManageTab.ACTIVE && hasActiveDueNotes && !remindersEnabled && onToggleRemindersEnabled != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Space.Screen, vertical = 4.dp)
+                        .background(colors.fieldBackground, SketchShapes.Small)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = AppIcons.BellOff,
+                        contentDescription = null,
+                        tint = colors.processText,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.sticky_reminder_off_banner),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.processText,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(R.string.sticky_reminder_off_banner_action),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(SketchShapes.Small)
+                            .clickable(role = Role.Button) {
+                                onToggleRemindersEnabled(true)
+                                promptNotificationsIfNeeded()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                }
+            } else if (selectedTab == StickyManageTab.ACTIVE && hasActiveDueNotes && remindersEnabled && !notificationsAllowed) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Space.Screen, vertical = 4.dp)
+                        .background(colors.warning.copy(alpha = 0.12f), SketchShapes.Small)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Bell,
+                        contentDescription = null,
+                        tint = colors.warningText,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.sticky_reminder_notifications_banner),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.warningText,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(R.string.sticky_reminder_notifications_banner_action),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.warningText,
+                        modifier = Modifier
+                            .clip(SketchShapes.Small)
+                            .clickable(role = Role.Button) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !MedicationReminder.canPostNotifications(context)) {
+                                    requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    openNotificationSettings()
+                                }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
             if (liveCount >= maxLiveNotes && (selectedTab == StickyManageTab.ACTIVE || selectedTab == StickyManageTab.BIN)) {
                 Text(
                     text = stringResource(R.string.sticky_manage_full_hint, maxLiveNotes),
@@ -441,6 +591,7 @@ fun StickyNoteManageScreen(
                 editingNote = null
             },
             onSave = { content, colorIndex, dueAt, locked ->
+                val previousDueAt = target?.dueAt
                 if (target == null) {
                     onCreateNote(content, colorIndex, dueAt, locked)
                 } else {
@@ -448,6 +599,9 @@ fun StickyNoteManageScreen(
                 }
                 editorOpen = false
                 editingNote = null
+                if (dueAt != null && (target == null || dueAt != previousDueAt) && remindersEnabled) {
+                    promptNotificationsIfNeeded()
+                }
             },
         )
     }
@@ -1104,6 +1258,14 @@ fun StickyNoteEditorDialog(
                         onClick = { dueAt = null },
                     )
                 }
+            }
+            if (dueAt != null && !MedicationReminder.canPostNotifications(context)) {
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    text = stringResource(R.string.sticky_reminder_notify_permission_hint),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                    color = colors.warningText,
+                )
             }
 
             // 锁定开关（整行可点）

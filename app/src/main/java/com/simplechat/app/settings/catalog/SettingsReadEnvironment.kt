@@ -10,6 +10,7 @@ import com.simplechat.app.media.offline.OfflineAsrPrefs
 import com.simplechat.app.medication.MedicationState
 import com.simplechat.app.medication.RewardSettings
 import com.simplechat.app.memory.MemoryState
+import com.simplechat.app.notes.StickyNoteState
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.NetworkPreferences
@@ -40,6 +41,7 @@ internal data class SettingsReadEnvironment(
     val conversationSystemPrompt: String?,
     val enabledPresetIds: List<String>,
     val allPresets: List<Preset>,
+    val stickyNotes: StickyNoteState = StickyNoteState(),
 ) {
     private val lockedProfile = convModelLock?.let { lock -> stored.providerProfiles.firstOrNull { it.id == lock.profileId } }
     val effectiveProfile = lockedProfile ?: stored.activeProfile

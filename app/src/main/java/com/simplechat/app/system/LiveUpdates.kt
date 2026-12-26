@@ -77,6 +77,7 @@ object LiveUpdates {
         LiveStageBadge.MIC_OFF -> R.drawable.ic_stat_mic_off
         LiveStageBadge.CALL -> R.drawable.ic_stat_call
         LiveStageBadge.CHAT_DONE -> R.drawable.ic_stat_chat
+        LiveStageBadge.STICKY_NOTE -> R.drawable.ic_stat_sticky_note
     }
 
     private fun accentColorForTask(summary: LiveTaskSummary): Int = when (summary.kind) {
@@ -122,6 +123,9 @@ object LiveUpdates {
             NotificationManagerCompat.from(context).canPostPromotedNotifications()
         }.getOrDefault(false)
     }
+
+    fun shouldPromoteStickyNoteReminder(context: Context, liveUpdatesEnabled: Boolean): Boolean =
+        liveUpdatesEnabled && supportsPromotedLiveUpdates() && canPostPromoted(context)
 
     fun openPromotionSettingsIntent(context: Context): Intent {
         val action = if (Build.VERSION.SDK_INT >= 36) {

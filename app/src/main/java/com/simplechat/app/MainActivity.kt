@@ -38,6 +38,8 @@ import com.simplechat.app.medication.MedicationLaunch
 import com.simplechat.app.medication.MedicationReminder
 import com.simplechat.app.memory.MemoryCheckInLaunch
 import com.simplechat.app.memory.MemoryReminderScheduler
+import com.simplechat.app.notes.StickyNoteReminderLaunch
+import com.simplechat.app.notes.StickyNoteReminderScheduler
 import com.simplechat.app.system.ExternalShare
 import com.simplechat.app.system.LiveNavigationTarget
 import com.simplechat.app.system.LiveUpdates
@@ -120,7 +122,8 @@ class MainActivity : ComponentActivity() {
         showSplash = firstActivityInProcess.getAndSet(false) &&
             savedInstanceState == null && !consumedExternal &&
             medicationLaunch.value == null && liveNavigation.value == null &&
-            incomingShare.value == null && openZineIssueId.value == null && memoryCheckIn.value == null
+            incomingShare.value == null && openZineIssueId.value == null &&
+            memoryCheckIn.value == null && stickyNoteReminder.value == null
 
         val rootConfigFlow = settingsStore.flow
             .map { it.toAppRootConfig() }
@@ -195,6 +198,8 @@ class MainActivity : ComponentActivity() {
                             onOpenZineIssueHandled = { openZineIssueId.value = null },
                             memoryCheckIn = memoryCheckIn.value,
                             onMemoryCheckInHandled = { memoryCheckIn.value = null },
+                            stickyNoteReminder = stickyNoteReminder.value,
+                            onStickyNoteReminderHandled = { stickyNoteReminder.value = null },
                             showSplash = showSplash && current.coldStartAnimation,
                             splashBirthday = current.splashBirthday,
                             onSplashFinished = { showSplash = false },
@@ -227,6 +232,9 @@ class MainActivity : ComponentActivity() {
     /** 点主动记忆轻触达通知进来 → 切到聊天页并展示温情问候入口。 */
     private val memoryCheckIn = mutableStateOf<MemoryCheckInLaunch?>(null)
 
+    /** 点便签截止提醒 / 灵动岛通知进来 → 直接弹出便签截止弹窗。 */
+    private val stickyNoteReminder = mutableStateOf<StickyNoteReminderLaunch?>(null)
+
     override fun onPause() {
         showSplash = false
         super.onPause()
@@ -258,6 +266,11 @@ class MainActivity : ComponentActivity() {
         MemoryReminderScheduler.consumeLaunch(intent)?.let {
             showSplash = false
             memoryCheckIn.value = it
+            handled = true
+        }
+        StickyNoteReminderScheduler.consumeLaunch(intent)?.let {
+            showSplash = false
+            stickyNoteReminder.value = it
             handled = true
         }
         val canReadStream = ExternalShare.readGrantFor(this, intent, newIntent)

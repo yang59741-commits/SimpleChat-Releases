@@ -103,6 +103,7 @@ object SettingsCatalogRegistry {
         const val MEMORY_ENABLED = "memory.enabled"
         const val MEMORY_WRITE_MODE = "memory.write_mode"
         const val MEMORY_REMINDERS_ENABLED = "memory.reminders_enabled"
+        const val STICKY_NOTES_REMINDERS_ENABLED = "sticky_notes.reminders_enabled"
         const val MEMORY_BACKGROUND_REMINDER_CLOUD = "memory.background_reminder_cloud"
         const val MEMORY_CONVERSATION_PAUSED = "memory.conversation_paused"
         const val EMBEDDING_ENABLED = "embedding.enabled"

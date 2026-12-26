@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Sticky note deadline reminder channel & actions ───── -->
+    <string name="sticky_reminder_channel_name">Sticky note deadlines</string>
+    <string name="sticky_reminder_channel_desc">Heads-up popups and Live Updates when sticky notes approach or reach their due time</string>
+
+    <string name="sticky_reminder_action_done">Done</string>
+    <string name="sticky_reminder_action_snooze">+30 min</string>
+    <string name="sticky_reminder_action_dismiss">Dismiss</string>
+
+    <string name="sticky_reminder_dialog_mark_done">Mark done</string>
+    <string name="sticky_reminder_dialog_snooze">Remind in 30 min</string>
+    <string name="sticky_reminder_dialog_open">Open note</string>
+    <string name="sticky_reminder_dialog_got_it">Got it</string>
+
+    <string name="sticky_reminder_toggle_on_desc">Deadline reminders on, tap to turn off</string>
+    <string name="sticky_reminder_toggle_off_desc">Deadline reminders off, tap to turn on</string>
+    <string name="sticky_reminder_toggle_on_toast">Sticky note deadline reminders turned on</string>
+    <string name="sticky_reminder_toggle_off_toast">Sticky note deadline reminders turned off</string>
+    <string name="sticky_reminder_off_banner">Deadline reminders are off; notes will not pop up when due</string>
+    <string name="sticky_reminder_off_banner_action">Turn on</string>
+    <string name="sticky_reminder_notify_permission_hint">System notifications are off; reminders will only appear while the app is open</string>
+    <string name="sticky_reminder_notifications_blocked">Notifications are turned off. Enable notifications in system settings to receive sticky note reminders</string>
+    <string name="sticky_reminder_notifications_banner">Notifications are off, so sticky note deadlines will not pop up outside the app</string>
+    <string name="sticky_reminder_notifications_banner_action">Enable</string>
+
+    <!-- ── 6 proximity tiers: warm journal-style copy pools ──── -->
+    <!-- EARLY: > 6h -->
+    <string-array name="sticky_reminder_early_titles">
+        <item>A gentle heads-up</item>
+        <item>A little plan coming up</item>
+        <item>Keeping this on your radar</item>
+        <item>Quick note from your board</item>
+    </string-array>
+    <string-array name="sticky_reminder_early_messages">
+        <item>Still %1$s to go—no rush, just a cozy reminder so it stays on your mind.</item>
+        <item>You have %1$s left before this is due, plenty of time to prep at your own pace.</item>
+        <item>Still %1$s away—leaving this note near the top so you can plan smoothly.</item>
+        <item>There is %1$s until the deadline; a quick glance now makes later much easier.</item>
+    </string-array>
+
+    <!-- APPROACHING: 20m .. 6h -->
+    <string-array name="sticky_reminder_approaching_titles">
+        <item>Coming up pretty soon</item>
+        <item>This plan is getting close</item>
+        <item>A cozy nudge before due time</item>
+        <item>Getting close to the deadline</item>
+    </string-array>
+    <string-array name="sticky_reminder_approaching_messages">
+        <item>Still %1$s left until this is due—a nice window to wrap things up calmly.</item>
+        <item>There is %1$s to go. Take a quick peek at where you are with it.</item>
+        <item>You have %1$s remaining—plenty of breathing room to finish up smoothly.</item>
+        <item>Due in %1$s. Cross it off if it\'s done, or snooze it for a bit.</item>
+    </string-array>
+
+    <!-- IMMINENT: 0 .. 20m -->
+    <string-array name="sticky_reminder_imminent_titles">
+        <item>Almost time</item>
+        <item>Just a few minutes left</item>
+        <item>Right around the corner</item>
+        <item>Final stretch</item>
+    </string-array>
+    <string-array name="sticky_reminder_imminent_messages">
+        <item>Only %1$s left before the deadline—just making sure it doesn\'t slip by.</item>
+        <item>Only %1$s to go. If you\'ve already wrapped it up, go ahead and check it off.</item>
+        <item>Due in %1$s. Need a little extra cushion? You can easily snooze it 30 min.</item>
+        <item>Just %1$s remaining—a gentle tap so you can finish this one cleanly.</item>
+    </string-array>
+
+    <!-- DUE_NOW: -15m .. 0 -->
+    <string-array name="sticky_reminder_due_now_titles">
+        <item>Time\'s up—how\'s it going?</item>
+        <item>Right on schedule</item>
+        <item>It\'s time for this note</item>
+        <item>Your planned time is here</item>
+    </string-array>
+    <string-array name="sticky_reminder_due_now_messages">
+        <item>The deadline you set is here—ready to check it off, or need a bit more time?</item>
+        <item>Right at the due time for this note. Take a moment to check your progress.</item>
+        <item>Time\'s here! Mark it done if it\'s wrapped up, or snooze it for 30 minutes.</item>
+        <item>Your reminder just arrived—let\'s see how you\'d like to handle this one.</item>
+    </string-array>
+
+    <!-- RECENTLY_OVERDUE: -3h .. -15m -->
+    <string-array name="sticky_reminder_recently_overdue_titles">
+        <item>Just a little past due</item>
+        <item>Still plenty of time to wrap up</item>
+        <item>Passed the mark a short while ago</item>
+        <item>No stress—only just past due</item>
+    </string-array>
+    <string-array name="sticky_reminder_recently_overdue_messages">
+        <item>It\'s been %1$s since the due time—no worries, still easy to wrap up now.</item>
+        <item>Past due by %1$s. If you already finished it, go ahead and mark it done.</item>
+        <item>Slipped %1$s past the mark. Busy right now? Snooze it 30 min with zero guilt.</item>
+        <item>Just %1$s past due—whenever you get a breather, give this note a quick look.</item>
+    </string-array>
+
+    <!-- LONG_OVERDUE: < -3h -->
+    <string-array name="sticky_reminder_long_overdue_titles">
+        <item>This note\'s been waiting a bit</item>
+        <item>Want to reschedule this one?</item>
+        <item>Checking back on a past plan</item>
+        <item>Still hanging out on your board</item>
+    </string-array>
+    <string-array name="sticky_reminder_long_overdue_messages">
+        <item>It\'s been %1$s since the original time—want to pick a new date or check it off?</item>
+        <item>Waiting %1$s past due. Plans shift all the time; adjust it whenever it fits.</item>
+        <item>Now %1$s past the planned time. Mark it done if it\'s behind you, or open to reschedule.</item>
+        <item>Sitting here for %1$s now—no pressure at all, just tidy it up when you\'re ready.</item>
+    </string-array>
+</resources>

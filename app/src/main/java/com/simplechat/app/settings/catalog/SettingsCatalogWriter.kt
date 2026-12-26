@@ -21,6 +21,7 @@ import com.simplechat.app.medication.MedicationStore
 import com.simplechat.app.medication.RewardPrefetch
 import com.simplechat.app.medication.RewardStore
 import com.simplechat.app.memory.MemoryStore
+import com.simplechat.app.notes.StickyNoteStore
 import com.simplechat.app.net.NetworkPreferences
 import com.simplechat.app.net.WebSearchProvider
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry.Keys
@@ -47,6 +48,7 @@ internal class SettingsCatalogWriter(
     private val balanceController: BalanceController,
     private val semanticIndexer: SemanticIndexer,
     private val offlineAsrModelManager: OfflineAsrModelManager,
+    private val stickyNoteStore: StickyNoteStore? = null,
     private val updateMediaConfig: suspend ((MediaConfig) -> MediaConfig) -> MediaConfig,
     private val updateNetworkPrefs: suspend ((NetworkPreferences) -> NetworkPreferences) -> Unit,
 ) {
@@ -222,6 +224,7 @@ internal class SettingsCatalogWriter(
             Keys.MEMORY_ENABLED -> memoryStore.setEnabled(rawValue.toBoolean())
             Keys.MEMORY_WRITE_MODE -> memoryStore.setWriteMode(rawValue)
             Keys.MEMORY_REMINDERS_ENABLED -> memoryStore.setRemindersEnabled(rawValue.toBoolean())
+            Keys.STICKY_NOTES_REMINDERS_ENABLED -> stickyNoteStore?.setRemindersEnabled(rawValue.toBoolean())
             Keys.MEMORY_BACKGROUND_REMINDER_CLOUD -> memoryStore.setBackgroundReminderCloud(rawValue.toBoolean())
             Keys.MEMORY_CONVERSATION_PAUSED -> {
                 requireNotNull(convId) { "缺少当前会话 ID" }

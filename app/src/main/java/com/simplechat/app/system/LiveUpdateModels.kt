@@ -53,6 +53,7 @@ enum class LiveStageBadge {
     MIC_OFF,
     CALL,
     CHAT_DONE,
+    STICKY_NOTE,
 }
 
 /**
@@ -128,6 +129,8 @@ object LiveUpdatePlanner {
         LiveTaskKind.CHAT -> LiveStageBadge.CHAT_DONE
         LiveTaskKind.IMAGE -> LiveStageBadge.PALETTE
     }
+
+    fun badgeForStickyNoteReminder(): LiveStageBadge = LiveStageBadge.STICKY_NOTE
 
     /**
      * 从当前活跃的聊天和生图任务中挑出主展示项：

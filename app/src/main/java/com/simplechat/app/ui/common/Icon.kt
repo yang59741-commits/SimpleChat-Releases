@@ -684,6 +684,16 @@ object AppIcons {
         }
     }
 
+    /** 极简折角便签（与通知/灵动岛 `ic_stat_sticky_note` 同源几何）。 */
+    val StickyNote: ImageVector by lazy {
+        vector("StickyNote") {
+            svgStroke("M15 21 H5 A2 2 0 0 1 3 19 V5 A2 2 0 0 1 5 3 H19 A2 2 0 0 1 21 5 V15 Z")
+            svgStroke("M15 21 V17 A2 2 0 0 1 17 15 H21")
+            svgStroke("M7.5 9 H16.5")
+            svgStroke("M7.5 13.5 H13")
+        }
+    }
+
     /** 折角贴纸：用于做贴纸/贴纸收藏。 */
     val Sticker: ImageVector by lazy {
         vector("Sticker") {

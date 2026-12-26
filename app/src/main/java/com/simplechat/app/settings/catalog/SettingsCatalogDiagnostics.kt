@@ -15,6 +15,8 @@ import com.simplechat.app.medication.MedicationNudge
 import com.simplechat.app.medication.MedicationReminder
 import com.simplechat.app.memory.MemoryReminderTime
 import com.simplechat.app.memory.MemoryRules
+import com.simplechat.app.notes.StickyNoteReminderRules
+import com.simplechat.app.notes.StickyNoteStatus
 import com.simplechat.app.net.GatewayKeyHealthStatus
 import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.ProviderKind
@@ -251,6 +253,16 @@ internal class SettingsCatalogDiagnostics(
                 },
             )
             put(
+                "sticky_notes",
+                buildJsonObject {
+                    val activeNotes = env.stickyNotes.notes.filter { it.status == StickyNoteStatus.ACTIVE }
+                    val pendingStickyReminders = activeNotes.count { StickyNoteReminderRules.isPending(it, nowMs) }
+                    put("reminders_enabled", env.stickyNotes.remindersEnabled)
+                    put("active_count", activeNotes.size)
+                    put("pending_reminders", pendingStickyReminders)
+                },
+            )
+            put(
                 if (env.medication.privacyEnabled) "zine" else "medication_and_zine",
                 buildJsonObject {
                     if (!env.medication.privacyEnabled) {
@@ -353,6 +365,7 @@ internal class SettingsCatalogDiagnostics(
                     medicationState = env.medication,
                     keyHealth = keyHealth,
                     notificationsAllowed = env.notificationsAllowed,
+                    stickyNotesState = env.stickyNotes,
                 ),
             )
         }

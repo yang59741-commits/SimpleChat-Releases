@@ -1374,7 +1374,7 @@
     <string name="share_prompt_summarize">请提炼以下内容的核心要点：</string>
     <string name="settings_group_system">系统与后台</string>
     <string name="settings_live_updates">实时活动与后台保活</string>
-    <string name="settings_live_updates_hint">流式回复、联网检索与生图时在通知栏 / 超级岛显示实时进度，切出应用不中断</string>
+    <string name="settings_live_updates_hint">流式回复、联网检索、生图与便签截止提醒时在通知栏 / 超级岛实时展示，切出应用不中断</string>
     <string name="settings_bg_voice_call">语音通话熄屏保活</string>
     <string name="settings_bg_voice_call_hint">锁屏或切换应用后继续实时语音通话，并在通知栏提供静音与挂断</string>
     <string name="settings_live_updates_permission">实时更新 / 超级岛权限</string>

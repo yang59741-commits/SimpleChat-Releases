@@ -638,7 +638,11 @@ internal fun SettingsRootPage(
     }
     val notificationSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         notificationsAllowed = MedicationReminder.canPostNotifications(context)
-        if (notificationsAllowed) commitNotificationToggle() else pendingToggle = ""
+        if (notificationsAllowed) {
+            commitNotificationToggle()
+            com.simplechat.app.memory.MemoryReminderScheduler.syncAsync(context)
+            com.simplechat.app.notes.StickyNoteReminderScheduler.syncAsync(context)
+        } else pendingToggle = ""
     }
     fun openNotificationSettings() {
         notificationSettings.launch(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -648,7 +652,11 @@ internal fun SettingsRootPage(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         notificationsAllowed = granted || MedicationReminder.canPostNotifications(context)
-        if (notificationsAllowed) { commitNotificationToggle(); com.simplechat.app.memory.MemoryReminderScheduler.syncAsync(context) } else pendingToggle = ""
+        if (notificationsAllowed) {
+            commitNotificationToggle()
+            com.simplechat.app.memory.MemoryReminderScheduler.syncAsync(context)
+            com.simplechat.app.notes.StickyNoteReminderScheduler.syncAsync(context)
+        } else pendingToggle = ""
         promotedAllowed = LiveUpdates.canPostPromoted(context)
     }
     fun maybeRequestNotifyPermission() {

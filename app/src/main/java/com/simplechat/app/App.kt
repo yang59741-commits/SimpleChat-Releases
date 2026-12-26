@@ -80,6 +80,7 @@ class App : Application() {
             runCatching { container.customStickerStore }
             runCatching { com.simplechat.app.medication.MedicationReminder.init(this@App) }
             runCatching { com.simplechat.app.memory.MemoryReminderScheduler.init(this@App) }
+            runCatching { com.simplechat.app.notes.StickyNoteReminderScheduler.init(this@App) }
             runCatching { com.simplechat.app.zine.ZineScheduler.init(this@App) }
         }
 
@@ -153,6 +154,7 @@ class App : Application() {
                 startedActivities++
                 if (wasBackground) {
                     container.backgroundTasks.setAppForeground(true)
+                    com.simplechat.app.notes.StickyNoteReminderScheduler.setAppForeground(true)
                     if (container.isVoiceCallSessionInitialized) {
                         container.voiceCallSession.onAppForegrounded()
                     }
@@ -163,6 +165,7 @@ class App : Application() {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
                 if (startedActivities == 0 && !activity.isChangingConfigurations) {
                     container.backgroundTasks.setAppForeground(false)
+                    com.simplechat.app.notes.StickyNoteReminderScheduler.setAppForeground(false)
                     if (container.isVoiceCallSessionInitialized) {
                         container.voiceCallSession.onAppBackgrounded()
                     }
@@ -172,6 +175,7 @@ class App : Application() {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityResumed(activity: Activity) {
                 com.simplechat.app.memory.MemoryReminderScheduler.syncAsync(activity)
+                com.simplechat.app.notes.StickyNoteReminderScheduler.syncAsync(activity)
             }
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit

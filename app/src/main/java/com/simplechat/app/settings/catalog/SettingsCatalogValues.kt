@@ -19,6 +19,7 @@ import com.simplechat.app.medication.MedicationState
 import com.simplechat.app.medication.RewardSettings
 import com.simplechat.app.memory.MemoryRules
 import com.simplechat.app.memory.MemoryState
+import com.simplechat.app.notes.StickyNoteState
 import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.NetworkPreferences
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry.Keys
@@ -184,6 +185,7 @@ internal class SettingsCatalogValues(
             Keys.MEMORY_ENABLED -> env.memory.enabled.toString() to SettingsCatalogLogic.formatBool(env.memory.enabled)
             Keys.MEMORY_WRITE_MODE -> env.memory.writeMode to SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, env.memory.writeMode)
             Keys.MEMORY_REMINDERS_ENABLED -> env.memory.remindersEnabled.toString() to SettingsCatalogLogic.formatBool(env.memory.remindersEnabled)
+            Keys.STICKY_NOTES_REMINDERS_ENABLED -> env.stickyNotes.remindersEnabled.toString() to SettingsCatalogLogic.formatBool(env.stickyNotes.remindersEnabled)
             Keys.MEMORY_BACKGROUND_REMINDER_CLOUD -> env.memory.backgroundReminderCloud.toString() to SettingsCatalogLogic.formatBool(env.memory.backgroundReminderCloud)
             Keys.MEMORY_CONVERSATION_PAUSED -> {
                 val paused = env.ctx.activeConversationId != null && env.ctx.activeConversationId in env.memory.pausedConversationIds
@@ -248,6 +250,7 @@ internal class SettingsCatalogValues(
                 offlinePrefs = env.offlinePrefs,
                 offlineState = env.offlineState,
                 ctx = env.ctx,
+                stickyNotes = env.stickyNotes,
             )
         }
     }
@@ -331,6 +334,7 @@ internal class SettingsCatalogValues(
         offlinePrefs: OfflineAsrPrefs,
         offlineState: OfflineAsrModelState,
         ctx: SettingsAssistantContext,
+        stickyNotes: StickyNoteState = StickyNoteState(),
     ): String {
         val activeProfile = stored.activeProfile
         val convId = ctx.activeConversationId
@@ -451,6 +455,7 @@ internal class SettingsCatalogValues(
             Keys.MEMORY_ENABLED -> SettingsCatalogLogic.formatBool(memory.enabled)
             Keys.MEMORY_WRITE_MODE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, memory.writeMode)
             Keys.MEMORY_REMINDERS_ENABLED -> SettingsCatalogLogic.formatBool(memory.remindersEnabled)
+            Keys.STICKY_NOTES_REMINDERS_ENABLED -> SettingsCatalogLogic.formatBool(stickyNotes.remindersEnabled)
             Keys.MEMORY_BACKGROUND_REMINDER_CLOUD -> SettingsCatalogLogic.formatBool(memory.backgroundReminderCloud)
             Keys.MEMORY_CONVERSATION_PAUSED -> SettingsCatalogLogic.formatBool(convId != null && convId in memory.pausedConversationIds)
             Keys.EMBEDDING_ENABLED -> SettingsCatalogLogic.formatBool(media.embeddingEnabled)

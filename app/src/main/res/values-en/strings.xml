@@ -1378,7 +1378,7 @@
     <string name="share_prompt_summarize">Please summarize the key points of the following:</string>
     <string name="settings_group_system">System and background</string>
     <string name="settings_live_updates">Live updates and keep-alive</string>
-    <string name="settings_live_updates_hint">Shows live progress in notifications and Live Updates while streaming, searching, or generating images</string>
+    <string name="settings_live_updates_hint">Shows live progress in notifications and Live Updates for streaming, search, image generation, and sticky-note deadline reminders</string>
     <string name="settings_bg_voice_call">Keep voice calls alive off-screen</string>
     <string name="settings_bg_voice_call_hint">Keeps realtime voice calls active when locked or switched away, with mute and hang-up controls</string>
     <string name="settings_live_updates_permission">Live updates permission</string>

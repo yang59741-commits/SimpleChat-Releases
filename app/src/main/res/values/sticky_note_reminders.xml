@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── 便签截止提醒渠道与操作文案 ────────────────────────── -->
+    <string name="sticky_reminder_channel_name">便签截止提醒</string>
+    <string name="sticky_reminder_channel_desc">带截止时间的活跃便签临近与到点时的弹窗及实时活动提醒</string>
+
+    <string name="sticky_reminder_action_done">已完成</string>
+    <string name="sticky_reminder_action_snooze">30分钟后</string>
+    <string name="sticky_reminder_action_dismiss">收起</string>
+
+    <string name="sticky_reminder_dialog_mark_done">标记完成</string>
+    <string name="sticky_reminder_dialog_snooze">30分钟后再提醒</string>
+    <string name="sticky_reminder_dialog_open">打开便签</string>
+    <string name="sticky_reminder_dialog_got_it">知道了</string>
+
+    <string name="sticky_reminder_toggle_on_desc">便签截止提醒已开启，点按关闭</string>
+    <string name="sticky_reminder_toggle_off_desc">便签截止提醒已关闭，点按开启</string>
+    <string name="sticky_reminder_toggle_on_toast">已开启便签截止提醒</string>
+    <string name="sticky_reminder_toggle_off_toast">已关闭便签截止提醒</string>
+    <string name="sticky_reminder_off_banner">便签截止提醒已关闭，到点时将不会弹窗提醒</string>
+    <string name="sticky_reminder_off_banner_action">开启提醒</string>
+    <string name="sticky_reminder_notify_permission_hint">当前未授予系统通知权限，切出应用后将无法弹出提醒</string>
+    <string name="sticky_reminder_notifications_blocked">通知权限未开启，请前往系统设置允许通知后再接收便签提醒</string>
+    <string name="sticky_reminder_notifications_banner">系统通知未开启，切出应用后可能错过便签截止提醒</string>
+    <string name="sticky_reminder_notifications_banner_action">去开启</string>
+
+    <!-- ── 6 档临近度温和手账风文案池 ────────────────────────── -->
+    <!-- EARLY: > 6h -->
+    <string-array name="sticky_reminder_early_titles">
+        <item>提前轻轻提个醒</item>
+        <item>手账里记着一个小计划</item>
+        <item>先帮你留个心眼</item>
+        <item>这个计划快到日子啦</item>
+    </string-array>
+    <string-array name="sticky_reminder_early_messages">
+        <item>离截止还有 %1$s，不急，顺手心里有个数就好。</item>
+        <item>还有 %1$s 才到点，有空的话可以提前准备一下。</item>
+        <item>距离截止还剩 %1$s，先放在手边，慢慢安排就行。</item>
+        <item>离约定时间还有 %1$s，趁早看一眼，到时候会从容很多。</item>
+    </string-array>
+
+    <!-- APPROACHING: 20m .. 6h -->
+    <string-array name="sticky_reminder_approaching_titles">
+        <item>离截止还有一小会儿</item>
+        <item>这个计划快到点啦</item>
+        <item>差不多该收收心啦</item>
+        <item>手边的计划快到时间了</item>
+    </string-array>
+    <string-array name="sticky_reminder_approaching_messages">
+        <item>还有 %1$s 到截止时间，现在开始刚好从容收尾。</item>
+        <item>离截止还剩 %1$s，看看手头进度，需要的话顺手处理一下吧。</item>
+        <item>距离到点还有 %1$s，趁现在还有余量，一步步来就行。</item>
+        <item>再过 %1$s 就到截止啦，做完了可以直接划掉，或者先往后挪一点。</item>
+    </string-array>
+
+    <!-- IMMINENT: 0 .. 20m -->
+    <string-array name="sticky_reminder_imminent_titles">
+        <item>马上要到点啦</item>
+        <item>最后几分钟啦</item>
+        <item>快到截止时刻咯</item>
+        <item>就差最后一点点时间</item>
+    </string-array>
+    <string-array name="sticky_reminder_imminent_messages">
+        <item>离截止只剩 %1$s 了，赶紧看一眼别忘了哦。</item>
+        <item>还有 %1$s 就到时间啦，如果已经弄完，就安心划掉它吧。</item>
+        <item>再过 %1$s 就到点了，需要多留点时间的话可以顺手延后半小时。</item>
+        <item>距离截止只有 %1$s，先专注把这一件收个尾吧。</item>
+    </string-array>
+
+    <!-- DUE_NOW: -15m .. 0 -->
+    <string-array name="sticky_reminder_due_now_titles">
+        <item>到点啦，看看进度？</item>
+        <item>约定时间到了</item>
+        <item>这条计划到点咯</item>
+        <item>时间刚刚好到啦</item>
+    </string-array>
+    <string-array name="sticky_reminder_due_now_messages">
+        <item>设好的截止时间到了，已经搞定了还是想再延后一会儿？</item>
+        <item>刚好到这条便签的截止时刻，顺手确认一下进度吧。</item>
+        <item>时间到啦！完成了就点一下划掉，还在忙也可以先推迟 30 分钟。</item>
+        <item>叮咚，你记下来的计划到时间了，来看看现在怎么安排。</item>
+    </string-array>
+
+    <!-- RECENTLY_OVERDUE: -3h .. -15m -->
+    <string-array name="sticky_reminder_recently_overdue_titles">
+        <item>稍微过了一点点</item>
+        <item>还来得及收个尾</item>
+        <item>刚过截止时间不久</item>
+        <item>别慌，才刚过一会儿</item>
+    </string-array>
+    <string-array name="sticky_reminder_recently_overdue_messages">
+        <item>已经过了 %1$s，没关系，现在补上或收个尾都还来得及。</item>
+        <item>截止时间刚过去 %1$s，要是已经做完了，记得顺手勾掉哦。</item>
+        <item>悄悄超了 %1$s，手头还忙的话可以先延后半小时，不用有压力。</item>
+        <item>过点 %1$s 啦，有空就顺手看看，完成后感觉会轻松很多。</item>
+    </string-array>
+
+    <!-- LONG_OVERDUE: < -3h -->
+    <string-array name="sticky_reminder_long_overdue_titles">
+        <item>这条便签搁了一会儿</item>
+        <item>要重新安排一下吗？</item>
+        <item>回头看看这条小计划</item>
+        <item>这条计划还挂在板子上呢</item>
+    </string-array>
+    <string-array name="sticky_reminder_long_overdue_messages">
+        <item>距原定时间已经过去 %1$s 了，要不要改个新时间，或者干脆划掉它？</item>
+        <item>这条便签停在这里 %1$s 啦，计划赶不上变化很正常，按现在重新安排就好。</item>
+        <item>离原定截止过了 %1$s，如果已经完成了就勾掉，还想做的话打开改个时间吧。</item>
+        <item>已经搁了 %1$s 咯，别有负担——点开便签整理一下，轻装上阵。</item>
+    </string-array>
+</resources>

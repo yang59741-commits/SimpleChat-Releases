@@ -96,6 +96,7 @@ class LiveUpdatePlannerTest {
 
         assertEquals(LiveStageBadge.CHAT_DONE, LiveUpdatePlanner.badgeForCompleted(LiveTaskKind.CHAT))
         assertEquals(LiveStageBadge.PALETTE, LiveUpdatePlanner.badgeForCompleted(LiveTaskKind.IMAGE))
+        assertEquals(LiveStageBadge.STICKY_NOTE, LiveUpdatePlanner.badgeForStickyNoteReminder())
     }
 
     @Test

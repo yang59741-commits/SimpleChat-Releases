@@ -7,6 +7,7 @@ import com.simplechat.app.data.SecretBox
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -39,9 +40,11 @@ class StickyNoteStore(
     private val encryptBytes: (ByteArray) -> ByteArray? = SecretBox::encryptBytes,
     private val decryptBytes: (ByteArray) -> ByteArray? = SecretBox::decryptBytes,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val appContext: Context? = null,
 ) {
     constructor(context: Context) : this(
         file = File(context.applicationContext.filesDir, "notes/sticky_notes.enc"),
+        appContext = context.applicationContext,
     )
 
     private val mutex = Mutex()
@@ -70,7 +73,7 @@ class StickyNoteStore(
             if (removed > 0) {
                 currentCoroutineContext().ensureActive()
                 withContext(NonCancellable) {
-                    writeLocked(current.copy(notes = pruned))
+                    writeLocked(current, current.copy(notes = pruned))
                 }
             }
             removed
@@ -152,12 +155,15 @@ class StickyNoteStore(
             return@mutate state to existing
         }
         val nextUpdatedAt = maxOf(clock(), existing.updatedAt + 1L)
+        val dueChanged = nextDueAt != existing.dueAt
         val updated = existing.copy(
             content = cleaned,
             colorIndex = nextColor,
             dueAt = nextDueAt,
             locked = nextLocked,
             updatedAt = nextUpdatedAt,
+            remindedAt = if (dueChanged) null else existing.remindedAt,
+            snoozedUntil = if (dueChanged) null else existing.snoozedUntil,
         )
         state.copy(notes = state.notes.map { if (it.id == id) updated else it }) to updated
     }
@@ -419,12 +425,15 @@ class StickyNoteStore(
                     .takeUnless { it == StickyNoteStatus.DELETED } ?: target.status
                 val resolvedDueAt = if (effectiveClearDueAt) null else overrideDueAt ?: proposal.proposedDueAt ?: target.dueAt
                 val resolvedColor = overrideColorIndex?.let(StickyNoteRules::normalizeColorIndex) ?: target.colorIndex
+                val dueChanged = resolvedDueAt != target.dueAt
                 val updated = target.copy(
                     content = cleanedContent,
                     status = resolvedStatus,
                     dueAt = resolvedDueAt,
                     colorIndex = resolvedColor,
                     updatedAt = maxOf(now, target.updatedAt + 1L),
+                    remindedAt = if (dueChanged) null else target.remindedAt,
+                    snoozedUntil = if (dueChanged) null else target.snoozedUntil,
                 )
                 val next = withoutProposal(state).copy(
                     notes = state.notes.map { if (it.id == target.id) updated else it },
@@ -475,6 +484,93 @@ class StickyNoteStore(
             note.copy(status = StickyNoteStatus.DONE, updatedAt = maxOf(now, note.updatedAt + 1L))
         }
 
+    /** 开启或关闭便签截止提醒总开关。 */
+    suspend fun setRemindersEnabled(enabled: Boolean) {
+        mutate { state ->
+            if (state.remindersEnabled == enabled) state to Unit
+            else state.copy(remindersEnabled = enabled) to Unit
+        }
+    }
+
+    /**
+     * 在单把存储锁内原子认领一次提醒投递（写入 `remindedAt = nowMs` 但不推进 `updatedAt`，
+     * 避免触发模型待确认提案的乐观并发冲突）。
+     */
+    suspend fun claimReminderDelivery(
+        noteId: String,
+        expectedTriggerAt: Long,
+        nowMs: Long = clock(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): StickyNote? = mutate { state ->
+        if (!state.remindersEnabled) return@mutate state to null
+        val existing = state.notes.firstOrNull { it.id == noteId && it.status == StickyNoteStatus.ACTIVE }
+            ?: return@mutate state to null
+        val due = StickyNoteReminderRules.latestDueMilestone(existing, nowMs, zone)
+            ?: return@mutate state to null
+        if (due.triggerAt != expectedTriggerAt) return@mutate state to null
+        val claimed = existing.copy(remindedAt = nowMs)
+        state.copy(notes = state.notes.map { if (it.id == noteId) claimed else it }) to claimed
+    }
+
+    /** 系统通知发出失败时回滚先前认领的 `remindedAt`，确保下次仍有机会触达。 */
+    suspend fun rollbackReminderDelivery(
+        noteId: String,
+        expectedRemindedAt: Long,
+        previousRemindedAt: Long? = null,
+    ) {
+        mutate { state ->
+            val existing = state.notes.firstOrNull { it.id == noteId } ?: return@mutate state to Unit
+            if (existing.remindedAt != expectedRemindedAt) return@mutate state to Unit
+            val rolledBack = existing.copy(remindedAt = previousRemindedAt)
+            state.copy(notes = state.notes.map { if (it.id == noteId) rolledBack else it }) to Unit
+        }
+    }
+
+    /**
+     * 提醒通知或弹窗中点击「30 分钟后再提醒」：
+     * 写入 `snoozedUntil = snoozeUntil`（保留原 `dueAt`，不推进 `updatedAt`）。
+     */
+    suspend fun applyReminderSnooze(
+        noteId: String,
+        expectedTriggerAt: Long,
+        snoozeUntil: Long,
+        nowMs: Long = clock(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean = mutate { state ->
+        if (snoozeUntil <= nowMs) return@mutate state to false
+        val existing = state.notes.firstOrNull { it.id == noteId && it.status == StickyNoteStatus.ACTIVE }
+            ?: return@mutate state to false
+        if (!StickyNoteReminderRules.matchesDeliveredTrigger(existing, expectedTriggerAt, zone)) {
+            return@mutate state to false
+        }
+        if (existing.snoozedUntil != null && existing.snoozedUntil > expectedTriggerAt) {
+            return@mutate state to false
+        }
+        val snoozed = existing.copy(snoozedUntil = snoozeUntil)
+        state.copy(notes = state.notes.map { if (it.id == noteId) snoozed else it }) to true
+    }
+
+    /** 提醒通知或弹窗中点击「已完成」：将便签标为 `DONE` 并记录 `remindedAt = nowMs`、清除 `snoozedUntil`。 */
+    suspend fun applyReminderMarkDone(
+        noteId: String,
+        expectedTriggerAt: Long,
+        nowMs: Long = clock(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean = mutate { state ->
+        val existing = state.notes.firstOrNull { it.id == noteId && it.status == StickyNoteStatus.ACTIVE }
+            ?: return@mutate state to false
+        if (!StickyNoteReminderRules.matchesDeliveredTrigger(existing, expectedTriggerAt, zone)) {
+            return@mutate state to false
+        }
+        val completed = existing.copy(
+            status = StickyNoteStatus.DONE,
+            remindedAt = nowMs,
+            snoozedUntil = null,
+            updatedAt = maxOf(nowMs, existing.updatedAt + 1L),
+        )
+        state.copy(notes = state.notes.map { if (it.id == noteId) completed else it }) to true
+    }
+
     /** 读取到工具执行之间用户仍可编辑。校验和写回必须在同一把锁下完成。 */
     private suspend fun mutateFromTool(
         expected: StickyNote,
@@ -484,7 +580,9 @@ class StickyNoteStore(
         val target = state.notes.firstOrNull { it.id == expected.id && StickyNoteRules.isLive(it) }
             ?: return@mutate state to ToolNoteMutationResult("not_found")
         if (target.locked) return@mutate state to ToolNoteMutationResult("locked_protected")
-        if (target != expected) return@mutate state to ToolNoteMutationResult("read_required")
+        if (target.contentIdentity() != expected.contentIdentity()) {
+            return@mutate state to ToolNoteMutationResult("read_required")
+        }
         val updated = change(target, clock())
         val next = state.copy(notes = state.notes.map { if (it.id == target.id) updated else it })
         next to ToolNoteMutationResult(success, updated)
@@ -553,7 +651,7 @@ class StickyNoteStore(
                 currentCoroutineContext().ensureActive()
                 if (next != state) {
                     withContext(NonCancellable) {
-                        writeLocked(next)
+                        writeLocked(state, next)
                     }
                 }
                 result
@@ -602,13 +700,13 @@ class StickyNoteStore(
         val prunedNotes = StickyNoteRules.pruneRecycleBin(current.notes, clock())
         if (prunedNotes != current.notes) {
             val next = current.copy(notes = prunedNotes)
-            writeLocked(next)
+            writeLocked(current, next)
             return next
         }
         return current
     }
 
-    private fun writeLocked(next: StickyNoteState) {
+    private fun writeLocked(previous: StickyNoteState, next: StickyNoteState) {
         val prunedNotes = StickyNoteRules.pruneRecycleBin(next.notes, clock()).map { note ->
             val normColor = StickyNoteRules.normalizeColorIndex(note.colorIndex)
             if (normColor == note.colorIndex) note else note.copy(colorIndex = normColor)
@@ -633,6 +731,27 @@ class StickyNoteStore(
         }
         cachedCiphertext = encrypted
         _state.value = persisted
+        val context = appContext ?: return
+        val nextById = persisted.notes.associateBy { it.id }
+        for (old in previous.notes) {
+            if (old.dueAt == null && old.snoozedUntil == null) continue
+            val current = nextById[old.id]
+            val invalidated = !persisted.remindersEnabled ||
+                current == null ||
+                current.status != StickyNoteStatus.ACTIVE ||
+                current.dueAt != old.dueAt ||
+                current.snoozedUntil != old.snoozedUntil
+            val replacedDelivery = current != null &&
+                old.remindedAt != null &&
+                current.remindedAt != old.remindedAt
+            if (invalidated || replacedDelivery) {
+                runCatching { StickyNoteReminderScheduler.dismissAllForNote(context, old.id) }
+            }
+            if (invalidated) {
+                StickyNoteReminderEvents.dismissForNote(old.id)
+            }
+        }
+        runCatching { StickyNoteReminderScheduler.syncAsync(context) }
     }
 
     private fun moveAtomically(source: File, target: File) {

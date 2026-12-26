@@ -21,6 +21,8 @@ import com.simplechat.app.medication.RewardSettings
 import com.simplechat.app.medication.RewardStore
 import com.simplechat.app.memory.MemoryState
 import com.simplechat.app.memory.MemoryStore
+import com.simplechat.app.notes.StickyNoteState
+import com.simplechat.app.notes.StickyNoteStore
 import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.NetworkPreferences
 import com.simplechat.app.net.NetworkRouting
@@ -60,6 +62,7 @@ class SettingsCatalogExecutor(
     tokenLedgerStore: TokenLedgerStore,
     semanticIndexer: SemanticIndexer,
     private val offlineAsrModelManager: OfflineAsrModelManager,
+    private val stickyNoteStore: StickyNoteStore? = null,
 ) : SettingsCatalogEngine {
 
     constructor(context: Context, container: AppContainer) : this(
@@ -79,6 +82,7 @@ class SettingsCatalogExecutor(
         tokenLedgerStore = container.tokenLedgerStore,
         semanticIndexer = container.semanticIndexer,
         offlineAsrModelManager = container.offlineAsrModelManager,
+        stickyNoteStore = container.stickyNoteStore,
     )
 
     private val appContext = context.applicationContext
@@ -122,6 +126,7 @@ class SettingsCatalogExecutor(
         balanceController = balanceController,
         semanticIndexer = semanticIndexer,
         offlineAsrModelManager = offlineAsrModelManager,
+        stickyNoteStore = stickyNoteStore,
         updateMediaConfig = ::updateMediaConfig,
         updateNetworkPrefs = ::updateNetworkPrefs,
     )
@@ -169,6 +174,7 @@ class SettingsCatalogExecutor(
         val medication = runCatching { medicationStore.read() }.getOrDefault(MedicationState())
         val reward = runCatching { rewardStore.read().settings }.getOrDefault(RewardSettings())
         val zine = zineStore.flow.value
+        val stickyNotes = stickyNoteStore?.flow?.value ?: StickyNoteState()
         val offlinePrefs = offlineAsrModelManager.preferences.value
         val offlineState = offlineAsrModelManager.state.value
 
@@ -192,6 +198,7 @@ class SettingsCatalogExecutor(
                 offlinePrefs = offlinePrefs,
                 offlineState = offlineState,
                 ctx = ctx,
+                stickyNotes = stickyNotes,
             )
             SettingCatalogSearchHit(descriptor = desc, currentDisplay = display, score = score)
         }
@@ -351,6 +358,9 @@ class SettingsCatalogExecutor(
         val medication = runCatching { medicationStore.read() }.getOrDefault(MedicationState())
         val reward = runCatching { rewardStore.read().settings }.getOrDefault(RewardSettings())
         val zine = runCatching { zineStore.read() }.getOrElse { zineStore.flow.value }
+        val stickyNotes = stickyNoteStore?.let { store ->
+            runCatching { store.read() }.getOrElse { store.flow.value }
+        } ?: StickyNoteState()
         val offlinePrefs = offlineAsrModelManager.preferences.value
         val offlineState = offlineAsrModelManager.state.value
         val studioWatermark = readStudioWatermark(appContext)
@@ -388,6 +398,7 @@ class SettingsCatalogExecutor(
             conversationSystemPrompt = convEntity?.systemPrompt,
             enabledPresetIds = enabledPresets,
             allPresets = allPresets,
+            stickyNotes = stickyNotes,
         )
     }
 

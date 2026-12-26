@@ -13,6 +13,7 @@ import com.simplechat.app.media.TtsModelExpressive
 import com.simplechat.app.medication.MedicationState
 import com.simplechat.app.memory.MemoryRules
 import com.simplechat.app.memory.MemoryState
+import com.simplechat.app.notes.StickyNoteState
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.GatewayKeyHealthStatus
 import com.simplechat.app.net.GatewayKeyRuntimeHealth
@@ -48,6 +49,7 @@ internal object SettingsCatalogLogic {
         val keyHealth: Map<String, GatewayKeyRuntimeHealth>,
         val notificationsAllowed: Boolean,
         val nowEpochMs: Long = System.currentTimeMillis(),
+        val stickyNotesState: StickyNoteState = StickyNoteState(),
     )
 
     private val TIME_HH_MM = Regex("""^(\d{1,2}):(\d{2})$""")
@@ -497,14 +499,20 @@ internal object SettingsCatalogLogic {
         }
 
         // 7. 提醒/实时活动开启但系统通知权限未授予
-        if (!inputs.notificationsAllowed && (stored.liveUpdatesEnabled || inputs.medicationState.enabled || inputs.memoryState.remindersEnabled)) {
+        if (!inputs.notificationsAllowed && (
+                stored.liveUpdatesEnabled ||
+                    inputs.medicationState.enabled ||
+                    inputs.memoryState.remindersEnabled ||
+                    inputs.stickyNotesState.remindersEnabled
+                )
+        ) {
             issues += SettingHealthItem(
                 id = "notification_permission_missing",
                 severity = SettingHealthSeverity.WARNING,
                 title = text("系统通知权限未授予", "Notifications are disabled"),
                 detail = text(
                     if (inputs.medicationState.privacyEnabled) "系统通知权限关闭，后台完成通知与定时提醒将无法弹出。"
-                    else "已开启超级岛保活、打卡提醒或记忆提醒，但系统通知权限关闭，后台完成通知与定时提醒将无法弹出。",
+                    else "已开启超级岛保活、打卡提醒、记忆提醒或便签提醒，但系统通知权限关闭，后台完成通知与定时提醒将无法弹出。",
                     "Enable system notifications for background updates and scheduled reminders.",
                 ),
                 route = AppSettingRoute.SETTINGS_ROOT,

@@ -31,7 +31,12 @@ data class StickyNote(
     val sourceConversationId: String = "",
     val sourceMessageId: String = "",
     val wasDoneBeforeDelete: Boolean = false,
-)
+    val remindedAt: Long? = null,
+    val snoozedUntil: Long? = null,
+) {
+    /** 仅包含便签正文与业务状态（忽略提醒投递/稍后状态），用于并发比对与划去展示一致性。 */
+    fun contentIdentity(): StickyNote = copy(remindedAt = null, snoozedUntil = null)
+}
 
 /** 模型提案动作类型：新增或修改（删除由 `delete_note` 直接移入回收站并附带限时撤回）。 */
 @Serializable
@@ -91,6 +96,7 @@ data class StickyNoteState(
     val schemaVersion: Int = 1,
     val notes: List<StickyNote> = emptyList(),
     val pendingProposals: Map<String, List<PendingNoteProposal>> = emptyMap(),
+    val remindersEnabled: Boolean = true,
 )
 
 /** 用户确认某条 [PendingNoteProposal] 时的精确结果。 */

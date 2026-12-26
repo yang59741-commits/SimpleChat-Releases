@@ -689,4 +689,25 @@ class PersonalArchiveTest {
         assertFalse(PersonalRestoreReport(stickyNotesAdded = 1).isEmpty)
         assertTrue(PersonalRestoreReport().isEmpty)
     }
+
+    @Test
+    fun `sticky note reminder fields are backward-compatible with legacy backup json`() {
+        val legacyState = backupJson.decodeFromString<StickyNoteState>(
+            """{"schemaVersion":1,"notes":[{"id":"legacy-1","content":"旧版本便签","dueAt":2000000000000}]}""",
+        )
+        assertTrue(legacyState.remindersEnabled)
+        assertNull(legacyState.notes.single().remindedAt)
+        assertNull(legacyState.notes.single().snoozedUntil)
+
+        val withReminder = StickyNote(
+            id = "n-rem",
+            content = "带提醒状态的便签",
+            dueAt = 2_000_000_000_000L,
+            remindedAt = 1_999_996_400_000L,
+            snoozedUntil = 2_000_001_800_000L,
+        )
+        val encoded = backupJson.encodeToString(BackupStickyNotes(notes = listOf(withReminder)))
+        val decoded = backupJson.decodeFromString<BackupStickyNotes>(encoded)
+        assertEquals(withReminder, decoded.notes.single())
+    }
 }

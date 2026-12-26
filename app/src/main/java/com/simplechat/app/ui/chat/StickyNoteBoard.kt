@@ -261,7 +261,7 @@ internal fun resolveCrossedNotesForBoard(
     val seen = HashSet<String>()
     return crossedNotes.mapNotNull { crossed ->
         val live = liveById[crossed.id] ?: return@mapNotNull null
-        live.takeIf { it == crossed && it.status != StickyNoteStatus.ACTIVE && seen.add(it.id) }
+        live.takeIf { it.contentIdentity() == crossed.contentIdentity() && it.status != StickyNoteStatus.ACTIVE && seen.add(it.id) }
     }
 }
 
