@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.chat
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -37,6 +39,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -68,6 +71,9 @@ import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.settings.FieldBox
 import com.simplechat.app.ui.theme.LocalChatColors
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.delay
 
 internal const val STICKY_DELETE_UNDO_DURATION_MS = 8_000L
@@ -425,11 +431,53 @@ private fun StickyProposalBarChip(
     }
 }
 
+internal data class ProposalDueOverride(
+    val dueAt: Long? = null,
+    val clearDueAt: Boolean = false,
+)
+
+/** 将用户在审核弹窗中编辑的正文与截止时间合并到提案，供确认写入直接透传给 `overrideDueAt` / `overrideClearDueAt`。 */
+internal fun applyProposalEdits(
+    proposal: PendingNoteProposal,
+    editedContent: String?,
+    dueOverride: ProposalDueOverride?,
+): PendingNoteProposal {
+    val content = (editedContent ?: proposal.proposedContent).trim()
+    val nextDueAt = if (dueOverride != null) dueOverride.dueAt else proposal.proposedDueAt
+    val nextClearDueAt = if (dueOverride != null) dueOverride.clearDueAt else proposal.clearDueAt
+    return if (
+        content == proposal.proposedContent &&
+        nextDueAt == proposal.proposedDueAt &&
+        nextClearDueAt == proposal.clearDueAt
+    ) {
+        proposal
+    } else {
+        proposal.copy(
+            proposedContent = content,
+            proposedDueAt = nextDueAt,
+            clearDueAt = nextClearDueAt,
+        )
+    }
+}
+
+/** 计算提案在当前编辑状态下的生效截止时间（用于弹窗展示与自定义日期时间选择器初值）。 */
+internal fun effectiveProposalDueAt(
+    proposal: PendingNoteProposal,
+    targetNote: StickyNote?,
+    dueOverride: ProposalDueOverride?,
+): Long? = when {
+    dueOverride != null -> if (dueOverride.clearDueAt) null else dueOverride.dueAt
+    proposal.clearDueAt -> null
+    proposal.proposedDueAt != null -> proposal.proposedDueAt
+    proposal.action == NoteProposalAction.EDIT -> targetNote?.dueAt
+    else -> null
+}
+
 /**
  * 便签建议逐条审核弹窗：
  * - 实时对照 `notes` 检测目标便签是否已被锁定 / 删除 / 更新过；
  * - 目标已锁定或已删除时自动禁用勾选并展示明确拦截提示；
- * - 确认前支持行内微调便签内容与单条忽略。
+ * - 确认前支持行内微调便签内容、调整/设置/清除截止时间与单条忽略。
  */
 @Composable
 fun StickyNoteProposalsDialog(
@@ -446,13 +494,43 @@ fun StickyNoteProposalsDialog(
     }
     if (proposals.isEmpty()) return
 
+    val context = LocalContext.current
     val colors = LocalChatColors.current
     val amber = colors.warning
     val amberText = colors.warningText
 
     val uncheckedIds = remember { mutableStateMapOf<String, Boolean>() }
     val editedContents = remember { mutableStateMapOf<String, String>() }
+    val editedDueDates = remember { mutableStateMapOf<String, ProposalDueOverride>() }
     var editingProposalId by remember { mutableStateOf<String?>(null) }
+    var dueEditingProposalId by remember { mutableStateOf<String?>(null) }
+
+    fun openCustomProposalDuePicker(proposalId: String, currentDueAt: Long?) {
+        val zone = ZoneId.systemDefault()
+        val base = currentDueAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }
+            ?: LocalDateTime.now(zone).plusDays(1).withHour(18).withMinute(0)
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                TimePickerDialog(
+                    context,
+                    { _, hour, minute ->
+                        val picked = LocalDateTime.of(year, month + 1, dayOfMonth, hour, minute)
+                            .atZone(zone)
+                            .toInstant()
+                            .toEpochMilli()
+                        editedDueDates[proposalId] = ProposalDueOverride(dueAt = picked, clearDueAt = false)
+                    },
+                    base.hour,
+                    base.minute,
+                    true,
+                ).show()
+            },
+            base.year,
+            base.monthValue - 1,
+            base.dayOfMonth,
+        ).show()
+    }
 
     val validations = remember(proposals, notes) {
         proposals.map { validateNoteProposal(it, notes) }
@@ -461,9 +539,13 @@ fun StickyNoteProposalsDialog(
     val selectedProposals = validations.mapNotNull { validation ->
         val proposal = validation.proposal
         if (validation.isBlocked || uncheckedIds[proposal.id] == true) return@mapNotNull null
-        val content = (editedContents[proposal.id] ?: proposal.proposedContent).trim()
-        if (content.isEmpty()) return@mapNotNull null
-        if (content == proposal.proposedContent) proposal else proposal.copy(proposedContent = content)
+        val updated = applyProposalEdits(
+            proposal = proposal,
+            editedContent = editedContents[proposal.id],
+            dueOverride = editedDueDates[proposal.id],
+        )
+        if (updated.proposedContent.isEmpty()) return@mapNotNull null
+        updated
     }
 
     JournalDialog(
@@ -521,7 +603,11 @@ fun StickyNoteProposalsDialog(
                 )
                 val badgeColor = if (isEdit) amberText else MaterialTheme.colorScheme.primary
                 val currentContent = editedContents[item.id] ?: item.proposedContent
+                val dueOverride = editedDueDates[item.id]
+                val effectiveItem = applyProposalEdits(item, editedContents[item.id], dueOverride)
+                val effectiveDueAt = effectiveProposalDueAt(item, validation.targetNote, dueOverride)
                 val isEditingRow = editingProposalId == item.id && !blocked
+                val showDueControls = !blocked && (isEditingRow || dueEditingProposalId == item.id)
 
                 Row(
                     modifier = Modifier
@@ -642,7 +728,130 @@ fun StickyNoteProposalsDialog(
                             )
                         }
 
-                        StickyProposalChanges(item)
+                        if (blocked) {
+                            StickyProposalChanges(item)
+                        } else {
+                            if (item.changesStatus) {
+                                val fromLabel = stringResource(
+                                    if (item.previousStatus == StickyNoteStatus.DONE) R.string.sticky_proposal_status_done
+                                    else R.string.sticky_proposal_status_active,
+                                )
+                                val toLabel = stringResource(
+                                    if (item.proposedStatus == StickyNoteStatus.DONE) R.string.sticky_proposal_status_done
+                                    else R.string.sticky_proposal_status_active,
+                                )
+                                Text(
+                                    text = stringResource(R.string.sticky_proposal_status_change, fromLabel, toLabel),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.processText,
+                                )
+                            }
+
+                            val dueSummaryText = when {
+                                effectiveDueAt != null -> stringResource(
+                                    R.string.sticky_proposal_due_set,
+                                    formatStickyNoteDue(effectiveDueAt),
+                                )
+                                effectiveItem.clearDueAt -> stringResource(R.string.sticky_proposal_due_clear)
+                                else -> "${stringResource(R.string.sticky_editor_due_label)} · ${stringResource(R.string.sticky_editor_due_none)}"
+                            }
+                            val dueSummaryColor = when {
+                                effectiveDueAt != null -> amberText
+                                effectiveItem.clearDueAt -> colors.dangerText
+                                else -> colors.processText
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(ProposalBadgeShape)
+                                    .background(
+                                        color = if (effectiveDueAt != null) amber.copy(alpha = 0.12f) else colors.card.copy(alpha = 0.65f),
+                                        shape = ProposalBadgeShape,
+                                    )
+                                    .clickable(role = Role.Button) {
+                                        dueEditingProposalId = if (dueEditingProposalId == item.id) null else item.id
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (effectiveDueAt != null) AppIcons.Bell else AppIcons.BellOff,
+                                    contentDescription = null,
+                                    tint = dueSummaryColor,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = dueSummaryText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (effectiveDueAt != null) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = dueSummaryColor,
+                                )
+                                Icon(
+                                    imageVector = if (showDueControls) AppIcons.ChevronUp else AppIcons.ChevronDown,
+                                    contentDescription = null,
+                                    tint = dueSummaryColor.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+
+                            if (showDueControls) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(top = 2.dp),
+                                ) {
+                                    ProposalDuePresetChip(
+                                        label = stringResource(R.string.sticky_editor_due_today),
+                                        seed = 81,
+                                        onClick = {
+                                            editedDueDates[item.id] = ProposalDueOverride(
+                                                dueAt = dueDatePresetMillis(0L),
+                                                clearDueAt = false,
+                                            )
+                                        },
+                                    )
+                                    ProposalDuePresetChip(
+                                        label = stringResource(R.string.sticky_editor_due_tomorrow),
+                                        seed = 82,
+                                        onClick = {
+                                            editedDueDates[item.id] = ProposalDueOverride(
+                                                dueAt = dueDatePresetMillis(1L),
+                                                clearDueAt = false,
+                                            )
+                                        },
+                                    )
+                                    ProposalDuePresetChip(
+                                        label = stringResource(R.string.sticky_editor_due_3days),
+                                        seed = 83,
+                                        onClick = {
+                                            editedDueDates[item.id] = ProposalDueOverride(
+                                                dueAt = dueDatePresetMillis(3L),
+                                                clearDueAt = false,
+                                            )
+                                        },
+                                    )
+                                    ProposalDuePresetChip(
+                                        label = stringResource(R.string.sticky_editor_due_custom),
+                                        seed = 84,
+                                        onClick = { openCustomProposalDuePicker(item.id, effectiveDueAt) },
+                                    )
+                                    if (effectiveDueAt != null) {
+                                        ProposalDuePresetChip(
+                                            label = stringResource(R.string.sticky_editor_due_clear),
+                                            seed = 85,
+                                            destructive = true,
+                                            onClick = {
+                                                editedDueDates[item.id] = ProposalDueOverride(
+                                                    dueAt = null,
+                                                    clearDueAt = true,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
                         if (item.reason.isNotBlank()) {
                             Text(
@@ -692,7 +901,14 @@ fun StickyNoteProposalsDialog(
                     IconCircleButton(
                         icon = AppIcons.Close,
                         contentDescription = stringResource(R.string.sticky_proposal_bar_ignore),
-                        onClick = { onDismissOne(item.id) },
+                        onClick = {
+                            editedContents.remove(item.id)
+                            editedDueDates.remove(item.id)
+                            uncheckedIds.remove(item.id)
+                            if (editingProposalId == item.id) editingProposalId = null
+                            if (dueEditingProposalId == item.id) dueEditingProposalId = null
+                            onDismissOne(item.id)
+                        },
                         size = 26.dp,
                         iconSize = 13.dp,
                         background = Color.Transparent,
@@ -724,6 +940,37 @@ fun StickyNoteProposalsDialog(
                 onClick = { onConfirm(selectedProposals) },
             )
         }
+    }
+}
+
+@Composable
+private fun ProposalDuePresetChip(
+    label: String,
+    seed: Int,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    Box(
+        modifier = Modifier
+            .crayonPressable(
+                shape = ProposalBadgeShape,
+                background = if (destructive) colors.danger.copy(alpha = 0.1f) else colors.card,
+                onClick = onClick,
+                shadow = false,
+                borderWidth = 1.dp,
+                borderColor = if (destructive) colors.danger.copy(alpha = 0.6f) else colors.outline,
+                seed = seed,
+            )
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            color = if (destructive) colors.dangerText else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

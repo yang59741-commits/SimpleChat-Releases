@@ -9,8 +9,12 @@ import com.simplechat.app.data.auxiliaryModel
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.media.DoubaoRealtimeProtocol
 import com.simplechat.app.net.ApiStyle
+import com.simplechat.app.notes.PostTurnStickyNoteExtractor
+import com.simplechat.app.notes.StickyNoteContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 
 /** 接通时固定会话、人格和记忆权限。通话写入及挂断收尾由 [RealtimeChatSession] 管理。 */
@@ -59,8 +63,44 @@ internal class ChatVoiceCalls(private val chat: ChatSession) {
             },
             onWriteError = { chat.banner = it.userMessage() },
             onFinished = { id, turns ->
-                if (!conversationPaused && preferences.mode != ConversationMode.ROLEPLAY && auxiliary != null) {
-                    chat.memory.extractVoiceMemory(id, turns, auxiliary, auxiliary.auxiliaryModel())
+                val isRoleplay = preferences.mode == ConversationMode.ROLEPLAY
+                if (!conversationPaused && !isRoleplay && auxiliary != null) {
+                    val auxModel = auxiliary.auxiliaryModel()
+                    supervisorScope {
+                        launch {
+                            chat.memory.extractVoiceMemory(id, turns, auxiliary, auxModel)
+                        }
+                        val noteStore = chat.stickyNoteStore
+                        if (noteStore != null &&
+                            StickyNoteContext.isAllowedForTurn(
+                                memoryPaused = conversationPaused,
+                                roleplay = isRoleplay,
+                                isContinuation = false,
+                            ) &&
+                            PostTurnStickyNoteExtractor.hasFuturePlanCueInTranscript(turns)
+                        ) {
+                            launch {
+                                PostTurnStickyNoteExtractor.extractFromVoiceTranscript(
+                                    store = noteStore,
+                                    chatApi = chat.chatApi,
+                                    connection = auxiliary,
+                                    model = auxModel,
+                                    openCodeSessionId = chat.openCodeSessionId,
+                                    conversationId = id,
+                                    transcript = turns,
+                                    contextCapTokens = chat.context.effectiveContextCapTokensFor(id),
+                                    canCommit = {
+                                        !chat.memory.isMemoryPaused(id) &&
+                                            runCatching { chat.repository.findConversation(id) }
+                                                .getOrNull()
+                                                ?.let { it.mode != ConversationMode.ROLEPLAY.name } == true &&
+                                            runCatching { id !in chat.memoryStore.read().pausedConversationIds }
+                                                .getOrDefault(false)
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             },
         )

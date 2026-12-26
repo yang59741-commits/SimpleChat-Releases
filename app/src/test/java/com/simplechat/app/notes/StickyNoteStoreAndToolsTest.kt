@@ -3,6 +3,9 @@ package com.simplechat.app.notes
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.net.combineClientTools
+import com.simplechat.app.ui.chat.ProposalDueOverride
+import com.simplechat.app.ui.chat.applyProposalEdits
+import com.simplechat.app.ui.chat.effectiveProposalDueAt
 import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -814,5 +817,134 @@ class StickyNoteStoreAndToolsTest {
         store.queueProposals("c2", listOf(PendingNoteProposal(action = NoteProposalAction.ADD, proposedContent = "B")))
         store.clearAllProposals()
         assertTrue(store.read().pendingProposals.isEmpty())
+    }
+
+    @Test
+    fun `proactive policy and tool schemas encourage future-plan proposals and relative due_at reminders`() {
+        val policy = StickyNoteToolSession.POLICY
+        // Preserve required tiering assertions.
+        assertTrue(policy.contains("大约半年以内"))
+        assertTrue(policy.contains("超过半年左右"))
+        assertTrue(policy.contains("非硬性日期限制"))
+        assertTrue(policy.contains("长期记忆（goal）"))
+        assertTrue(policy.contains("show_note_board"))
+        assertFalse(policy.contains("几天到数周"))
+        // Passive dampening line must be removed.
+        assertFalse(policy.contains("仅提及计划不等于要新增或修改便签。"))
+        // Proactive contrast + lightweight confirmation + relative time reminder guidance + anti-spam guardrails.
+        assertTrue(policy.contains("轻量确认条"))
+        assertTrue(policy.contains("propose_add_note"))
+        assertTrue(policy.contains("propose_edit_note"))
+        assertTrue(policy.contains("当前本地时间"))
+        assertTrue(policy.contains("到期弹窗提醒"))
+        assertTrue(policy.contains("切勿提前声称已保存"))
+
+        val addDef = StickyNoteToolSession.DEFINITIONS
+            .first { it.function["name"]!!.jsonPrimitive.content == StickyNoteToolSession.PROPOSE_ADD_NOTE }
+            .function
+        val addDesc = addDef["description"]!!.jsonPrimitive.content
+        val addDueDesc = addDef["parameters"]!!.jsonObject["properties"]!!.jsonObject["due_at"]!!
+            .jsonObject["description"]!!.jsonPrimitive.content
+        assertTrue(addDesc.contains("主动"))
+        assertTrue(addDesc.contains("轻量确认条"))
+        assertTrue(addDueDesc.contains("当前本地时间"))
+        assertTrue(addDueDesc.contains("到期弹窗提醒"))
+
+        val editDef = StickyNoteToolSession.DEFINITIONS
+            .first { it.function["name"]!!.jsonPrimitive.content == StickyNoteToolSession.PROPOSE_EDIT_NOTE }
+            .function
+        val editDesc = editDef["description"]!!.jsonPrimitive.content
+        val editDueDesc = editDef["parameters"]!!.jsonObject["properties"]!!.jsonObject["due_at"]!!
+            .jsonObject["description"]!!.jsonPrimitive.content
+        assertTrue(editDesc.contains("改期"))
+        assertTrue(editDesc.contains("主动"))
+        assertTrue(editDueDesc.contains("当前本地时间"))
+        assertTrue(editDueDesc.contains("到期弹窗提醒"))
+    }
+
+    @Test
+    fun `proposal dialog due overrides set change preserve and clear due_at through confirmProposal`() = runBlocking {
+        val now = epochUtc(2026, 12, 16, 10, 0)
+        val initialDue = epochUtc(2026, 12, 18, 18, 0)
+        val updatedDue = epochUtc(2026, 12, 20, 15, 30)
+        val store = newStore(clock = { now })
+        val existing = store.createManual("提交报销单", dueAt = initialDue)
+
+        val addProposal = PendingNoteProposal(
+            id = "p-add",
+            action = NoteProposalAction.ADD,
+            proposedContent = "买咖啡豆",
+            proposedDueAt = null,
+            conversationId = "conv-due",
+            messageId = "m-1",
+            createdAt = now,
+        )
+        val editProposal = PendingNoteProposal(
+            id = "p-edit",
+            action = NoteProposalAction.EDIT,
+            targetNoteId = existing.id,
+            expectedTargetUpdatedAt = existing.updatedAt,
+            proposedContent = "提交报销单并附发票",
+            proposedStatus = StickyNoteStatus.ACTIVE,
+            proposedDueAt = null,
+            clearDueAt = false,
+            previousContent = existing.content,
+            previousStatus = existing.status,
+            previousDueAt = existing.dueAt,
+            conversationId = "conv-due",
+            messageId = "m-2",
+            createdAt = now,
+        )
+        store.queueProposals("conv-due", listOf(addProposal, editProposal))
+
+        // Without user override, EDIT inherits existing target's due date in preview.
+        assertEquals(initialDue, effectiveProposalDueAt(editProposal, existing, dueOverride = null))
+        assertNull(effectiveProposalDueAt(addProposal, targetNote = null, dueOverride = null))
+
+        // User sets due date on ADD proposal and clears due date on EDIT proposal.
+        val editedAdd = applyProposalEdits(
+            proposal = addProposal,
+            editedContent = "买耶加雪菲咖啡豆",
+            dueOverride = ProposalDueOverride(dueAt = updatedDue, clearDueAt = false),
+        )
+        assertEquals(updatedDue, effectiveProposalDueAt(addProposal, null, ProposalDueOverride(updatedDue, false)))
+        assertEquals(updatedDue, editedAdd.proposedDueAt)
+        assertFalse(editedAdd.clearDueAt)
+
+        val editedEdit = applyProposalEdits(
+            proposal = editProposal,
+            editedContent = null,
+            dueOverride = ProposalDueOverride(dueAt = null, clearDueAt = true),
+        )
+        assertNull(effectiveProposalDueAt(editProposal, existing, ProposalDueOverride(null, true)))
+        assertNull(editedEdit.proposedDueAt)
+        assertTrue(editedEdit.clearDueAt)
+
+        // Confirming through StickyNoteStore uses overrideDueAt / overrideClearDueAt cleanly.
+        assertEquals(
+            NoteConfirmResult.APPLIED,
+            store.confirmProposal(
+                conversationId = "conv-due",
+                proposalId = editedAdd.id,
+                overrideContent = editedAdd.proposedContent,
+                overrideDueAt = editedAdd.proposedDueAt,
+                overrideClearDueAt = editedAdd.clearDueAt,
+            ),
+        )
+        assertEquals(
+            NoteConfirmResult.APPLIED,
+            store.confirmProposal(
+                conversationId = "conv-due",
+                proposalId = editedEdit.id,
+                overrideContent = null,
+                overrideDueAt = editedEdit.proposedDueAt,
+                overrideClearDueAt = editedEdit.clearDueAt,
+            ),
+        )
+
+        val notes = store.read().notes
+        assertEquals(updatedDue, notes.first { it.content == "买耶加雪菲咖啡豆" }.dueAt)
+        assertNull(notes.first { it.id == existing.id }.dueAt)
+        assertEquals("提交报销单并附发票", notes.first { it.id == existing.id }.content)
     }
 }

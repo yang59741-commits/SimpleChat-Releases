@@ -7,6 +7,8 @@ import com.simplechat.app.data.userMessage
 import com.simplechat.app.memory.MemoryWriteMode
 import com.simplechat.app.memory.PostTurnMemoryExtractor
 import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.notes.PostTurnStickyNoteExtractor
+import com.simplechat.app.notes.StickyNoteContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -254,8 +256,50 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
         }
         chat.generation.enqueueBackgroundSpeechCondense(settled, stored)
         recordTurnMemory(tools, finalReply, settled.timeline, hadTurnMutations, suggestions.isEmpty())
+        maybeExtractPostTurnStickyNotes(tools, finalReply)
         chat.summaries.onReply(conversationId)
         chat.compaction.maybeAutoCompact(conversationId)
+    }
+
+    private fun maybeExtractPostTurnStickyNotes(
+        tools: ReplyToolSession,
+        finalReply: UiMessage,
+    ) {
+        val stickyNoteStore = chat.stickyNoteStore ?: return
+        val turnUser = userTurn ?: return
+        val aux = auxiliary ?: return
+        if (tools.noteProposals.isNotEmpty()) return
+        val allowed = StickyNoteContext.isAllowedForTurn(
+            memoryPaused = tools.turnStartedPaused || chat.memory.isMemoryPaused(conversationId),
+            roleplay = settings.mode == ConversationMode.ROLEPLAY,
+            isContinuation = prefix != null,
+        )
+        if (!allowed) return
+        if (!PostTurnStickyNoteExtractor.hasFuturePlanCue(turnUser.content, finalReply.content)) return
+        chat.scope.launch {
+            PostTurnStickyNoteExtractor.extractAndQueue(
+                store = stickyNoteStore,
+                chatApi = chat.chatApi,
+                connection = aux,
+                model = aux.auxiliaryModel(),
+                openCodeSessionId = chat.openCodeSessionId,
+                conversationId = conversationId,
+                userMessageId = turnUser.id,
+                userText = turnUser.content,
+                assistantText = finalReply.content,
+                previousUserText = tools.previousUserTextForPostTurn,
+                contextCapTokens = chat.context.effectiveContextCapTokensFor(conversationId),
+                canCommit = {
+                    !tools.turnStartedPaused &&
+                        !chat.memory.isMemoryPaused(conversationId) &&
+                        runCatching { chat.repository.findConversation(conversationId) }
+                            .getOrNull()
+                            ?.let { it.mode != ConversationMode.ROLEPLAY.name } == true &&
+                        runCatching { conversationId !in chat.memoryStore.read().pausedConversationIds }
+                            .getOrDefault(false)
+                },
+            )
+        }
     }
 
     private fun recordTurnMemory(

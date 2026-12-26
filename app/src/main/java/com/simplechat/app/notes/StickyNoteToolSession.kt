@@ -626,11 +626,15 @@ class StickyNoteToolSession(
         const val MAX_SHOW = 1
         const val MAX_QUERY_LENGTH = 200
 
-        /** 展示计划与写入便签分开，查看或讨论不代表同意修改。 */
+        /** 积极捕获大约半年以内的未来计划与待办（提案仅弹轻量确认条），同时保留防刷屏边界与自主完成/清理规则。 */
         const val POLICY =
             "便签板专用于管理大约半年以内的短期与中期目标、阶段计划、具体待办、临时想法与日程安排；周期超过半年左右的长期目标与大方向才存入长期记忆（goal）。半年是结合语境自然判断的参考界限而非硬性日期限制，切勿把同一目标或待办重复写入便签板和长期记忆（goal）。" +
-                "可自主划去已完成事项（propose_edit_note 仅传 note_id 与 status=DONE），或清理不再需要的便签（delete_note 移入回收站），直接生效，无需询问。客户端自动展开侧栏展示划去动画。新增及其他编辑用 propose_add_note / propose_edit_note，等待用户确认，切勿提前声称已保存。locked=true 的锁定便签禁止修改或删除。" +
-                "一聊到用户的计划、安排、待办或已有便签的进度，就主动调用 show_note_board 展开侧栏。即便只是在接着上文讨论、调整时间或优先级，也不用等用户要求查看。仅提及计划不等于要新增或修改便签。已提交便签操作时客户端会自动展开，无需重复调用。闲聊或无关的引用不展示。"
+                "与极度克制的长期记忆不同，便签的新增与修改提案仅在输入区弹出轻量确认条，绝不会未经用户点击确认就静默保存——因此请更积极主动：只要用户表达了大约半年以内的具体未来计划、明确打算、近期安排、待办事项、约会或截止任务（如「打算/准备/计划/想开始/下周要/周五前/记得要/别忘了/约了/要交/要去…」或对话中共同敲定的具体下一步），无需等待用户明说「帮我记进便签」，就应主动调用 propose_add_note 提交建议。" +
+                "当用户对已有活跃便签改期、更新截止时间或调整安排时，也应主动调用 propose_edit_note 提交修改建议。" +
+                "填写 due_at 时，只要用户提到或隐含任何目标日期、具体时刻或截止期限（如「明天下午3点」「周五前」「下周一」「后天晚上8点」「月底」），务必结合上下文中的「当前本地时间」换算为精确的 YYYY-MM-DD 或 YYYY-MM-DD HH:mm 并填入 due_at；填写 due_at 后系统会自动开启到期弹窗提醒，切勿遗漏。" +
+                "克制边界：对缺乏具体行动承诺的泛泛感慨或空想（如「好累」「好想去玩」）、纯当前问答排错、已发生的过去事件、第三方安排、密码/密钥/令牌，以及与已有活跃便签重复的内容不要提交建议。" +
+                "可自主划去已完成事项（propose_edit_note 仅传 note_id 与 status=DONE），或清理不再需要的便签（delete_note 移入回收站），直接生效，无需询问，客户端自动展开侧栏展示划去动画。其他新增与编辑须等用户确认，切勿提前声称已保存或已修改。locked=true 的锁定便签禁止修改或删除。" +
+                "一聊到用户的计划、安排、待办或已有便签的进度，就主动调用 show_note_board 展开侧栏；即便只是接着上文讨论、调整时间或优先级，也不用等用户要求查看。已提交便签操作时客户端会自动展开，无需重复调用。闲聊或无关的引用不展示。"
 
         private val READ_NOTES_DEFINITION = ToolDto(
             function = buildJsonObject {
@@ -668,7 +672,10 @@ class StickyNoteToolSession(
         private val PROPOSE_ADD_NOTE_DEFINITION = ToolDto(
             function = buildJsonObject {
                 put("name", PROPOSE_ADD_NOTE)
-                put("description", "提交一条新增便签的待确认建议。侧栏会展示现有便签，新增内容要等用户确认后才保存。")
+                put(
+                    "description",
+                    "主动提交一条新增便签的待确认建议（仅在输入区弹出轻量确认条，须用户点击确认后才保存，不会静默写入）。只要用户表达大约半年以内的具体未来计划、明确打算、待办事项、日程约会、截止任务或对话中敲定的具体下一步，无需等用户明说「帮我记进便签」即可主动调用；不要用于泛泛感慨、已发生的过去事件或与现有便签重复的内容。",
+                )
                 put(
                     "parameters",
                     buildJsonObject {
@@ -680,14 +687,14 @@ class StickyNoteToolSession(
                                     "content",
                                     buildJsonObject {
                                         put("type", "string")
-                                        put("description", "便签正文（大约半年以内的短期与中期目标、阶段计划、具体待办、临时想法与日程，1–300 字）。")
+                                        put("description", "便签正文（大约半年以内的短期与中期目标、阶段计划、具体待办、临时想法与日程，1–300 字；简明清晰、可执行）。")
                                     },
                                 )
                                 put(
                                     "due_at",
                                     buildJsonObject {
                                         put("type", "string")
-                                        put("description", "可选：截止或目标时间，格式 YYYY-MM-DD 或 YYYY-MM-DD HH:mm。")
+                                        put("description", "可选但有时间线索时务必填写：截止或目标时间，格式 YYYY-MM-DD 或 YYYY-MM-DD HH:mm。请结合「当前本地时间」将相对时间（如明天下午3点、周五前、下周一、月底）换算为精确格式；填入后会自动开启到期弹窗提醒。")
                                     },
                                 )
                                 put(
@@ -709,7 +716,10 @@ class StickyNoteToolSession(
         private val PROPOSE_EDIT_NOTE_DEFINITION = ToolDto(
             function = buildJsonObject {
                 put("name", PROPOSE_EDIT_NOTE)
-                put("description", "单独将状态改为 DONE 会立即划去并展开便签板，无需确认。其他编辑须经用户确认。锁定便签禁止修改。")
+                put(
+                    "description",
+                    "修改已有便签。单独将状态改为 DONE 会立即划去并展开便签板，无需确认。当用户对已有活跃便签改期、更新截止时间或调整计划安排时，主动调用本工具提交修改建议（仅弹出轻量确认条，须用户确认后生效）。锁定便签禁止修改。",
+                )
                 put(
                     "parameters",
                     buildJsonObject {
@@ -743,7 +753,7 @@ class StickyNoteToolSession(
                                     "due_at",
                                     buildJsonObject {
                                         put("type", "string")
-                                        put("description", "可选：更新截止时间（YYYY-MM-DD 或 YYYY-MM-DD HH:mm），传空串可清除截止时间。")
+                                        put("description", "可选：更新截止或目标时间（YYYY-MM-DD 或 YYYY-MM-DD HH:mm），请结合「当前本地时间」将相对时间换算为精确格式，填入后会自动更新到期弹窗提醒；传空串可清除截止时间。")
                                     },
                                 )
                                 put(
