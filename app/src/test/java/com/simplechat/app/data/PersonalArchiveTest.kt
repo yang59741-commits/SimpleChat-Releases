@@ -647,6 +647,7 @@ class PersonalArchiveTest {
         )
         val state = StickyNoteState(
             notes = listOf(activeNote, freshDeleted, expiredDeleted),
+            remindersEnabled = false,
             pendingProposals = mapOf(
                 "conv-old" to listOf(
                     PendingNoteProposal(action = NoteProposalAction.ADD, proposedContent = "临时提案不进备份"),
@@ -655,8 +656,7 @@ class PersonalArchiveTest {
         )
 
         val snapshot = PersonalArchive.stickyNotesOf(state, nowMs = now)
-        assertNotNull(snapshot)
-        assertEquals(listOf("n1", "n2"), snapshot!!.notes.map { it.id })
+        assertEquals(listOf("n1", "n2"), snapshot.notes.map { it.id })
 
         val backup = BackupFile(exportedAt = now, stickyNotes = snapshot)
         val encoded = backupJson.encodeToString(backup)
@@ -681,13 +681,34 @@ class PersonalArchiveTest {
         val local = listOf(
             StickyNote(id = "local-1", content = "本机已有便签", createdAt = now - 1_000L, updatedAt = now - 1_000L),
         )
-        val merged = PersonalArchive.mergeStickyNotes(local, remapped, nowMs = now)
+        val before = StickyNoteState(notes = local, pendingProposals = state.pendingProposals)
+        val (restored, merged) = PersonalArchive.restoreStickyNotes(before, remapped, nowMs = now)
+        assertFalse(restored.remindersEnabled)
+        assertEquals(before.pendingProposals, restored.pendingProposals)
         assertEquals(2, merged.added)
-        assertEquals(listOf("local-1", "n1", "n2"), merged.notes.map { it.id })
+        assertEquals(listOf("local-1", "n1", "n2"), restored.notes.map { it.id })
 
         assertFalse(PersonalRestoreReport(warehouseMemoriesAdded = 1).isEmpty)
         assertFalse(PersonalRestoreReport(stickyNotesAdded = 1).isEmpty)
         assertTrue(PersonalRestoreReport().isEmpty)
+    }
+
+    @Test
+    fun `empty board restores either reminder setting and legacy backups preserve the local setting`() {
+        val legacy = backupJson.decodeFromString<BackupStickyNotes>("""{"notes":[]}""")
+        for (enabled in listOf(true, false)) {
+            val local = StickyNoteState(
+                notes = listOf(StickyNote(id = "local", content = "本机便签")),
+                remindersEnabled = !enabled,
+            )
+            val snapshot = PersonalArchive.stickyNotesOf(StickyNoteState(remindersEnabled = enabled))
+            val encoded = backupJson.encodeToString(BackupFile(exportedAt = 1L, stickyNotes = snapshot))
+            val decoded = backupJson.decodeFromString<BackupFile>(encoded)
+            assertTrue(com.simplechat.app.R.string.backup_section_notes in decoded.personalSections())
+            val (restored, _) = PersonalArchive.restoreStickyNotes(local, decoded.stickyNotes!!, nowMs = 1L)
+            assertEquals(local.copy(remindersEnabled = enabled), restored)
+            assertEquals(local, PersonalArchive.restoreStickyNotes(local, legacy, nowMs = 1L).first)
+        }
     }
 
     @Test

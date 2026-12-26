@@ -125,6 +125,34 @@ class ImportRoundTripTest {
         messages = listOf(BackupMessage("message-$id", role = "user", content = id, attachments = attachments, createdAt = 1)),
     )
 
+    @Test fun immersiveBoundarySurvivesRepeatedActivationAndReplacementUntilDeletion() = runBlocking {
+        withFixture {
+            fun backup(since: Long?) = BackupFile(
+                exportedAt = 100,
+                conversations = listOf(conversation("a").copy(immersiveRoleplaySince = since)),
+            )
+            repo.importParsed(backup(null), ImportMode.MERGE)
+            assertNull(labels.immersiveRoleplaySince("a"))
+            val before = labels.immersiveRoleplayChanges.value
+            repo.importParsed(backup(30L), ImportMode.REPLACE_SAME)
+            assertTrue(labels.immersiveRoleplayChanges.value > before)
+            assertEquals(30L, labels.immersiveRoleplaySince("a"))
+            val enabled = labels.immersiveRoleplayChanges.value
+            labels.enableImmersiveRoleplay("a", 60L)
+            repo.importParsed(backup(10L), ImportMode.REPLACE_SAME)
+            repo.importParsed(backup(null), ImportMode.REPLACE_SAME)
+            assertEquals(enabled, labels.immersiveRoleplayChanges.value)
+            assertEquals(30L, BranchLabelStore(this).immersiveRoleplaySince("a"))
+            val exported = backupJson.decodeFromString<BackupFile>(repo.exportBackup()).conversations.single()
+            assertEquals(30L, exported.immersiveRoleplaySince)
+            val fork = requireNotNull(repo.forkConversation("message-a"))
+            assertEquals(30L, labels.immersiveRoleplaySince(fork))
+            repo.deleteConversations(listOf("a"))
+            assertFalse(labels.isImmersiveRoleplay("a"))
+            assertTrue(labels.isImmersiveRoleplay(fork))
+        }
+    }
+
     @Test fun inlineBackupCannotClaimAnExistingLocalFileByPath() = runBlocking {
         withFixture {
             val local = requireNotNull(AttachmentFiles.save(this, byteArrayOf(1, 2, 3), "image/png"))

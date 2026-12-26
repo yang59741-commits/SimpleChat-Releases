@@ -136,7 +136,7 @@ internal class ChatCompactionController(private val chat: ChatSession) {
             cjkTokensPerChar = compactFamily.cjkTokensPerChar,
         )
         val compactMaxOutput = requireNotNull(ContextBudget.compactionPlan(prepared.compactModel).requestMaxTokens)
-        val recapIntro = recapIntroFor(prepared.mode)
+        val recapIntro = recapIntroFor(prepared.mode, prepared.immersiveRoleplay)
 
         val previousSummary = prepared.existingOnBranch?.summary?.takeIf { it.isNotBlank() }
         val existingHeader = Res.get(R.string.prompt_compact_existing)
@@ -436,7 +436,8 @@ internal class ChatCompactionController(private val chat: ChatSession) {
             return
         }
 
-        val connection = chat.configuration.settingsForConversation(conversationId) ?: globalSettings
+        val connection = chat.configuration.settingsForConversation(conversationId)
+            ?: chat.configuration.defaultsForConversation(conversationId)
         val kind = runCatching { ProviderKind.valueOf(connection.providerId) }
             .getOrDefault(ProviderKind.DEEPSEEK)
         val model = ModelCatalog.find(kind, connection.modelId).let { found ->

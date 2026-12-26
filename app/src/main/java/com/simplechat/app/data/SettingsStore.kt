@@ -148,8 +148,8 @@ data class StoredSettings(
      */
     val assistantAvatarVersion: Long = 0L,
     val globalSystemPrompt: String = "",
-    /** 沉浸式角色扮演（仅作用于文字聊天）：强化角色一致性与场景延续，隐藏记忆/跨会话引用展示。 */
-    val immersiveRoleplay: Boolean = false,
+    /** 仅在解析具体会话的连接时填入。全局偏好不能开启或解除会话的沉浸模式。 */
+    val immersiveRoleplaySince: Long? = null,
     val assistantStickersEnabled: Boolean = true,
     val recentStickerIds: List<String> = emptyList(),
     /** Android 16 实时活动（超级岛）与流式/生图后台保活。 */
@@ -157,6 +157,7 @@ data class StoredSettings(
     /** 豆包实时语音通话在熄屏 / 切应用后保持后台通话。 */
     val backgroundVoiceCallEnabled: Boolean = true,
 ) {
+    val immersiveRoleplay: Boolean get() = immersiveRoleplaySince != null
     val activeProfile: ProviderProfile? get() = providerProfiles.firstOrNull { it.id == activeProfileId }
     val hasKey: Boolean get() = activeProfile?.hasActiveKey ?: apiKey.isNotBlank()
     val offThinkingAsLow: Boolean get() = resolvedApiStyle == ApiStyle.OPENAI && activeProfile?.effectiveOffThinkingAsLow == true
@@ -308,7 +309,6 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
             assistantName = prefs[Keys.ASSISTANT_NAME].orEmpty(),
             assistantAvatarVersion = prefs[Keys.ASSISTANT_AVATAR_VERSION] ?: 0L,
             globalSystemPrompt = prefs[Keys.GLOBAL_SYSTEM_PROMPT].orEmpty(),
-            immersiveRoleplay = prefs[Keys.IMMERSIVE_ROLEPLAY] ?: Defaults.immersiveRoleplay,
             assistantStickersEnabled = prefs[Keys.ASSISTANT_STICKERS] ?: Defaults.assistantStickersEnabled,
             recentStickerIds = prefs[Keys.RECENT_STICKERS]?.split(',').orEmpty(),
             liveUpdatesEnabled = prefs[Keys.LIVE_UPDATES] ?: Defaults.liveUpdatesEnabled,
@@ -871,10 +871,6 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
         }
     }
 
-    suspend fun setImmersiveRoleplay(enabled: Boolean) {
-        editPrefs { it[Keys.IMMERSIVE_ROLEPLAY] = enabled }
-    }
-
     /** 助手头像版本：0 = 内置默认；自选头像写好文件后传一个新的正数。 */
     suspend fun setAssistantAvatarVersion(version: Long) {
         editPrefs { prefs ->
@@ -963,7 +959,6 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
         val ASSISTANT_STICKERS = booleanPreferencesKey("assistant_stickers_enabled")
         val RECENT_STICKERS = stringPreferencesKey("recent_stickers")
         val GLOBAL_SYSTEM_PROMPT = stringPreferencesKey("global_system_prompt")
-        val IMMERSIVE_ROLEPLAY = booleanPreferencesKey("immersive_roleplay")
         val ASSISTANT_AVATAR_VERSION = longPreferencesKey("assistant_avatar_version")
         val API_STYLE = stringPreferencesKey("api_style")
         val DEEPSEEK_CURRENCY = stringPreferencesKey("deepseek_balance_currency")

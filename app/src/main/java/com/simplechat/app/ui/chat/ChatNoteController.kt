@@ -64,6 +64,21 @@ internal class ChatNoteController(private val chat: ChatSession) {
         deleteUndoExpiryJobs.remove(id)?.cancel()
     }
 
+    /** 同一会话可能只删了消息子树。请求前和提案入队时都核实来源仍然存在。 */
+    suspend fun canProposeFor(conversationId: String, sourceIds: List<String>): Boolean {
+        if (chat.memory.isMemoryPaused(conversationId)) return false
+        return try {
+            val conversation = chat.repository.findConversation(conversationId) ?: return false
+            conversation.mode != ConversationMode.ROLEPLAY.name &&
+                conversationId !in chat.memoryStore.read().pausedConversationIds &&
+                chat.repository.hasAllMessages(conversationId, sourceIds)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun selectConversation(id: String?, changed: Boolean) {
         noteDeleteUndoBatch = activeUndoBatchFor(id)
         if (changed) noteBoardRevealEvent = null
@@ -238,11 +253,13 @@ internal class ChatNoteController(private val chat: ChatSession) {
         }
     }
 
-    fun confirmStickyNoteProposals(proposals: List<PendingNoteProposal>) {
+    fun confirmStickyNoteProposals(proposals: List<PendingNoteProposal>, onReminderScheduled: () -> Unit) {
         val store = stickyNoteStore ?: return
         val fallbackConvId = currentConversationId
         if (proposals.isEmpty()) return
         chat.scope.launch {
+            val initial = store.flow.value
+            val applied = mutableListOf<PendingNoteProposal>()
             try {
                 var hadLocked = false
                 var hadConflict = false
@@ -252,7 +269,7 @@ internal class ChatNoteController(private val chat: ChatSession) {
                 for (proposal in proposals) {
                     val convId = proposal.conversationId.ifBlank { fallbackConvId.orEmpty() }
                     if (convId.isBlank()) continue
-                    val storedProposal = stickyNoteState.pendingProposals[convId]?.firstOrNull { it.id == proposal.id }
+                    val storedProposal = store.flow.value.pendingProposals[convId]?.firstOrNull { it.id == proposal.id }
                     val overrideContent = if (storedProposal == null || proposal.proposedContent != storedProposal.proposedContent) {
                         proposal.proposedContent
                     } else {
@@ -267,7 +284,7 @@ internal class ChatNoteController(private val chat: ChatSession) {
                             overrideClearDueAt = proposal.clearDueAt,
                         )
                     ) {
-                        NoteConfirmResult.APPLIED -> Unit
+                        NoteConfirmResult.APPLIED -> applied += proposal
                         NoteConfirmResult.LOCKED -> hadLocked = true
                         NoteConfirmResult.CONFLICT -> hadConflict = true
                         NoteConfirmResult.FULL -> hadFull = true
@@ -296,6 +313,9 @@ internal class ChatNoteController(private val chat: ChatSession) {
                 throw cancelled
             } catch (error: Exception) {
                 chat.bannerController.showTransient(error.userMessage())
+            }
+            if (shouldPromptForStickyReminders(initial, store.flow.value, applied)) {
+                onReminderScheduled()
             }
         }
     }

@@ -79,10 +79,12 @@ class PostTurnStickyNoteExtractorTest {
         val blocked = listOf(
             "", "   ", "我打算下周去旅行，但别记进便签", "我明天要考驾照，不要记住这件事",
             "明天要换一下 API Key: sk-abcdefghijk123456", "Don't add the appointment to my notes",
+            "别把这事写进便签", "这件事别记进便签", "不要把刚才说的事情加入待办",
+            "Please don't save what I just said", "Do not add my previous message to your notes",
         )
         for (text in safe + blocked) {
             val queued = PostTurnStickyNoteExtractor.extractAndQueueWith(
-                store, testModel, "chat", "u", text, "好的",
+                store, testModel, "chat", "u", text, "好的，机票不会记录",
                 previousUserText = "刚才的机票别记进便签",
                 previousAssistantText = "机票的事不会记下来",
             ) { _, prompt ->
@@ -124,6 +126,31 @@ class PostTurnStickyNoteExtractorTest {
             VoiceMemoryExtractor.Turn("user", "要去医院体检", "u2"),
         )
         assertEquals("用户：我下周\n用户：要去医院体检", transcripts.last())
+    }
+
+    @Test
+    fun voiceRefusalRemovesReferencedTurnAndRepliesButKeepsIndependentTurns() = runBlocking {
+        val store = newStore()
+        for (refusal in listOf(
+            "这件事别记进便签", "别把这事写进便签", "刚才那句不要加入待办", "这件事不用记住",
+            "Do not save that", "Don't save what I just said", "Don’t put my last message in your notes", "Don't write it down",
+        )) {
+            val turns = listOf(
+                VoiceMemoryExtractor.Turn("user", "晚饭吃面"),
+                VoiceMemoryExtractor.Turn("assistant", "好呀"),
+                VoiceMemoryExtractor.Turn("user", "明天去医院复查"),
+                VoiceMemoryExtractor.Turn("assistant", "复查在上午吗"),
+                VoiceMemoryExtractor.Turn("user", refusal),
+                VoiceMemoryExtractor.Turn("assistant", "不会记录医院复查"),
+                VoiceMemoryExtractor.Turn("user", "顺路买面包"),
+            )
+            var transcript: String? = null
+            PostTurnStickyNoteExtractor.extractFromVoiceTranscriptWith(store, testModel, "chat", turns) { _, prompt ->
+                transcript = Json.parseToJsonElement(prompt).jsonObject.getValue("transcript").jsonPrimitive.content
+                """{"proposals":[]}"""
+            }
+            assertEquals(refusal, "用户：晚饭吃面\n助手：好呀\n用户：顺路买面包", transcript)
+        }
     }
 
     @Test
@@ -334,6 +361,53 @@ class PostTurnStickyNoteExtractorTest {
             assertEquals("买猫粮", queued.single().proposedContent)
             assertEquals(queued, store.read().pendingProposals[channel])
         }
+    }
+
+    @Test
+    fun pendingAddAcceptsOnlyExplicitReschedulesAndKeepsTheNewerResult() = runBlocking {
+        val now = epochUtc(2026, 12, 16)
+        val store = newStore { now }
+        fun add(day: Int) = """{"proposals":[{"action":"ADD","content":"预约体检","due_at":"2026-12-$day"}]}"""
+        suspend fun suggest(time: Long, raw: String) = PostTurnStickyNoteExtractor.extractAndQueueWith(
+            store, testModel, "chat", "u$time", "调整体检日期", "好", nowMs = { time }, zone = utc,
+        ) { _, _ -> raw }
+        val first = suggest(now, add(17)).single()
+        assertTrue(suggest(now + 1, add(17)).isEmpty())
+        assertTrue(suggest(now + 2, """{"proposals":[{"action":"ADD","content":"预约体检"}]}""").isEmpty())
+        assertTrue(suggest(now + 3, add(99)).isEmpty())
+        assertEquals(first, store.read().pendingProposals.getValue("chat").single())
+        val late = PostTurnStickyNoteExtractor.extractAndQueueWith(
+            store, testModel, "chat", "old", "周五吧", "好", nowMs = { now + 4 }, zone = utc,
+        ) { _, _ ->
+            assertEquals(epochUtc(2026, 12, 19), suggest(now + 5, add(19)).single().proposedDueAt)
+            add(18)
+        }
+        assertTrue(late.isEmpty())
+        assertEquals(epochUtc(2026, 12, 19), store.read().pendingProposals.getValue("chat").single().proposedDueAt)
+    }
+
+    @Test
+    fun dismissedPendingAddAndEditStayDismissedWhenVoiceReturnsButIndependentSuggestionsSurvive() = runBlocking {
+        val store = newStore()
+        val note = store.createManual("交报告")
+        val proposals = """
+            {"proposals":[
+                {"action":"ADD","content":"预约体检"},
+                {"action":"EDIT","target_note_id":"${note.id}","content":"周五交报告"}
+            ]}
+        """.trimIndent()
+        val initial = PostTurnStickyNoteExtractor.extractAndQueueWith(
+            store, testModel, "chat", "first", "预约体检，周五交报告", "好",
+        ) { _, _ -> proposals }
+        assertEquals(2, initial.size)
+        val queued = PostTurnStickyNoteExtractor.extractFromVoiceTranscriptWith(
+            store, testModel, "chat", listOf(VoiceMemoryExtractor.Turn("user", "还要买猫粮")),
+        ) { _, _ ->
+            assertEquals(2, store.dismissAllProposals("chat"))
+            proposals.replace("]}", """,{"action":"ADD","content":"买猫粮"}]}""")
+        }
+        assertEquals("买猫粮", queued.single().proposedContent)
+        assertEquals(queued, store.read().pendingProposals.getValue("chat"))
     }
 
     @Test

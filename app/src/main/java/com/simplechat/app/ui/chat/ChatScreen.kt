@@ -10,17 +10,22 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
@@ -39,6 +44,7 @@ import com.simplechat.app.settings.catalog.AppSettingRoute
 import com.simplechat.app.system.PreparedExternalShare
 import com.simplechat.app.ui.LocalTabActive
 import com.simplechat.app.ui.PageTurn
+import com.simplechat.app.ui.rememberKeyboardVisible
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.paper
 import java.time.LocalDate
@@ -104,6 +110,8 @@ fun ChatScreen(
     settingsAssistantOpen: Boolean = false,
     /** 打开全屏便签板管理页（支持聚焦到指定便签或直接拉起新建编辑器）。 */
     onOpenStickyNotes: ((focusNoteId: String?, openNew: Boolean) -> Unit)? = null,
+    /** 与顶层 `RootScreen` 双向同步左右边缘侧滑手势开关状态。 */
+    edgeSwipeState: ChatEdgeSwipeState? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -120,6 +128,8 @@ fun ChatScreen(
     val reviewState = remember { ChatReviewState() }
     val scroll = remember { ChatScrollState() }
     val insets = rememberChatScreenInsets()
+    val effectiveEdgeSwipeState = edgeSwipeState ?: remember { ChatEdgeSwipeState() }
+    val composerFocused = remember { mutableStateOf(false) }
     val sidebar = rememberStickyNoteSidebar(composerKey, vm.noteBoardQuietPeriod)
     /** 消息索引的手势状态（§34）—— 左滑跟手，从右侧滑出。 */
     val messageIndex = rememberMessageIndexDragState()
@@ -227,7 +237,7 @@ fun ChatScreen(
         vm, scroll, listState, settledConversationId, messageCount, lastMessageId,
         overlayOpen, scrollToLatestRequested, onScrolledToLatest,
     )
-    ChatInteractionEffects(vm, listState, controls, insets, chatLayerActive)
+    ChatInteractionEffects(vm, listState, controls, insets, chatLayerActive, composerFocused)
 
     val checkIn = ChatCheckInState(
         gate = medicationGateOpen,
@@ -239,6 +249,27 @@ fun ChatScreen(
     val send = rememberChatSubmission(vm, appContainer, draft, controls, scroll, scope, checkIn, onOpenSettingsAssistant)
     ChatPanelRouteEffects(controls, requestedPanelRoute, onRequestedPanelRouteConsumed, mediaPanelOpen)
     ChatMedicationGate(vm, checkIn, send)
+    ChatEdgeSwipeSync(
+        edgeSwipeState = effectiveEdgeSwipeState,
+        composer = composer,
+        editId = editId,
+        fetchingWebUrlState = fetchingWebUrlState,
+        composerFocused = composerFocused,
+        voiceInput = voiceInput,
+        panels = panels,
+        sidebar = sidebar,
+        targets = targets,
+        previews = previews,
+        shareState = shareState,
+        reviewState = reviewState,
+        vm = vm,
+        checkIn = checkIn,
+        callState = callState,
+        insets = insets,
+        messageIndex = messageIndex,
+        chatLayerActive = chatLayerActive,
+    )
+    val latestMessageCount = rememberUpdatedState(messageCount)
 
     // 覆盖渲染生图面板 / 实时语音页：保持底层聊天树存活（跳过 measure/place 且挂 LocalTabActive=false），关闭时 0ms 瞬切回原位。
     Box(modifier = modifier.fillMaxSize()) {
@@ -276,7 +307,17 @@ fun ChatScreen(
                             insets.bounds.hostHeightPxHolder[0] = coords.size.height
                             insets.bounds.hostWidthPx = coords.size.width
                         }
-                        .messageIndexDrag(messageIndex),
+                        .messageIndexDrag(
+                            state = messageIndex,
+                            canOpen = {
+                                ChatEdgeSwipePolicy.canOpenMessageIndexBySwipe(
+                                    rootAllowsEdgeSwipe = effectiveEdgeSwipeState.rootAllowsEdgeSwipe,
+                                    chatIdleForEdgeSwipe = effectiveEdgeSwipeState.chatIdleForEdgeSwipe,
+                                    historyDrawerClosed = effectiveEdgeSwipeState.historyDrawerClosed,
+                                    messageCount = if (vm.switching) 0 else latestMessageCount.value,
+                                )
+                            },
+                        ),
                 ) {
                     val viewportPadding = insets.padding(PaddingValues(top = insets.topBarPadding))
                     ChatScreenMessages(
@@ -393,10 +434,7 @@ fun ChatScreen(
                             stickyNotes = vm.stickyNotes,
                             pendingNoteProposals = reviews.noteProposals,
                             noteDeleteUndoBatch = vm.noteDeleteUndoBatch,
-                            onConfirmStickyNoteProposals = { selected ->
-                                reviews.state.noteProposalsDialogOpen = false
-                                vm.confirmStickyNoteProposals(selected)
-                            },
+                            onConfirmStickyNoteProposals = reviews.confirmNotes,
                             onReviewStickyNoteProposals = { reviews.state.noteProposalsDialogOpen = true },
                             onDismissAllStickyNoteProposals = {
                                 reviews.state.noteProposalsDialogOpen = false
@@ -442,7 +480,11 @@ fun ChatScreen(
                             onStatsChipPositioned = onStatsChipPositioned,
                             onResumeReading = readingBookmark?.inlineAction,
                             onSend = send.onSendPressed,
-                            modifier = composerModifier,
+                            modifier = composerModifier.onFocusChanged { focusState ->
+                                if (composerFocused.value != focusState.hasFocus) {
+                                    composerFocused.value = focusState.hasFocus
+                                }
+                            },
                         )
                     }
                     ChatNavigationOverlays(
@@ -470,6 +512,118 @@ fun ChatScreen(
         ChatShareDialog(vm, draft, controls, shareState, shareError, checkIn, scroll, messageCount)
         ChatVoiceConfirmation(voiceCall)
         ChatDeleteConfirmation(vm, targets, scroll, listState)
+    }
+}
+
+/**
+ * 隔离监听输入态 / 面板 / 浮层 / 弹窗与消息索引展开度，仅在布尔结果翻转时写入
+ * [ChatEdgeSwipeState]，确保逐字打字、键盘动画和索引跟手拖动全程零顶层重组。
+ */
+@Composable
+private fun ChatEdgeSwipeSync(
+    edgeSwipeState: ChatEdgeSwipeState,
+    composer: ChatComposer,
+    editId: String?,
+    fetchingWebUrlState: State<String?>,
+    composerFocused: State<Boolean>,
+    voiceInput: ChatVoiceInput,
+    panels: ChatPanels,
+    sidebar: StickyNoteSidebar,
+    targets: ChatMessageTargets,
+    previews: ChatPreviewTargets,
+    shareState: ChatShareState,
+    reviewState: ChatReviewState,
+    vm: ChatViewModel,
+    checkIn: ChatCheckInState,
+    callState: ChatCallState,
+    insets: ChatScreenInsets,
+    messageIndex: MessageIndexDragState,
+    chatLayerActive: Boolean,
+) {
+    val keyboardVisible = rememberKeyboardVisible()
+    val currentKeyboardVisible = rememberUpdatedState(keyboardVisible)
+    val currentVoiceInput = rememberUpdatedState(voiceInput)
+    val currentEditId = rememberUpdatedState(editId)
+    val currentChatLayerActive = rememberUpdatedState(chatLayerActive)
+
+    val chatIdle = remember(
+        composer,
+        fetchingWebUrlState,
+        composerFocused,
+        panels,
+        sidebar,
+        targets,
+        previews,
+        shareState,
+        reviewState,
+        vm,
+        checkIn,
+        callState,
+        insets,
+    ) {
+        derivedStateOf {
+            if (!currentChatLayerActive.value) return@derivedStateOf false
+            val imePx = if (insets.imeSuppressed.suppressed) 0 else insets.imeInsets.getBottom(insets.density)
+            val imeVisible = !insets.imeSuppressed.suppressed && (imePx > 0 || currentKeyboardVisible.value)
+            val voice = currentVoiceInput.value
+            val voiceRecording = voice.isRecording() || voice.voice?.state?.listening == true
+            val hasDraftContent = composer.input.value.isNotBlank() ||
+                composer.pending.value.isNotEmpty() ||
+                currentEditId.value != null ||
+                composer.editing.value != null ||
+                composer.aiEditing.value != null ||
+                composer.importingImages ||
+                composer.importingOriginal ||
+                fetchingWebUrlState.value != null
+            val inChatDialogOrOverlayOpen = targets.deleteTarget != null ||
+                targets.referenceTarget != null ||
+                targets.mutationTarget != null ||
+                targets.rewriteModelTarget != null ||
+                previews.viewingImage != null ||
+                previews.viewingFile != null ||
+                previews.chatMarkupTarget != null ||
+                previews.chatStickerTarget != null ||
+                previews.chatZineTarget != null ||
+                previews.chatVaultTarget != null ||
+                shareState.activeShareSheet != null ||
+                reviewState.reviewingChatSuggestions ||
+                reviewState.noteProposalsDialogOpen ||
+                vm.voiceMemorySuggestions.isNotEmpty() ||
+                checkIn.medicationGateOpen ||
+                callState.voiceCallConfirmOpen
+            ChatEdgeSwipePolicy.isChatIdleForEdgeSwipe(
+                ChatEdgeSwipeContext(
+                    draftLoaded = composer.loaded,
+                    switching = vm.switching,
+                    imeVisible = imeVisible,
+                    inputFocused = composerFocused.value,
+                    hasDraftContent = hasDraftContent,
+                    voiceRecording = voiceRecording,
+                    composerPanelOpen = panels.panel != InputPanelState.NONE || panels.pendingPanel != null,
+                    assistantSheetOpen = panels.assistantCardOpen || panels.assistantEditOpen,
+                    avatarMenuOpen = panels.avatarMenuOpen,
+                    topBarMoreMenuOpen = panels.topBarMoreMenuOpen,
+                    stickySidebarOpen = sidebar.visible,
+                    bookmarkOpen = targets.activeBookmark != null,
+                    inChatDialogOrOverlayOpen = inChatDialogOrOverlayOpen,
+                ),
+            )
+        }
+    }.value
+
+    val indexActive = remember(messageIndex) {
+        derivedStateOf { messageIndex.isOpen || messageIndex.revealed > 0f }
+    }.value
+
+    // 组合期间读取派生值才能订阅变化，SideEffect 只发布本次组合的快照。
+    SideEffect {
+        edgeSwipeState.updateChat(
+            chatIdleForEdgeSwipe = chatIdle,
+            messageIndexActive = indexActive,
+        )
+    }
+    DisposableEffect(edgeSwipeState) {
+        onDispose { edgeSwipeState.resetChat() }
     }
 }
 

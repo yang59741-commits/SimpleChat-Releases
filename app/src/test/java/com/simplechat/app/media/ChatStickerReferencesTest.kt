@@ -173,6 +173,15 @@ class ChatStickerReferencesTest {
         assertTrue("图1、图2是原生" in proposal.prompt)
     }
 
+    @Test fun specificStickerNameTakesPrecedenceOverShorterName() = runBlocking {
+        for (name in listOf("圣诞抱抱", "Christmas hug")) {
+            assertEquals("pending_confirmation", submit("画一张阿烈的${name}表情包", slots = emptyList()))
+            assertEquals("alie_xmas_hug", requireNotNull(pending).references.first().name)
+        }
+        assertEquals("pending_confirmation", submit("画一张阿烈的抱抱表情包", slots = emptyList()))
+        assertEquals("alie_hug", requireNotNull(pending).references.first().name)
+    }
+
     @Test fun quotesNegationAndPortraitExpressionsDoNotLoadStickerReferences() = runBlocking {
         listOf("画一张海报，标题是“表情包”", "画一张海报，不要用贴纸", "画一幅肖像，保持表情", "画个小狗 [[sticker:alie_happy]]").forEach {
             assertEquals("succeeded", submit(it))

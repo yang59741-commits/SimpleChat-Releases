@@ -10,12 +10,14 @@ import com.simplechat.app.db.MessageTree
 import com.simplechat.app.embedding.SemanticIndexer
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.ReplyBlocks
+import com.simplechat.app.notes.StickyNoteStore
 import com.simplechat.app.ui.chat.MessageRole
 import com.simplechat.app.ui.chat.MessageStatus
 import com.simplechat.app.ui.chat.UiMessage
 import com.simplechat.app.ui.chat.localReferences
 import com.simplechat.app.ui.chat.memoryMutations
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -26,6 +28,7 @@ internal class ChatMessageWriter(
     private val branches: ChatBranches,
     private val searchIndexer: SearchIndexer,
     private val semanticIndexer: SemanticIndexer?,
+    private val stickyNoteStore: StickyNoteStore?,
 ) {
     private val conversations = db.conversationDao()
     private val messages = db.messageDao()
@@ -263,9 +266,17 @@ internal class ChatMessageWriter(
                 }
             }
         }
-        val imageController = (context.applicationContext as? com.simplechat.app.App)?.container?.imageGenerationController
-        if (imageController != null && removedIds.isNotEmpty()) {
-            withContext(NonCancellable) { imageController.deleteByMessageIds(removedIds) }
+        if (removedIds.isNotEmpty()) withContext(NonCancellable) {
+            val container = (context.applicationContext as? com.simplechat.app.App)?.container
+            // Room 事务已提交。与提案入队共用便签锁，覆盖删除与回包同时发生的情况。
+            try {
+                (stickyNoteStore ?: container?.stickyNoteStore)?.removeProposalsForMessages(removedIds)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("ChatMessageWriter", "Could not remove pending note proposals", error)
+            }
+            container?.imageGenerationController?.deleteByMessageIds(removedIds)
         }
     }
 

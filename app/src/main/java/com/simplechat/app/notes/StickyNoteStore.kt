@@ -41,7 +41,7 @@ class StickyNoteStore(
     private val decryptBytes: (ByteArray) -> ByteArray? = SecretBox::decryptBytes,
     private val clock: () -> Long = System::currentTimeMillis,
     private val appContext: Context? = null,
-    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val zone: ZoneId? = null,
 ) {
     constructor(context: Context) : this(
         file = File(context.applicationContext.filesDir, "notes/sticky_notes.enc"),
@@ -169,7 +169,7 @@ class StickyNoteStore(
         )
         val updated = if (dueChanged) {
             updatedBase.copy(
-                remindedAt = StickyNoteReminderRules.initialRemindedAtForDueChange(updatedBase, now, zone),
+                remindedAt = StickyNoteReminderRules.initialRemindedAtForDueChange(updatedBase, now, zone ?: ZoneId.systemDefault()),
             )
         } else {
             updatedBase
@@ -297,12 +297,14 @@ class StickyNoteStore(
     suspend fun queueProposals(
         conversationId: String,
         proposals: List<PendingNoteProposal>,
+        canCommit: suspend () -> Boolean = { true },
     ): List<PendingNoteProposal> {
         val convId = conversationId.trim()
         if (convId.isEmpty() || proposals.isEmpty()) {
             return read().pendingProposals[convId].orEmpty()
         }
         return mutate { state ->
+            if (!canCommit()) return@mutate state to state.pendingProposals[convId].orEmpty()
             val sanitized = proposals.mapNotNull { raw ->
                 val cleaned = StickyNoteRules.normalizeContent(raw.proposedContent)
                 if (cleaned.isEmpty() || cleaned.length > StickyNoteRules.MAX_CONTENT_LENGTH ||
@@ -327,8 +329,10 @@ class StickyNoteStore(
     /** 请求在锁外完成。回包时用同一份最新状态校验目标、去重并入队。 */
     internal suspend fun queueExtractedProposals(
         conversationId: String,
+        canCommit: suspend () -> Boolean,
         select: (StickyNoteState) -> List<PendingNoteProposal>,
     ): List<PendingNoteProposal> = mutate { state ->
+        if (!canCommit()) return@mutate state to emptyList()
         val accepted = select(state)
         state.withProposals(conversationId, accepted) to accepted
     }
@@ -456,7 +460,7 @@ class StickyNoteStore(
                 )
                 val updated = if (dueChanged) {
                     updatedBase.copy(
-                        remindedAt = StickyNoteReminderRules.initialRemindedAtForDueChange(updatedBase, now, zone),
+                        remindedAt = StickyNoteReminderRules.initialRemindedAtForDueChange(updatedBase, now, zone ?: ZoneId.systemDefault()),
                     )
                 } else {
                     updatedBase
@@ -636,6 +640,17 @@ class StickyNoteStore(
         }
     }
 
+    /** 消息子树删除后，只撤掉以这些消息为来源的待确认建议，保留已经确认的便签。 */
+    internal suspend fun removeProposalsForMessages(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        mutate { state ->
+            val remaining = state.pendingProposals.mapValues { (_, items) ->
+                items.filterNot { it.messageId in ids }
+            }.filterValues { it.isNotEmpty() }
+            state.copy(pendingProposals = remaining) to Unit
+        }
+    }
+
     /** 删除会话时清理关联的待确认提案（已确认的便签属于跨会话资产，保持不动）。 */
     suspend fun removeProposalsForConversations(ids: Collection<String>) {
         if (ids.isEmpty()) return
@@ -667,9 +682,9 @@ class StickyNoteStore(
     }
 
     /** 在单把存储锁内原子执行“读取本机 → 计算合并 → 写回”，供备份导入等跨步操作使用。 */
-    suspend fun <T> restore(plan: (StickyNoteState) -> Pair<StickyNoteState, T>): T = mutate(plan)
+    suspend fun <T> restore(plan: (StickyNoteState) -> Pair<StickyNoteState, T>): T = mutate { plan(it) }
 
-    private suspend fun <T> mutate(transform: (StickyNoteState) -> Pair<StickyNoteState, T>): T =
+    private suspend fun <T> mutate(transform: suspend (StickyNoteState) -> Pair<StickyNoteState, T>): T =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val state = readLocked()
@@ -773,8 +788,6 @@ class StickyNoteStore(
                 current.remindedAt != old.remindedAt
             if (invalidated || replacedDelivery) {
                 runCatching { StickyNoteReminderScheduler.dismissAllForNote(context, old.id) }
-            }
-            if (invalidated) {
                 StickyNoteReminderEvents.dismissForNote(old.id)
             }
         }

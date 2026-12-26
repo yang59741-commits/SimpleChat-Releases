@@ -1,15 +1,9 @@
 package com.simplechat.app.ui.chat
 
-import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.content.Intent
-import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -72,12 +66,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.simplechat.app.R
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.medication.MedicationReminder
 import com.simplechat.app.notes.StickyNote
-import com.simplechat.app.notes.StickyNoteReminderScheduler
 import com.simplechat.app.notes.StickyNoteStatus
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
@@ -215,7 +207,7 @@ fun StickyNoteManageScreen(
     maxLiveNotes: Int = STICKY_NOTE_MAX_LIVE_COUNT,
     nowMillis: Long = System.currentTimeMillis(),
     remindersEnabled: Boolean = true,
-    onToggleRemindersEnabled: ((Boolean) -> Unit)? = null,
+    onToggleRemindersEnabled: (suspend (Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val colors = LocalChatColors.current
@@ -223,41 +215,28 @@ fun StickyNoteManageScreen(
 
     BackHandler(onBack = onBack)
 
-    var notificationsAllowed by remember { mutableStateOf(StickyNoteReminderScheduler.canNotify(context)) }
-    LifecycleResumeEffect(context) {
-        notificationsAllowed = StickyNoteReminderScheduler.canNotify(context)
-        onPauseOrDispose {}
-    }
-    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        notificationsAllowed = granted || StickyNoteReminderScheduler.canNotify(context)
-        if (!notificationsAllowed) {
-            Toast.makeText(
-                context,
-                context.getString(R.string.sticky_reminder_notifications_blocked),
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-        StickyNoteReminderScheduler.syncAsync(context)
-    }
-    fun promptNotificationsIfNeeded() {
-        if (StickyNoteReminderScheduler.canNotify(context)) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !MedicationReminder.canPostNotifications(context)) {
-            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            Toast.makeText(
-                context,
-                context.getString(R.string.sticky_reminder_notifications_blocked),
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-    }
-    fun openNotificationSettings() {
-        runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+    val notifications = rememberStickyNoteNotificationPermission()
+    val scope = rememberCoroutineScope()
+    val enabledMessage = stringResource(R.string.sticky_reminder_toggle_on_toast)
+    val disabledMessage = stringResource(R.string.sticky_reminder_toggle_off_toast)
+    var savingReminderSetting by remember { mutableStateOf(false) }
+    fun toggleReminders(enabled: Boolean) {
+        val save = onToggleRemindersEnabled ?: return
+        if (savingReminderSetting) return
+        savingReminderSetting = true
+        scope.launch {
+            try {
+                save(enabled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Toast.makeText(context, error.userMessage(), Toast.LENGTH_LONG).show()
+                return@launch
+            } finally {
+                savingReminderSetting = false
+            }
+            Toast.makeText(context, if (enabled) enabledMessage else disabledMessage, Toast.LENGTH_SHORT).show()
+            if (enabled) notifications.promptIfNeeded()
         }
     }
 
@@ -346,19 +325,8 @@ fun StickyNoteManageScreen(
                                 else R.string.sticky_reminder_toggle_off_desc,
                             ),
                             seed = 17,
-                            onClick = {
-                                val next = !remindersEnabled
-                                onToggleRemindersEnabled(next)
-                                Toast.makeText(
-                                    context,
-                                    context.getString(
-                                        if (next) R.string.sticky_reminder_toggle_on_toast
-                                        else R.string.sticky_reminder_toggle_off_toast,
-                                    ),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                                if (next) promptNotificationsIfNeeded()
-                            },
+                            enabled = !savingReminderSetting,
+                            onClick = { toggleReminders(!remindersEnabled) },
                         )
                     }
                     TopBarCircleButton(
@@ -424,14 +392,11 @@ fun StickyNoteManageScreen(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .clip(SketchShapes.Small)
-                            .clickable(role = Role.Button) {
-                                onToggleRemindersEnabled(true)
-                                promptNotificationsIfNeeded()
-                            }
+                            .clickable(enabled = !savingReminderSetting, role = Role.Button) { toggleReminders(true) }
                             .padding(horizontal = 6.dp, vertical = 3.dp),
                     )
                 }
-            } else if (selectedTab == StickyManageTab.ACTIVE && hasActiveDueNotes && remindersEnabled && !notificationsAllowed) {
+            } else if (selectedTab == StickyManageTab.ACTIVE && hasActiveDueNotes && remindersEnabled && !notifications.allowed) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -459,13 +424,7 @@ fun StickyNoteManageScreen(
                         color = colors.warningText,
                         modifier = Modifier
                             .clip(SketchShapes.Small)
-                            .clickable(role = Role.Button) {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !MedicationReminder.canPostNotifications(context)) {
-                                    requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    openNotificationSettings()
-                                }
-                            }
+                            .clickable(role = Role.Button, onClick = notifications.openSettings)
                             .padding(horizontal = 6.dp, vertical = 3.dp),
                     )
                 }
@@ -593,7 +552,6 @@ fun StickyNoteManageScreen(
                 editingNote = null
             },
             onSave = { content, colorIndex, dueAt, locked ->
-                val previousDueAt = target?.dueAt
                 if (target == null) {
                     onCreateNote(content, colorIndex, dueAt, locked)
                 } else {
@@ -601,8 +559,8 @@ fun StickyNoteManageScreen(
                 }
                 editorOpen = false
                 editingNote = null
-                if (dueAt != null && (target == null || dueAt != previousDueAt) && remindersEnabled) {
-                    promptNotificationsIfNeeded()
+                if (remindersEnabled && startsStickyReminder(target, target?.status ?: StickyNoteStatus.ACTIVE, dueAt)) {
+                    notifications.promptIfNeeded()
                 }
             },
         )

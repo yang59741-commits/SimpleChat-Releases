@@ -65,10 +65,10 @@ class ChatRepository(
     private val presetStore = ChatPresetStore(db)
     private val assets = ChatMessageAssets(db, context, tableSummaryCache, condenseCache, speechCondenser)
     private val deletion = ChatConversationDeletion(
-        db, context, assets, personal, semanticIndexer, stickyNoteStore,
+        db, context, assets, personal, semanticIndexer, stickyNoteStore, branchLabelStore,
     )
     private val branches = ChatBranches(db, personal, branchLabelStore, presetStore)
-    private val writer = ChatMessageWriter(db, context, assets, branches, searchIndexer, semanticIndexer)
+    private val writer = ChatMessageWriter(db, context, assets, branches, searchIndexer, semanticIndexer, stickyNoteStore)
     private val imageSync = ChatImageSync(db, context, searchIndexer, semanticIndexer)
     private val exporter = ChatBackupExporter(db, context, personal, branchLabelStore, branches)
     private val importer = ChatBackupImporter(
@@ -252,6 +252,11 @@ class ChatRepository(
     }
 
     suspend fun findConversation(id: String): ConversationEntity? = conversations.findById(id)
+
+    internal suspend fun hasAllMessages(conversationId: String, ids: List<String>): Boolean =
+        ids.isNotEmpty() && ids.distinct().chunked(900).all { batch ->
+            messages.countExistingMessages(conversationId, batch) == batch.size
+        }
 
     suspend fun renameConversation(id: String, title: String) =
         conversations.rename(

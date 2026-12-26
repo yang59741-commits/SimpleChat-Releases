@@ -227,7 +227,7 @@ internal class ChatContextManager(private val chat: ChatSession) {
         conversationId: String?,
         conversationMode: ConversationMode,
         enabledPresetIds: List<String>,
-        immersiveRoleplay: Boolean = globalSettings.immersiveRoleplay,
+        immersiveRoleplay: Boolean,
     ): CompactionPromptMode {
         val presetNamesById = presets.associate { it.id to it.name }
         val enabledPresetNames = enabledPresetIds.mapNotNull { presetNamesById[it] }
@@ -314,11 +314,13 @@ internal class ChatContextManager(private val chat: ChatSession) {
             if (!auto) throw AppTextException(R.string.auxiliary_unavailable)
             return null to null
         }
+        // 压缩经常在切换后才覆盖先前的普通聊天。自动档按本次真正覆盖到的回复选风格。
+        val coveredEnd = cutPlan.toSummarize.lastOrNull()?.let { pathIds.indexOf(it.id) } ?: alreadyCovered
         val resolvedMode = resolveCompactionPromptMode(
             conversationId = conversationId,
             conversationMode = conversationSettings.mode,
             enabledPresetIds = conversationSettings.enabledPresetIds,
-            immersiveRoleplay = connection.immersiveRoleplay,
+            immersiveRoleplay = path.coversImmersiveReply(coveredEnd, connection.immersiveRoleplaySince),
         )
         return PreparedCompaction(
             conversationId = conversationId,
@@ -328,6 +330,7 @@ internal class ChatContextManager(private val chat: ChatSession) {
             compactConnection = compactConnection,
             compactModel = compactModel,
             mode = resolvedMode,
+            immersiveRoleplay = connection.immersiveRoleplay,
             chatFamily = family,
         ) to null
     }
@@ -335,15 +338,14 @@ internal class ChatContextManager(private val chat: ChatSession) {
     fun chatSystemPromptFor(
         conversationSettings: ConversationSettings,
         connection: StoredSettings,
-        stickersEnabled: Boolean = connection.assistantStickersEnabled,
-        immersiveRoleplay: Boolean = connection.immersiveRoleplay,
+        history: List<UiMessage>,
     ): String = composeChatSystemPrompt(
         conversationSettings = conversationSettings,
         presets = presets,
         connection = connection,
-        stickersEnabled = stickersEnabled,
+        stickersEnabled = connection.assistantStickersEnabled,
         medicationPrivacyEnabled = chat.medicationStore.read().privacyEnabled,
-        immersiveRoleplay = immersiveRoleplay,
+        history = history,
     )
 }
 
@@ -353,14 +355,17 @@ internal fun composeChatSystemPrompt(
     connection: StoredSettings,
     stickersEnabled: Boolean,
     medicationPrivacyEnabled: Boolean = false,
-    immersiveRoleplay: Boolean = connection.immersiveRoleplay,
+    history: List<UiMessage> = emptyList(),
 ): String {
     val persona = conversationSettings.composedSystemPrompt(presets).ifBlank {
         if (connection.resolvedApiStyle == ApiStyle.ANTHROPIC &&
             com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(DeepSeekBuiltInPrompt.effectiveBaseUrl(connection))
         ) DefaultSystemPrompt else ""
     }
-    val immersivePrompt = ImmersiveRoleplayPrompt.systemInstruction(immersiveRoleplay)
+    val immersivePrompt = ImmersiveRoleplayPrompt.systemInstruction(
+        enabled = connection.immersiveRoleplay,
+        transitioning = ImmersiveRoleplayPrompt.needsTransition(history, connection.immersiveRoleplaySince),
+    )
     val deepSeekPrompt = DeepSeekBuiltInPrompt.systemInstruction(conversationSettings.model, connection)
     val stickerPrompt = AlieStickers.systemInstruction(stickersEnabled, medicationPrivacyEnabled)
     return listOf(persona, immersivePrompt, deepSeekPrompt, stickerPrompt)
@@ -386,12 +391,16 @@ internal data class PreparedCompaction(
     val compactConnection: StoredSettings,
     val compactModel: ModelInfo,
     val mode: CompactionPromptMode,
+    val immersiveRoleplay: Boolean,
     val chatFamily: TokenizerFamily,
 )
 
-internal fun recapIntroFor(mode: CompactionPromptMode): String = Res.get(
-    if (mode == CompactionPromptMode.GENERAL) R.string.prompt_recap_intro_general
-    else R.string.prompt_recap_intro,
+internal fun recapIntroFor(mode: CompactionPromptMode, immersiveRoleplay: Boolean): String = Res.get(
+    when {
+        immersiveRoleplay -> R.string.prompt_recap_intro_immersive
+        mode == CompactionPromptMode.GENERAL -> R.string.prompt_recap_intro_general
+        else -> R.string.prompt_recap_intro
+    },
 )
 
 internal fun birthdayPreview(connection: StoredSettings, memoryActive: Boolean): String =

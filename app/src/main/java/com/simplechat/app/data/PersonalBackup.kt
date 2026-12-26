@@ -83,6 +83,8 @@ data class BackupMemory(
 @Serializable
 data class BackupStickyNotes(
     val notes: List<StickyNote> = emptyList(),
+    /** 旧备份没有总开关，恢复时保留本机设置。 */
+    val remindersEnabled: Boolean? = null,
 )
 
 @Serializable
@@ -216,10 +218,10 @@ internal object PersonalArchive {
     fun stickyNotesOf(
         state: StickyNoteState,
         nowMs: Long = System.currentTimeMillis(),
-    ): BackupStickyNotes? {
-        val pruned = StickyNoteRules.pruneRecycleBin(state.notes, nowMs)
-        return if (pruned.isEmpty()) null else BackupStickyNotes(notes = pruned)
-    }
+    ): BackupStickyNotes = BackupStickyNotes(
+        notes = StickyNoteRules.pruneRecycleBin(state.notes, nowMs),
+        remindersEnabled = state.remindersEnabled,
+    )
 
     fun medicationOf(state: MedicationState, reward: RewardState): BackupMedication = BackupMedication(
         enabled = state.enabled,
@@ -636,6 +638,18 @@ internal object PersonalArchive {
         nowMs: Long = System.currentTimeMillis(),
     ): StickyNoteMergeResult = StickyNoteRules.mergeNotes(local, incoming.notes, nowMs)
 
+    fun restoreStickyNotes(
+        local: StickyNoteState,
+        incoming: BackupStickyNotes,
+        nowMs: Long,
+    ): Pair<StickyNoteState, StickyNoteMergeResult> {
+        val merged = mergeStickyNotes(local.notes, incoming, nowMs)
+        return local.copy(
+            notes = merged.notes,
+            remindersEnabled = incoming.remindersEnabled ?: local.remindersEnabled,
+        ) to merged
+    }
+
     data class MedicationPlan(
         /** 要补进来的打卡（本机没有的那几天）。 */
         val checkIns: Map<LocalDate, MedicationRecord> = emptyMap(),
@@ -967,8 +981,7 @@ class PersonalBackup(
                 try {
                     val nowMs = System.currentTimeMillis()
                     val mergedNotes = noteStore.restore { local ->
-                        val result = PersonalArchive.mergeStickyNotes(local.notes, remappedNotes, nowMs)
-                        local.copy(notes = result.notes) to result
+                        PersonalArchive.restoreStickyNotes(local, remappedNotes, nowMs)
                     }
                     report = report.copy(
                         stickyNotesAdded = mergedNotes.added,

@@ -154,7 +154,7 @@ fun MessageList(
      * 连历史消息的初态也跟着变（用户在设置里刚改完，回头看旧会话该是新行为）。
      */
     autoCollapseThinking: Boolean = true,
-    hideLocalCitations: Boolean = false,
+    immersiveRoleplaySince: Long? = null,
     onOpenReference: (com.simplechat.app.net.LocalReference) -> Unit = {},
     onOpenMutation: (com.simplechat.app.net.MemoryMutation) -> Unit = {},
     liveMemoryUndoOperations: Map<String, String> = emptyMap(),
@@ -303,7 +303,7 @@ fun MessageList(
                             }
                         } else null,
                         autoCollapseThinking = autoCollapseThinking,
-                        hideLocalCitations = hideLocalCitations,
+                        hideLocalCitations = message.isImmersiveReply(immersiveRoleplaySince),
                         onFoldToggle = onFoldToggle,
                         onTogglePeek = {
                             peekedId = if (peekedId == message.id) null else message.id

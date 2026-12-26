@@ -67,7 +67,7 @@ internal fun CustomStickerActions(id: String) {
     val galleryPermission = rememberGalleryPermission()
     var saving by remember(id) { mutableStateOf(false) }
     var moving by remember(id) { mutableStateOf(false) }
-    val group = sticker.group.ifEmpty { stringResource(R.string.sticker_group_default) }
+    val group = customGroupLabel(sticker.group)
     Text(
         stringResource(R.string.sticker_group_current, group),
         style = MaterialTheme.typography.bodySmall,

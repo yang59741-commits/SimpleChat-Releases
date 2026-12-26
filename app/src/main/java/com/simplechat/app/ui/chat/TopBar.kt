@@ -5,7 +5,10 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -117,6 +120,8 @@ fun ChatTopBar(
     onOpenJournal: () -> Unit = {},
     onAvatarExpand: () -> Unit = {},
     onOpenStickyNotes: (() -> Unit)? = null,
+    onAvatarMenuOpenChange: (Boolean) -> Unit = {},
+    onMoreMenuOpenChange: (Boolean) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val bg = colors.pageBackground
@@ -136,6 +141,18 @@ fun ChatTopBar(
     )
     val avatarSize = lerp(expandedSize, 46.dp, fold)
     var moreOpen by remember { mutableStateOf(false) }
+    val latestOnAvatarMenuOpenChange by rememberUpdatedState(onAvatarMenuOpenChange)
+    val latestOnMoreMenuOpenChange by rememberUpdatedState(onMoreMenuOpenChange)
+    SideEffect {
+        latestOnAvatarMenuOpenChange(hubOpen)
+        latestOnMoreMenuOpenChange(moreOpen)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            latestOnAvatarMenuOpenChange(false)
+            latestOnMoreMenuOpenChange(false)
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()

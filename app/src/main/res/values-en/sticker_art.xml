@@ -10,7 +10,7 @@
     <string name="sticker_art_alie_pat">A gentle head pat</string>
     <string name="sticker_art_alie_cheer">Paws up to cheer you on</string>
     <string name="sticker_art_alie_confused">Ears perked in puzzlement</string>
-    <string name="sticker_art_alie_smug">A proud little grin</string>
+    <string name="sticker_art_alie_smug">Paws crossed with a proud, beaming smile</string>
     <string name="sticker_art_alie_shy">Hiding behind both paws</string>
     <string name="sticker_art_alie_sweat">An awkward smile and a bead of sweat</string>
     <string name="sticker_art_alie_sad">Drooping ears and watery eyes</string>
@@ -21,4 +21,13 @@
     <string name="sticker_art_alie_thinking">Thinking with a little notebook</string>
     <string name="sticker_art_alie_ok">A wink and a thumbs-up</string>
     <string name="sticker_art_alie_eat">Enjoying a meal</string>
+    <string name="sticker_art_alie_mischief">Paws folded with a mischievous grin</string>
+    <string name="sticker_art_alie_silly">A playful point of the paw</string>
+    <string name="sticker_art_alie_proud">Looking cool in sunglasses</string>
+    <string name="sticker_art_alie_bashful">Touching paw tips with a blush</string>
+    <string name="sticker_art_alie_bonk">A gentle bonk on the head</string>
+    <string name="sticker_art_alie_defeat">Slumped under a little rain cloud</string>
+    <string name="sticker_art_alie_xmas_hug">Arms open for a Christmas hug</string>
+    <string name="sticker_art_alie_xmas_heart">Making a heart in a Santa hat</string>
+    <string name="sticker_art_alie_delighted">Cheeks in paws and hearts in the air</string>
 </resources>

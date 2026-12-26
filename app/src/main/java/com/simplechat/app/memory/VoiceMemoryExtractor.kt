@@ -50,12 +50,21 @@ object VoiceMemoryExtractor {
         "5. 只输出一个 JSON 对象，不要解释：\n" +
         "{\"candidates\":[{\"topic\":\"具体话题(1-80字)\",\"category\":\"preference|profile|goal|agreement\",\"content\":\"整理后的完整记忆(1-500字)\",\"evidence\":\"逐字引用一条用户发言中的直接依据\",\"existing_id\":\"若是更新已有条目则填原id，否则省略\"}]}"
 
-    fun extractionTurns(turns: List<Turn>): List<Turn> {
+    private val refersToPreviousTurn = Regex(
+        """(?i)刚才|上一句|前面|刚刚|上条|上一条|[这那](?:件事|事|个|一?条|一?句|段话)|\b(?:this|that|it|what I (?:just )?said|(?:last|previous) (?:message|sentence|part|thing|turn))\b""",
+    )
+
+    fun extractionTurns(turns: List<Turn>): List<Turn> = extractionTurns(turns, MemoryRules::deniesMemorySave)
+
+    // 用原始顺序判断回溯拒存，避免先过滤一类拒存后误删更早的无关发言。
+    internal fun extractionTurns(turns: List<Turn>, deniesSave: (String) -> Boolean): List<Turn> {
         val excluded = mutableSetOf<Int>()
         turns.forEachIndexed { i, turn ->
-            if (turn.role == "user" && (MemoryRules.deniesMemorySave(turn.text) || MemoryRules.containsCredential(turn.text))) {
+            if (turn.role != "user") return@forEachIndexed
+            val denied = deniesSave(turn.text)
+            if (denied || MemoryRules.containsCredential(turn.text) || MemoryRules.stripStickerNoise(turn.text).isBlank()) {
                 excluded += i
-                if (MemoryRules.deniesMemorySave(turn.text) && listOf("刚才", "上一句", "前面", "刚刚").any(turn.text::contains)) {
+                if (denied && refersToPreviousTurn.containsMatchIn(turn.text)) {
                     (i - 1 downTo 0).firstOrNull { turns[it].role == "user" }?.let(excluded::add)
                 }
             }

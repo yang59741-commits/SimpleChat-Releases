@@ -227,6 +227,8 @@ internal class ChatBackupImporter(
                             compactionModeOverride = restore.compactionModeOverride,
                             setContextCap = store::setConversationContextCap,
                             setCompactionMode = store::setConversationCompactionMode,
+                            immersiveRoleplaySince = restore.immersiveRoleplaySince,
+                            enableImmersiveRoleplay = store::enableImmersiveRoleplay,
                         )
                     }
                 }
@@ -395,6 +397,7 @@ internal class ChatBackupImporter(
         val compactionModeOverride: String?,
         val labels: Map<String, String>,
         val modelLock: ConversationModelLock?,
+        val immersiveRoleplaySince: Long?,
     )
 
     private data class ConversationIdRemap(
@@ -508,6 +511,7 @@ internal class ChatBackupImporter(
                 compactionModeOverride = conversation.compactionModeOverride,
                 labels = labels,
                 modelLock = conversation.modelLock,
+                immersiveRoleplaySince = conversation.immersiveRoleplaySince,
             ),
             idRemap = idRemap,
         )

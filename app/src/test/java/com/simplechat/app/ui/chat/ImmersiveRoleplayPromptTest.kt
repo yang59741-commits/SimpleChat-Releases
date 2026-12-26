@@ -12,6 +12,57 @@ import org.junit.Test
 class ImmersiveRoleplayPromptTest {
 
     @Test
+    fun `mid-chat transition follows the active branch until the first substantive reply`() {
+        val oldQuestion = UiMessage("u1", MessageRole.USER, "明天的复诊怎么安排？", createdAt = 10L)
+        val oldAnswer = UiMessage("a1", MessageRole.ASSISTANT, "先确认一下预约时间。", createdAt = 20L)
+        val next = UiMessage("u2", MessageRole.USER, "约在上午九点。", createdAt = 40L)
+        val response = UiMessage("a2", MessageRole.ASSISTANT, "那我们倒推一下出门的时间。", createdAt = 50L)
+        val initial = listOf(oldQuestion, oldAnswer, next)
+        val settings = ConversationSettings(model = ModelInfo("model", "model"), systemPrompt = "叫我小云")
+        val normal = StoredSettings()
+        val immersive = normal.copy(immersiveRoleplaySince = 30L)
+        fun prompt(history: List<UiMessage>, connection: StoredSettings = immersive) = composeChatSystemPrompt(
+            settings, emptyList(), connection, stickersEnabled = false, history = history,
+        )
+        val transition = ImmersiveRoleplayPrompt.TRANSITION
+        assertFalse(prompt(initial, normal).contains(transition))
+        assertFalse(prompt(listOf(next)).contains(transition))
+        val first = prompt(initial)
+        assertTrue(first.contains("叫我小云"))
+        assertTrue(first.contains(transition))
+        assertTrue(first.contains(ImmersiveRoleplayPrompt.SYSTEM_INSTRUCTION))
+        assertFalse(first.contains(oldQuestion.content))
+        assertTrue(prompt(initial + response.copy(status = MessageStatus.ERROR)).contains(transition))
+        assertTrue(prompt(initial + response.copy(content = "", status = MessageStatus.STOPPED)).contains(transition))
+        val voice = response.copy(model = com.simplechat.app.media.DoubaoRealtimeProtocol.MODEL_LABEL)
+        assertTrue(prompt(initial + voice).contains(transition))
+        val settled = prompt(initial + response)
+        assertFalse(settled.contains(transition))
+        assertTrue(settled.contains(ImmersiveRoleplayPrompt.SYSTEM_INSTRUCTION))
+        val retry = ReplyHistory("chat", initial + response, "a2")
+        assertTrue(prompt(retry.ancestors).contains(transition))
+        assertFalse(normal.immersiveRoleplay)
+    }
+
+    @Test
+    fun `old replies keep their references and only covered immersive replies change automatic compaction`() {
+        val since = 100L
+        val streaming = UiMessage("old", MessageRole.ASSISTANT, "旧回复", status = MessageStatus.STREAMING, createdAt = 99L)
+        val user = UiMessage("question", MessageRole.USER, "接着说", createdAt = 101L)
+        val fresh = UiMessage("new", MessageRole.ASSISTANT, "新回复", createdAt = 102L)
+        assertFalse(streaming.isImmersiveReply(since))
+        assertFalse(streaming.copy(status = MessageStatus.DONE, createdAt = since).isImmersiveReply(since))
+        assertFalse(user.isImmersiveReply(since))
+        assertFalse(fresh.isImmersiveReply(null))
+        assertTrue(fresh.isImmersiveReply(since))
+        val path = listOf(streaming.copy(status = MessageStatus.DONE), user, fresh)
+        assertFalse(path.coversImmersiveReply(-1, since))
+        assertFalse(path.coversImmersiveReply(1, since))
+        assertTrue(path.coversImmersiveReply(2, since))
+        assertFalse(path.coversImmersiveReply(2, null))
+    }
+
+    @Test
     fun `system instruction covers all seven immersive roleplay principles gently without banning memory or notes`() {
         val text = ImmersiveRoleplayPrompt.SYSTEM_INSTRUCTION
         // 1. Character consistency & companionship
@@ -58,7 +109,7 @@ class ImmersiveRoleplayPromptTest {
             modelId = model.id,
         )
         assertFalse(defaultConn.immersiveRoleplay)
-        val immersiveConn = defaultConn.copy(immersiveRoleplay = true)
+        val immersiveConn = defaultConn.copy(immersiveRoleplaySince = 100L)
 
         // User-visible prompt preview never leaks the implicit immersive prompt
         val visiblePrompt = creativeConv.composedSystemPrompt(presets)
@@ -97,7 +148,7 @@ class ImmersiveRoleplayPromptTest {
             providerId = ProviderKind.DEEPSEEK.name,
             baseUrl = "https://api.deepseek.com",
             modelId = deepSeekModel.id,
-            immersiveRoleplay = true,
+            immersiveRoleplaySince = 100L,
         )
         val deepSeekImmersive = composeChatSystemPrompt(
             conversationSettings = creativeConv.copy(model = deepSeekModel),
@@ -113,6 +164,15 @@ class ImmersiveRoleplayPromptTest {
     fun `lookup status visibility hides only read-only lookup rows in immersive mode and keeps compaction and writes`() {
         val preSendZh = "上下文接近上限，正在先压缩较早历史…"
         val preSendEn = "Context near limit, compacting earlier history first…"
+        fun label(stage: String, immersive: Boolean) = visibleHistoryLookupStatus(stage, immersive)?.let {
+            historyStatusLabel(it, searching = "检索中", reading = "核对中")
+        }
+        for (immersive in listOf(false, true)) {
+            assertEquals(preSendZh, label(preSendZh, immersive))
+            assertEquals(preSendEn, label(preSendEn, immersive))
+            assertEquals(if (immersive) null else "检索中", label("searching", immersive))
+            assertEquals(if (immersive) null else "核对中", label("reading", immersive))
+        }
 
         // Standard mode keeps every status visible
         assertEquals("searching", visibleHistoryLookupStatus("searching", hideLocalCitations = false))

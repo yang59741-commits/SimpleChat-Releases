@@ -10,7 +10,7 @@
     <string name="sticker_art_alie_pat">伸爪顺毛 · 温柔安抚</string>
     <string name="sticker_art_alie_cheer">举爪打气 · 给你撑腰</string>
     <string name="sticker_art_alie_confused">歪头竖耳 · 脑袋问号</string>
-    <string name="sticker_art_alie_smug">抱臂翘嘴 · 小骄傲哼哼</string>
+    <string name="sticker_art_alie_smug">抱臂眯眼笑 · 等你夸我</string>
     <string name="sticker_art_alie_shy">双爪捂脸 · 耳朵压低</string>
     <string name="sticker_art_alie_sweat">挠头赔笑 · 尴尬滴汗</string>
     <string name="sticker_art_alie_sad">耷拉耳朵 · 眼眶湿润</string>
@@ -21,4 +21,13 @@
     <string name="sticker_art_alie_thinking">托腮琢磨 · 记小本本</string>
     <string name="sticker_art_alie_ok">竖起狼爪 · 眨眼点赞</string>
     <string name="sticker_art_alie_eat">捧碗干饭 · 满脸幸福</string>
+    <string name="sticker_art_alie_mischief">抱起双爪 · 偷偷打坏主意</string>
+    <string name="sticker_art_alie_silly">伸爪一指 · 小笨蛋就是你</string>
+    <string name="sticker_art_alie_proud">戴上墨镜 · 帅气出场</string>
+    <string name="sticker_art_alie_bashful">爪尖碰爪尖 · 有点不好意思</string>
+    <string name="sticker_art_alie_bonk">脑袋挨了一记轻敲</string>
+    <string name="sticker_art_alie_defeat">头顶乌云 · 垂头丧气</string>
+    <string name="sticker_art_alie_xmas_hug">戴上圣诞帽 · 张开双臂</string>
+    <string name="sticker_art_alie_xmas_heart">戴上圣诞帽 · 双爪比心</string>
+    <string name="sticker_art_alie_delighted">双爪捧脸 · 满心欢喜</string>
 </resources>

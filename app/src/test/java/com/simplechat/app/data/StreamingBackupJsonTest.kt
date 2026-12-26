@@ -19,11 +19,13 @@ class StreamingBackupJsonTest {
     private val text = "一行\t\"引号\"\n第二行\r\n\\路径\\🌙\u0000{\"attachments\":[],\"data\":\"\"}"
     private val metadata = BackupFile(
         exportedAt = 123,
+        stickyNotes = BackupStickyNotes(remindersEnabled = false),
         presets = listOf(BackupPreset("p1", text, text, createdAt = 1)),
     )
     private val conversation = BackupConversation(
         id = "c1", title = text, mode = "CREATIVE", systemPrompt = text, createdAt = 1, updatedAt = 2,
         enabledPresetIds = listOf("p1"), branchLabels = mapOf("m1" to text),
+        immersiveRoleplaySince = 1_699_123_456_789L,
         messageDigests = listOf(BackupMessageDigest("m1", "sample", text, 2)),
         compactions = listOf(BackupCompaction("s1", "m1", text, 1, 2)),
     )

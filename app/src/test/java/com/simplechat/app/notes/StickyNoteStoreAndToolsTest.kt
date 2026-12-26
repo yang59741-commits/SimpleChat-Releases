@@ -64,6 +64,43 @@ class StickyNoteStoreAndToolsTest {
     private fun statusOf(raw: String): String = parseObj(raw)["status"]!!.jsonPrimitive.content
 
     @Test
+    fun `deleting a message subtree removes only its suggestions and blocks late responses`() = runBlocking {
+        val store = newStore()
+        val saved = store.createManual("已确认的事")
+        fun proposal(id: String) = PendingNoteProposal(
+            action = NoteProposalAction.ADD, proposedContent = "任务 $id", messageId = id, conversationId = "first",
+        )
+        val keep = proposal("parent")
+        val deleted = proposal("child")
+        store.queueProposals("first", listOf(keep, deleted))
+        store.removeProposalsForMessages(setOf("branch", "child"))
+        store.queueProposals("first", listOf(deleted)) { false }
+        val late = store.queueExtractedProposals("first", canCommit = { false }) { listOf(deleted) }
+        assertTrue(late.isEmpty())
+        val reloaded = newStore().read()
+        assertEquals(listOf(keep), reloaded.pendingProposals["first"])
+        assertEquals(listOf(saved), reloaded.notes)
+    }
+
+    @Test
+    fun `failed reminder writes leave the active reminder retryable`() = runBlocking {
+        var canWrite = true
+        val now = epochUtc(2026, 12, 16, 10)
+        val due = now + 60_000L
+        val store = newStore(clock = { now }, encrypt = { if (canWrite) xorEncrypt(it) else null })
+        val note = store.createManual("体检", dueAt = due)
+        val delivery = requireNotNull(store.claimReminderDelivery(note.id, due, due, utc))
+        canWrite = false
+        assertTrue(runCatching { store.applyReminderSnooze(note.id, due, due + 60_000, due, utc, note.updatedAt) }.isFailure)
+        assertTrue(runCatching { store.applyReminderMarkDone(note.id, due, due, utc, note.updatedAt) }.isFailure)
+        assertTrue(runCatching { store.setRemindersEnabled(false) }.isFailure)
+        assertTrue(store.read().remindersEnabled)
+        assertEquals(delivery, store.flow.value.notes.single())
+        canWrite = true
+        assertTrue(store.applyReminderMarkDone(note.id, due, due, utc, note.updatedAt))
+    }
+
+    @Test
     fun `encrypted round trip persists notes and proposals across restart and fails closed on decrypt error`() = runBlocking {
         val file = File(tempFolder.root, "roundtrip/sticky_notes.enc")
         var now = epochUtc(2026, 12, 16, 10, 0)

@@ -96,6 +96,9 @@ internal fun BoxScope.ChatScreenHeader(
                 controls.dismissInput()
                 controls.dismissBookmark()
                 controls.sidebar.dismiss()
+                if (controls.messageIndex.isOpen || controls.messageIndex.revealed > 0f) {
+                    controls.messageIndex.collapse()
+                }
                 controls.panels.close()
             },
             onOpenJournal = {
@@ -132,6 +135,9 @@ internal fun BoxScope.ChatScreenHeader(
                 controls.dismissInput()
                 controls.dismissBookmark(immediate = true)
                 controls.sidebar.dismiss()
+                if (controls.messageIndex.isOpen || controls.messageIndex.revealed > 0f) {
+                    controls.messageIndex.collapse()
+                }
                 navigation.onNewConversation()
                 controls.panels.close()
                 // 新对话 = "我要看新的"，恢复跟随
@@ -151,6 +157,12 @@ internal fun BoxScope.ChatScreenHeader(
                 navigation.onOpenSettingsAssistant(null)
             },
             onOpenStickyNotes = controls.onOpenStickyNotes?.let { { controls.openStickyNotesManage(null, false) } },
+            onAvatarMenuOpenChange = { open ->
+                if (controls.panels.avatarMenuOpen != open) controls.panels.avatarMenuOpen = open
+            },
+            onMoreMenuOpenChange = { open ->
+                if (controls.panels.topBarMoreMenuOpen != open) controls.panels.topBarMoreMenuOpen = open
+            },
             engineerMode = settingsAssistantOpen || controls.panels.slashSettingActive,
             modifier = Modifier
                 .align(if (insets.compactComposer.value) Alignment.TopStart else Alignment.TopCenter)

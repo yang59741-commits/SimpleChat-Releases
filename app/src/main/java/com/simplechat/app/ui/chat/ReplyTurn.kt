@@ -65,10 +65,8 @@ internal class ReplyTurn(
         enabledPresetIds = settings.enabledPresetIds,
         immersiveRoleplay = immersiveRoleplay,
     )
-    val recapIntro = recapIntroFor(resolvedCompactionMode)
-    val systemAtSend = chat.context.chatSystemPromptFor(
-        settings, stored, configuration.assistantStickersEnabled, immersiveRoleplay,
-    )
+    val recapIntro = recapIntroFor(resolvedCompactionMode, immersiveRoleplay)
+    val systemAtSend = chat.context.chatSystemPromptFor(settings, stored, ancestors)
     val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
     val nativeClaude = effectiveApiStyle == ApiStyle.ANTHROPIC && !com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(baseUrl)
     val webSearch = configuration.webSearch

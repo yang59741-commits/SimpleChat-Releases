@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -39,9 +40,9 @@ import com.simplechat.app.App
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppSwitch
+import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.DashedDivider
 import com.simplechat.app.ui.common.IconCircleButton
-import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonized
@@ -74,12 +75,6 @@ internal fun withDraftSticker(text: String, sticker: AlieSticker?): String = whe
     else -> text + "\n" + sticker.token
 }
 
-private enum class StickerGroup(val title: Int) {
-    Recent(R.string.sticker_group_recent),
-    Daily(R.string.sticker_group_daily),
-    Custom(R.string.sticker_group_custom),
-}
-
 @Composable
 internal fun StickerPreference(enabled: Boolean, onChange: (Boolean) -> Unit) {
     val assistantName = rememberAssistantProfile().name
@@ -108,67 +103,74 @@ internal fun StickerPicker(
     onPick: (AlieSticker) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val groups = StickerGroup.entries
-    var selected by rememberSaveable { mutableStateOf(StickerGroup.Daily) }
-    val group = if (selected in groups) selected else StickerGroup.Daily
-    var preview by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val store = (context.applicationContext as App).container.customStickerStore
     val customStickers by store.flow.collectAsState()
-    var folder by rememberSaveable { mutableStateOf<String?>(null) }
+    val customGroups by store.groups.collectAsState()
+    val tabs = remember(customGroups) { buildStickerTabs(customGroups) }
+
+    var selected by rememberSaveable(stateSaver = StickerTabSaver) { mutableStateOf<StickerTab>(StickerTab.Daily) }
+    // 冷启动时分组异步加载，临时回退只影响显示，不能覆盖恢复的选项。
+    var pendingScrollTab by remember { mutableStateOf(selected.takeUnless { it in tabs }) }
+    val activeTab = remember(selected, tabs) { resolveStickerTab(selected, tabs) }
+
+    val tabListState = rememberLazyListState()
+    LaunchedEffect(tabs, pendingScrollTab) {
+        val target = pendingScrollTab ?: return@LaunchedEffect
+        if (target in tabs) {
+            tabListState.animateScrollToItem(stickerTabListIndex(target, tabs))
+            if (pendingScrollTab == target) pendingScrollTab = null
+        }
+    }
+
+    var creatingGroup by remember { mutableStateOf(false) }
+    var editingGroup by remember { mutableStateOf<String?>(null) }
+    var preview by rememberSaveable { mutableStateOf<String?>(null) }
     val colors = LocalChatColors.current
-    val assistantName = rememberAssistantProfile().name
-    val items = remember(group, folder, recent, customStickers) {
-        when (group) {
-            StickerGroup.Recent -> recent.mapNotNull(AlieStickers.byId::get)
-            StickerGroup.Daily -> AlieStickers.builtIn
-            StickerGroup.Custom -> customStickers.filter { folder == null || it.group == folder }.map { it.toAlieSticker() }
-        }
+
+    val items = remember(activeTab, recent, customStickers, AlieStickers.catalogIndex) {
+        stickersForTab(activeTab, recent)
     }
-    val titles = groups.associateWith {
-        if (it == StickerGroup.Daily) {
-            stringResource(it.title, assistantName)
-        } else {
-            stringResource(it.title)
-        }
-    }
+    val isCustomTab = activeTab != StickerTab.Recent && activeTab != StickerTab.Daily
     val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 560.dp.roundToPx() }
     val chinese = LocalConfiguration.current.locales[0].language == "zh"
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        SegmentedSwitch(
-            options = groups,
-            selected = group,
-            onSelect = { selected = it },
-            label = { titles.getValue(it) },
-            height = 34.dp,
-            modifier = Modifier.weight(1f),
-        )
-    }
-    if (group == StickerGroup.Custom) {
-        StickerGroupBar(store, folder, onChange = { folder = it })
-    }
+
+    StickerGroupTabBar(
+        tabs = tabs,
+        selected = activeTab,
+        onSelect = {
+            pendingScrollTab = null
+            selected = it
+        },
+        onCreateGroup = { creatingGroup = true },
+        onManageGroup = { editingGroup = it },
+        listState = tabListState,
+        height = 34.dp,
+    )
+
     if (items.isEmpty()) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(when {
-                group != StickerGroup.Custom -> R.string.sticker_empty
-                customStickers.isEmpty() -> R.string.custom_sticker_empty
-                else -> R.string.sticker_group_empty
-            }),
-                color = colors.processText, style = MaterialTheme.typography.bodySmall)
-            if (group == StickerGroup.Custom && customStickers.isEmpty()) {
-                com.simplechat.app.ui.common.CapsuleButton(stringResource(R.string.sticker_mint_action), onClick = onCreate)
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                when {
+                    !isCustomTab -> stringResource(R.string.sticker_empty)
+                    customStickers.isEmpty() -> stringResource(R.string.custom_sticker_empty)
+                    else -> stringResource(R.string.sticker_group_empty)
+                },
+                color = colors.processText,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (activeTab == StickerTab.Custom || (isCustomTab && customStickers.isEmpty())) {
+                CapsuleButton(stringResource(R.string.sticker_mint_action), onClick = onCreate)
             }
         }
-    } else key(group, folder) {
+    } else key(activeTab) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(if (wide) 6 else 4),
-            modifier = Modifier.fillMaxWidth().heightIn(max = when {
-                wide -> 126.dp
-                group == StickerGroup.Custom -> 176.dp
-                else -> 216.dp
-            }),
+            modifier = Modifier.fillMaxWidth().heightIn(max = if (wide) 126.dp else 216.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(vertical = 4.dp),
@@ -184,37 +186,70 @@ internal fun StickerPicker(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     StickerArt(sticker, Modifier.size(58.dp), sizeHint = 58.dp)
-                    Text(if (chinese) sticker.label else sticker.englishLabel,
-                        style = MaterialTheme.typography.labelSmall, color = colors.processText,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (chinese) sticker.label else sticker.englishLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.processText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
     }
+
     DashedDivider()
-    Text(stringResource(when {
-        group == StickerGroup.Custom && hasDraft -> R.string.sticker_custom_hint_draft
-        group == StickerGroup.Custom -> R.string.sticker_custom_hint_pick
-        hasDraft -> R.string.sticker_hint_draft
-        else -> R.string.sticker_hint_pick
-    }),
-        modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = colors.processText)
-    preview?.let { id -> AlieStickers.byId[id]?.let { sticker ->
-        StickerPreview(
-            sticker = sticker,
-            onDismiss = { preview = null },
-            onSend = if (canPick) ({ onPick(sticker) }) else null,
-            onDelete = if (sticker.isCustom) ({
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) { store.delete(sticker.id) }
-                    } catch (_: java.io.IOException) {
-                        Toast.makeText(context, R.string.sticker_delete_failed, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }) else null,
+    Text(
+        stringResource(
+            when {
+                isCustomTab && hasDraft -> R.string.sticker_custom_hint_draft
+                isCustomTab -> R.string.sticker_custom_hint_pick
+                hasDraft -> R.string.sticker_hint_draft
+                else -> R.string.sticker_hint_pick
+            },
+        ),
+        modifier = Modifier.padding(top = 6.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.processText,
+    )
+
+    if (creatingGroup || editingGroup != null) {
+        fun closeGroupDialog() {
+            creatingGroup = false
+            editingGroup = null
+        }
+        StickerGroupDialog(
+            store = store,
+            sticker = null,
+            editingGroup = editingGroup,
+            onDismiss = ::closeGroupDialog,
+            onDone = { newGroup ->
+                closeGroupDialog()
+                val nextTab = if (newGroup == null) StickerTab.Custom else StickerTab.CustomGroup(newGroup)
+                selected = nextTab
+                pendingScrollTab = nextTab
+            },
         )
-    } }
+    }
+
+    preview?.let { id ->
+        AlieStickers.byId[id]?.let { sticker ->
+            StickerPreview(
+                sticker = sticker,
+                onDismiss = { preview = null },
+                onSend = if (canPick) ({ onPick(sticker) }) else null,
+                onDelete = if (sticker.isCustom) ({
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { store.delete(sticker.id) }
+                        } catch (_: java.io.IOException) {
+                            Toast.makeText(context, R.string.sticker_delete_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) else null,
+            )
+        }
+    }
 }
 
 @Composable
@@ -229,7 +264,12 @@ internal fun PendingSticker(sticker: AlieSticker, onRemove: () -> Unit) {
     ) {
         StickerArt(sticker, Modifier.size(34.dp), sizeHint = 34.dp)
         Text(label, Modifier.weight(1f, fill = false), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        IconCircleButton(icon = AppIcons.Close, contentDescription = stringResource(R.string.sticker_remove),
-            onClick = onRemove, size = 30.dp, iconSize = 15.dp)
+        IconCircleButton(
+            icon = AppIcons.Close,
+            contentDescription = stringResource(R.string.sticker_remove),
+            onClick = onRemove,
+            size = 30.dp,
+            iconSize = 15.dp,
+        )
     }
 }

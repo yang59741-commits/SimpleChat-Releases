@@ -480,6 +480,8 @@ internal fun ChatComposerArea(
             panel = panel,
             onPanelChange = onPanelChange,
             onOpenPanel = onOpenPanel,
+            stickerStore = stickerStore,
+            onPickSticker = onPickSticker,
             onOpenPendingAttachment = onOpenPendingAttachment,
             onCancelEdit = onCancelEdit,
             onRequestVoiceChat = onRequestVoiceChat,

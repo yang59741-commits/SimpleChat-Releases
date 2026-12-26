@@ -6,11 +6,14 @@ import com.simplechat.app.data.TokenCalibration
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.memory.MemoryEntry
 import com.simplechat.app.memory.MemorySelection
+import com.simplechat.app.memory.MemoryState
+import com.simplechat.app.memory.MemoryToolSession
 import com.simplechat.app.memory.MemoryWriteMode
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.HistoryToolRunner
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.TokenizerFamily
+import com.simplechat.app.net.combineClientTools
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,7 +68,7 @@ class ContextStatsStabilityTest {
                 )
                 val baseline = estimateToolPolicyBaselineTokens(
                     includeHistory = true, includeMemory = false, includeWebSearch = false, family = family,
-                    memoryWriteMode = MemoryWriteMode.AUTO, apiStyle = style, immersiveHistory = immersive,
+                    memoryWriteMode = MemoryWriteMode.AUTO, apiStyle = style, immersiveRoleplay = immersive,
                 )
                 assertEquals(expected, request)
                 assertEquals(expected, baseline)
@@ -82,10 +85,47 @@ class ContextStatsStabilityTest {
             )
             val webOnly = estimateToolPolicyBaselineTokens(
                 includeHistory = false, includeMemory = false, includeWebSearch = true, family = family,
-                memoryWriteMode = MemoryWriteMode.AUTO, apiStyle = ApiStyle.OPENAI, immersiveHistory = immersive,
+                memoryWriteMode = MemoryWriteMode.AUTO, apiStyle = ApiStyle.OPENAI, immersiveRoleplay = immersive,
             )
             assertEquals(0, request(search = false))
             assertEquals(webOnly + TokenEstimate.of(HistoryToolRunner.DENIED_POLICY, family), request(search = true))
+        }
+    }
+
+    @Test
+    fun `两种模式的记忆预算按实际读写权限计算且与跨会话工具不重复`() {
+        val family = TokenizerFamily.CLAUDE
+        for (mode in MemoryWriteMode.ALL) {
+            val estimates = listOf(false, true).map { immersive ->
+                val memory = MemoryToolSession(
+                    conversationId = "c", messageId = "m", userText = "",
+                    read = { MemoryState() }, save = { _, _ -> error("unexpected save") }, reportError = {},
+                    writeMode = mode, readOnly = mode == MemoryWriteMode.READ_ONLY, immersive = immersive,
+                )
+                val expected = TokenEstimate.ofAll(
+                    listOf(memory.policy) + memory.definitions.map { it.function.toString() }, family,
+                )
+                val history = HistoryToolRunner(search = { "" }, read = { "" }, immersive = immersive)
+                val historyTokens = TokenEstimate.ofAll(
+                    listOf(history.policy()) + history.definitions(alwaysRead = true).map { it.function.toString() }, family,
+                )
+                for (style in listOf(ApiStyle.OPENAI, ApiStyle.ANTHROPIC)) {
+                    val baseline = estimateToolPolicyBaselineTokens(
+                        includeHistory = true, includeMemory = true, includeWebSearch = false, family = family,
+                        memoryWriteMode = mode, apiStyle = style, immersiveRoleplay = immersive,
+                    )
+                    assertEquals(expected + historyTokens, baseline)
+                    val anthropic = style == ApiStyle.ANTHROPIC
+                    val tools = if (anthropic) checkNotNull(combineClientTools(memory, history.asClientTools { })) else memory
+                    val request = estimateRequestToolTokens(
+                        tools, family, anthropic, historyAuthorized = true, searchEnabled = false, immersiveHistory = immersive,
+                    )
+                    val sent = TokenEstimate.ofAll(listOf(tools.policy) + tools.definitions.map { it.function.toString() }, family)
+                    assertEquals(sent + if (anthropic) 0 else historyTokens, request)
+                }
+                expected
+            }
+            assertTrue(estimates[0] != estimates[1])
         }
     }
 
@@ -473,7 +513,7 @@ class ContextStatsStabilityTest {
 
     @Test
     fun `memoryPreviewWithShortAliases eliminates 36-char UUID inflation and matches real M-alias format`() {
-        assertEquals("", memoryPreviewWithShortAliases(emptyList()))
+        assertEquals("", memoryPreviewWithShortAliases(emptyList()).text)
 
         val entries = (1..20).map { index ->
             MemoryEntry(
@@ -486,7 +526,16 @@ class ContextStatsStabilityTest {
             )
         }
 
-        val shortPreview = memoryPreviewWithShortAliases(entries)
+        val shortPreview = memoryPreviewWithShortAliases(entries).text
+        val immersivePreview = memoryPreviewWithShortAliases(entries, immersiveRoleplay = true).text
+        assertTrue(memoryPreviewWithShortAliases(entries.map { it.copy(content = "长记忆".repeat(120)) }, true).overflowed)
+        var index = 0
+        val actual = MemorySelection.contextWithSources(
+            entries, "", aliasOf = { "M${++index}" }, immersive = true,
+        )
+        assertEquals(actual.text, immersivePreview)
+        assertTrue(immersivePreview.contains("编号：M20"))
+        assertFalse(immersivePreview.contains("【记忆：M1】"))
         val uuidPreview = MemorySelection.context(entries, "")
 
         assertTrue(shortPreview.contains("【记忆：M1】"))

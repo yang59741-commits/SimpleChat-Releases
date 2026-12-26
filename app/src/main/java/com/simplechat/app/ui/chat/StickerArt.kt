@@ -178,6 +178,15 @@ private fun descriptionResource(id: String): Int? = when (id) {
     "alie_thinking" -> R.string.sticker_art_alie_thinking
     "alie_ok" -> R.string.sticker_art_alie_ok
     "alie_eat" -> R.string.sticker_art_alie_eat
+    "alie_mischief" -> R.string.sticker_art_alie_mischief
+    "alie_silly" -> R.string.sticker_art_alie_silly
+    "alie_proud" -> R.string.sticker_art_alie_proud
+    "alie_bashful" -> R.string.sticker_art_alie_bashful
+    "alie_bonk" -> R.string.sticker_art_alie_bonk
+    "alie_defeat" -> R.string.sticker_art_alie_defeat
+    "alie_xmas_hug" -> R.string.sticker_art_alie_xmas_hug
+    "alie_xmas_heart" -> R.string.sticker_art_alie_xmas_heart
+    "alie_delighted" -> R.string.sticker_art_alie_delighted
     else -> null
 }
 

@@ -12,6 +12,8 @@ data class AlieSticker(
     /** 非空表示用户自制的透明贴纸（位于 `filesDir/custom-stickers/$customFile`）。 */
     val customFile: String? = null,
     val sceneHint: String = "",
+    /** 仅用于本机贴纸面板分组与输入框联想召回，绝不写入聊天标记或助手目录。 */
+    val group: String = "",
 ) {
     val isCustom: Boolean get() = !customFile.isNullOrBlank()
     val token: String get() = "[[sticker:${id}]]"
@@ -42,6 +44,15 @@ object AlieStickers {
         AlieSticker("alie_thinking", "思考", "Thinking"),
         AlieSticker("alie_ok", "收到", "Got it"),
         AlieSticker("alie_eat", "干饭", "Mealtime"),
+        AlieSticker("alie_mischief", "使坏", "Mischief"),
+        AlieSticker("alie_silly", "笨笨", "Silly"),
+        AlieSticker("alie_proud", "神气", "Cool shades"),
+        AlieSticker("alie_bashful", "难为情", "Bashful"),
+        AlieSticker("alie_bonk", "敲头", "Bonk"),
+        AlieSticker("alie_defeat", "惨败", "Defeated"),
+        AlieSticker("alie_xmas_hug", "圣诞抱抱", "Christmas hug"),
+        AlieSticker("alie_xmas_heart", "圣诞比心", "Christmas heart"),
+        AlieSticker("alie_delighted", "美滋滋", "Delighted"),
     )
 
     private val _customFlow = MutableStateFlow<List<AlieSticker>>(emptyList())
@@ -53,17 +64,23 @@ object AlieStickers {
     private var snapshotById: Map<String, AlieSticker> = builtIn.associateBy { it.id }
     @Volatile
     private var snapshotByAlias: Map<String, AlieSticker> = buildAliasMap(builtIn)
+    @Volatile
+    private var snapshotIndex: StickerCatalogIndex = StickerCatalogIndex.build(builtIn)
 
     val all: List<AlieSticker> get() = snapshotAll
     val byId: Map<String, AlieSticker> get() = snapshotById
+    val catalogIndex: StickerCatalogIndex get() = snapshotIndex
     private val byAlias: Map<String, AlieSticker> get() = snapshotByAlias
 
     fun setCustomStickers(custom: List<AlieSticker>) {
-        val merged = builtIn + custom.filter { it.isCustom }
+        val validCustom = custom.filter { it.isCustom }
+        val merged = builtIn + validCustom
+        val nextIndex = StickerCatalogIndex.build(merged)
         snapshotAll = merged
         snapshotById = merged.associateBy { it.id }
         snapshotByAlias = buildAliasMap(merged)
-        _customFlow.value = custom.filter { it.isCustom }
+        snapshotIndex = nextIndex
+        _customFlow.value = validCustom
     }
 
     private fun buildAliasMap(stickers: List<AlieSticker>): Map<String, AlieSticker> = buildMap {

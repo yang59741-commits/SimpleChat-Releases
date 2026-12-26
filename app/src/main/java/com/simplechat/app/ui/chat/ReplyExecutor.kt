@@ -223,7 +223,16 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
         val stickyNoteStore = chat.stickyNoteStore
         if (replySaved && status == MessageStatus.DONE && noteProposals.isNotEmpty() && stickyNoteStore != null) {
             if (!tools.turnStartedPaused && !chat.memory.isMemoryPaused(conversationId) && settings.mode != ConversationMode.ROLEPLAY) {
-                runCatching { stickyNoteStore.queueProposals(conversationId, noteProposals) }
+                val sources = noteProposals.map { it.messageId } + replyId
+                try {
+                    stickyNoteStore.queueProposals(conversationId, noteProposals) {
+                        chat.notes.canProposeFor(conversationId, sources)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (currentConversationId == conversationId) chat.bannerController.showTransient(error.userMessage())
+                }
             }
         }
 
@@ -268,7 +277,7 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
         val stickyNoteStore = chat.stickyNoteStore ?: return
         val turnUser = userTurn ?: return
         val aux = auxiliary ?: return
-        if (tools.noteProposals.isNotEmpty()) return
+        if (tools.noteProposals.isNotEmpty() || turnUser.isVoiceImageDescription()) return
         val allowed = StickyNoteContext.isAllowedForTurn(
             memoryPaused = tools.turnStartedPaused || chat.memory.isMemoryPaused(conversationId),
             roleplay = settings.mode == ConversationMode.ROLEPLAY,
@@ -276,6 +285,7 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
         )
         if (!allowed) return
         chat.scope.launch {
+            val sources = listOf(turnUser.id, replyId)
             PostTurnStickyNoteExtractor.extractAndQueue(
                 store = stickyNoteStore,
                 chatApi = chat.chatApi,
@@ -290,15 +300,7 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
                 previousAssistantText = tools.previousAssistantTextForPostTurn,
                 contextCapTokens = chat.context.effectiveContextCapTokensFor(conversationId),
                 immersiveRoleplay = turn.immersiveRoleplay,
-                canCommit = {
-                    !tools.turnStartedPaused &&
-                        !chat.memory.isMemoryPaused(conversationId) &&
-                        runCatching { chat.repository.findConversation(conversationId) }
-                            .getOrNull()
-                            ?.let { it.mode != ConversationMode.ROLEPLAY.name } == true &&
-                        runCatching { conversationId !in chat.memoryStore.read().pausedConversationIds }
-                            .getOrDefault(false)
-                },
+                canCommit = { chat.notes.canProposeFor(conversationId, sources) },
             )
         }
     }

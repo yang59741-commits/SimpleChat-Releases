@@ -144,6 +144,9 @@ class ChatViewModel(
     val refreshingModels get() = session.configuration.refreshingModels
     val modelHint get() = session.configuration.modelHint
     val immersiveRoleplay get() = session.configuration.immersiveRoleplay
+    internal val immersiveRoleplaySince get() = session.configuration.stored.immersiveRoleplaySince
+    internal val immersiveTargetKey get() = session.conversations.immersiveTargetKey
+    internal fun enableImmersiveRoleplay(targetKey: Any) = session.conversations.enableImmersiveRoleplay(targetKey)
     internal val assistantStickersEnabled get() = session.configuration.assistantStickersEnabled
     fun refreshAfterExternalSettingsMutation() = session.configuration.refreshAfterExternalSettingsMutation()
     val canSelectModel get() = session.configuration.canSelectModel
@@ -255,8 +258,8 @@ class ChatViewModel(
     fun purgeStickyNote(id: String) = session.notes.purgeStickyNote(id)
     fun emptyStickyNoteRecycleBin() = session.notes.emptyStickyNoteRecycleBin()
     fun clearDoneStickyNotes() = session.notes.clearDoneStickyNotes()
-    fun confirmStickyNoteProposals(proposals: List<PendingNoteProposal>) =
-        session.notes.confirmStickyNoteProposals(proposals)
+    fun confirmStickyNoteProposals(proposals: List<PendingNoteProposal>, onReminderScheduled: () -> Unit = {}) =
+        session.notes.confirmStickyNoteProposals(proposals, onReminderScheduled)
     fun dismissStickyNoteProposal(proposalId: String) = session.notes.dismissStickyNoteProposal(proposalId)
     fun dismissAllStickyNoteProposals(reviewed: List<PendingNoteProposal> = pendingNoteProposals) =
         session.notes.dismissAllStickyNoteProposals(reviewed)

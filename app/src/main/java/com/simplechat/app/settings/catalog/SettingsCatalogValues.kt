@@ -28,6 +28,9 @@ import com.simplechat.app.zine.ZineState
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
+internal fun SettingsAssistantContext.immersiveRoleplayEnabled(read: (String) -> Boolean): Boolean =
+    activeConversationId?.takeIf { it.isNotBlank() }?.let(read) ?: false
+
 internal class SettingsCatalogValues(
     private val appContext: Context,
     private val branchLabelStore: BranchLabelStore,
@@ -139,7 +142,10 @@ internal class SettingsCatalogValues(
             Keys.CHAT_CONVERSATION_TITLE -> (env.conversationTitle.orEmpty()) to (env.conversationTitle?.ifBlank { "(未命名)" } ?: "(未命名)")
 
             Keys.PROMPT_GLOBAL_SYSTEM -> stored.globalSystemPrompt to previewText(stored.globalSystemPrompt)
-            Keys.PROMPT_IMMERSIVE_ROLEPLAY -> stored.immersiveRoleplay.toString() to SettingsCatalogLogic.formatBool(stored.immersiveRoleplay)
+            Keys.PROMPT_IMMERSIVE_ROLEPLAY -> if (scope == SettingScope.CONVERSATION) {
+                val enabled = env.ctx.immersiveRoleplayEnabled(branchLabelStore::isImmersiveRoleplay)
+                enabled.toString() to SettingsCatalogLogic.formatBool(enabled)
+            } else "" to "无全局设置"
             Keys.PROMPT_DEFAULT_PREFERENCES -> stored.defaultPreferences to previewText(stored.defaultPreferences)
             Keys.PROMPT_CONVERSATION_SYSTEM -> (env.conversationSystemPrompt.orEmpty()) to previewText(env.conversationSystemPrompt.orEmpty())
             Keys.PROMPT_CONVERSATION_PRESETS -> {
@@ -291,6 +297,7 @@ internal class SettingsCatalogValues(
             }
             Keys.API_CONVERSATION_MODEL_LOCK,
             Keys.CHAT_CONVERSATION_TITLE,
+            Keys.PROMPT_IMMERSIVE_ROLEPLAY,
             Keys.PROMPT_CONVERSATION_SYSTEM,
             Keys.PROMPT_CONVERSATION_PRESETS,
             Keys.MEMORY_CONVERSATION_PAUSED,
@@ -402,7 +409,9 @@ internal class SettingsCatalogValues(
             Keys.CHAT_DIAG_CONTEXT_BUDGET -> "窗口 ${SettingsCatalogLogic.formatContextCap(stored.contextCapTokens)}"
 
             Keys.PROMPT_GLOBAL_SYSTEM -> previewText(stored.globalSystemPrompt)
-            Keys.PROMPT_IMMERSIVE_ROLEPLAY -> SettingsCatalogLogic.formatBool(stored.immersiveRoleplay)
+            Keys.PROMPT_IMMERSIVE_ROLEPLAY -> SettingsCatalogLogic.formatBool(
+                ctx.immersiveRoleplayEnabled(branchLabelStore::isImmersiveRoleplay),
+            )
             Keys.PROMPT_DEFAULT_PREFERENCES -> previewText(stored.defaultPreferences)
             Keys.PROMPT_CONVERSATION_SYSTEM -> "会话级提示词"
             Keys.PROMPT_CONVERSATION_PRESETS -> "会话挂载预设"

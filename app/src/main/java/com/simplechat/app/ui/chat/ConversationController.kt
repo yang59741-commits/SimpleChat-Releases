@@ -152,7 +152,26 @@ internal class ConversationController(private val chat: ChatSession) {
         var id: String? = null
     }
 
-    private var draftConversation = DraftConversation()
+    private var draftConversation by mutableStateOf(DraftConversation())
+    val immersiveTargetKey: Any get() = currentConversationId ?: draftConversation
+
+    /** 仅在名片弹窗确认后调用。空白对话也要有自己的 ID，避免开关遗留到下一份草稿。 */
+    fun enableImmersiveRoleplay(targetKey: Any) {
+        val store = chat.branchLabelStore ?: return
+        chat.scope.launch {
+            if (switching || targetKey != immersiveTargetKey || chat.configuration.immersiveRoleplay) return@launch
+            try {
+                val since = System.currentTimeMillis()
+                val id = currentConversationId ?: ensureConversation()
+                store.enableImmersiveRoleplay(id, since)
+                if (id == currentConversationId) chat.configuration.refreshImmersiveRoleplay()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                chat.bannerController.showTransient(error.userMessage())
+            }
+        }
+    }
 
     fun restoreDraftTitle() {
         chat.scope.launch {
@@ -331,7 +350,7 @@ internal class ConversationController(private val chat: ChatSession) {
                 warmChatMarkdown(
                     markdownWarmCandidates(loaded, messageId),
                     warmCodeDark = isDarkTheme,
-                    hideLocalCitations = chat.configuration.immersiveRoleplay,
+                    immersiveRoleplaySince = chat.configuration.stored.immersiveRoleplaySince,
                 )
 
                 if (generation != switchGeneration) return@launch
@@ -496,6 +515,7 @@ internal class ConversationController(private val chat: ChatSession) {
                 drafts.saveNewTitle(null)
             }
             activeConversation.materialize(id)
+            chat.configuration.refreshImmersiveRoleplay()
             chat.notes.syncNoteDeleteUndoBatch()
             observeTitle(id)
             currentConversationTitle = title ?: Res.get(R.string.conversation_default_title)

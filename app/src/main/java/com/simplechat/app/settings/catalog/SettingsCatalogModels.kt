@@ -42,6 +42,7 @@ enum class AppSettingRoute(val wireName: String, val labelZh: String, val labelE
     DATA("data", "数据备份与管理", "Data & Backup"),
     ABOUT("about", "关于 Fu chat", "About"),
     TAB_MEMORY("tab_memory", "长期记忆", "Memory"),
+    STICKY_NOTES("sticky_notes", "便签板", "Sticky Notes"),
     TAB_MEDICATION("tab_medication", "每日打卡与奖励图", "Daily Check-in & Rewards"),
     ZINE_SETTINGS("zine_settings", "每周手账周刊设置", "Weekly Zine Settings"),
     CHAT_PANEL_THINKING("chat_panel_thinking", "思考与模型面板", "Thinking & Model Panel"),

@@ -680,6 +680,10 @@ fun AssistantCardSheet(
     rows: List<Pair<String, String>>,
     onEditProfile: () -> Unit,
     onDismiss: () -> Unit,
+    immersiveRoleplay: Boolean,
+    immersiveTargetKey: Any,
+    switching: Boolean,
+    onEnableImmersiveRoleplay: (Any) -> Unit,
     onOpenCharacterStudio: (() -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
@@ -783,12 +787,13 @@ fun AssistantCardSheet(
                 }
             }
             DashedDivider()
-            stored?.let { settings ->
-                ImmersiveRoleplayPreference(settings.immersiveRoleplay) { enabled ->
-                    scope.launch { store.setImmersiveRoleplay(enabled) }
-                }
-                DashedDivider()
-            }
+            ImmersiveRoleplayPreference(
+                locked = immersiveRoleplay,
+                targetKey = immersiveTargetKey,
+                switching = switching,
+                onEnable = onEnableImmersiveRoleplay,
+            )
+            DashedDivider()
             Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Text(promptLabel, style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -1054,12 +1059,21 @@ fun AssistantProfileSheet(
 }
 
 @Composable
-private fun ImmersiveRoleplayPreference(enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun ImmersiveRoleplayPreference(
+    locked: Boolean,
+    targetKey: Any,
+    switching: Boolean,
+    onEnable: (Any) -> Unit,
+) {
     val colors = LocalChatColors.current
+    val canEnable = !locked && !switching
+    var pendingTarget by remember(targetKey, canEnable) { mutableStateOf<Any?>(null) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = locked, enabled = canEnable, role = Role.Switch) { checked ->
+                if (checked && canEnable) pendingTarget = targetKey
+            }
             .padding(horizontal = 3.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1071,12 +1085,30 @@ private fun ImmersiveRoleplayPreference(enabled: Boolean, onChange: (Boolean) ->
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = stringResource(R.string.assistant_immersive_roleplay_hint),
+                text = stringResource(
+                    if (locked) R.string.assistant_immersive_roleplay_locked
+                    else R.string.assistant_immersive_roleplay_hint,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.processText,
             )
         }
-        AppSwitch(checked = enabled, onCheckedChange = null)
+        AppSwitch(checked = locked, enabled = canEnable, onCheckedChange = null)
+    }
+    pendingTarget?.let { target ->
+        AppConfirmDialog(
+            title = stringResource(R.string.assistant_immersive_roleplay_confirm_title),
+            message = stringResource(R.string.assistant_immersive_roleplay_confirm_message),
+            confirmText = stringResource(R.string.assistant_immersive_roleplay_confirm_action),
+            icon = AppIcons.Lock,
+            onDismiss = { pendingTarget = null },
+            onConfirm = {
+                if (pendingTarget == target) {
+                    pendingTarget = null
+                    onEnable(target)
+                }
+            },
+        )
     }
 }
 

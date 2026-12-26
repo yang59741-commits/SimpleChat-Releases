@@ -326,7 +326,7 @@ fun AssistantBlock(
          * 下游逐块渲染、只有尾块重解析（见 `MarkdownTextBlocks`）。
          */
         visibleHistoryStatus?.let { stage ->
-            HistoryLookupRow(reading = stage == "reading")
+            HistoryLookupRow(stage)
             Spacer(Modifier.size(8.dp))
         }
         visibleMemoryStatus?.let { status ->
@@ -527,9 +527,15 @@ internal fun isMemoryReadOnlyStatus(
     status == "正在查阅记忆…" ||
     (readingLabel.isNotBlank() && status == readingLabel)
 
-/** 查找旧会话时快翻，读到原文时放慢，文字沿用原来的状态切换。 */
+internal fun historyStatusLabel(stage: String, searching: String, reading: String): String = when (stage) {
+    "searching" -> searching
+    "reading" -> reading
+    else -> stage
+}
+
+/** 查找旧会话时快翻，读到原文时放慢。压缩等状态直接显示传入的本地化文案。 */
 @Composable
-private fun HistoryLookupRow(reading: Boolean) {
+private fun HistoryLookupRow(stage: String) {
     val colors = LocalChatColors.current
     val primary = MaterialTheme.colorScheme.primary
     val motion = rememberMotionEnabled()
@@ -537,17 +543,21 @@ private fun HistoryLookupRow(reading: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        HistoryLookupBook(reading = reading, color = primary)
+        HistoryLookupBook(reading = stage == "reading", color = primary)
         AnimatedContent(
-            targetState = reading,
+            targetState = stage,
             transitionSpec = {
                 if (motion) fadeIn(tween(300)) togetherWith fadeOut(tween(120))
                 else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
             },
             label = "historyLookup",
-        ) { isReading ->
+        ) { status ->
             Text(
-                text = stringResource(if (isReading) R.string.history_lookup_reading else R.string.history_lookup_searching),
+                text = historyStatusLabel(
+                    status,
+                    searching = stringResource(R.string.history_lookup_searching),
+                    reading = stringResource(R.string.history_lookup_reading),
+                ),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                 color = colors.processText,
                 modifier = Modifier.textShimmer(color = primary, active = true),

@@ -3,6 +3,7 @@ package com.simplechat.app.ui.chat
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -13,6 +14,7 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.net.MemoryMutation
 import com.simplechat.app.settings.catalog.AppSettingRoute
+import com.simplechat.app.ui.rememberKeyboardVisible
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -24,6 +26,8 @@ internal class ChatPanels {
     var immediateBookmarkDismiss by mutableStateOf(false)
     var assistantCardOpen by mutableStateOf(false)
     var assistantEditOpen by mutableStateOf(false)
+    var avatarMenuOpen by mutableStateOf(false)
+    var topBarMoreMenuOpen by mutableStateOf(false)
 
     fun close() {
         pendingPanel = null
@@ -53,6 +57,11 @@ internal class ChatInteractions(
         if (immediate) panels.immediateBookmarkDismiss = true
         else if (targets.activeBookmark != null) panels.immediateBookmarkDismiss = false
         if (targets.activeBookmark != null) targets.activeBookmark = null
+    }
+
+    /** 仅清焦点（例如系统返回键已收起输入法但输入框仍残留光标焦点）。 */
+    fun clearFocus() {
+        focusManager.clearFocus()
     }
 
     /** 收起键盘与焦点。 */
@@ -86,6 +95,7 @@ internal class ChatInteractions(
         val thresholdPx = with(insets.density) { 24.dp.roundToPx() }
         dismissBookmark()
         sidebar.dismiss()
+        if (messageIndex.isOpen || messageIndex.revealed > 0f) messageIndex.collapse()
         dismissInput()
         if (currentImePx > insets.bottomTabInset.insetPx + thresholdPx) {
             panels.panel = InputPanelState.NONE
@@ -104,9 +114,13 @@ internal fun ChatInteractionEffects(
     controls: ChatInteractions,
     insets: ChatScreenInsets,
     chatLayerActive: Boolean,
+    composerFocused: State<Boolean>,
 ) {
     // 切换会话后，长驻的手势监听仍应操作当前页面的书签和便签。
     val currentControls by rememberUpdatedState(controls)
+    val currentChatLayerActive = rememberUpdatedState(chatLayerActive)
+    val currentComposerFocused = rememberUpdatedState(composerFocused)
+    val currentKeyboardVisible = rememberUpdatedState(rememberKeyboardVisible())
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (scrolling) currentControls.dismissBookmark()
@@ -115,20 +129,49 @@ internal fun ChatInteractionEffects(
     LaunchedEffect(vm.currentConversationId, vm.switching) {
         controls.dismissBookmark(immediate = true)
         controls.sidebar.dismiss()
+        if (controls.messageIndex.isOpen || controls.messageIndex.revealed > 0f) {
+            controls.messageIndex.collapse()
+        }
+    }
+    LaunchedEffect(vm) {
+        snapshotFlow { vm.messages.isEmpty() }
+            .distinctUntilChanged()
+            .collect { empty ->
+                if (empty && (currentControls.messageIndex.isOpen || currentControls.messageIndex.revealed > 0f)) {
+                    currentControls.messageIndex.collapse()
+                }
+            }
     }
     LaunchedEffect(vm.isStreaming, vm.pathRevision) {
         controls.dismissBookmark(immediate = true)
     }
     LaunchedEffect(insets.imeInsets, insets.imeSuppressed, insets.density) {
+        var wasImeOpen = false
         snapshotFlow {
-            val imePx = if (insets.imeSuppressed.suppressed) 0 else insets.imeInsets.getBottom(insets.density)
-            imePx > 0
+            if (insets.imeSuppressed.suppressed) {
+                false
+            } else {
+                insets.imeInsets.getBottom(insets.density) > 0 || currentKeyboardVisible.value
+            }
         }.distinctUntilChanged().collect { imeOpen ->
-            if (imeOpen) currentControls.dismissBookmark()
+            if (imeOpen) {
+                currentControls.dismissBookmark()
+            } else if (
+                ChatEdgeSwipePolicy.shouldClearComposerFocusOnImeTransition(
+                    wasImeOpen = wasImeOpen,
+                    imeOpen = imeOpen,
+                    imeSuppressed = insets.imeSuppressed.suppressed,
+                    chatLayerActive = currentChatLayerActive.value,
+                    composerFocused = currentComposerFocused.value.value,
+                )
+            ) {
+                currentControls.clearFocus()
+            }
+            wasImeOpen = imeOpen
         }
     }
     LaunchedEffect(controls.messageIndex) {
-        snapshotFlow { controls.messageIndex.isOpen || controls.messageIndex.revealed > 0f }
+        snapshotFlow { controls.messageIndex.openingOrOpen }
             .distinctUntilChanged()
             .collect { indexActive ->
                 if (indexActive) {
@@ -141,8 +184,14 @@ internal fun ChatInteractionEffects(
     }
     LaunchedEffect(chatLayerActive) {
         if (!chatLayerActive) {
+            if (currentComposerFocused.value.value) {
+                controls.clearFocus()
+            }
             controls.dismissBookmark(immediate = true)
             controls.sidebar.dismiss()
+            if (controls.messageIndex.isOpen || controls.messageIndex.revealed > 0f) {
+                controls.messageIndex.collapse()
+            }
         }
     }
     val noteBoardRevealEvent = vm.noteBoardRevealEvent

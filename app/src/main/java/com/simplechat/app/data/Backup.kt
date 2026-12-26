@@ -97,6 +97,8 @@ data class BackupConversation(
     val branchLabels: Map<String, String> = emptyMap(),
     /** 消息级持久化口语摘要（Room v15）。旧备份无此字段，默认空列表。 */
     val messageDigests: List<BackupMessageDigest> = emptyList(),
+    /** 沉浸模式首次开启的毫秒时间戳；旧备份没有这一字段，导入时不改变已有边界。 */
+    val immersiveRoleplaySince: Long? = null,
 )
 
 @Serializable
@@ -190,6 +192,7 @@ internal fun ConversationEntity.toBackup(
     contextCapOverride: Int? = null,
     compactionModeOverride: String? = null,
     messageDigests: List<MessageDigestEntity> = emptyList(),
+    immersiveRoleplaySince: Long? = null,
 ): BackupConversation = BackupConversation(
     id = id,
     title = title,
@@ -208,6 +211,7 @@ internal fun ConversationEntity.toBackup(
     contextCapOverride = contextCapOverride,
     compactionModeOverride = compactionModeOverride,
     messageDigests = messageDigests.map { it.toBackup() },
+    immersiveRoleplaySince = immersiveRoleplaySince,
 )
 
 internal fun MessageDigestEntity.toBackup(): BackupMessageDigest = BackupMessageDigest(
@@ -458,7 +462,7 @@ internal suspend fun prepareImportedCompactions(
     return result
 }
 
-/** 按导入模式恢复单会话的上下文档位与压缩风格覆写。 */
+/** 按最终会话 ID 恢复覆写。沉浸模式只增不减，包括用旧备份覆盖同 ID 时。 */
 internal fun applyImportedConversationOverrides(
     conversationId: String,
     replacedConversationId: String?,
@@ -467,7 +471,10 @@ internal fun applyImportedConversationOverrides(
     compactionModeOverride: String?,
     setContextCap: (String, Int?) -> Unit,
     setCompactionMode: (String, String?) -> Unit,
+    immersiveRoleplaySince: Long?,
+    enableImmersiveRoleplay: (String, Long) -> Unit,
 ) {
+    immersiveRoleplaySince?.let { enableImmersiveRoleplay(conversationId, it) }
     when (mode) {
         ImportMode.REPLACE_SAME -> {
             if (replacedConversationId != null && replacedConversationId != conversationId) {
@@ -485,7 +492,7 @@ internal fun applyImportedConversationOverrides(
     }
 }
 
-/** 分叉会话时，将原会话的上下文档位与压缩风格覆写同步复制到新会话。 */
+/** 分叉会话继承上下文档位、压缩风格和沉浸模式。 */
 internal fun copyConversationOverridesForFork(
     originConversationId: String,
     forkedConversationId: String,
@@ -493,7 +500,10 @@ internal fun copyConversationOverridesForFork(
     getCompactionMode: (String) -> String?,
     setContextCap: (String, Int?) -> Unit,
     setCompactionMode: (String, String?) -> Unit,
+    immersiveRoleplaySince: (String) -> Long?,
+    enableImmersiveRoleplay: (String, Long) -> Unit,
 ) {
+    immersiveRoleplaySince(originConversationId)?.let { enableImmersiveRoleplay(forkedConversationId, it) }
     getContextCap(originConversationId)?.let { setContextCap(forkedConversationId, it) }
     getCompactionMode(originConversationId)?.let { setCompactionMode(forkedConversationId, it) }
 }

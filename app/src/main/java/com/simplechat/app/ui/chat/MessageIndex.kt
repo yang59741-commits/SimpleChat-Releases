@@ -169,16 +169,20 @@ internal fun Modifier.preferHorizontalScroll(active: () -> Boolean = { true }): 
  * 自己写而不是用 `Modifier.draggable` —— 后者抢内层横滚（见 [preferHorizontalScroll]）。
  * 只认越过分步的水平拖动，所以**不碰**点击（AI＝看元信息、用户＝编辑）与长按菜单。
  */
-internal fun Modifier.messageIndexDrag(state: MessageIndexDragState): Modifier =
-    this then MessageIndexDragElement(state)
+internal fun Modifier.messageIndexDrag(
+    state: MessageIndexDragState,
+    canOpen: () -> Boolean = { true },
+): Modifier =
+    this then MessageIndexDragElement(state, canOpen)
 
 private data class MessageIndexDragElement(
     val state: MessageIndexDragState,
+    val canOpen: () -> Boolean,
 ) : ModifierNodeElement<MessageIndexDragNode>() {
-    override fun create(): MessageIndexDragNode = MessageIndexDragNode(state)
+    override fun create(): MessageIndexDragNode = MessageIndexDragNode(state, canOpen)
 
     override fun update(node: MessageIndexDragNode) {
-        node.update(state)
+        node.update(state, canOpen)
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -189,6 +193,7 @@ private data class MessageIndexDragElement(
 
 private class MessageIndexDragNode(
     private var state: MessageIndexDragState,
+    private var canOpen: () -> Boolean,
 ) : DelegatingNode(), GlobalPositionAwareModifierNode {
     /** 根坐标原点以普通字段维护，避免布局回传写入快照状态。 */
     private var origin: Offset = Offset.Zero
@@ -199,10 +204,13 @@ private class MessageIndexDragNode(
                 awaitEachGesture {
                     val currentState = state
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!currentState.canDrag(canOpen())) {
+                        return@awaitEachGesture
+                    }
                     val rootPoint = origin + down.position
                     if (down.position.x >= size.width - 24.dp.toPx()) return@awaitEachGesture
 
-                    if (HorizontalScrollRegions.any { it.contains(rootPoint) }) {
+                    if (currentState.revealed <= 0f && HorizontalScrollRegions.any { it.contains(rootPoint) }) {
                         // 这次手势交给底下的横滚 —— **完全不等事件**，别挡着它
                         return@awaitEachGesture
                     }
@@ -217,6 +225,7 @@ private class MessageIndexDragNode(
 
                     while (true) {
                         val event = awaitPointerEvent()
+                        if (claimed && !currentState.isDragging) return@awaitEachGesture
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (change.changedToUpIgnoreConsumed()) break
                         if (change.isConsumed) break
@@ -237,6 +246,9 @@ private class MessageIndexDragNode(
                              */
                             if (currentState.revealed <= 0f && acc > 0f) break
                             if (abs(acc) >= slop && abs(acc) > abs(vertical) * 1.4f) {
+                                if (!currentState.beginDrag(canOpen())) {
+                                    break
+                                }
                                 claimed = true
                                 change.consume()
                                 currentState.onDragDelta(acc - if (acc > 0f) slop else -slop)
@@ -260,7 +272,8 @@ private class MessageIndexDragNode(
         ),
     )
 
-    fun update(newState: MessageIndexDragState) {
+    fun update(newState: MessageIndexDragState, newCanOpen: () -> Boolean) {
+        canOpen = newCanOpen
         if (state !== newState) {
             state = newState
             pointerInputNode.resetPointerInputHandler()
@@ -300,6 +313,20 @@ class MessageIndexDragState internal constructor(
     var isOpen by mutableStateOf(false)
         private set
 
+    internal var isDragging by mutableStateOf(false)
+        private set
+
+    internal val openingOrOpen: Boolean get() = isOpen || (isDragging && revealed > 0f)
+
+    internal fun canDrag(canOpen: Boolean): Boolean =
+        ChatEdgeSwipePolicy.shouldAllowMessageIndexDrag(if (isOpen) revealed else 0f, canOpen)
+
+    internal fun beginDrag(canOpen: Boolean): Boolean {
+        if (!canDrag(canOpen)) return false
+        isDragging = true
+        return true
+    }
+
     private var settleJob: Job? = null
 
     /** 展开度 0..1，给遮罩透明度用。 */
@@ -308,14 +335,15 @@ class MessageIndexDragState internal constructor(
 
     /** 手指拖动。`delta` 是手指的水平位移（右为正）；左滑要露出面板，所以取负。 */
     fun onDragDelta(delta: Float) {
-        if (panelWidthPx <= 0f) return
+        if (!isDragging || panelWidthPx <= 0f) return
         settleJob?.cancel()
         revealed = (revealed - delta).coerceIn(0f, panelWidthPx)
     }
 
     /** 松手：按位移阈值、以及甩动速度，决定留下还是弹回（§34.2）。 */
     fun onDragStopped(velocity: Float) {
-        if (panelWidthPx <= 0f) return
+        if (!isDragging) return
+        if (panelWidthPx <= 0f) return collapse()
         val open = when {
             velocity <= -FlingVelocityPx -> true
             velocity >= FlingVelocityPx -> false
@@ -330,6 +358,8 @@ class MessageIndexDragState internal constructor(
     fun open() = settle(panelWidthPx)
 
     private fun settle(target: Float) {
+        // 便签自动展开、切会话等外部操作拥有最终决定权，旧手势不能在松手时重新展开索引。
+        isDragging = false
         settleJob?.cancel()
         isOpen = target > 0f
         settleJob = scope.launch {

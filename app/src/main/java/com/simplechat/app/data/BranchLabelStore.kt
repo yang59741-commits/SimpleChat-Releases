@@ -61,6 +61,10 @@ class BranchLabelStore(context: Context) {
     private val _conversationCompactionModes = MutableStateFlow<Map<String, String>>(emptyMap())
     val conversationCompactionModes: StateFlow<Map<String, String>> = _conversationCompactionModes.asStateFlow()
 
+    // 导入可能一次写入多条会话。观察者只需在版本变化时重新读取当前会话的时间边界。
+    private val _immersiveRoleplayChanges = MutableStateFlow(0L)
+    val immersiveRoleplayChanges: StateFlow<Long> = _immersiveRoleplayChanges.asStateFlow()
+
     init {
         persistScope.launch(Dispatchers.IO) { ensureLoaded() }
     }
@@ -113,6 +117,35 @@ class BranchLabelStore(context: Context) {
     fun modelLockFor(conversationId: String): ConversationModelLock? {
         ensureLoaded()
         return _conversationModels.value[conversationId]
+    }
+
+    fun immersiveRoleplaySince(conversationId: String): Long? = synchronized(loadLock) {
+        val key = IMMERSIVE_PREFIX + conversationId
+        if (prefs.contains(key)) prefs.getLong(key, 0L) else null
+    }
+
+    fun isImmersiveRoleplay(conversationId: String): Boolean = immersiveRoleplaySince(conversationId) != null
+
+    /** 每个会话独立写入；只有会话本身被删除时才清理。 */
+    fun enableImmersiveRoleplay(conversationId: String, since: Long) {
+        if (conversationId.isBlank()) return
+        synchronized(loadLock) {
+            val key = IMMERSIVE_PREFIX + conversationId
+            if (prefs.contains(key)) return
+            prefs.edit().putLong(key, since).apply()
+            _immersiveRoleplayChanges.value += 1L
+        }
+    }
+
+    internal fun removeDeletedConversations(ids: Collection<String>) {
+        synchronized(loadLock) {
+            val keys = ids.map { IMMERSIVE_PREFIX + it }.filter(prefs::contains)
+            if (keys.isEmpty()) return
+            val editor = prefs.edit()
+            keys.forEach { editor.remove(it) }
+            editor.apply()
+            _immersiveRoleplayChanges.value += 1L
+        }
     }
 
     fun setConversationModelLock(conversationId: String, profileId: String, modelId: String) {
@@ -194,9 +227,12 @@ class BranchLabelStore(context: Context) {
     ) {
         ensureLoaded()
         val profilePrefix = "rewrite_profile:"
-        val replyIds = prefs.all.keys.filter { it.startsWith(profilePrefix) }.map { it.removePrefix(profilePrefix) }
+        val keys = prefs.all.keys
+        val replyIds = keys.filter { it.startsWith(profilePrefix) }.map { it.removePrefix(profilePrefix) }
+        val immersiveIds = keys.filter { it.startsWith(IMMERSIVE_PREFIX) }.map { it.removePrefix(IMMERSIVE_PREFIX) }
         val messageIds = _labels.value.keys + replyIds
-        val conversationIds = _conversationModels.value.keys + _conversationContextCaps.value.keys + _conversationCompactionModes.value.keys
+        val conversationIds = _conversationModels.value.keys + _conversationContextCaps.value.keys +
+            _conversationCompactionModes.value.keys + immersiveIds
         for (id in messageIds) {
             if (hasMessage(id)) continue
             if (id in _labels.value) setLabel(id, null)
@@ -205,12 +241,15 @@ class BranchLabelStore(context: Context) {
                 prefs.edit().remove(profilePrefix + id).apply()
             }
         }
+        val orphans = mutableListOf<String>()
         for (id in conversationIds) {
             if (hasConversation(id)) continue
+            orphans += id
             clearConversationModelLock(id)
             setConversationContextCap(id, null)
             setConversationCompactionMode(id, null)
         }
+        if (orphans.isNotEmpty()) removeDeletedConversations(orphans)
     }
 
     private fun persistValue(key: String, encode: () -> String) {
@@ -257,6 +296,7 @@ class BranchLabelStore(context: Context) {
         private const val PREFS_NAME = "simplechat_branch_meta"
         private const val KEY_LABELS = "branch_labels"
         private const val KEY_MODEL_LOCKS = "conversation_model_locks"
+        private const val IMMERSIVE_PREFIX = "immersive_roleplay_since:"
         private const val KEY_CONTEXT_CAPS = "conversation_context_caps"
         private const val KEY_COMPACTION_MODES = "conversation_compaction_modes"
         private const val MISSING_SENTINEL = "\u0000"

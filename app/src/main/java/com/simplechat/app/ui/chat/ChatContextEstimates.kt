@@ -38,17 +38,17 @@ internal fun estimateToolPolicyBaselineTokens(
     memoryWriteMode: String,
     memoryReadOnly: Boolean = false,
     apiStyle: ApiStyle,
-    immersiveHistory: Boolean,
+    immersiveRoleplay: Boolean,
 ): Int {
     var tokens = 0
-    if (includeHistory) tokens += historyToolsCounts.getValue(immersiveHistory).estimate(family)
+    if (includeHistory) tokens += historyToolsCounts.getValue(immersiveRoleplay).estimate(family)
     if (includeMemory) {
-        val counts = when {
-            memoryReadOnly || memoryWriteMode == MemoryWriteMode.READ_ONLY -> memoryReadOnlyToolsCounts
-            memoryWriteMode == MemoryWriteMode.AUTO -> memoryAutoToolsCounts
-            else -> memoryHybridToolsCounts
+        val mode = when {
+            memoryReadOnly || memoryWriteMode == MemoryWriteMode.READ_ONLY -> MemoryWriteMode.READ_ONLY
+            memoryWriteMode == MemoryWriteMode.AUTO -> MemoryWriteMode.AUTO
+            else -> MemoryWriteMode.HYBRID
         }
-        tokens += counts.estimate(family)
+        tokens += memoryToolsCounts.getValue(immersiveRoleplay).getValue(mode).estimate(family)
     }
     if (includeWebSearch) {
         tokens += if (apiStyle == ApiStyle.ANTHROPIC) {
@@ -130,14 +130,10 @@ private val historyToolsCounts by lazy {
         clientToolsCharacterCounts(checkNotNull(runner.asClientTools { }))
     }
 }
-private val memoryHybridToolsCounts: TokenEstimate.CharacterCounts by lazy {
-    memoryToolsCharacterCounts(MemoryWriteMode.HYBRID, readOnly = false)
-}
-private val memoryAutoToolsCounts: TokenEstimate.CharacterCounts by lazy {
-    memoryToolsCharacterCounts(MemoryWriteMode.AUTO, readOnly = false)
-}
-private val memoryReadOnlyToolsCounts: TokenEstimate.CharacterCounts by lazy {
-    memoryToolsCharacterCounts(MemoryWriteMode.READ_ONLY, readOnly = true)
+private val memoryToolsCounts by lazy {
+    listOf(false, true).associateWith { immersive ->
+        MemoryWriteMode.ALL.associateWith { mode -> memoryToolsCharacterCounts(mode, immersive) }
+    }
 }
 private val imageToolsCounts: TokenEstimate.CharacterCounts by lazy {
     val tools = ChatImageTools.enhanced(
@@ -153,7 +149,7 @@ private val imageToolsCounts: TokenEstimate.CharacterCounts by lazy {
 private val searchToolsCounts = TokenEstimate.CharacterCounts(cjk = 205, total = 415)
 private const val ANTHROPIC_SEARCH_TOOL_BASELINE_TOKENS = 45
 
-private fun memoryToolsCharacterCounts(writeMode: String, readOnly: Boolean): TokenEstimate.CharacterCounts {
+private fun memoryToolsCharacterCounts(writeMode: String, immersive: Boolean): TokenEstimate.CharacterCounts {
     val session = MemoryToolSession(
         conversationId = "",
         messageId = "",
@@ -162,7 +158,8 @@ private fun memoryToolsCharacterCounts(writeMode: String, readOnly: Boolean): To
         save = { _, _ -> MemorySaveResult("unavailable") },
         reportError = {},
         writeMode = writeMode,
-        readOnly = readOnly,
+        readOnly = writeMode == MemoryWriteMode.READ_ONLY,
+        immersive = immersive,
     )
     return clientToolsCharacterCounts(session)
 }

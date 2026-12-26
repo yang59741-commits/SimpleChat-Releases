@@ -194,12 +194,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
         // 读取自定义贴纸版本号，确保贴纸增删时触发系统提示词 token 重算
         val memoryActiveForConversation = chat.memory.cachedMemoryEnabled && !chat.memory.currentConversationMemoryPaused
         val system = if (customStickerRevision >= 0) {
-            chat.context.chatSystemPromptFor(
-                settings,
-                stored,
-                chat.configuration.assistantStickersEnabled,
-                chat.configuration.immersiveRoleplay,
-            )
+            chat.context.chatSystemPromptFor(settings, stored, messages)
                 .withSystemMemory(birthdayPreview(stored, memoryActiveForConversation))
         } else ""
         val mcpSchemaRaw = if (chat.mcpToolsEnabled) {
@@ -210,7 +205,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
         val memoryReadOnlyForConversation = currentMemoryWriteMode == MemoryWriteMode.READ_ONLY ||
             settings.mode == ConversationMode.ROLEPLAY
         val includeMemoryTools = memoryActiveForConversation &&
-            (!memoryReadOnlyForConversation || chat.memory.cachedMemoryOverflowed)
+            (!memoryReadOnlyForConversation || chat.memory.memoryOverflowed(chat.configuration.immersiveRoleplay))
         val systemAndToolsRaw = TokenEstimate.of(system, family) +
             estimateToolPolicyBaselineTokens(
                 includeHistory = true,
@@ -220,7 +215,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
                 memoryWriteMode = currentMemoryWriteMode,
                 memoryReadOnly = memoryReadOnlyForConversation,
                 apiStyle = apiStyle,
-                immersiveHistory = chat.configuration.immersiveRoleplay,
+                immersiveRoleplay = chat.configuration.immersiveRoleplay,
             ) + mcpSchemaRaw
 
         // —— 分项 2：长期记忆、最近目录与本轮应用背景 ——
@@ -228,6 +223,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
             conversationId = currentConversationId,
             apiStyle = apiStyle,
             family = family,
+            immersiveRoleplay = chat.configuration.immersiveRoleplay,
         )
 
         // —— 分项 3 & 4 基线：前情摘要、活跃对话正文与历史附件 ——
@@ -242,7 +238,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
                 enabledPresetIds = settings.enabledPresetIds,
                 immersiveRoleplay = chat.configuration.immersiveRoleplay,
             )
-            TokenEstimate.of(recapIntroFor(compactionMode) + summary, family)
+            TokenEstimate.of(recapIntroFor(compactionMode, stored.immersiveRoleplay) + summary, family)
         }
         val outgoingTextRaw = TokenEstimate.sumCounts(outgoing) { it.contentTokenCounts }.estimate(family)
         val framingRaw = outgoing.size * TokenEstimate.MESSAGE_FRAMING_TOKENS
@@ -386,26 +382,27 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
         val plan = connection.contextBudget(convSettings, chat.context.effectiveContextCapTokensFor(conversationId))
         val calFactor = chat.context.calibrationFactorFor(connection.activeProfileId, model.id)
         val convMemoryActive = chat.memory.cachedMemoryEnabled && !chat.memory.isMemoryPaused(conversationId)
-        val system = chat.context.chatSystemPromptFor(convSettings, connection)
+        val system = chat.context.chatSystemPromptFor(convSettings, connection, path)
             .withSystemMemory(birthdayPreview(connection, convMemoryActive))
         val convMemoryReadOnly = currentMemoryWriteMode == MemoryWriteMode.READ_ONLY ||
             convSettings.mode == ConversationMode.ROLEPLAY
         val systemAndToolsRaw = TokenEstimate.of(system, family) +
             estimateToolPolicyBaselineTokens(
                 includeHistory = true,
-                includeMemory = convMemoryActive && (!convMemoryReadOnly || chat.memory.cachedMemoryOverflowed),
+                includeMemory = convMemoryActive && (!convMemoryReadOnly || chat.memory.memoryOverflowed(connection.immersiveRoleplay)),
                 includeWebSearch = connection.webSearch,
                 family = family,
                 memoryWriteMode = currentMemoryWriteMode,
                 memoryReadOnly = convMemoryReadOnly,
                 apiStyle = connection.resolvedApiStyle,
-                immersiveHistory = connection.immersiveRoleplay,
+                immersiveRoleplay = connection.immersiveRoleplay,
             )
         val memoryAndContextRaw = chat.memory.estimateMemoryAndContextRawFor(
             conversationId = conversationId,
             apiStyle = connection.resolvedApiStyle,
             family = family,
             recentDirectory = connection.recentDirectory,
+            immersiveRoleplay = connection.immersiveRoleplay,
         )
         val summaryText = active?.summary.orEmpty()
         val summaryRaw = if (summaryText.isBlank()) {
@@ -417,7 +414,7 @@ internal class ChatContextMetrics(private val chat: ChatSession) {
                 enabledPresetIds = convSettings.enabledPresetIds,
                 immersiveRoleplay = connection.immersiveRoleplay,
             )
-            TokenEstimate.of(recapIntroFor(compactionMode) + summaryText, family)
+            TokenEstimate.of(recapIntroFor(compactionMode, connection.immersiveRoleplay) + summaryText, family)
         }
         val historyRaw = summaryRaw +
             TokenEstimate.sumCounts(outgoing) { it.contentTokenCounts }.estimate(family) +

@@ -156,14 +156,25 @@ internal class ChatSettingsController(private val chat: ChatSession) {
     var assistantStickersEnabled by mutableStateOf(true)
         private set
 
-    var immersiveRoleplay by mutableStateOf(false)
-        private set
+    val immersiveRoleplay get() = stored.immersiveRoleplay
 
     val providerKind: ProviderKind
         get() = runCatching { ProviderKind.valueOf(stored.providerId) }
             .getOrDefault(ProviderKind.DEEPSEEK)
 
+    /** 切换模式不重新套用模型或采样设置，进行中的请求仍持有发送时的快照。 */
+    fun refreshImmersiveRoleplay() {
+        val since = currentConversationId?.let { branchLabelStore?.immersiveRoleplaySince(it) }
+        if (since != stored.immersiveRoleplaySince) stored = stored.copy(immersiveRoleplaySince = since)
+    }
+
     fun observeSettings() {
+        branchLabelStore?.let { store ->
+            chat.scope.launch {
+                // 导入备份也可能为当前已打开的会话恢复沉浸模式。
+                store.immersiveRoleplayChanges.collect { refreshImmersiveRoleplay() }
+            }
+        }
         var lastAppliedSettings = settingsStore.currentOrNull()?.also { initial ->
             applyStored(initial)
             initialSettingsReady.complete(Unit)
@@ -185,10 +196,16 @@ internal class ChatSettingsController(private val chat: ChatSession) {
         }
     }
 
+    fun defaultsForConversation(id: String?): StoredSettings {
+        val since = id?.let { branchLabelStore?.immersiveRoleplaySince(it) }
+        return if (since == null) globalSettings else globalSettings.copy(immersiveRoleplaySince = since)
+    }
+
     fun settingsForConversation(id: String?): StoredSettings? {
-        val lock = id?.let { branchLabelStore?.modelLockFor(it) } ?: return globalSettings
-        val profile = globalSettings.providerProfiles.firstOrNull { it.id == lock.profileId } ?: return null
-        return globalSettings.withConnection(profile, lock.modelId)
+        val base = defaultsForConversation(id)
+        val lock = id?.let { branchLabelStore?.modelLockFor(it) } ?: return base
+        val profile = base.providerProfiles.firstOrNull { it.id == lock.profileId } ?: return null
+        return base.withConnection(profile, lock.modelId)
     }
 
     private fun applyStored(global: StoredSettings) {
@@ -200,7 +217,7 @@ internal class ChatSettingsController(private val chat: ChatSession) {
         }
         val lock = currentConversationId?.let { branchLabelStore?.modelLockFor(it) }
         conversationModelLocked = lock != null
-        val value = settingsForConversation(currentConversationId) ?: global
+        val value = settingsForConversation(currentConversationId) ?: defaultsForConversation(currentConversationId)
         stored = value
         val kind = runCatching { ProviderKind.valueOf(value.providerId) }
             .getOrDefault(ProviderKind.DEEPSEEK)
@@ -220,7 +237,6 @@ internal class ChatSettingsController(private val chat: ChatSession) {
         apiStyle = ApiStyle.resolve(kind, value.apiStyleId, value.baseUrl)
         webSearch = value.webSearch
         assistantStickersEnabled = value.assistantStickersEnabled
-        immersiveRoleplay = value.immersiveRoleplay
         chat.memory.setRecentDirectory(value.recentDirectory)
         chat.context.applyLimits(value, global)
         autoCollapseThinking = value.autoCollapseThinking

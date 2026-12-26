@@ -71,7 +71,7 @@ internal fun memoryDescriptors(): List<SettingDescriptor> = listOf(
         scope = SettingScope.GLOBAL,
         riskLevel = SettingRiskLevel.L2_IMPACT,
         valueSpec = SettingValueSpec.Bool,
-        route = AppSettingRoute.SETTINGS_ROOT,
+        route = AppSettingRoute.STICKY_NOTES,
         impactNoteZh = "开关变更会立即重排或取消待触达的便签截止提醒闹钟。",
     ),
     SettingDescriptor(

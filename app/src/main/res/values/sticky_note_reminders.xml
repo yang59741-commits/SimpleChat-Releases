@@ -7,6 +7,8 @@
     <string name="sticky_reminder_action_done">已完成</string>
     <string name="sticky_reminder_action_snooze">30分钟后</string>
     <string name="sticky_reminder_action_dismiss">收起</string>
+    <string name="sticky_reminder_outdated">这条提醒已失效，请查看最新便签。</string>
+    <string name="sticky_reminder_save_failed">便签操作未保存，请重试。</string>
 
     <string name="sticky_reminder_dialog_mark_done">标记完成</string>
     <string name="sticky_reminder_dialog_snooze">30分钟后再提醒</string>

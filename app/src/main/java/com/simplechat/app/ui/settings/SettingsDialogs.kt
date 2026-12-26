@@ -233,6 +233,7 @@ internal fun TextInputDialog(
     validate: (String) -> String? = { null },
     presets: List<Pair<String, String>> = emptyList(),
     presetsTitle: String? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
     var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
@@ -371,12 +372,15 @@ internal fun TextInputDialog(
             }
             Spacer(Modifier.size(18.dp))
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (onDelete != null) {
+                    TextAction(stringResource(R.string.action_delete), onClick = onDelete, destructive = true, enabled = !saving)
+                }
                 TextAction(stringResource(R.string.action_cancel), onClick = onDismiss, enabled = !saving)
-                Spacer(Modifier.size(8.dp))
                 TextAction(
                     text = confirmText ?: stringResource(R.string.action_save),
                     primary = true,
@@ -413,7 +417,7 @@ private fun ChoiceDialogPreview() {
                     title = stringResource(R.string.sticker_group_move),
                     options = listOf(
                         null to stringResource(R.string.sticker_group_create_move),
-                        "" to stringResource(R.string.sticker_group_default),
+                        "" to stringResource(R.string.sticker_group_custom),
                         "daily" to "日常可爱",
                         "work" to "摸鱼吐槽",
                     ),

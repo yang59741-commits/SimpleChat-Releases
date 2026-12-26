@@ -573,26 +573,34 @@ class SettingsCatalogExecutorTest {
     }
 
     @Test
-    fun immersiveRoleplayDefaultsOffAndValidatesThroughCatalog() {
+    fun immersiveRoleplayIsConversationOnlyAndRequiresManualConfirmation() {
         assertFalse(StoredSettings().immersiveRoleplay)
-        assertEquals(
-            Keys.PROMPT_IMMERSIVE_ROLEPLAY,
-            SettingsCatalogRegistry.fieldBindings["StoredSettings.immersiveRoleplay"],
-        )
+        assertFalse("StoredSettings.immersiveRoleplay" in SettingsCatalogRegistry.fieldBindings)
+        assertTrue("StoredSettings.immersiveRoleplaySince" in SettingsCatalogRegistry.excludedInternalFields)
 
         val desc = requireDescriptor(Keys.PROMPT_IMMERSIVE_ROLEPLAY)
         assertEquals(SettingCategory.PROMPTS_PRESETS, desc.category)
-        assertEquals(SettingScope.GLOBAL, desc.scope)
-        assertEquals(SettingRiskLevel.L1_SAFE, desc.riskLevel)
-        assertEquals(SettingValueSpec.Bool, desc.valueSpec)
+        assertEquals(SettingScope.CONVERSATION, desc.scope)
+        assertEquals(SettingRiskLevel.L3_FORBIDDEN, desc.riskLevel)
+        assertEquals(SettingValueSpec.ActionOnly, desc.valueSpec)
+        assertFalse(desc.isWritable)
+        assertFalse(desc in SettingsCatalogRegistry.writableDescriptors())
         assertEquals(AppSettingRoute.ASSISTANT_PROFILE, desc.route)
 
-        val on = SettingsCatalogLogic.validateStaticValue(desc, "开启")
-        assertEquals("true", (on as SettingsCatalogLogic.ValueValidation.Valid).normalizedRaw)
-        val off = SettingsCatalogLogic.validateStaticValue(desc, "关闭")
-        assertEquals("false", (off as SettingsCatalogLogic.ValueValidation.Valid).normalizedRaw)
+        for (value in listOf("开启", "关闭", "true", "false")) {
+            assertTrue(SettingsCatalogLogic.validateStaticValue(desc, value) is SettingsCatalogLogic.ValueValidation.Invalid)
+        }
 
         assertEquals(Keys.PROMPT_IMMERSIVE_ROLEPLAY, topSearchKeys("沉浸式角色扮演").firstOrNull())
         assertEquals(Keys.PROMPT_IMMERSIVE_ROLEPLAY, topSearchKeys("immersive roleplay").firstOrNull())
+    }
+
+    @Test
+    fun immersiveRoleplayReadsOnlyTheActiveConversation() {
+        val enabled = setOf("chat-a")
+        assertTrue(SettingsAssistantContext("chat-a").immersiveRoleplayEnabled(enabled::contains))
+        assertFalse(SettingsAssistantContext("chat-b").immersiveRoleplayEnabled(enabled::contains))
+        assertFalse(SettingsAssistantContext().immersiveRoleplayEnabled { error("draft must not read another chat") })
+        assertFalse(SettingsAssistantContext(" ").immersiveRoleplayEnabled { error("blank id") })
     }
 }

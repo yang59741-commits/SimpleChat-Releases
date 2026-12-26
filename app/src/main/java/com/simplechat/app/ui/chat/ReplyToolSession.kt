@@ -49,8 +49,12 @@ internal class ReplyToolSession(
 
     init {
         val beforeUser = turn.ancestors.takeWhile { it.id != userTurn?.id }
-        previousUserTextForPostTurn = beforeUser.lastOrNull { it.role == MessageRole.USER }?.content
-        previousAssistantTextForPostTurn = beforeUser.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }?.content
+        val previousUser = beforeUser.lastOrNull { it.role == MessageRole.USER }
+        val visual = previousUser?.isVoiceImageDescription() == true
+        previousUserTextForPostTurn = if (visual) null else previousUser?.content
+        previousAssistantTextForPostTurn = beforeUser.lastOrNull()?.takeIf {
+            !visual && it.role == MessageRole.ASSISTANT
+        }?.content
     }
 
     val turnStartedPaused = chat.memory.isMemoryPaused(conversationId)
@@ -154,7 +158,7 @@ internal class ReplyToolSession(
             ).filter { it.isNotBlank() }.joinToString("\n\n")
             if (text.isEmpty()) null else TurnContext(user.id, text)
         }
-        chat.memory.recordTurnContext(conversationId, turnContext)
+        chat.memory.recordTurnContext(conversationId, turnContext, turn.immersiveRoleplay)
         val imageTools = imageTools()
         val historySearch: (suspend (com.simplechat.app.net.HistoryQuery) -> String)? = if (turn.historyAuthorized) { query ->
             check(turn.mayReadHistory())

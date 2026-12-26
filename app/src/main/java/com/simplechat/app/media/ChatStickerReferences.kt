@@ -11,6 +11,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val nativeStickers = AlieStickers.builtIn
+// 先匹配完整的长名称，例如“圣诞抱抱”优先于“抱抱”。
+private val nativeLabels = nativeStickers.flatMap {
+    listOf(it.label to it.id, it.englishLabel to it.id)
+}.sortedByDescending { it.first.length }
 
 private val moodAliases = mapOf(
     "alie_sad" to Regex("""难过|伤心|哭|泪|sad|cry""", RegexOption.IGNORE_CASE),
@@ -23,9 +27,8 @@ private val moodAliases = mapOf(
 )
 
 private fun nativeExamples(request: String): List<String> {
-    val closest = nativeStickers.firstOrNull {
-        request.contains(it.label) || request.contains(it.englishLabel, ignoreCase = true)
-    }?.id ?: moodAliases.entries.firstOrNull { it.value.containsMatchIn(request) }?.key
+    val closest = nativeLabels.firstOrNull { request.contains(it.first, ignoreCase = true) }?.second
+        ?: moodAliases.entries.firstOrNull { it.value.containsMatchIn(request) }?.key
     return listOfNotNull(closest, "alie_happy", "alie_thinking").distinct().take(2)
 }
 

@@ -118,6 +118,7 @@ internal class ChatBackupExporter(
         digests: List<com.simplechat.app.db.MessageDigestEntity> = emptyList(),
     ): BackupConversation = toBackup(
         body, presetIds, compactions, branchLabelStore?.contextCapFor(id), branchLabelStore?.compactionModeFor(id), digests,
+        immersiveRoleplaySince = branchLabelStore?.immersiveRoleplaySince(id),
     ).copy(
         modelLock = branchLabelStore?.modelLockFor(id),
         branchLabels = body.mapNotNull { m -> branchLabelStore?.labelFor(m.id)?.let { m.id to it } }.toMap(),
@@ -147,6 +148,7 @@ internal class ChatBackupExporter(
             contextCapOverride = branchLabelStore?.contextCapFor(row.id),
             compactionModeOverride = branchLabelStore?.compactionModeFor(row.id),
             messageDigests = messageDigests.getForConversation(conversationId),
+            immersiveRoleplaySince = branchLabelStore?.immersiveRoleplaySince(row.id),
         )
         // 单会话导出剥除本地记忆/跨会话回执与记忆变动记录，避免夹带整库隐私记忆与 previousEntry/evidence。
         val sanitized = exported.copy(

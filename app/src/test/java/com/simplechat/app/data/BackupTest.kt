@@ -470,6 +470,7 @@ class BackupTest {
             compactions = emptyList(),
             contextCapOverride = 64_000,
             compactionModeOverride = "LITERARY",
+            immersiveRoleplaySince = 1_699_123_456_789L,
         )
         val file = BackupFile(exportedAt = 1_700_000_000_000, conversations = listOf(backedUp))
         val encoded = backupJson.encodeToString(file)
@@ -477,6 +478,7 @@ class BackupTest {
 
         assertEquals(64_000, decoded.contextCapOverride)
         assertEquals("LITERARY", decoded.compactionModeOverride)
+        assertEquals(1_699_123_456_789L, decoded.immersiveRoleplaySince)
 
         // Legacy backup without override fields decodes cleanly to nulls
         val legacy = backupJson.decodeFromString<BackupConversation>(
@@ -484,15 +486,18 @@ class BackupTest {
         )
         assertNull(legacy.contextCapOverride)
         assertNull(legacy.compactionModeOverride)
+        assertNull(legacy.immersiveRoleplaySince)
 
         // RENAME preserves overrides through withFreshIds
         val renamed = decoded.withFreshIds("c1-copy")
         assertEquals(64_000, renamed.contextCapOverride)
         assertEquals("LITERARY", renamed.compactionModeOverride)
+        assertEquals(decoded.immersiveRoleplaySince, renamed.immersiveRoleplaySince)
 
         // Restore semantics across MERGE / RENAME / REPLACE_SAME
         val caps = LinkedHashMap<String, Int>()
         val modes = LinkedHashMap<String, String>()
+        val immersive = mutableMapOf<String, Long>()
         val setCap: (String, Int?) -> Unit = { id, cap -> if (cap == null) caps.remove(id) else caps[id] = cap }
         val setMode: (String, String?) -> Unit = { id, mode -> if (mode == null) modes.remove(id) else modes[id] = mode }
 
@@ -504,7 +509,10 @@ class BackupTest {
             compactionModeOverride = decoded.compactionModeOverride,
             setContextCap = setCap,
             setCompactionMode = setMode,
+            immersiveRoleplaySince = decoded.immersiveRoleplaySince,
+            enableImmersiveRoleplay = { id, since -> immersive[id] = since },
         )
+        assertEquals(mapOf("c1" to 1_699_123_456_789L), immersive)
         assertEquals(64_000, caps["c1"])
         assertEquals("LITERARY", modes["c1"])
 
@@ -517,7 +525,10 @@ class BackupTest {
             compactionModeOverride = "GENERAL",
             setContextCap = setCap,
             setCompactionMode = setMode,
+            immersiveRoleplaySince = legacy.immersiveRoleplaySince,
+            enableImmersiveRoleplay = { id, since -> immersive[id] = since },
         )
+        assertTrue("c1-new" !in immersive)
         assertNull(caps["c1"])
         assertNull(modes["c1"])
         assertNull(caps["c1-new"])
@@ -526,6 +537,7 @@ class BackupTest {
         // Fork inherits origin conversation overrides without mutating origin
         caps["origin-conv"] = 128_000
         modes["origin-conv"] = "LITERARY"
+        immersive["origin-conv"] = 1_699_234_567_890L
         copyConversationOverridesForFork(
             originConversationId = "origin-conv",
             forkedConversationId = "forked-conv",
@@ -533,11 +545,43 @@ class BackupTest {
             getCompactionMode = modes::get,
             setContextCap = setCap,
             setCompactionMode = setMode,
+            immersiveRoleplaySince = immersive::get,
+            enableImmersiveRoleplay = { id, since -> immersive[id] = since },
         )
+        assertEquals(1_699_234_567_890L, immersive["forked-conv"])
+        assertEquals(immersive["origin-conv"], immersive["forked-conv"])
         assertEquals(128_000, caps["forked-conv"])
         assertEquals("LITERARY", modes["forked-conv"])
         assertEquals(128_000, caps["origin-conv"])
         assertEquals("LITERARY", modes["origin-conv"])
+    }
+
+    @Test
+    fun immersiveRoleplayFollowsTheImportedIdAndCannotBeReversedByOlderBackups() {
+        val legacy = backupJson.decodeFromString<BackupConversation>(
+            """{"id":"c","title":"旧会话","mode":"CREATIVE","createdAt":1,"updatedAt":2}""",
+        )
+        val enabled = mutableMapOf<String, Long>()
+        fun restore(chat: BackupConversation, mode: ImportMode) {
+            applyImportedConversationOverrides(
+                conversationId = chat.id,
+                replacedConversationId = chat.id.takeIf { mode == ImportMode.REPLACE_SAME },
+                mode = mode,
+                contextCapOverride = null,
+                compactionModeOverride = null,
+                setContextCap = { _, _ -> },
+                setCompactionMode = { _, _ -> },
+                immersiveRoleplaySince = chat.immersiveRoleplaySince,
+                enableImmersiveRoleplay = { id, since -> enabled[id] = since },
+            )
+        }
+        val immersive = legacy.copy(immersiveRoleplaySince = 2L)
+        restore(immersive.withFreshIds("copy"), ImportMode.RENAME)
+        assertEquals(mapOf("copy" to 2L), enabled)
+        restore(immersive, ImportMode.MERGE)
+        restore(legacy, ImportMode.REPLACE_SAME)
+        restore(legacy, ImportMode.MERGE)
+        assertEquals(mapOf("copy" to 2L, "c" to 2L), enabled)
     }
 
     @Test

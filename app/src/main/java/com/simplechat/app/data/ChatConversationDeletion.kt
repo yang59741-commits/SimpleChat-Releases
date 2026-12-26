@@ -15,6 +15,7 @@ internal class ChatConversationDeletion(
     private val personal: PersonalBackup?,
     private val semanticIndexer: SemanticIndexer?,
     private val stickyNoteStore: StickyNoteStore?,
+    private val branchLabelStore: BranchLabelStore?,
 ) {
     private val conversations = db.conversationDao()
     private val messages = db.messageDao()
@@ -63,6 +64,7 @@ internal class ChatConversationDeletion(
         val container = (context.applicationContext as? com.simplechat.app.App)?.container
         val cache = container?.speechCache ?: com.simplechat.app.media.CloudSpeechCache.default(context)
         withContext(NonCancellable) {
+            branchLabelStore?.removeDeletedConversations(deletedIds)
             assets.clearSpeechHistory(container, cache)
             semanticIndexer?.clearConversations()
             container?.imageGenerationController?.deleteByConversationIds(deletedIds)
@@ -72,6 +74,7 @@ internal class ChatConversationDeletion(
     }
 
     suspend fun removeConversationReferences(ids: Collection<String>, container: com.simplechat.app.AppContainer?) {
+        branchLabelStore?.removeDeletedConversations(ids)
         removePausedMemoryConversations(ids, container)
         removeStickyNoteProposals(ids, container)
     }

@@ -632,6 +632,9 @@ interface MessageDao {
     @Query("SELECT id FROM messages WHERE id = :id")
     suspend fun findExistingId(id: String): String?
 
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND id IN (:ids)")
+    suspend fun countExistingMessages(conversationId: String, ids: List<String>): Int
+
     /** 侧边栏生图会话首图兜底查询：只取消息 id，避免大附件 JSON 溢出 CursorWindow。 */
     @Query("""
         SELECT id FROM messages

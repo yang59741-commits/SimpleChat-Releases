@@ -1,7 +1,14 @@
 package com.simplechat.app.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -159,6 +166,8 @@ fun InputBar(
     sendSignal: Int = 0,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    /** 为真时收起思考、智能搜索与上下文三个默认胶囊（表情联想展示期间使用）。 */
+    hideDefaultCapsules: Boolean = false,
     /** 上下文小签的根坐标，退出组合时重置为 [Rect.Zero]。 */
     onStatsChipPositioned: ((Rect) -> Unit)? = null,
     onResumeReading: (() -> Unit)? = null,
@@ -206,80 +215,110 @@ fun InputBar(
     ) {
         // ── 胶囊上方一排小签（demo `.chips`）：思考档位 · 联网 · 上下文占用 ──
         if (!compact) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            val showDefaultCapsules = !hideDefaultCapsules
+            val showChipRow = showDefaultCapsules || showMcpTools || showOfflineVoice || onResumeReading != null
+            val latestStatsPositioned by rememberUpdatedState(onStatsChipPositioned)
+            LaunchedEffect(showDefaultCapsules) {
+                if (!showDefaultCapsules) latestStatsPositioned?.invoke(Rect.Zero)
+            }
+            AnimatedVisibility(
+                visible = showChipRow,
+                enter = expandVertically(tween(200, easing = MotionEasing)) + fadeIn(tween(160)),
+                exit = shrinkVertically(tween(160, easing = MotionEasing)) + fadeOut(tween(120)),
             ) {
-                val chipScroll = rememberScrollState()
                 Row(
-                    Modifier.weight(1f).drawWithContent {
-                        drawContent()
-                        if (chipScroll.canScrollForward) {
-                            val fade = 12.dp.toPx().coerceAtMost(size.width)
-                            drawRect(Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, colors.pageBackground),
-                                startX = size.width - fade,
-                                endX = size.width,
-                            ))
-                        }
-                    }.horizontalScroll(chipScroll),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ThinkingChip(
-                        level = reasoningLevel,
-                        supportsThinking = supportsThinking,
-                        offThinkingAsLow = offThinkingAsLow,
-                        expanded = thinkingPanelOpen,
-                        onClick = onOpenThinkingPanel,
-                    )
-                    if (showWebSearch) WebSearchChip(enabled = webSearchEnabled, onClick = onToggleWebSearch)
-                    if (showMcpTools) McpToolsChip(enabled = mcpToolsEnabled, onClick = onToggleMcpTools)
-                    if (showOfflineVoice) {
-                        offlineControl()
-                    }
-                }
-                if (onResumeReading != null) {
-                    val resumeLabel = stringResource(R.string.chat_resume_reading)
-                    ComposerChip(
-                        on = false,
-                        onClick = onResumeReading,
-                        seed = 53,
-                        modifier = Modifier.semantics { contentDescription = resumeLabel },
-                    ) { tint ->
-                        Text(stringResource(R.string.chat_resume_reading_short), style = ChipTextStyle, color = tint, maxLines = 1)
-                    }
-                }
-                if (onStatsChipPositioned != null) {
-                    val latestStatsPositioned by rememberUpdatedState(onStatsChipPositioned)
-                    DisposableEffect(Unit) {
-                        onDispose { latestStatsPositioned(Rect.Zero) }
-                    }
-                }
-                ContextMeterChip(
-                    stats = contextStats,
-                    compacting = compacting,
-                    expanded = statsPanelOpen,
-                    onClick = onOpenStatsPanel,
-                    modifier = if (onStatsChipPositioned != null) {
-                        Modifier.onGloballyPositioned { coords ->
-                            val r = coords.boundsInRoot()
-                            onStatsChipPositioned(
-                                Rect(
-                                    left = r.left.roundToInt().toFloat(),
-                                    top = r.top.roundToInt().toFloat(),
-                                    right = r.right.roundToInt().toFloat(),
-                                    bottom = r.bottom.roundToInt().toFloat(),
-                                ),
-                            )
+                    val chipScroll = rememberScrollState()
+                    Row(
+                        Modifier.weight(1f).drawWithContent {
+                            drawContent()
+                            if (chipScroll.canScrollForward) {
+                                val fade = 12.dp.toPx().coerceAtMost(size.width)
+                                drawRect(Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, colors.pageBackground),
+                                    startX = size.width - fade,
+                                    endX = size.width,
+                                ))
+                            }
+                        }.horizontalScroll(chipScroll),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AnimatedVisibility(
+                            visible = showDefaultCapsules,
+                            enter = expandHorizontally(tween(180, easing = MotionEasing)) + fadeIn(tween(150)),
+                            exit = shrinkHorizontally(tween(150, easing = MotionEasing)) + fadeOut(tween(120)),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ThinkingChip(
+                                    level = reasoningLevel,
+                                    supportsThinking = supportsThinking,
+                                    offThinkingAsLow = offThinkingAsLow,
+                                    expanded = thinkingPanelOpen,
+                                    onClick = onOpenThinkingPanel,
+                                )
+                                if (showWebSearch) WebSearchChip(enabled = webSearchEnabled, onClick = onToggleWebSearch)
+                            }
                         }
-                    } else {
-                        Modifier
-                    },
-                )
+                        if (showMcpTools) McpToolsChip(enabled = mcpToolsEnabled, onClick = onToggleMcpTools)
+                        if (showOfflineVoice) {
+                            offlineControl()
+                        }
+                    }
+                    if (onResumeReading != null) {
+                        val resumeLabel = stringResource(R.string.chat_resume_reading)
+                        ComposerChip(
+                            on = false,
+                            onClick = onResumeReading,
+                            seed = 53,
+                            modifier = Modifier.semantics { contentDescription = resumeLabel },
+                        ) { tint ->
+                            Text(stringResource(R.string.chat_resume_reading_short), style = ChipTextStyle, color = tint, maxLines = 1)
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = showDefaultCapsules,
+                        enter = expandHorizontally(tween(180, easing = MotionEasing)) + fadeIn(tween(150)),
+                        exit = shrinkHorizontally(tween(150, easing = MotionEasing)) + fadeOut(tween(120)),
+                    ) {
+                        if (onStatsChipPositioned != null) {
+                            DisposableEffect(Unit) {
+                                onDispose { latestStatsPositioned?.invoke(Rect.Zero) }
+                            }
+                        }
+                        ContextMeterChip(
+                            stats = contextStats,
+                            compacting = compacting,
+                            expanded = statsPanelOpen,
+                            onClick = onOpenStatsPanel,
+                            modifier = if (onStatsChipPositioned != null) {
+                                Modifier.onGloballyPositioned { coords ->
+                                    if (showDefaultCapsules) {
+                                        val r = coords.boundsInRoot()
+                                        onStatsChipPositioned(
+                                            Rect(
+                                                left = r.left.roundToInt().toFloat(),
+                                                top = r.top.roundToInt().toFloat(),
+                                                right = r.right.roundToInt().toFloat(),
+                                                bottom = r.bottom.roundToInt().toFloat(),
+                                            ),
+                                        )
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
+                }
             }
         }
 

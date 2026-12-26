@@ -133,6 +133,8 @@ internal class ChatBranches(
                 getCompactionMode = branchLabelStore::compactionModeFor,
                 setContextCap = branchLabelStore::setConversationContextCap,
                 setCompactionMode = branchLabelStore::setConversationCompactionMode,
+                immersiveRoleplaySince = branchLabelStore::immersiveRoleplaySince,
+                enableImmersiveRoleplay = branchLabelStore::enableImmersiveRoleplay,
             )
         }
         return newId

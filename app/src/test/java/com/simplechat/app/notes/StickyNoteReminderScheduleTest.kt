@@ -4,6 +4,7 @@ import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.media.MediaConfig
 import com.simplechat.app.medication.MedicationState
 import com.simplechat.app.memory.MemoryState
+import com.simplechat.app.settings.catalog.AppSettingRoute
 import com.simplechat.app.settings.catalog.SettingHealthSeverity
 import com.simplechat.app.settings.catalog.SettingsCatalogLogic
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry
@@ -11,6 +12,7 @@ import com.simplechat.app.ui.chat.resolveCrossedNotesForBoard
 import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.TimeZone
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -367,6 +369,82 @@ class StickyNoteReminderScheduleTest {
     // ── 5. StickyNoteStore atomic reminder operations & zero spurious conflicts ───────
 
     @Test
+    fun onlyLatestDeliveryAcceptsActionsEvenWhenTheAlarmWasLate() = runBlocking {
+        var now = epoch(2026, 12, 20, 10)
+        val store = newStore(clock = { now })
+        val due = epoch(2026, 12, 20, 18)
+        val hour = epoch(2026, 12, 20, 17)
+        val note = store.createManual("交报告", dueAt = due)
+        now = hour + 60_000
+        assertNotNull(store.claimReminderDelivery(note.id, hour, now, zone))
+        val old = StickyNoteReminderLaunch(note.id, note.content, due, hour, note.updatedAt)
+        assertNotNull(old.currentNote(store.read()))
+        now = due + 60_000
+        val latest = requireNotNull(store.claimReminderDelivery(note.id, due, now, zone))
+        assertNull(old.currentNote(store.read()))
+        assertFalse(store.applyReminderMarkDone(note.id, hour, now, zone, note.updatedAt))
+        assertFalse(store.applyReminderSnooze(note.id, hour, now + 60_000, now, zone, note.updatedAt))
+        assertEquals(latest, store.read().notes.single())
+        val snooze = now + StickyNoteReminderRules.SNOOZE_DURATION_MS
+        assertTrue(store.applyReminderSnooze(note.id, due, snooze, now, zone, latest.updatedAt))
+        assertNotNull(store.claimReminderDelivery(note.id, snooze, snooze, zone))
+        assertFalse(store.applyReminderMarkDone(note.id, due, snooze, zone, note.updatedAt))
+        assertTrue(store.applyReminderMarkDone(note.id, snooze, snooze, zone, note.updatedAt))
+    }
+
+    @Test
+    fun zoneChangeRevalidatesQueueAndSuppressesPastLeadTimesOnBothEditPaths() = runBlocking {
+        val original = TimeZone.getDefault()
+        var now = epoch(2026, 12, 18, 10)
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val store = StickyNoteStore(
+                file = File(tempFolder.root, "zones.enc"), encryptBytes = ::xorEncrypt,
+                decryptBytes = ::xorDecrypt, clock = { now },
+            )
+            val due = epoch(2026, 12, 23, 10)
+            val manual = store.createManual("开会")
+            val proposed = store.createManual("取件")
+            val early = store.createManual("体检", dueAt = due)
+            val otherDue = epoch(2026, 12, 22, 17, 10)
+            val other = store.createManual("寄信", dueAt = otherDue)
+            val beforeChange = epoch(2026, 12, 22, 17)
+            val lead = requireNotNull(store.claimReminderDelivery(early.id, beforeChange, beforeChange))
+            val old = StickyNoteReminderLaunch(lead.id, lead.content, due, beforeChange, lead.updatedAt)
+            assertNotNull(old.currentNote(store.read()))
+            StickyNoteReminderEvents.emit(old, bringToFront = true)
+            TimeZone.setDefault(TimeZone.getTimeZone(zone))
+            val delivered = requireNotNull(store.claimReminderDelivery(other.id, otherDue, otherDue))
+            val fresh = StickyNoteReminderLaunch(other.id, other.content, otherDue, otherDue, delivered.updatedAt)
+            StickyNoteReminderEvents.emit(fresh)
+            val pending = StickyNoteReminderEvents.pending.value
+            val state = store.read()
+            assertEquals(fresh to delivered, StickyNoteReminderEvents.firstCurrent(pending, state))
+            assertNull(StickyNoteReminderEvents.firstCurrent(pending, state.copy(remindersEnabled = false)))
+            assertNull(StickyNoteReminderEvents.firstCurrent(listOf(old), state))
+            StickyNoteReminderEvents.discardStale(store.read())
+            assertEquals(listOf(fresh), StickyNoteReminderEvents.pending.value)
+
+            now = epoch(2026, 12, 23, 13)
+            val target = epoch(2026, 12, 24, 10)
+            store.updateManual(manual.id, manual.content, dueAt = target)
+            val edit = PendingNoteProposal(
+                action = NoteProposalAction.EDIT, targetNoteId = proposed.id, expectedTargetUpdatedAt = proposed.updatedAt,
+                proposedContent = proposed.content, proposedDueAt = target,
+            )
+            store.queueProposals("chat", listOf(edit))
+            assertEquals(NoteConfirmResult.APPLIED, store.confirmProposal("chat", edit.id))
+            val edited = store.read().notes.filter { it.id == manual.id || it.id == proposed.id }
+            assertEquals(2, edited.size)
+            assertTrue(StickyNoteReminderRules.dueNotes(edited, now).isEmpty())
+            assertEquals(epoch(2026, 12, 24, 9), StickyNoteReminderRules.nextUpcoming(edited, now)?.triggerAt)
+        } finally {
+            TimeZone.setDefault(original)
+            StickyNoteReminderEvents.clearAll()
+        }
+    }
+
+    @Test
     fun contentChangeInvalidatesOldReminderButKeepsNextDeadline() = runBlocking {
         var now = epoch(2026, 12, 20, 10)
         val store = newStore(clock = { now })
@@ -500,6 +578,8 @@ class StickyNoteReminderScheduleTest {
         val desc = SettingsCatalogRegistry.descriptor(SettingsCatalogRegistry.Keys.STICKY_NOTES_REMINDERS_ENABLED)
         assertNotNull(desc)
         assertTrue(desc!!.isWritable)
+        assertEquals(AppSettingRoute.STICKY_NOTES, desc.route)
+        assertEquals(desc.route, AppSettingRoute.fromWireName("sticky_notes"))
 
         val health = SettingsCatalogLogic.evaluateHealthItems(
             SettingsCatalogLogic.HealthInputs(

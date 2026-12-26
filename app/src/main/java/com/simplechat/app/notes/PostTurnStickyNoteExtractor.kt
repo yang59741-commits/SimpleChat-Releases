@@ -52,8 +52,10 @@ internal object PostTurnStickyNoteExtractor {
     private val localClockFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT)
 
     private val denyNoteSaveRegex = Regex(
-        "(?i)(?:不要|不用|不需要|无需|请勿|切勿|别)(?:帮我)?(?:记|写|放|加|存)[^，,。！？!?\n]{0,12}(?:便签|待办|日程|清单)|" +
-            "\\b(?:don['’]?t|do\\s+not|never)\\s+(?:add|save|put|write|keep)\\b[^.!?\\n]{0,24}\\b(?:sticky\\s+)?notes?\\b",
+        """(?i)(?:不要|不用|不需要|无需|请勿|切勿|别)(?:帮我)?(?:[把将][^，,。！？!?\n]{1,24})?(?:记|写|放|加|保?存)[^，,。！？!?\n]{0,12}(?:便签|待办|日程|清单)|""" +
+            """\b(?:don['’]?t|do\s+not|never)\s+(?:add|save|put|write|keep|store)\b[^.!?\n]{0,48}\b(?:notes?|to[- ]?do list)\b|""" +
+            """\b(?:don['’]?t|do not|never) (?:write (?:that|this|it) down|""" +
+            """(?:save|store|write down|note) (?:what I (?:just )?said|(?:my |the )?(?:previous|last) (?:message|sentence|part|thing|turn)|this|that|it))\b""",
     )
 
     private val agreementRegex = Regex(
@@ -65,6 +67,7 @@ internal object PostTurnStickyNoteExtractor {
     private const val PROPOSAL_GUIDE =
         "结合上下文和已有便签，判断哪些事值得提醒用户记下。随口提起的打算、顺着上文的简短确认或改期也可以。建议由用户确认，尊重拒绝记录的意愿，避开凭据和重复建议。\n" +
             "时间明确时结合 current_local_time 填写 due_at，格式为 YYYY-MM-DD 或 YYYY-MM-DD HH:mm。不确定可留空。修改用 EDIT 和 active_notes 中未锁定的 target_note_id，用户取消期限时用 clear_due_at。\n" +
+            "待确认的新增事项改期时，仍用 ADD，沿用原正文并提供新的 due_at。\n" +
             "只返回 JSON，最多两条。没有合适的建议就返回 {\"proposals\":[]}。\n" +
             "{\"proposals\":[{\"action\":\"ADD|EDIT\",\"target_note_id\":\"仅 EDIT 需要\",\"content\":\"简明便签正文\",\"due_at\":\"可选\",\"clear_due_at\":false,\"reason\":\"简短理由\"}]}"
 
@@ -75,32 +78,15 @@ internal object PostTurnStickyNoteExtractor {
     const val VOICE_SYSTEM_PROMPT =
         "根据通话中用户说过或认可的内容判断。助手的建议和画面描述仅作背景。\n" + PROPOSAL_GUIDE
 
-    private fun canShareUserText(text: String): Boolean {
-        val normalized = normalizedText(text)
-        return normalized.isNotEmpty() && !StickyNoteRules.containsCredential(text) &&
-            !MemoryRules.deniesMemorySave(text) && !denyNoteSaveRegex.containsMatchIn(normalized)
-    }
+    private fun deniesNoteSave(text: String): Boolean =
+        MemoryRules.deniesMemorySave(text) || denyNoteSaveRegex.containsMatchIn(normalizedText(text))
+
+    private fun canShareUserText(text: String): Boolean =
+        normalizedText(text).isNotEmpty() && !StickyNoteRules.containsCredential(text) && !deniesNoteSave(text)
 
     /** 过滤语音通话记录：在复用长期记忆拒存与凭据过滤基础上，同样拦截针对便签/待办的拒存与回溯拒存。 */
-    private fun safeVoiceTurns(turns: List<VoiceMemoryExtractor.Turn>): List<VoiceMemoryExtractor.Turn> {
-        val base = VoiceMemoryExtractor.extractionTurns(turns)
-        if (base.isEmpty()) return emptyList()
-        val excluded = mutableSetOf<Int>()
-        base.forEachIndexed { i, turn ->
-            if (turn.role == "user" && !canShareUserText(turn.text)) {
-                excluded += i
-                if (listOf("刚才", "上一句", "前面", "刚刚").any(turn.text::contains)) {
-                    (i - 1 downTo 0).firstOrNull { base[it].role == "user" }?.let(excluded::add)
-                }
-            }
-        }
-        if (excluded.isEmpty()) return base
-        var contextAllowed = false
-        return base.filterIndexed { i, turn ->
-            if (turn.role == "user") contextAllowed = i !in excluded
-            contextAllowed
-        }
-    }
+    private fun safeVoiceTurns(turns: List<VoiceMemoryExtractor.Turn>): List<VoiceMemoryExtractor.Turn> =
+        VoiceMemoryExtractor.extractionTurns(turns, ::deniesNoteSave)
 
     private fun normalizedText(raw: String): String =
         Normalizer.normalize(MemoryRules.stripStickerNoise(raw), Normalizer.Form.NFKC)
@@ -134,7 +120,8 @@ internal object PostTurnStickyNoteExtractor {
             put("pending_proposals", pendingProposalsJson(pendingProposals, zone))
         }
         // 上轮用户拒绝记录时，也不转发可能复述该内容的助手消息。
-        if (previousUserText == null || canShareUserText(previousUserText)) {
+        val sharePrevious = previousUserText == null || canShareUserText(previousUserText)
+        if (sharePrevious) {
             previousUserText?.let { put("previous_user_message", it.trim().take(MAX_PREV_USER_CHARS)) }
             previousAssistantText?.trim()
                 ?.takeIf { it.isNotEmpty() && !StickyNoteRules.containsCredential(it) }
@@ -142,7 +129,7 @@ internal object PostTurnStickyNoteExtractor {
         }
         put("user_message", userText.trim().take(MAX_USER_CHARS))
         // 简短确认时省去随后生成的新建议。其他措辞也会把上文交给模型判断。
-        if (!isUserAgreement(normalizedText(userText))) {
+        if (sharePrevious && !isUserAgreement(normalizedText(userText))) {
             assistantText.trim()
                 .takeIf { it.isNotEmpty() && !StickyNoteRules.containsCredential(it) }
                 ?.let { put("assistant_reply", it.take(MAX_ASSISTANT_CHARS)) }
@@ -198,6 +185,7 @@ internal object PostTurnStickyNoteExtractor {
         messageId: String,
         nowMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
+        pendingAtStart: List<PendingNoteProposal> = existingPending,
         canEdit: (StickyNote) -> Boolean = { true },
     ): List<PendingNoteProposal> {
         val obj = MemoryConsolidation.extractJsonObject(raw) ?: return emptyList()
@@ -208,9 +196,13 @@ internal object PostTurnStickyNoteExtractor {
             .filter { it.status == StickyNoteStatus.ACTIVE }
             .associateBy { it.id }
         val liveContentKeys = liveNotes.mapTo(HashSet()) { StickyNoteRules.contentKey(it.content) }
-        val pendingAddKeys = existingPending
-            .filter { it.action == NoteProposalAction.ADD }
-            .mapTo(HashSet()) { StickyNoteRules.contentKey(it.proposedContent) }
+
+        // 用户忽略过的提案不能被在途请求恢复。并发请求按发起时间排序，同毫秒保留先入队的结果。
+        fun pendingChanged(matches: (PendingNoteProposal) -> Boolean): Boolean {
+            val before = pendingAtStart.firstOrNull(matches)
+            val current = existingPending.firstOrNull(matches)
+            return before != current && (current == null || current.createdAt >= nowMs)
+        }
 
         val seenAddKeys = mutableSetOf<String>()
         val seenEditTargets = mutableSetOf<String>()
@@ -235,11 +227,16 @@ internal object PostTurnStickyNoteExtractor {
                     if (!StickyNoteRules.isValidContent(rawContent)) continue
                     val content = StickyNoteRules.normalizeContent(rawContent)
                     val key = StickyNoteRules.contentKey(content)
-                    if (key in liveContentKeys || key in pendingAddKeys || !seenAddKeys.add(key)) continue
-                    if (projectedLiveCount >= StickyNoteRules.MAX_LIVE_NOTES) continue
+                    if (key in liveContentKeys || projectedLiveCount >= StickyNoteRules.MAX_LIVE_NOTES) continue
+                    fun sameAdd(proposal: PendingNoteProposal) = proposal.action == NoteProposalAction.ADD &&
+                        StickyNoteRules.contentKey(proposal.proposedContent) == key
+                    if (pendingChanged(::sameAdd)) continue
+                    val pending = existingPending.firstOrNull(::sameAdd)
                     val dueAt = item.str("due_at")
                         ?.takeIf { it.isNotEmpty() }
                         ?.let { MemoryReminderTime.parseIsoDateTime(it, zone) }
+                    if (pending != null && (dueAt == null || dueAt == pending.proposedDueAt)) continue
+                    if (!seenAddKeys.add(key)) continue
                     results += PendingNoteProposal(
                         action = NoteProposalAction.ADD,
                         targetNoteId = null,
@@ -263,6 +260,7 @@ internal object PostTurnStickyNoteExtractor {
                     val targetId = item.str("target_note_id") ?: item.str("note_id") ?: continue
                     val target = activeById[targetId] ?: continue
                     if (target.locked || !canEdit(target)) continue
+                    if (pendingChanged { it.targetNoteId == targetId }) continue
                     val rawContent = item.str("content")
                     val nextContent = if (rawContent.isNullOrBlank()) {
                         target.content
@@ -445,8 +443,7 @@ internal object PostTurnStickyNoteExtractor {
         } ?: return emptyList()
 
         val raw = safeRequest(SYSTEM_PROMPT, prompt.text, requestText) ?: return emptyList()
-        if (!canCommit()) return emptyList()
-        return safeQueue(store, convId, userMessageId, prompt, raw, zone)
+        return safeQueue(store, convId, userMessageId, prompt, raw, zone, canCommit)
     }
 
     internal suspend fun extractFromVoiceTranscriptWith(
@@ -485,9 +482,8 @@ internal object PostTurnStickyNoteExtractor {
         } ?: return emptyList()
 
         val raw = safeRequest(VOICE_SYSTEM_PROMPT, prompt.text, requestText) ?: return emptyList()
-        if (!canCommit()) return emptyList()
         val sourceMessageId = safeTurns.lastOrNull { it.role == "user" }?.messageId.orEmpty()
-        return safeQueue(store, convId, sourceMessageId, prompt, raw, zone)
+        return safeQueue(store, convId, sourceMessageId, prompt, raw, zone, canCommit)
     }
 
     private fun hasConnectionCredentials(connection: StoredSettings): Boolean {
@@ -543,15 +539,12 @@ internal object PostTurnStickyNoteExtractor {
         prompt: ExtractionPrompt,
         raw: String,
         zone: ZoneId,
+        canCommit: suspend () -> Boolean,
     ): List<PendingNoteProposal> = try {
-        store.queueExtractedProposals(conversationId) { state ->
+        store.queueExtractedProposals(conversationId, canCommit) { state ->
             val pending = state.pendingProposals[conversationId].orEmpty()
-            parseProposals(raw, state.notes, pending, conversationId, messageId, prompt.startedAt, zone) { target ->
-                // 只允许编辑实际发给模型的版本。按请求发起时间排序，避免迟到的回包覆盖新提案。
-                prompt.versions[target.id] == target.updatedAt && pending.none {
-                    it.targetNoteId == target.id && (it.createdAt > prompt.startedAt ||
-                        it.createdAt == prompt.startedAt && it !in prompt.pending)
-                }
+            parseProposals(raw, state.notes, pending, conversationId, messageId, prompt.startedAt, zone, prompt.pending) { target ->
+                prompt.versions[target.id] == target.updatedAt
             }
         }
     } catch (cancelled: CancellationException) {
@@ -590,7 +583,7 @@ internal object PostTurnStickyNoteExtractor {
             }
         }
         val minimal = build(emptyList(), emptyList())
-        return minimal.takeIf(::fits)?.let { ExtractionPrompt(it, nowMs, emptyMap(), emptyList()) }
+        return minimal.takeIf(::fits)?.let { ExtractionPrompt(it, nowMs, emptyMap(), pending) }
     }
 
     private fun activeNotesForPrompt(notes: List<StickyNote>, nowMs: Long): List<StickyNote> =

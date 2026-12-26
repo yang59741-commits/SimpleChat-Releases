@@ -60,6 +60,7 @@ data class CustomStickerRecord(
         englishLabel = label,
         customFile = file,
         sceneHint = sceneHint,
+        group = group,
     )
 }
 
@@ -82,6 +83,14 @@ internal const val StickerGroupNameLimit = 20
 
 internal fun validStickerGroup(name: String): Boolean =
     name.isNotBlank() && name.codePointCount(0, name.length) <= StickerGroupNameLimit && name.none(Char::isISOControl)
+
+// 切换语言后也不能与系统标签重名。仅约束新建，已有分组与备份保留原名。
+private val reservedStickerGroupNames = setOf(
+    "最近", "角色贴纸", "自制", "全部自制", "未分组", "新建分组", "新建分组并移入",
+    "recent", "character stickers", "custom", "all custom", "ungrouped", "new group", "move to a new group",
+)
+
+internal fun reservedStickerGroup(name: String): Boolean = name.trim().lowercase() in reservedStickerGroupNames
 
 private fun CustomStickerRecord.cleanGroup(): CustomStickerRecord =
     copy(group = group.trim().takeIf(::validStickerGroup).orEmpty())
@@ -122,9 +131,9 @@ class CustomStickerStore(filesDir: File) {
         synchronized(this) {
             if (loaded) return
             val bundle = loadFromDisk()
+            syncToRegistry(bundle.stickers)
             _groups.value = bundle.groups
             _flow.value = bundle.stickers
-            syncToRegistry(bundle.stickers)
             loaded = true
         }
     }
@@ -305,10 +314,34 @@ class CustomStickerStore(filesDir: File) {
     @Synchronized
     internal fun createGroup(name: String, stickerId: String? = null) {
         ensureLoaded()
-        val group = name.trim()
-        require(validStickerGroup(group) && group !in _groups.value)
+        val group = checkedNewGroupName(name)
         val records = if (stickerId == null) _flow.value else movedSticker(stickerId, group)
         persist(records, groups = _groups.value + group)
+    }
+
+    private fun checkedNewGroupName(name: String): String {
+        val group = name.trim()
+        require(validStickerGroup(group) && !reservedStickerGroup(group) && group !in _groups.value)
+        return group
+    }
+
+    internal fun renameGroup(oldName: String, newName: String) = updateGroup(oldName, newName)
+
+    internal fun deleteGroup(name: String) = updateGroup(name, null)
+
+    @Synchronized
+    private fun updateGroup(name: String, newName: String?) {
+        ensureLoaded()
+        val old = name.trim()
+        val groups = _groups.value.toMutableList()
+        val index = groups.indexOf(old)
+        require(index >= 0)
+        val replacement = newName?.let(::checkedNewGroupName)
+        if (replacement == null) groups.removeAt(index) else groups[index] = replacement
+        val records = _flow.value.map { sticker ->
+            if (sticker.group == old) sticker.copy(group = replacement.orEmpty()) else sticker
+        }
+        persist(records, groups = groups)
     }
 
     @Synchronized
@@ -480,9 +513,11 @@ class CustomStickerStore(filesDir: File) {
             writeToDisk(bundle, filesToDelete)
         }
         // 后台保存只有在图片和索引均写入成功后才可供聊天和自制面板使用。
+        // 先同步到 AlieStickers（含 catalogIndex），再广播 StateFlow，保证 UI 观察者立即可读最新分组索引。
+        // 空分组只影响标签栏，不改变贴纸的检索词或所属分组。
+        if (records != _flow.value) syncToRegistry(records)
         _groups.value = groups
         _flow.value = records
-        syncToRegistry(records)
     }
 
     private fun writeToDisk(bundle: CustomStickerBundle, filesToDelete: List<File>) {

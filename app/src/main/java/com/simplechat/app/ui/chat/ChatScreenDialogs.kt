@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -16,6 +17,7 @@ import com.simplechat.app.memory.VoiceMemoryExtractor
 import com.simplechat.app.notes.PendingNoteProposal
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AssistantProfile
+import kotlinx.coroutines.launch
 
 internal class ChatReviewState {
     var noteProposalsDialogOpen by mutableStateOf(false)
@@ -26,6 +28,7 @@ internal class ChatReviews(
     val state: ChatReviewState,
     val chatSuggestions: List<VoiceMemoryExtractor.Candidate>,
     val noteProposals: List<PendingNoteProposal>,
+    val confirmNotes: (List<PendingNoteProposal>) -> Unit,
 )
 
 @Composable
@@ -39,7 +42,14 @@ internal fun rememberChatReviews(vm: ChatViewModel, state: ChatReviewState): Cha
         if (noteProposals.isEmpty()) state.noteProposalsDialogOpen = false
     }
 
-    return ChatReviews(state, chatSuggestions, noteProposals)
+    val notifications = rememberStickyNoteNotificationPermission()
+    val scope = rememberCoroutineScope()
+    return ChatReviews(state, chatSuggestions, noteProposals) { selected ->
+        state.noteProposalsDialogOpen = false
+        vm.confirmStickyNoteProposals(selected) {
+            scope.launch { notifications.promptIfNeeded() }
+        }
+    }
 }
 
 @Composable
@@ -71,6 +81,10 @@ internal fun ChatAssistantDialogs(
                 panels.assistantEditOpen = true
             },
             onDismiss = { panels.assistantCardOpen = false },
+            immersiveRoleplay = vm.immersiveRoleplay,
+            immersiveTargetKey = vm.immersiveTargetKey,
+            switching = vm.switching,
+            onEnableImmersiveRoleplay = vm::enableImmersiveRoleplay,
         )
     }
     if (panels.assistantEditOpen) {
@@ -182,10 +196,7 @@ internal fun ChatMessageDialogs(
             proposals = reviews.noteProposals,
             notes = vm.stickyNotes,
             onDismiss = { reviews.state.noteProposalsDialogOpen = false },
-            onConfirm = { selected ->
-                reviews.state.noteProposalsDialogOpen = false
-                vm.confirmStickyNoteProposals(selected)
-            },
+            onConfirm = reviews.confirmNotes,
             onDismissOne = vm::dismissStickyNoteProposal,
             onDismissAll = {
                 reviews.state.noteProposalsDialogOpen = false

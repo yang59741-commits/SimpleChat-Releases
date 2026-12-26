@@ -15,6 +15,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+private const val VOICE_IMAGE_DESCRIPTION = "\n（画面描述："
+
+/** 通话照片在历史记录里沿用 USER 角色，识图结果不作为下一轮提取的用户原话。 */
+internal fun UiMessage.isVoiceImageDescription(): Boolean =
+    attachments.any { it.isImage } && VOICE_IMAGE_DESCRIPTION in content
+
 /** The owner of one call's writes, including the last turn delivered during hangup. */
 internal class RealtimeChatSession(
     val instructions: String,
@@ -74,7 +80,7 @@ internal class RealtimeChatSession(
                 val storedText = buildString {
                     append(caption.trim().ifEmpty { "拍了一张照片给你看" })
                     if (desc.isNotEmpty()) {
-                        append("\n（画面描述：")
+                        append(VOICE_IMAGE_DESCRIPTION)
                         append(desc.take(300))
                         append("）")
                     }

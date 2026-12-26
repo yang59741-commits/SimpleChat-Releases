@@ -7,6 +7,8 @@
     <string name="sticky_reminder_action_done">Done</string>
     <string name="sticky_reminder_action_snooze">+30 min</string>
     <string name="sticky_reminder_action_dismiss">Dismiss</string>
+    <string name="sticky_reminder_outdated">This reminder is out of date. Check the current note.</string>
+    <string name="sticky_reminder_save_failed">Could not save the note change. Please try again.</string>
 
     <string name="sticky_reminder_dialog_mark_done">Mark done</string>
     <string name="sticky_reminder_dialog_snooze">Remind in 30 min</string>

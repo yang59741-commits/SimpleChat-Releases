@@ -22,6 +22,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** 便签截止提醒的多阶段里程碑类型（不新增持久化字段，纯由 `createdAt / dueAt / remindedAt / snoozedUntil` 推导）。 */
 enum class StickyReminderMilestoneKind {
@@ -289,11 +291,8 @@ object StickyNoteReminderRules {
     ): Boolean {
         if (note.updatedAt != expectedUpdatedAt || note.status != StickyNoteStatus.ACTIVE || note.dueAt == null) return false
         val remindedAt = note.remindedAt ?: return false
-        if (remindedAt < expectedTriggerAt) return false
-        if (note.snoozedUntil != null && note.snoozedUntil >= expectedTriggerAt) {
-            return note.snoozedUntil == expectedTriggerAt
-        }
-        return baseMilestonesFor(note, zone).any { it.triggerAt == expectedTriggerAt }
+        // 投递可能延迟。用实际投递时刻重算当时折叠后的最后一个触发点，排除旧阶段。
+        return latestDueMilestone(note.copy(remindedAt = null), remindedAt, zone)?.triggerAt == expectedTriggerAt
     }
 
     fun notificationTag(noteId: String, triggerAt: Long): String = "sticky_note:$noteId:$triggerAt"
@@ -484,10 +483,22 @@ object StickyNoteReminderEvents {
     private val _pending = MutableStateFlow<List<StickyNoteReminderLaunch>>(emptyList())
     val pending: StateFlow<List<StickyNoteReminderLaunch>> = _pending.asStateFlow()
 
-    fun emit(launch: StickyNoteReminderLaunch) {
+    internal fun firstCurrent(
+        events: List<StickyNoteReminderLaunch>,
+        state: StickyNoteState,
+    ): Pair<StickyNoteReminderLaunch, StickyNote>? = events.firstNotNullOfOrNull { event ->
+        event.currentNote(state)?.let { event to it }
+    }
+
+    fun emit(launch: StickyNoteReminderLaunch, bringToFront: Boolean = false) {
         _pending.update { list ->
-            list.filterNot { it.noteId == launch.noteId } + launch
+            val others = list.filterNot { it.noteId == launch.noteId }
+            if (bringToFront) listOf(launch) + others else others + launch
         }
+    }
+
+    fun discardStale(state: StickyNoteState) {
+        _pending.update { list -> list.filter { it.currentNote(state) != null } }
     }
 
     fun dismiss(noteId: String, triggerAt: Long? = null) {
@@ -571,6 +582,7 @@ object StickyNoteReminderScheduler {
         }
 
         val zone = ZoneId.systemDefault()
+        StickyNoteReminderEvents.discardStale(state)
         val canPostSystem = canNotify(app)
         val foreground = appInForeground
 
@@ -824,17 +836,26 @@ class StickyNoteReminderReceiver : BroadcastReceiver() {
                         val triggerAt = intent.getLongExtra(StickyNoteReminderScheduler.EXTRA_TRIGGER_AT, 0L)
                         val updatedAt = intent.getLongExtra(StickyNoteReminderScheduler.EXTRA_NOTE_UPDATED_AT, 0L)
                         val store = (app as? App)?.container?.stickyNoteStore ?: return@launch
-                        if (intent.action == StickyNoteReminderScheduler.ACTION_MARK_DONE) {
-                            store.applyReminderMarkDone(id, triggerAt, expectedUpdatedAt = updatedAt)
-                        } else {
-                            val now = System.currentTimeMillis()
-                            store.applyReminderSnooze(
-                                id, triggerAt, now + StickyNoteReminderRules.SNOOZE_DURATION_MS, now,
-                                expectedUpdatedAt = updatedAt,
-                            )
+                        val applied = try {
+                            if (intent.action == StickyNoteReminderScheduler.ACTION_MARK_DONE) {
+                                store.applyReminderMarkDone(id, triggerAt, expectedUpdatedAt = updatedAt)
+                            } else {
+                                val now = System.currentTimeMillis()
+                                store.applyReminderSnooze(
+                                    id, triggerAt, now + StickyNoteReminderRules.SNOOZE_DURATION_MS, now,
+                                    expectedUpdatedAt = updatedAt,
+                                )
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            android.util.Log.w("StickyNoteReminder", "Could not save reminder action", error)
+                            showActionFeedback(app, R.string.sticky_reminder_save_failed)
+                            return@launch
                         }
                         StickyNoteReminderScheduler.dismissNotification(app, id, triggerAt)
                         StickyNoteReminderEvents.dismiss(id, triggerAt)
+                        if (!applied) showActionFeedback(app, R.string.sticky_reminder_outdated)
                         StickyNoteReminderScheduler.sync(app)
                     }
 
@@ -857,11 +878,18 @@ class StickyNoteReminderReceiver : BroadcastReceiver() {
                         StickyNoteReminderScheduler.sync(app)
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 android.util.Log.w("StickyNoteReminder", "Could not process sticky note reminder event", error)
             } finally {
                 pending.finish()
             }
         }
+    }
+
+    private suspend fun showActionFeedback(context: Context, message: Int) = withContext(Dispatchers.Main) {
+        val text = LocaleHelper.localizedContext(context).getString(message)
+        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
     }
 }

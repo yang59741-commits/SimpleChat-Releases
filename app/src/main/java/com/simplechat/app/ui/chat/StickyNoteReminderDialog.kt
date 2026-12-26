@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +19,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +38,12 @@ import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
 import com.simplechat.app.notes.StickyDeadlineUrgency
 import com.simplechat.app.notes.StickyNoteReminderCopy
+import com.simplechat.app.notes.StickyNoteReminderEvents
 import com.simplechat.app.notes.StickyNoteReminderLaunch
+import com.simplechat.app.notes.StickyNoteReminderRules
+import com.simplechat.app.notes.StickyNoteReminderScheduler
+import com.simplechat.app.notes.StickyNote
+import com.simplechat.app.notes.StickyNoteStore
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.common.JournalDialogAction
@@ -45,6 +56,69 @@ import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun StickyNoteReminderHost(
+    store: StickyNoteStore,
+    current: Pair<StickyNoteReminderLaunch, StickyNote>?,
+    onOpen: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val (target, note) = current ?: return
+    val context = LocalContext.current
+    var saving by remember(target) { mutableStateOf(false) }
+
+    fun dismiss() {
+        StickyNoteReminderEvents.dismiss(target.noteId, target.triggerAt)
+        StickyNoteReminderScheduler.dismissNotification(context, target.noteId, target.triggerAt)
+    }
+    fun save(action: suspend () -> Boolean) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                // 成功落盘后由 Store 撤销对应提醒。写入失败时保留弹窗，可直接重试。
+                if (!action()) {
+                    dismiss()
+                    Toast.makeText(context, R.string.sticky_reminder_outdated, Toast.LENGTH_SHORT).show()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.sticky_reminder_save_failed, Toast.LENGTH_LONG).show()
+            } finally {
+                saving = false
+            }
+        }
+    }
+    key(target) {
+        StickyNoteDeadlineDialog(
+            launch = target,
+            noteContent = note.content,
+            noteColorIndex = note.colorIndex,
+            saving = saving,
+            onMarkDone = {
+                save { store.applyReminderMarkDone(target.noteId, target.triggerAt, expectedUpdatedAt = target.noteUpdatedAt) }
+            },
+            onSnooze = {
+                save {
+                    val now = System.currentTimeMillis()
+                    store.applyReminderSnooze(
+                        target.noteId, target.triggerAt, now + StickyNoteReminderRules.SNOOZE_DURATION_MS, now,
+                        expectedUpdatedAt = target.noteUpdatedAt,
+                    )
+                }
+            },
+            onOpenNote = {
+                dismiss()
+                onOpen(target.noteId)
+            },
+            onDismiss = ::dismiss,
+        )
+    }
+}
 
 private val ReminderBadgeShape = SketchShape(
     topLeft = 9.dp to 10.dp,
@@ -70,6 +144,7 @@ fun StickyNoteDeadlineDialog(
     noteDueAt: Long = launch.dueAt,
     noteColorIndex: Int = 0,
     nowMillis: Long = remember(launch.noteId, launch.triggerAt) { System.currentTimeMillis() },
+    saving: Boolean = false,
 ) {
     val context = LocalContext.current
     val colors = LocalChatColors.current
@@ -118,7 +193,7 @@ fun StickyNoteDeadlineDialog(
     val duePillBg = if (overdue) colors.danger.copy(alpha = 0.14f) else colors.warning.copy(alpha = 0.16f)
     val duePillTint = if (overdue) colors.dangerText else colors.warningText
 
-    JournalDialog(onDismissRequest = onDismiss) {
+    JournalDialog(onDismissRequest = { if (!saving) onDismiss() }) {
         // 顶部图标徽章 + 温和对话式标题
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -216,14 +291,17 @@ fun StickyNoteDeadlineDialog(
         ) {
             JournalDialogAction(
                 text = stringResource(R.string.sticky_reminder_dialog_got_it),
+                enabled = !saving,
                 onClick = onDismiss,
             )
             JournalDialogAction(
                 text = stringResource(R.string.sticky_reminder_dialog_open),
+                enabled = !saving,
                 onClick = onOpenNote,
             )
             JournalDialogAction(
                 text = stringResource(R.string.sticky_reminder_dialog_snooze),
+                enabled = !saving,
                 onClick = onSnooze,
             )
             JournalDialogAction(
@@ -231,6 +309,7 @@ fun StickyNoteDeadlineDialog(
                 primary = true,
                 icon = AppIcons.Check,
                 onClick = onMarkDone,
+                enabled = !saving,
             )
         }
     }

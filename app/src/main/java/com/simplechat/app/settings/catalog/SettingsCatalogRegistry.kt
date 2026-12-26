@@ -224,7 +224,6 @@ object SettingsCatalogRegistry {
         "StoredSettings.assistantName" to Keys.APPEARANCE_ASSISTANT_NAME,
         "StoredSettings.assistantAvatarVersion" to Keys.APPEARANCE_ASSISTANT_AVATAR,
         "StoredSettings.globalSystemPrompt" to Keys.PROMPT_GLOBAL_SYSTEM,
-        "StoredSettings.immersiveRoleplay" to Keys.PROMPT_IMMERSIVE_ROLEPLAY,
         "StoredSettings.assistantStickersEnabled" to Keys.APPEARANCE_ASSISTANT_STICKERS_ENABLED,
         "StoredSettings.liveUpdatesEnabled" to Keys.SYSTEM_LIVE_UPDATES,
         "StoredSettings.backgroundVoiceCallEnabled" to Keys.SYSTEM_BACKGROUND_VOICE_CALL,
@@ -348,6 +347,7 @@ object SettingsCatalogRegistry {
 
     /** 显式豁免的内部技术/运行时/流水记录字段（不暴露为面向用户的设置项）。 */
     val excludedInternalFields: Map<String, String> = mapOf(
+        "StoredSettings.immersiveRoleplaySince" to "发送时按当前会话解析的启用时间，设置目录直接查询会话状态",
         "StoredSettings.tokenCalibrations" to "服务端 usage 自动学习的本地分词校准系数，非用户手调配置",
         "StoredSettings.defaultModeId" to "扮演模式 UI 暂隐，当前保留兼容默认值",
         "StoredSettings.recentStickerIds" to "最近使用贴纸的 LRU 交互缓存",

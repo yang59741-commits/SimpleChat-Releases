@@ -2,6 +2,19 @@
 window.FU_REPO = "yang59741-commits/SimpleChat-Releases";
 window.FU_RELEASES = [
   {
+    v: "1.8.1", date: "2026-12-26", bytes: 65155284,
+    sha: "4cf83510028be15de644b06d0377ecc9850424beb85da2896b93443fde591e58",
+    title: ["沉浸式角色扮演、便签提醒与表情分组", "Immersive roleplay, note reminders and sticker groups"],
+    notes: [
+      ["在助手名片中开启沉浸模式，从下一条回复开始生效。当前对话开启后无法关闭，想用普通模式请新建对话。", "Turn on immersive roleplay in the assistant profile. It starts with the next reply and stays on for this chat. Start a new chat for regular mode."],
+      ["便签到期时可以标记完成，或选择 30 分钟后再提醒。提醒开关会随备份恢复。", "Mark a note done or snooze it for 30 minutes. Backups now include your reminder setting."],
+      ["聊天或语音通话后，可以编辑助手整理的便签建议和截止时间，再确认保存。", "After a chat or voice call, review suggested notes and edit their deadlines before saving."],
+      ["新增 9 张角色贴纸，重绘「得意」。输入短句时会在本机推荐相关表情。", "Find nine new stickers and a friendlier Smug face. Short messages bring up sticker suggestions on your device."],
+      ["滑到表情栏末尾，点圆圈加号新建分组。长按分组可改名或删除，删除后贴纸会回到「自制」。", "Tap the circled plus at the end of the sticker tabs to add a group. Press and hold a group to rename or delete it. Its stickers go back to Custom."],
+      ["已安装公开版的用户可直接覆盖更新，无需卸载。", "If you already have the public edition, install the update over it without uninstalling first."],
+    ],
+  },
+  {
     v: "1.8.0", date: "2026-12-26", bytes: 64591153,
     sha: "202d0d96ac4792cac369e0aaafeeedc4f3999d186a483533f6a7fef4dab05ae4",
     title: ["应用内自动更新与安装包瘦身", "In-app updates and a smaller APK"],

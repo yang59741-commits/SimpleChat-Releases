@@ -78,7 +78,6 @@ import com.simplechat.app.memory.MemoryCheckInLaunch
 import com.simplechat.app.memory.MemoryScreen
 import com.simplechat.app.notes.StickyNoteReminderEvents
 import com.simplechat.app.notes.StickyNoteReminderLaunch
-import com.simplechat.app.notes.StickyNoteReminderRules
 import com.simplechat.app.notes.StickyNoteReminderScheduler
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry
 import com.simplechat.app.settings.catalog.AppSettingRoute
@@ -86,10 +85,13 @@ import com.simplechat.app.settings.catalog.SettingHealthSeverity
 import com.simplechat.app.settings.catalog.SettingsAssistantContext
 import com.simplechat.app.system.LiveNavigationTarget
 import com.simplechat.app.system.PreparedExternalShare
+import com.simplechat.app.ui.chat.ChatEdgeSwipePolicy
+import com.simplechat.app.ui.chat.ChatEdgeSwipeState
 import com.simplechat.app.ui.chat.ChatScreen
 import com.simplechat.app.ui.chat.ChatViewModel
 import com.simplechat.app.ui.chat.ConversationActivity
-import com.simplechat.app.ui.chat.StickyNoteDeadlineDialog
+import com.simplechat.app.ui.chat.RootEdgeSwipeContext
+import com.simplechat.app.ui.chat.StickyNoteReminderHost
 import com.simplechat.app.ui.chat.StickyNoteManageScreen
 import com.simplechat.app.ui.chat.resolveStudioConversationIsImageChat
 import com.simplechat.app.ui.chat.shouldResetImageChatOnStudioExit
@@ -112,6 +114,7 @@ import com.simplechat.app.ui.settings.opensRewardSettings
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.guide.FirstMeetGuide
 import com.simplechat.app.ui.guide.GuideScope
+import com.simplechat.app.ui.guide.LocalGuideHost
 import com.simplechat.app.ui.guide.LocalGuideReady
 import com.simplechat.app.ui.guide.LocalTabTourRequested
 import com.simplechat.app.ui.settings.QuickSetupScreen
@@ -427,7 +430,7 @@ private fun RootNavigation(
         activeConversationId = chatViewModel.currentConversationId,
         activeConversationTitle = chatViewModel.currentConversationTitle,
     )
-    LaunchedEffect(tab, chatViewModel.currentConversationId) {
+    LaunchedEffect(tab, chatViewModel.currentConversationId, chatViewModel.immersiveRoleplay) {
         if (tab == RootTab.MORE || settingsAssistantOpen) {
             assistantController.refreshLocalState(currentAssistantContext)
         }
@@ -475,7 +478,7 @@ private fun RootNavigation(
         locateStudioWatermark = route == AppSettingRoute.IMAGE_STUDIO && highlightKey == SettingsCatalogRegistry.Keys.MEDIA_IMAGE_STUDIO_WATERMARK
         pendingHighlightKey = highlightKey.takeUnless {
             route == AppSettingRoute.IMAGE_STUDIO || route == AppSettingRoute.TAB_MEMORY ||
-                route == AppSettingRoute.TAB_MEDICATION
+                route == AppSettingRoute.TAB_MEDICATION || route == AppSettingRoute.STICKY_NOTES
         }
         when (route) {
             AppSettingRoute.IMAGE_STUDIO -> if (locateStudioWatermark) switchTab(RootTab.IMAGE) else visitTab(RootTab.IMAGE)
@@ -539,6 +542,7 @@ private fun RootNavigation(
                 scrollMemoryToTop = true
                 visitTab(RootTab.MEMORY)
             }
+            AppSettingRoute.STICKY_NOTES -> openStickyNotesManage()
             AppSettingRoute.TAB_MEDICATION -> {
                 requestedRewardPage = opensRewardSettings(highlightKey)
                 visitTab(RootTab.MEDICATION)
@@ -588,9 +592,6 @@ private fun RootNavigation(
     var pendingChatShare by remember { mutableStateOf<PreparedExternalShare?>(null) }
     /** 待交由对话页处理的主动记忆轻触达卡片。 */
     var activeMemoryCheckIn by remember { mutableStateOf<MemoryCheckInLaunch?>(null) }
-    /** 点通知或前台到点触发的便签截止弹窗。 */
-    var activeStickyNoteReminder by remember { mutableStateOf<StickyNoteReminderLaunch?>(null) }
-    val foregroundStickyReminders by StickyNoteReminderEvents.pending.collectAsStateWithLifecycle()
     val stickyNoteState by container.stickyNoteStore.flow.collectAsStateWithLifecycle()
 
     LaunchedEffect(stickyNoteReminder) {
@@ -602,17 +603,9 @@ private fun RootNavigation(
             StickyNoteReminderScheduler.dismissNotification(rootContext, launch.noteId, launch.triggerAt)
         } else {
             dismissFullscreenOverlays()
-            StickyNoteReminderEvents.dismiss(launch.noteId, launch.triggerAt)
-            activeStickyNoteReminder = launch
+            StickyNoteReminderEvents.emit(launch, bringToFront = true)
         }
         onStickyNoteReminderHandled()
-    }
-
-    LaunchedEffect(activeStickyNoteReminder, stickyNoteState) {
-        val current = activeStickyNoteReminder ?: return@LaunchedEffect
-        if (current.currentNote(stickyNoteState) == null) {
-            activeStickyNoteReminder = null
-        }
     }
 
     LaunchedEffect(openZineIssueId) {
@@ -748,11 +741,41 @@ private fun RootNavigation(
         }
     }
 
+    // 手势和弹窗使用同一个有效队首，过期事件不会挡住后续提醒或把侧滑一直锁住。
+    val pendingReminders by StickyNoteReminderEvents.pending.collectAsStateWithLifecycle()
+    val displayedReminder = StickyNoteReminderEvents.firstCurrent(pendingReminders, stickyNoteState)
+    val drawerDialogOpen = renameTarget != null || deleteTarget != null || confirmBatchDelete
+    val rootEdgeSwipeContext = RootEdgeSwipeContext(
+        onChatTab = tab == RootTab.CHAT,
+        mediaPanelOpen = tab == RootTab.IMAGE,
+        voiceChatOpen = voiceChatOpen,
+        showSplash = showSplash,
+        showGuide = showGuide,
+        tourActive = LocalGuideHost.current?.owner != null,
+        searchMode = searchMode,
+        zineOpen = zineRoute != null || previewIssueId != null,
+        stickyNotesManageOpen = stickyNotesManageOpen,
+        settingsAssistantOpen = settingsAssistantOpen,
+        rootDialogOpen = displayedReminder != null || requestedWeek != null || drawerDialogOpen,
+    )
+    val edgeSwipeState = remember { ChatEdgeSwipeState() }
+    val rootAllowsEdgeSwipe = ChatEdgeSwipePolicy.canOpenEdgeSwipeFromRoot(rootEdgeSwipeContext)
+    val historyDrawerClosed = drawerState.isClosed && !drawerShown && !drawerState.isAnimationRunning
+    SideEffect {
+        edgeSwipeState.updateRoot(rootAllowsEdgeSwipe, historyDrawerClosed)
+    }
+    val drawerGesturesEnabled = ChatEdgeSwipePolicy.isHistoryDrawerGestureEnabled(
+        root = rootEdgeSwipeContext,
+        chatIdleForEdgeSwipe = edgeSwipeState.chatIdleForEdgeSwipe,
+        messageIndexActive = edgeSwipeState.messageIndexActive,
+        drawerShown = drawerState.isOpen || drawerShown,
+        drawerDialogOpen = drawerDialogOpen,
+    )
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         modifier = Modifier.splashBackgroundInput(showSplash),
-        // 撑满或全屏浮层期间禁止拖动：避免把搜索页拖成奇怪宽度，也避免在开机/语音/周刊上误触拉出抽屉
-        gesturesEnabled = tab == RootTab.CHAT && !showGuide && !searchMode && !showSplash && !voiceChatOpen && zineRoute == null && !stickyNotesManageOpen,
+        gesturesEnabled = drawerGesturesEnabled,
         // 遮罩由下面 content 里的显式 scrim 画，内置 scrim 关掉，避免双层遮罩。
         scrimColor = Color.Transparent,
         drawerContent = {
@@ -870,6 +893,7 @@ private fun RootNavigation(
                                 onOpenZineIssue = { openIssue(it) },
                                 memoryCheckIn = activeMemoryCheckIn,
                                 onMemoryCheckInDismissed = { activeMemoryCheckIn = null },
+                                edgeSwipeState = edgeSwipeState,
                             )
                             if (showGuide && tab == RootTab.CHAT && activeMemoryCheckIn == null && pendingChatShare == null) {
                                 FirstMeetGuide(
@@ -1086,9 +1110,7 @@ private fun RootNavigation(
                         initialFocusNoteId = stickyNoteFocusId,
                         initialOpenNewEditor = stickyNoteOpenNew,
                         remindersEnabled = stickyNoteState.remindersEnabled,
-                        onToggleRemindersEnabled = { enabled ->
-                            scope.launch { runCatching { container.stickyNoteStore.setRemindersEnabled(enabled) } }
-                        },
+                        onToggleRemindersEnabled = container.stickyNoteStore::setRemindersEnabled,
                     )
                 }
 
@@ -1120,59 +1142,9 @@ private fun RootNavigation(
 
     // ── 弹窗 ─────────────────────────────────────────────
 
-    val displayedStickyReminder = activeStickyNoteReminder ?: foregroundStickyReminders.firstOrNull()
-    val liveNote = displayedStickyReminder?.currentNote(stickyNoteState)
-    if (displayedStickyReminder != null && liveNote != null && !showSplash) {
-        fun clearDisplayedReminder() {
-            if (activeStickyNoteReminder?.noteId == displayedStickyReminder.noteId) {
-                activeStickyNoteReminder = null
-            }
-            StickyNoteReminderEvents.dismiss(displayedStickyReminder.noteId, displayedStickyReminder.triggerAt)
-            StickyNoteReminderScheduler.dismissNotification(
-                rootContext,
-                displayedStickyReminder.noteId,
-                displayedStickyReminder.triggerAt,
-            )
-        }
-        key(displayedStickyReminder.noteId, displayedStickyReminder.triggerAt) {
-            StickyNoteDeadlineDialog(
-                launch = displayedStickyReminder,
-                noteContent = liveNote.content,
-                noteColorIndex = liveNote.colorIndex,
-                onMarkDone = {
-                    val target = displayedStickyReminder
-                    clearDisplayedReminder()
-                    scope.launch {
-                        runCatching {
-                            container.stickyNoteStore.applyReminderMarkDone(
-                                target.noteId, target.triggerAt, expectedUpdatedAt = target.noteUpdatedAt,
-                            )
-                        }
-                    }
-                },
-                onSnooze = {
-                    val target = displayedStickyReminder
-                    clearDisplayedReminder()
-                    scope.launch {
-                        val now = System.currentTimeMillis()
-                        runCatching {
-                            container.stickyNoteStore.applyReminderSnooze(
-                                noteId = target.noteId,
-                                expectedTriggerAt = target.triggerAt,
-                                snoozeUntil = now + StickyNoteReminderRules.SNOOZE_DURATION_MS,
-                                nowMs = now,
-                                expectedUpdatedAt = target.noteUpdatedAt,
-                            )
-                        }
-                    }
-                },
-                onOpenNote = {
-                    val noteId = displayedStickyReminder.noteId
-                    clearDisplayedReminder()
-                    openStickyNotesManage(focusNoteId = noteId)
-                },
-                onDismiss = ::clearDisplayedReminder,
-            )
+    if (!showSplash) {
+        StickyNoteReminderHost(container.stickyNoteStore, displayedReminder) { noteId ->
+            openStickyNotesManage(focusNoteId = noteId)
         }
     }
 

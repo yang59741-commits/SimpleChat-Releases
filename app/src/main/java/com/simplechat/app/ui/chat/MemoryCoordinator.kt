@@ -12,6 +12,7 @@ import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.memory.MEMORY_EXTRACTION_MAX_TOKENS
+import com.simplechat.app.memory.MemoryContext
 import com.simplechat.app.memory.MemoryOrigin
 import com.simplechat.app.memory.MemoryRules
 import com.simplechat.app.memory.MemorySelection
@@ -83,9 +84,9 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
 
     var cachedMemoryEnabled by mutableStateOf(false)
         private set
-    var cachedMemoryOverflowed by mutableStateOf(false)
-        private set
-    private var cachedMemoryCharCounts by mutableStateOf(TokenEstimate.CharacterCounts(0, 0, 0))
+    private data class PreviewCounts(val chars: TokenEstimate.CharacterCounts, val overflowed: Boolean)
+    private var previews by mutableStateOf(emptyMap<Boolean, PreviewCounts>())
+    fun memoryOverflowed(immersiveRoleplay: Boolean) = previews[immersiveRoleplay]?.overflowed == true
     private var lastMemoryEntriesFingerprint: Any? = null
     // 瞬时反馈，不回放旧事件，也不在事件中携带任何记忆内容。
     private val memoryInserted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -94,7 +95,8 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
     val initialMemoryReady = CompletableDeferred<Unit>()
     private var recentDirectoryEnabled by mutableStateOf(true)
     /** 按会话记录最近一轮真实注入的 TurnContext 字符统计，便于按当前模型分词家族估算。 */
-    private val lastTurnContextCounts = mutableStateMapOf<String, TokenEstimate.CharacterCounts>()
+    private data class RecordedContext(val immersive: Boolean, val counts: TokenEstimate.CharacterCounts)
+    private val lastTurnContextCounts = mutableStateMapOf<String, RecordedContext>()
 
     fun observe() {
         chat.scope.launch {
@@ -132,9 +134,11 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
         }
     }
 
-    fun recordTurnContext(conversationId: String, turnContext: TurnContext?) {
+    fun recordTurnContext(conversationId: String, turnContext: TurnContext?, immersiveRoleplay: Boolean) {
+        // 后台请求可能在用户切换会话或开启沉浸后才完成。按原会话校验，避免旧结果覆盖新模式。
+        if (immersiveRoleplay != (chat.branchLabelStore?.isImmersiveRoleplay(conversationId) == true)) return
         if (turnContext != null) {
-            lastTurnContextCounts[conversationId] = TokenEstimate.countCharacters(turnContext.text)
+            lastTurnContextCounts[conversationId] = RecordedContext(immersiveRoleplay, TokenEstimate.countCharacters(turnContext.text))
         } else {
             lastTurnContextCounts.remove(conversationId)
         }
@@ -150,15 +154,16 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
 
     private suspend fun applyMemoryState(state: MemoryState) {
         try {
-            val nextCharCounts = if (!state.enabled || state.entries.isEmpty()) {
-                TokenEstimate.CharacterCounts(0, 0, 0)
+            val nextPreviews = if (!state.enabled || state.entries.isEmpty()) {
+                emptyMap()
             } else {
                 withContext(Dispatchers.Default) {
-                    val preview = memoryPreviewWithShortAliases(state.entries)
-                    TokenEstimate.countCharacters(preview)
+                    listOf(false, true).associateWith { immersive ->
+                        val preview = memoryPreviewWithShortAliases(state.entries, immersive)
+                        PreviewCounts(TokenEstimate.countCharacters(preview.text), preview.overflowed)
+                    }
                 }
             }
-            val nextOverflowed = state.enabled && MemorySelection.wouldOverflow(state.entries)
             val nextLiveIds = state.entries.mapTo(HashSet()) { it.id }
             val inserted = lastMemoryEntriesFingerprint != null && nextLiveIds.any { it !in liveMemoryIds }
             val nextWriteMode = state.writeMode
@@ -194,8 +199,7 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
                 }
                 lastMemoryEntriesFingerprint = nextFingerprint
                 cachedMemoryEnabled = state.enabled
-                cachedMemoryOverflowed = nextOverflowed
-                cachedMemoryCharCounts = nextCharCounts
+                previews = nextPreviews
             }
             if (inserted) memoryInserted.tryEmit(Unit)
         } finally {
@@ -238,9 +242,11 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
         conversationId: String?,
         apiStyle: ApiStyle,
         family: TokenizerFamily,
+        immersiveRoleplay: Boolean,
         recentDirectory: Boolean = recentDirectoryEnabled,
     ): Int {
         val recorded = conversationId?.let { lastTurnContextCounts[it] }
+            ?.takeIf { it.immersive == immersiveRoleplay }?.counts
         val reminderTokens = if (apiStyle == ApiStyle.ANTHROPIC) REMINDER_ESTIMATE_TOKENS else 0
         if (recorded != null) {
             return recorded.estimate(family) + reminderTokens
@@ -251,7 +257,7 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
             draftConversationMemoryPaused
         }
         val memoryActive = cachedMemoryEnabled && !conversationPaused
-        val memTokens = if (memoryActive) cachedMemoryCharCounts.estimate(family) else 0
+        val memTokens = if (memoryActive) previews[immersiveRoleplay]?.chars?.estimate(family) ?: 0 else 0
         val dirTokens = if (recentDirectory) RECENT_DIRECTORY_ESTIMATE_TOKENS else 0
         val clockTokens = if (memoryActive) TURN_CLOCK_ESTIMATE_TOKENS else 0
         val datePolicyTokens = if (conversationId != null || memoryActive || recentDirectory) {
@@ -498,12 +504,13 @@ private const val REMINDER_ESTIMATE_TOKENS = 40
 /** 按实际发送口径（短别名 `M1`/`M2`…）构建长期记忆预览文本，消除冷启统计中 36 字符 UUID 的虚高。 */
 internal fun memoryPreviewWithShortAliases(
     entries: List<com.simplechat.app.memory.MemoryEntry>,
-): String {
-    if (entries.isEmpty()) return ""
+    immersiveRoleplay: Boolean = false,
+): MemoryContext {
     var aliasIndex = 0
     return MemorySelection.contextWithSources(
         entries = entries,
         query = "",
         aliasOf = { "M${++aliasIndex}" },
-    ).text
+        immersive = immersiveRoleplay,
+    )
 }

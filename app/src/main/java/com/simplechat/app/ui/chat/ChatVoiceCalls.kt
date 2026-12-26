@@ -79,6 +79,7 @@ internal class ChatVoiceCalls(private val chat: ChatSession) {
                             )
                         ) {
                             launch {
+                                val sources = turns.map { it.messageId }
                                 PostTurnStickyNoteExtractor.extractFromVoiceTranscript(
                                     store = noteStore,
                                     chatApi = chat.chatApi,
@@ -88,14 +89,7 @@ internal class ChatVoiceCalls(private val chat: ChatSession) {
                                     conversationId = id,
                                     transcript = turns,
                                     contextCapTokens = chat.context.effectiveContextCapTokensFor(id),
-                                    canCommit = {
-                                        !chat.memory.isMemoryPaused(id) &&
-                                            runCatching { chat.repository.findConversation(id) }
-                                                .getOrNull()
-                                                ?.let { it.mode != ConversationMode.ROLEPLAY.name } == true &&
-                                            runCatching { id !in chat.memoryStore.read().pausedConversationIds }
-                                                .getOrDefault(false)
-                                    },
+                                    canCommit = { chat.notes.canProposeFor(id, sources) },
                                 )
                             }
                         }

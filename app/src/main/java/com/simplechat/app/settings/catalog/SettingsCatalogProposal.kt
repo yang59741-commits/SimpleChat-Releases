@@ -45,7 +45,8 @@ internal fun buildSettingsProposal(
         if (desc.riskLevel == SettingRiskLevel.L3_FORBIDDEN || desc.valueSpec is SettingValueSpec.ActionOnly) {
             rejected += SettingRejectedItem(
                 key = desc.key,
-                reason = "「${desc.titleZh}」属于高危安全项（L3），永不允许模型自动修改，请前往「${desc.route.labelZh}」手动操作。",
+                reason = if (desc.key == Keys.PROMPT_IMMERSIVE_ROLEPLAY) desc.summaryZh
+                    else "「${desc.titleZh}」属于高危安全项（L3），永不允许模型自动修改，请前往「${desc.route.labelZh}」手动操作。",
                 suggestedRoute = desc.route,
             )
             continue
