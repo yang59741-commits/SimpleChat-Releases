@@ -44,6 +44,7 @@ class StickyNoteToolSession(
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val onCrossedOff: (StickyNote) -> Unit = {},
+    private val immersive: Boolean = false,
 ) : MemoryTools {
 
     private val executeMutex = Mutex()
@@ -72,7 +73,7 @@ class StickyNoteToolSession(
     private var shows = 0
     private val turnAddedKeys = mutableSetOf<String>()
 
-    override val cacheablePolicy: String = POLICY
+    override val cacheablePolicy: String = if (immersive) POLICY + IMMERSIVE_POLICY_CAUTION else POLICY
     override val dynamicPolicy: String = ""
     override val policy: String get() = cacheablePolicy
     override val definitions: List<ToolDto> = DEFINITIONS
@@ -636,6 +637,9 @@ class StickyNoteToolSession(
                 "可自主划去已完成事项（propose_edit_note 仅传 note_id 与 status=DONE），或清理不再需要的便签（delete_note 移入回收站），直接生效，无需询问，客户端自动展开侧栏展示划去动画。其他新增与编辑须等用户确认，切勿提前声称已保存或已修改。locked=true 的锁定便签禁止修改或删除。" +
                 "一聊到用户的计划、安排、待办或已有便签的进度，就主动调用 show_note_board 展开侧栏；即便只是接着上文讨论、调整时间或优先级，也不用等用户要求查看。已提交便签操作时客户端会自动展开，无需重复调用。闲聊或无关的引用不展示。"
 
+        internal const val IMMERSIVE_POLICY_CAUTION =
+            "当前对话处于沉浸式角色扮演模式：调用 propose_add_note / propose_edit_note / delete_note 处理便签的写入与更新时请保持谨慎，仔细区分虚构剧情中的角色安排与用户现实生活中的真实计划、待办或截止事项，避免将纯剧情情节误写入用户的现实便签板；若用户表达了现实中的真实安排或明确要求记录，仍可正常使用便签工具。"
+
         private val READ_NOTES_DEFINITION = ToolDto(
             function = buildJsonObject {
                 put("name", READ_NOTES)
@@ -872,6 +876,7 @@ class StickyNoteToolSession(
             clock: () -> Long = System::currentTimeMillis,
             zone: ZoneId = ZoneId.systemDefault(),
             onCrossedOff: (StickyNote) -> Unit = {},
+            immersive: Boolean = false,
         ): StickyNoteToolSession? {
             if (!StickyNoteContext.isAllowedForTurn(memoryPaused, roleplay, isContinuation)) return null
             return StickyNoteToolSession(
@@ -887,6 +892,7 @@ class StickyNoteToolSession(
                 onStatus = onStatus,
                 clock = clock,
                 zone = zone,
+                immersive = immersive,
             )
         }
 

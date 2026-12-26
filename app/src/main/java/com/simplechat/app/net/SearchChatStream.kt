@@ -24,9 +24,10 @@ internal class SearchChatStream(
     private val terminalText: () -> String = { com.simplechat.app.data.Res.get(com.simplechat.app.R.string.net_tools_finished) },
     /** 不经检索也可直接阅读的会话（本轮记忆条目的来源会话）。 */
     private val historyReadable: () -> Collection<String> = { emptyList() },
+    private val immersiveHistory: Boolean = false,
 ) {
     fun stream(request: ChatRequestDto): Flow<StreamEvent> = flow {
-        val history = HistoryToolRunner(historySearch, historyRead, historyReadable)
+        val history = HistoryToolRunner(historySearch, historyRead, historyReadable, immersive = immersiveHistory)
         val web = search?.let(::WebSearchSession)
         val messages = request.messages.toMutableList()
         val policy = listOf(

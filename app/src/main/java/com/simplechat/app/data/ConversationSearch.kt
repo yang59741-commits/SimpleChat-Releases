@@ -395,6 +395,7 @@ internal class ConversationSearch(
         beforeMessageId: String? = null,
         aliasOf: ((com.simplechat.app.db.LinkedMessageRow) -> String)? = null,
         view: String = com.simplechat.app.net.HistoryReadQuery.VIEW_FULL,
+        immersive: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
         val terms = ConversationLookup.terms(query)
         val normalizedView = if (view.equals(com.simplechat.app.net.HistoryReadQuery.VIEW_DIGEST, ignoreCase = true)) {
@@ -403,7 +404,13 @@ internal class ConversationSearch(
             com.simplechat.app.net.HistoryReadQuery.VIEW_FULL
         }
         if (conversationId == currentId) {
-            return@withContext ConversationLookup.evidenceJson(null, emptyList(), terms, view = normalizedView)
+            return@withContext ConversationLookup.evidenceJson(
+                null,
+                emptyList(),
+                terms,
+                view = normalizedView,
+                immersive = immersive,
+            )
         }
         val header = conversations.linkedHeader(conversationId)
         val digestView = normalizedView == com.simplechat.app.net.HistoryReadQuery.VIEW_DIGEST
@@ -427,6 +434,7 @@ internal class ConversationSearch(
             semanticFocusIds = semanticFocusIds,
             view = normalizedView,
             digests = digestsById,
+            immersive = immersive,
         )
     }
 

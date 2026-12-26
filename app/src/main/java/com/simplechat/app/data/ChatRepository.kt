@@ -149,6 +149,7 @@ class ChatRepository(
         beforeMessageId: String? = null,
         aliasOf: ((com.simplechat.app.db.LinkedMessageRow) -> String)? = null,
         view: String = com.simplechat.app.net.HistoryReadQuery.VIEW_FULL,
+        immersive: Boolean = false,
     ): String = conversationSearch.read(
         currentId = currentConversationId,
         conversationId = conversationId,
@@ -157,6 +158,7 @@ class ChatRepository(
         beforeMessageId = beforeMessageId,
         aliasOf = aliasOf,
         view = view,
+        immersive = immersive,
     )
 
     /** 语音后台口语精简完成后同步镜像持久化到 `message_digests`（以当前落库正文 SHA-256 为锚防陈旧）。 */

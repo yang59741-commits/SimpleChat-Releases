@@ -104,6 +104,7 @@ class ChatApi(
         uploads: ChatUploads? = null,
         requireTerminalEvent: Boolean = false,
         progress: ChatStreamProgress? = null,
+        immersiveHistory: Boolean = false,
     ): Flow<StreamEvent> {
         val request = buildChatRequest(
             model = model,
@@ -143,6 +144,7 @@ class ChatApi(
                         historyRead = historyRead,
                         memoryTools = memoryTools,
                         historyReadable = historyReadable,
+                        immersiveHistory = immersiveHistory,
                     ).stream(request),
                 )
             }
