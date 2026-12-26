@@ -333,14 +333,31 @@ internal class ChatContextManager(private val chat: ChatSession) {
         conversationSettings: ConversationSettings,
         connection: StoredSettings,
         stickersEnabled: Boolean = connection.assistantStickersEnabled,
-    ): String {
-        val persona = conversationSettings.composedSystemPrompt(presets).ifBlank {
-            if (connection.resolvedApiStyle == ApiStyle.ANTHROPIC && com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(connection.baseUrl)) DefaultSystemPrompt else ""
-        }
-        val stickerPrompt = AlieStickers.systemInstruction(stickersEnabled, chat.medicationStore.read().privacyEnabled)
-        return listOf(persona, stickerPrompt)
-            .filter(String::isNotBlank).joinToString("\n\n")
+    ): String = composeChatSystemPrompt(
+        conversationSettings = conversationSettings,
+        presets = presets,
+        connection = connection,
+        stickersEnabled = stickersEnabled,
+        medicationPrivacyEnabled = chat.medicationStore.read().privacyEnabled,
+    )
+}
+
+internal fun composeChatSystemPrompt(
+    conversationSettings: ConversationSettings,
+    presets: List<Preset>,
+    connection: StoredSettings,
+    stickersEnabled: Boolean,
+    medicationPrivacyEnabled: Boolean = false,
+): String {
+    val persona = conversationSettings.composedSystemPrompt(presets).ifBlank {
+        if (connection.resolvedApiStyle == ApiStyle.ANTHROPIC &&
+            com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(DeepSeekBuiltInPrompt.effectiveBaseUrl(connection))
+        ) DefaultSystemPrompt else ""
     }
+    val deepSeekPrompt = DeepSeekBuiltInPrompt.systemInstruction(conversationSettings.model, connection)
+    val stickerPrompt = AlieStickers.systemInstruction(stickersEnabled, medicationPrivacyEnabled)
+    return listOf(persona, deepSeekPrompt, stickerPrompt)
+        .filter(String::isNotBlank).joinToString("\n\n")
 }
 
 internal fun StoredSettings.contextBudget(settings: ConversationSettings, cap: Int): ContextBudgetPlan =
