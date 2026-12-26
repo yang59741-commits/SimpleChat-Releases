@@ -418,6 +418,7 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
         previousUserText: String?,
         connection: StoredSettings,
         model: ModelInfo,
+        immersiveRoleplay: Boolean = false,
     ) {
         val kind = connection.activeProfile?.kind
             ?: runCatching { ProviderKind.valueOf(connection.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
@@ -426,7 +427,15 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
         if (!state.autoExtractSuggestions) return
         val prompt = fitMemoryExtractionPrompt(
             state.entries, userText, model, chat.context.effectiveContextCapTokensFor(conversationId), PostTurnMemoryExtractor.SYSTEM_PROMPT,
-        ) { entries -> PostTurnMemoryExtractor.buildPrompt(userText, assistantText, entries, previousUserText) } ?: return
+        ) { entries ->
+            PostTurnMemoryExtractor.buildPrompt(
+                userText,
+                assistantText,
+                entries,
+                previousUserText,
+                immersiveRoleplay = immersiveRoleplay,
+            )
+        } ?: return
         val raw = requestMemoryExtraction(
             conversationId, voice = false, connection, model, PostTurnMemoryExtractor.SYSTEM_PROMPT, prompt,
         ) ?: return

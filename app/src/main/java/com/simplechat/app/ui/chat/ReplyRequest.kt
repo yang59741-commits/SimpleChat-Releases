@@ -119,6 +119,7 @@ internal class ReplyRequest(
             historySearch = inputs.historySearch,
             historyRead = inputs.historyRead,
             historyReadable = { turn.receipts.memorySources },
+            immersiveHistory = turn.immersiveRoleplay,
             memoryTools = inputs.memoryTools,
             credentials = turn.credentials,
             uploads = prepared.vision.uploads,

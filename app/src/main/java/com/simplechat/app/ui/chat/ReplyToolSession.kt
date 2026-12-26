@@ -102,6 +102,7 @@ internal class ReplyToolSession(
                 aliasOf = { refAliases.memoryAlias(it.id) },
                 conversationId = conversationId,
                 birthday = turn.stored.splashBirthday,
+                immersive = turn.immersiveRoleplay,
             ).also(receipts::recordMemory)
         }
         val system = turn.systemAtSend.withSystemMemory(memory?.systemMemory.orEmpty())
@@ -165,6 +166,7 @@ internal class ReplyToolSession(
                 beforeMessageId = req.beforeMessageId,
                 aliasOf = { refAliases.messageAlias(it.id) },
                 view = req.view,
+                immersive = turn.immersiveRoleplay,
             ).also { raw ->
                 receipts.recordHistory(raw)
                 stream.markReceiptsChanged()
@@ -172,7 +174,7 @@ internal class ReplyToolSession(
         } else null
         // The Anthropic channel has no outer loop of ours: history runs as native client tools.
         val historyTools = if (turn.extendedRequested) {
-            HistoryToolRunner(historySearch, historyRead, { receipts.memorySources })
+            HistoryToolRunner(historySearch, historyRead, { receipts.memorySources }, immersive = turn.immersiveRoleplay)
                 .asClientTools { stage ->
                     if (stage != "done") {
                         chat.backgroundTasks?.updateChatPhase(turn.claim, com.simplechat.app.system.ChatStreamPhase.HISTORY_LOOKUP)
@@ -228,6 +230,7 @@ internal class ReplyToolSession(
                     stream.markReceiptsChanged()
                 },
                 roleplay = turn.settings.mode == ConversationMode.ROLEPLAY,
+                immersive = turn.immersiveRoleplay,
                 preseededSnapshot = preseededSnapshot,
                 aliasResolver = aliasResolver,
                 onStatus = { rawLabel ->
@@ -301,6 +304,7 @@ internal class ReplyToolSession(
                 memoryPaused = stickyNotePaused,
                 roleplay = stickyNoteRoleplay,
                 isContinuation = stickyNoteContinuation,
+                immersive = turn.immersiveRoleplay,
                 preseededContext = stickyNoteContext,
                 onProposal = { proposal ->
                     synchronized(turnNoteProposals) { turnNoteProposals += proposal }

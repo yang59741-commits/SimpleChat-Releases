@@ -58,13 +58,17 @@ internal class ReplyTurn(
     val ancestors = requestHistory.ancestors
     val initialCompactions = if (chat.currentConversationId == conversationId) chat.compaction.storedCompactions else null
     private val initialCompaction = initialCompactions?.let(requestHistory::activeCompaction)
+    val immersiveRoleplay = stored.immersiveRoleplay
     private val resolvedCompactionMode = chat.context.resolveCompactionPromptMode(
         conversationId = conversationId,
         conversationMode = settings.mode,
         enabledPresetIds = settings.enabledPresetIds,
+        immersiveRoleplay = immersiveRoleplay,
     )
     val recapIntro = recapIntroFor(resolvedCompactionMode)
-    val systemAtSend = chat.context.chatSystemPromptFor(settings, stored, configuration.assistantStickersEnabled)
+    val systemAtSend = chat.context.chatSystemPromptFor(
+        settings, stored, configuration.assistantStickersEnabled, immersiveRoleplay,
+    )
     val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
     val nativeClaude = effectiveApiStyle == ApiStyle.ANTHROPIC && !com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(baseUrl)
     val webSearch = configuration.webSearch

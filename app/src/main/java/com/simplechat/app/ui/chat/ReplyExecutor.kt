@@ -289,6 +289,7 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
                 assistantText = finalReply.content,
                 previousUserText = tools.previousUserTextForPostTurn,
                 contextCapTokens = chat.context.effectiveContextCapTokensFor(conversationId),
+                immersiveRoleplay = turn.immersiveRoleplay,
                 canCommit = {
                     !tools.turnStartedPaused &&
                         !chat.memory.isMemoryPaused(conversationId) &&
@@ -354,6 +355,7 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
                     previousUserText = tools.previousUserTextForPostTurn,
                     connection = auxiliary,
                     model = auxiliary.auxiliaryModel(),
+                    immersiveRoleplay = turn.immersiveRoleplay,
                 )
             }
         }
