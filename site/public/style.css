@@ -131,6 +131,20 @@ h2 { font-size: 1.4rem; line-height: 1.3; }
 }
 .steps b { font-size: 1rem; }
 .steps span { font-size: .92rem; color: var(--sub); }
+.api-links { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .25rem; }
+.api-links a {
+  display: inline-flex;
+  align-items: center;
+  padding: .2rem .6rem;
+  font-size: .86rem;
+  font-weight: 500;
+  text-decoration: none;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--say);
+}
+.api-links a:hover { border-color: var(--brand); text-decoration: underline; }
 
 .versions-head { display: grid; gap: .35rem; }
 .list { list-style: none; padding: 0; display: grid; gap: .9rem; }

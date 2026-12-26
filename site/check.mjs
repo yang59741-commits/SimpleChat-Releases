@@ -14,6 +14,8 @@ const problems = [];
 const html = read("public/index.html");
 if (!html.includes('data-cnb-version=""')) problems.push('index.html missing empty data-cnb-version="" placeholder');
 if (!html.includes('id="versions"')) problems.push('index.html missing #versions anchor for in-app RELEASE_PAGE');
+if (!html.includes('href="https://platform.deepseek.com/"')) problems.push('index.html missing DeepSeek platform link');
+if (!html.includes('href="https://console.volcengine.com/ark"')) problems.push('index.html missing Volcengine Ark link');
 for (const [, path] of html.matchAll(/(?:src|href)="((?:assets|js)\/[^"]+|style\.css|icon\.svg)"/g)) {
   if (!existsSync(new URL(`public/${path}`, here))) problems.push(`missing ${path}`);
 }
