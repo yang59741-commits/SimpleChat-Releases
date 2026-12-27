@@ -111,6 +111,18 @@ h2 { font-size: 1.4rem; line-height: 1.3; }
   font-weight: 500;
 }
 .mascot { width: 132px; height: 132px; border-radius: 18px; background: var(--field); padding: 8px; }
+.recommend { color: var(--badge-ink); font-weight: 600; }
+
+.beta { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; padding: clamp(1.15rem, 4vw, 2rem); }
+.beta-head { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.test-tag { color: var(--card); background: var(--say); border-radius: .5rem; padding: .1rem .6rem; font-weight: 600; }
+.warning { color: var(--say); }
+.warning a { font-weight: 600; }
+.story { display: grid; gap: .4rem; background: var(--field); padding: 1rem 1.15rem; border-radius: 14px; }
+.beta h3 { font-size: 1.08rem; }
+.test-notes { display: grid; gap: .55rem; padding-left: 1.5rem; }
+.test-notes li::marker { color: var(--say); font-weight: 600; }
+.beta details[open] summary { margin-bottom: .5rem; }
 
 .setup, .versions { display: grid; gap: .9rem; }
 .steps {

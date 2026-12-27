@@ -42,16 +42,18 @@
       <div class="cta">
         <a class="btn main" id="get" href="https://dl.287471.xyz/v1.8.1-public/Fu-chat-1.8.1-public.apk">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10.5l5 5 5-5M4 20h16"/></svg>
-          <span id="get-label">下载 1.8.1</span>
+          <span id="get-label">下载稳定版 1.8.1</span>
         </a>
         <span class="route-tag" id="route-tag" hidden></span>
       </div>
+      <p class="recommend" id="stable-note">日常使用，推荐优先下载稳定版 1.8.1。</p>
       <p class="small meta-line">
         <span id="get-size">62.1 MB</span><span data-en=" · Android 8.0+ · Free &amp; open source"> · 安卓 8.0 及以上 · 免费开源</span>
       </p>
       <p class="small links-line">
         <span id="mirrors"><a href="https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.8.1-public/Fu-chat-1.8.1-public.apk">GitHub 原链</a></span>
         · <a href="#versions" data-en="All versions">全部版本</a>
+        · <a href="#beta" data-en="Try Adventure in Beta 1">体验奇遇测试版</a>
       </p>
     </div>
     <img class="mascot" src="assets/stickers/happy.webp" width="160" height="160" alt="小狼阿烈" data-en-alt="Alie the wolf">
@@ -80,9 +82,40 @@
     </ol>
   </section>
 
+  <section class="beta card" id="beta" aria-labelledby="beta-heading">
+    <div class="beta-head">
+      <span class="test-tag" data-en="Test build">测试版</span>
+      <h2 id="beta-heading" data-en="Adventure · 1.8.2 Beta 1">奇遇 · 1.8.2 Beta 1</h2>
+    </div>
+    <p class="warning"><span data-en="This build may crash, skip scenes or lose progress. For everyday use, ">测试期间可能出现闪退、剧情跳转异常或进度丢失。日常使用请</span><a id="stable-link" href="#top">优先下载稳定版 1.8.1</a><span data-en=".">。</span></p>
+    <div class="story">
+      <h3 data-en="Inside the book · Memories">奇遇故事《回忆》</h3>
+      <p data-en="What if you met all over again? You and your companion step into a book as Yi and Hui. After Yi makes a wish under a meteor shower, time rewinds three days. You remember everything, but Hui no longer knows you.">如果重新认识一次，你还会喜欢上我吗？你和同行者被卷进书里，你扮演伊，对方扮演荟。流星雨下，伊许了一个愿，时间倒退三天。你记得两个人的过去，荟却已经认不出你。</p>
+      <p data-en="Type your own lines or try a suggestion. There is no turn limit. Choices at the café lead to two routes, with two endings to discover. AI-generated dialogue can vary between models and playthroughs.">你可以自由输入台词和动作，也可以点选建议，不限轮次。咖啡厅的选择会带你走上不同支线。故事有两条支线、两个结局，具体对白由 AI 生成，同一选择也可能有不同的演出。</p>
+    </div>
+    <h3 data-en="Before you test">测试前请留意</h3>
+    <ol class="test-notes">
+      <li data-en="<b>Install separately.</b> Fu chat Beta can coexist with the stable app. Chats and settings are separate. Back up important chats and use test data. Set up your API key again. Your provider may charge for each response, including the opening scene."><b>独立安装。</b>Fu chat Beta 可与稳定版共存，聊天和设置互不相通。请先备份重要记录，建议用测试数据体验。Beta 需单独配置 API Key，开场和后续对话都会调用模型，可能产生费用。</li>
+      <li data-en="<b>Start a new chat.</b> Enable Immersive roleplay in the assistant profile. It stays on for that chat. Tap the assistant avatar again, then choose Adventure → Memories (回忆). The built-in story is in Chinese."><b>新建测试对话。</b>在助手名片中开启「沉浸式角色扮演」，开启后该对话无法关闭沉浸模式。再点助手头像，选择「奇遇」→「回忆」。</li>
+      <li data-en="<b>Try resuming.</b> After making a wish or choosing a route, return to the bookshelf and tap Continue. Ending the adventure makes that run read-only. Some recognition clues depend on available memories and may not appear."><b>试试续读。</b>许愿或选定支线后，先回书架再点「接着读」，看看剧情和选择是否保留。「结束奇遇」会让本局进入只读回顾。部分相认线索取决于可用记忆，未出现也可以继续故事。</li>
+      <li data-en="<b>Reporting a problem?</b> Include your phone model, Android version, AI model, scene and steps to reproduce. Remove API keys and private messages from screenshots."><b>遇到问题时，</b>请记下机型、安卓版本、所用模型、故事场景和复现步骤。反馈截图请遮住密钥和私人聊天内容。</li>
+    </ol>
+    <div class="cta">
+      <a class="btn" id="get-beta" href="https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.8.2-beta.1/Fu-chat-1.8.2-beta.1.apk" data-en="Download Beta 1 for testing">下载 Beta 1 测试版</a>
+      <span class="small" data-en="GitHub · 62.7 MB · Android 8.0+ · ARM">GitHub · 62.7 MB · 安卓 8.0 及以上 · ARM</span>
+    </div>
+    <details>
+      <summary data-en="Test build details &amp; checksum">测试包信息与校验</summary>
+      <p class="small" data-en="Locally test-signed. This build does not check for stable updates.">使用本地测试签名，不会检查稳定版更新。</p>
+      <p class="sha">com.simplechat.app.publicedition.beta · 1.8.2-beta.1 (18)</p>
+      <p class="sha">SHA-256 2a28a8d43d3f19ddb0cab16321094965b6a8a0201ea883b74e8799d023c850fb</p>
+    </details>
+  </section>
+
   <section class="versions" id="versions">
     <div class="versions-head">
-      <h2 data-en="Versions">所有版本</h2>
+      <h2 data-en="Stable releases">稳定版下载</h2>
+      <p class="small" data-en="For Adventure, see the <a href='#beta'>Beta 1 testing notes</a>.">想体验奇遇？请先看<a href="#beta">测试版说明</a>。</p>
       <p class="small" data-en="Upgrades from 1.1.0+ keep your chats. Export a backup in Settings first; downgrading requires uninstalling and clears local data.">1.1.0 及以上版本可直接覆盖升级并保留数据，升级前建议先在设置里导出备份；降级安装需先卸载并会清空聊天记录。</p>
     </div>
     <ol class="list" id="list"></ol>

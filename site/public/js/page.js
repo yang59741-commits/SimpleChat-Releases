@@ -55,7 +55,9 @@
     const links = downloadLinks(latest);
     $("get").href = links.primary;
     $("mirrors").replaceChildren(...alternatives(links));
-    $("get-label").textContent = t([`下载 ${latest.v}`, `Download ${latest.v}`]);
+    $("get-label").textContent = t([`下载稳定版 ${latest.v}`, `Download stable ${latest.v}`]);
+    $("stable-link").textContent = t([`优先下载稳定版 ${latest.v}`, `download stable ${latest.v}`]);
+    $("stable-note").textContent = t([`日常使用，推荐优先下载稳定版 ${latest.v}。`, `We recommend stable ${latest.v} for everyday use.`]);
     $("get-size").textContent = size(latest);
     const routeTag = $("route-tag");
     if (routeTag) {

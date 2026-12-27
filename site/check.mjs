@@ -23,6 +23,10 @@ for (const [, path] of html.matchAll(/(?:src|href)="((?:assets|js)\/[^"]+|style\
   if (!existsSync(new URL(`public/${path}`, here))) problems.push(`missing ${path}`);
 }
 const latest = page.FU_RELEASES[0].v;
+const betaApk = `https://github.com/${page.FU_REPO}/releases/download/v1.8.2-beta.1/Fu-chat-1.8.2-beta.1.apk`;
+assert.ok(html.includes(`id="get-beta" href="${betaApk}"`));
+assert.ok(html.includes(`优先下载稳定版 ${latest}`));
+assert.ok(page.FU_RELEASES.every((r) => /^\d+\.\d+\.\d+$/.test(r.v)));
 const defaultUrl = `https://dl.287471.xyz/v${latest}-public/Fu-chat-${latest}-public.apk`;
 if (!html.includes(`id="get" href="${defaultUrl}"`)) problems.push(`index.html does not link to ${latest} via dl`);
 for (const r of page.FU_RELEASES) if (!/^[0-9a-f]{64}$/.test(r.sha)) problems.push(`bad sha for ${r.v}`);
@@ -92,8 +96,12 @@ async function downloads(cnbVersion, verified, releases, { manifestError = false
   });
   await new Promise(setImmediate);
   assert.deepEqual(requests, (verified && !manifestError ? ["/latest-public.json"] : ["/latest-public.json", api]).map((u) => [u, "no-store"]));
+  const stable = ids["get"].href;
+  assert.match(ids["get-label"].textContent, /^下载稳定版 /);
   ids.lang.onclick();
-  assert.match(ids["get-label"].textContent, /^Download /);
+  assert.match(ids["get-label"].textContent, /^Download stable /);
+  assert.equal(ids.get.href, stable);
+  assert.notEqual(ids.get.href, betaApk);
   const buttons = ids.list.children.map((row) => row.children.find((n) => n.href));
   assert.equal(buttons[0].href, ids.get.href);
   assert.match(buttons.at(-1).href, /^https:\/\/github\.com\/.+\/DSH-po-1\.0\.0-public\.apk$/);
@@ -110,6 +118,7 @@ assert.deepEqual(await downloads("", true), { links: [dl, github], routeTagHidde
 // 3. 清单失败/超时，回退到 GitHub API 且 CNB 标记匹配该版本 -> 仍保持 CNB 主链
 assert.deepEqual(await downloads(versionName, false, [
   { tag_name: "v11.0.0-personal" },
+  { tag_name: "v1.8.2-beta.1", prerelease: true, assets: [{ name: "Fu-chat-1.8.2-beta.1.apk", state: "uploaded" }] },
   { tag_name: `v${versionName}`, published_at: manifest.publishedAt, assets: [{ name: fileName, state: "uploaded", size: manifest.size }] },
 ]), { links: [cnb, dl, github], routeTagHidden: false });
 // 4. 清单超时且 GitHub API 也不可达，但部署标记匹配静态最新版 -> 仍直接走 CNB 主链
