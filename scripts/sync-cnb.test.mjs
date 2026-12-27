@@ -48,7 +48,7 @@ function fixture({ badOrigin = false, badDownload = false, pointerResponse } = {
     if (pathname === root) {
       assert.equal(body.make_latest, "false");
       assert.equal(body.target_commitish, "main");
-      const release = { id: String(releases.size + 1), tag_name: body.tag_name, assets: [] };
+      const release = { id: String(releases.size + 1), tag_name: body.tag_name, prerelease: body.prerelease, assets: [] };
       releases.set(body.tag_name, release);
       return Response.json(release, { status: 201 });
     }
@@ -125,9 +125,27 @@ test("a corrupt APK or a cross-origin confirmation never advances public-manifes
 });
 
 test("missing token and personal tags stop before any file or network access", async () => {
-  for (const change of [{ CNB_TOKEN: "" }, { RELEASE_TAG: "v1.2.24-personal" }]) {
+  for (const change of [{ CNB_TOKEN: "" }, { RELEASE_TAG: "v1.2.24-personal" }, { RELEASE_TAG: "v1.8.2-alpha.6" }]) {
     await assert.rejects(syncCnb({ ...env, ...change }, assert.fail, assert.fail, async () => {}), /configuration/);
   }
+});
+
+test("beta mirrors only the APK as a prerelease and keeps the stable manifest intact", async () => {
+  const { run, files, uploads, reads, releases } = fixture();
+  await run();
+  const stable = files.get(pointer);
+  const beta = "v1.8.2-beta.1";
+  const path = beta + "/Fu-chat-1.8.2-beta.1.apk";
+  uploads.length = reads.length = 0;
+  await run(beta);
+  await run(beta);
+  assert.equal(releases.get(beta).prerelease, true);
+  assert.equal(releases.get(tag).prerelease, false);
+  assert.deepEqual(uploads, [path]);
+  assert.deepEqual(reads, [path, path]);
+  assert.deepEqual(files.get(pointer), stable);
+  releases.get(beta).prerelease = false;
+  await assert.rejects(run(beta), /Unusable CNB release/);
 });
 
 test("stale 404 pointer self-heals via overwrite and brief propagation delay recovers on retry", async () => {

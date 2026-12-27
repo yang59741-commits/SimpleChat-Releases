@@ -1,4 +1,4 @@
-// Run only after verifying the GitHub release and its signed manifest.
+// Verify the GitHub APK first. Stable releases also require their signed manifest.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 const pointer = "public-manifest";
 const manifest = "latest-public.json";
 const apiOrigin = "https://api.cnb.cool";
+const isBeta = tag => /^v\d+\.\d+\.\d+-beta\.[1-9]\d*$/.test(tag);
 
 class SyncError extends Error {}
 
@@ -14,8 +15,9 @@ const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export async function syncCnb(env, request = fetch, read = readFile, sleep = defaultSleep) {
   const { CNB_TOKEN: token, CNB_REPO_SLUG: repo, RELEASE_TAG: tag, RELEASE_DIR: dir } = env;
+  const beta = isBeta(tag);
   if (!token || repo !== "fuchat-app/releases" || !dir ||
-      !/^v\d+\.\d+\.\d+-public$/.test(tag)) throw new SyncError("Invalid CNB release configuration");
+      !(beta || /^v\d+\.\d+\.\d+-public$/.test(tag))) throw new SyncError("Invalid CNB release configuration");
   const root = `/${repo}/-/releases`;
   const apk = `Fu-chat-${tag.slice(1)}.apk`;
 
@@ -38,10 +40,11 @@ export async function syncCnb(env, request = fetch, read = readFile, sleep = def
     const existing = await api(`${root}/tags/${name}`, undefined, true);
     const result = existing ?? await api(root, {
       tag_name: name, name: `Fu chat ${name}`, target_commitish: "main",
-      draft: false, prerelease: false, make_latest: "false",
+      draft: false, prerelease: beta, make_latest: "false",
+      body: beta ? "测试版。奇遇尚未完善，体验可能不佳，测试前请先备份。日常使用推荐稳定版。[测试说明与稳定版下载](https://app.287471.xyz/#beta)" : undefined,
     });
     const release = await result.json();
-    if (!release.id || release.tag_name !== name || release.draft || release.prerelease) {
+    if (!release.id || release.tag_name !== name || release.draft || Boolean(release.prerelease) !== beta) {
       throw new SyncError(`Unusable CNB release for ${name}`);
     }
     return release;
@@ -99,13 +102,15 @@ export async function syncCnb(env, request = fetch, read = readFile, sleep = def
     throw new SyncError(`CNB SHA-256 mismatch for ${version}/${name}`);
   }
 
-  const metadata = await read(join(dir, manifest));
+  const metadata = beta ? null : await read(join(dir, manifest));
   const packageBytes = await read(join(dir, apk));
   const release = await getOrCreate(tag);
   if (release.assets?.some(asset => /\.apk$/i.test(asset.name) && asset.name !== apk)) {
     throw new SyncError("Unexpected APK in CNB release");
   }
   await syncAsset(release, apk, packageBytes);
+  // Beta is an independent installation. Never publish it to the stable update channel.
+  if (beta) return tag;
   await syncAsset(release, manifest, metadata);
   // Only this tag is mutable. Copy the exact signed bytes from the verified GitHub release last.
   await syncAsset(await getOrCreate(pointer), manifest, metadata);
@@ -115,7 +120,8 @@ export async function syncCnb(env, request = fetch, read = readFile, sleep = def
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const verifiedTag = await syncCnb(process.env);
-    console.log(`Verified anonymous CNB downloads for ${verifiedTag}, including ${pointer}/${manifest}`);
+    console.log(`Verified anonymous CNB downloads for ${verifiedTag}` +
+      (isBeta(verifiedTag) ? " (beta APK only)" : `, including ${pointer}/${manifest}`));
   } catch (error) {
     // Fetch and URL errors may contain a signed URL, so report only controlled messages.
     console.error(error instanceof SyncError ? error.message : "CNB request or release file failed");

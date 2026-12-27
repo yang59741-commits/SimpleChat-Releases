@@ -23,8 +23,11 @@ for (const [, path] of html.matchAll(/(?:src|href)="((?:assets|js)\/[^"]+|style\
   if (!existsSync(new URL(`public/${path}`, here))) problems.push(`missing ${path}`);
 }
 const latest = page.FU_RELEASES[0].v;
-const betaApk = `https://github.com/${page.FU_REPO}/releases/download/v1.8.2-beta.1/Fu-chat-1.8.2-beta.1.apk`;
-assert.ok(html.includes(`id="get-beta" href="${betaApk}"`));
+const betaPath = "v1.8.2-beta.1/Fu-chat-1.8.2-beta.1.apk";
+const betaCnb = `https://cnb.cool/fuchat-app/releases/-/releases/download/${betaPath}`;
+const betaGithub = `https://github.com/${page.FU_REPO}/releases/download/${betaPath}`;
+assert.ok(html.includes(`id="get-beta" href="${betaCnb}"`));
+assert.ok(html.includes(`id="get-beta-github" href="${betaGithub}"`));
 assert.ok(html.includes(`优先下载稳定版 ${latest}`));
 assert.match(html, /奇遇尚未完善.*测试前请先备份[\s\S]*id="backup-note"[\s\S]*id="get-beta"/);
 assert.ok(page.FU_RELEASES.every((r) => /^\d+\.\d+\.\d+$/.test(r.v)));
@@ -102,7 +105,8 @@ async function downloads(cnbVersion, verified, releases, { manifestError = false
   ids.lang.onclick();
   assert.match(ids["get-label"].textContent, /^Download stable /);
   assert.equal(ids.get.href, stable);
-  assert.notEqual(ids.get.href, betaApk);
+  assert.notEqual(ids.get.href, betaCnb);
+  assert.notEqual(ids.get.href, betaGithub);
   const buttons = ids.list.children.map((row) => row.children.find((n) => n.href));
   assert.equal(buttons[0].href, ids.get.href);
   assert.match(buttons.at(-1).href, /^https:\/\/github\.com\/.+\/DSH-po-1\.0\.0-public\.apk$/);
