@@ -26,6 +26,7 @@ const latest = page.FU_RELEASES[0].v;
 const betaApk = `https://github.com/${page.FU_REPO}/releases/download/v1.8.2-beta.1/Fu-chat-1.8.2-beta.1.apk`;
 assert.ok(html.includes(`id="get-beta" href="${betaApk}"`));
 assert.ok(html.includes(`优先下载稳定版 ${latest}`));
+assert.match(html, /奇遇尚未完善.*测试前请先备份[\s\S]*id="backup-note"[\s\S]*id="get-beta"/);
 assert.ok(page.FU_RELEASES.every((r) => /^\d+\.\d+\.\d+$/.test(r.v)));
 const defaultUrl = `https://dl.287471.xyz/v${latest}-public/Fu-chat-${latest}-public.apk`;
 if (!html.includes(`id="get" href="${defaultUrl}"`)) problems.push(`index.html does not link to ${latest} via dl`);

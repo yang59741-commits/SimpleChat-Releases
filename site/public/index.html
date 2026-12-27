@@ -87,7 +87,10 @@
       <span class="test-tag" data-en="Test build">测试版</span>
       <h2 id="beta-heading" data-en="Adventure · 1.8.2 Beta 1">奇遇 · 1.8.2 Beta 1</h2>
     </div>
-    <p class="warning"><span data-en="This build may crash, skip scenes or lose progress. For everyday use, ">测试期间可能出现闪退、剧情跳转异常或进度丢失。日常使用请</span><a id="stable-link" href="#top">优先下载稳定版 1.8.1</a><span data-en=".">。</span></p>
+    <div class="warning">
+      <strong data-en="Adventure is still a work in progress. Back up your chats before testing.">奇遇尚未完善，体验可能不佳。测试前请先备份。</strong>
+      <p><span data-en="The story may skip scenes or repeat itself. The app may crash or lose your progress. For everyday use, ">剧情可能跳跃或重复，也可能出现闪退、进度丢失等问题。日常使用请</span><a id="stable-link" href="#top">优先下载稳定版 1.8.1</a><span data-en=".">。</span></p>
+    </div>
     <div class="story">
       <h3 data-en="Inside the book · Memories">奇遇故事《回忆》</h3>
       <p data-en="What if you met all over again? You and your companion step into a book as Yi and Hui. After Yi makes a wish under a meteor shower, time rewinds three days. You remember everything, but Hui no longer knows you.">如果重新认识一次，你还会喜欢上我吗？你和同行者被卷进书里，你扮演伊，对方扮演荟。流星雨下，伊许了一个愿，时间倒退三天。你记得两个人的过去，荟却已经认不出你。</p>
@@ -100,9 +103,12 @@
       <li data-en="<b>Try resuming.</b> After making a wish or choosing a route, return to the bookshelf and tap Continue. Ending the adventure makes that run read-only. Some recognition clues depend on available memories and may not appear."><b>试试续读。</b>许愿或选定支线后，先回书架再点「接着读」，看看剧情和选择是否保留。「结束奇遇」会让本局进入只读回顾。部分相认线索取决于可用记忆，未出现也可以继续故事。</li>
       <li data-en="<b>Reporting a problem?</b> Include your phone model, Android version, AI model, scene and steps to reproduce. Remove API keys and private messages from screenshots."><b>遇到问题时，</b>请记下机型、安卓版本、所用模型、故事场景和复现步骤。反馈截图请遮住密钥和私人聊天内容。</li>
     </ol>
-    <div class="cta">
-      <a class="btn" id="get-beta" href="https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.8.2-beta.1/Fu-chat-1.8.2-beta.1.apk" data-en="Download Beta 1 for testing">下载 Beta 1 测试版</a>
-      <span class="small" data-en="GitHub · 62.7 MB · Android 8.0+ · ARM">GitHub · 62.7 MB · 安卓 8.0 及以上 · ARM</span>
+    <div class="beta-download">
+      <p class="warning" id="backup-note" data-en="Before testing, export a backup from Settings in the app you use now. Back up any Beta chats you want to keep before uninstalling.">试用前，请在当前使用的版本中打开「设置」导出备份。卸载 Beta 前，也请单独备份想保留的测试记录。</p>
+      <div class="cta">
+        <a class="btn" id="get-beta" href="https://github.com/yang59741-commits/SimpleChat-Releases/releases/download/v1.8.2-beta.1/Fu-chat-1.8.2-beta.1.apk" aria-describedby="backup-note" data-en="Download Beta 1 for testing">下载 Beta 1 测试版</a>
+        <span class="small" data-en="GitHub · 62.7 MB · Android 8.0+ · ARM">GitHub · 62.7 MB · 安卓 8.0 及以上 · ARM</span>
+      </div>
     </div>
     <details>
       <summary data-en="Test build details &amp; checksum">测试包信息与校验</summary>
