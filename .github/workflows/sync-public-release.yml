@@ -1,7 +1,6 @@
 name: Sync public release
 
 on:
-  workflow_dispatch:
   release:
     types: [published]
 
@@ -11,7 +10,6 @@ permissions:
 jobs:
   distribute:
     if: >-
-      github.event_name == 'release' &&
       github.repository == 'yang59741-commits/SimpleChat-Releases' &&
       !github.event.release.draft && !github.event.release.prerelease &&
       endsWith(github.event.release.tag_name, '-public')
@@ -136,62 +134,6 @@ jobs:
           printf '%s\n' '{"name":"fuchat-download","compatibility_date":"2025-12-01","assets":{"directory":"./released/site/public"}}' > wrangler.jsonc
       - name: Deploy fuchat-download
         if: steps.assets.outputs.current == 'true'
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: '4.81.0'
-          command: deploy --config wrangler.jsonc --keep-vars
-
-  deploy-story-notice:
-    if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.repository == 'yang59741-commits/SimpleChat-Releases' &&
-      github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    concurrency:
-      group: fuchat-public-distribution
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: a4102ecdb7a838ae8142272ec78b4964671f341d
-          sparse-checkout: /site/
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Verify 1.8.2 story notice and unchanged signed manifest
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLIC_APP_DOMAIN: ${{ vars.PUBLIC_APP_DOMAIN }}
-          PUBLIC_DL_DOMAIN: ${{ vars.PUBLIC_DL_DOMAIN }}
-        run: |
-          set -euo pipefail
-          [[ "$PUBLIC_APP_DOMAIN" == app.287471.xyz && "$PUBLIC_DL_DOMAIN" == dl.287471.xyz ]]
-          node site/check.mjs
-          grep -Fq '「奇遇」的故事还在打磨中' site/public/js/releases.js
-          test -z "$(find site/public -type l -print -quit)"
-          repo="repos/$GITHUB_REPOSITORY/releases"
-          stable=$(gh api --paginate "$repo?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
-            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-public$' | sort -V | tail -1)
-          [[ "$stable" == v1.8.2-public ]]
-          gh release download "$stable" -R "$GITHUB_REPOSITORY" -p latest-public.json -D site/public
-          echo 'f251518398eaa9df1464c9b2722b735d89c6289b2c27f1c3a42c953eb198aeae  site/public/latest-public.json' | sha256sum -c -
-          node --input-type=module <<'NODE'
-          import './site/public/js/public-manifest.js';
-          import {readFileSync} from 'node:fs';
-          const m = await verifyPublicManifest(JSON.parse(readFileSync('site/public/latest-public.json')));
-          if (m.versionName !== '1.8.2-public' || m.versionCode !== 13) throw Error('Wrong stable version');
-          NODE
-          sed -i 's/data-cnb-version=""/data-cnb-version="1.8.2-public"/' site/public/index.html
-          grep -Fq 'data-cnb-version="1.8.2-public"' site/public/index.html
-          printf '%s\n' '{"name":"fuchat-download","compatibility_date":"2025-12-01","assets":{"directory":"./site/public"}}' > wrangler.jsonc
-      - name: Deploy website only
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
