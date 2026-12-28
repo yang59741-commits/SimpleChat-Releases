@@ -6,7 +6,7 @@ window.FU_RELEASES = [
     sha: "d34b196c982b75700c6b8ec81fbc88e8ac00fa54c73cd0e5c3579c9931c51330",
     title: ["奇遇书架、跨会话记忆与分段摘要", "Adventure Shelf, memories across chats and section summaries"],
     notes: [
-      ["在沉浸模式下点助手头像，打开「奇遇」。和角色一起探索《回忆》的不同结局，也可以自己写剧本或导入剧本。", "In immersive roleplay, tap the assistant avatar and open Adventure. Explore the endings of Memories together, write your own story or import a script."],
+      ["在沉浸模式下点助手头像，打开「奇遇」。和角色一起探索《回忆》的不同结局，也可以自己写剧本或导入剧本。「奇遇」的故事还在打磨中，部分剧情和角色互动的体验可能不及预期。", "In immersive roleplay, tap the assistant avatar and open Adventure. Explore the endings of Memories together, write your own story or import a script. We’re still refining the stories in Adventure. Some scenes and character interactions may fall short of expectations."],
       ["开启长期记忆、「闲聊后自动提炼建议」和「最近会话目录」后，同一个角色更容易接上之前聊过的偏好和约定。改期或取消时，会优先参考后来的说法。", "With long-term memory, “Suggest memories after a chat” and “Recent chat directory” on, the same character can pick up on preferences and plans from previous chats. Later changes and cancellations take priority."],
       ["沉浸模式下，闲聊时角色偶尔会提起一起经历的开心事。普通模式不会随机提起往事。", "During casual chats in immersive roleplay, your companion may bring up a happy moment you shared. Regular chats skip these spontaneous recollections."],
       ["长对话按完整问答分段压缩，聊天原文仍保留在本机。生成多段摘要后，点输入框旁的百分比，在「上下文压缩」里逐段查看。", "Long chats are summarized in sections that keep each exchange together. The original messages stay on your device. Once you have multiple summaries, tap the percentage beside the input box to browse them."],
