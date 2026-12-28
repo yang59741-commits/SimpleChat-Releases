@@ -10,12 +10,12 @@ import com.simplechat.app.db.MessageTree
 import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.ReplyBlocks
-import com.simplechat.app.ui.chat.MessageRole
-import com.simplechat.app.ui.chat.UiMessage
-import com.simplechat.app.ui.chat.legacyConversationCitations
-import com.simplechat.app.ui.chat.localCitationTitleMatches
-import com.simplechat.app.ui.chat.localReferences
-import com.simplechat.app.ui.chat.thinkingSeconds
+import com.simplechat.app.chat.MessageRole
+import com.simplechat.app.chat.ChatMessage
+import com.simplechat.app.chat.legacyConversationCitations
+import com.simplechat.app.chat.localCitationTitleMatches
+import com.simplechat.app.chat.localReferences
+import com.simplechat.app.chat.thinkingSeconds
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,12 +48,35 @@ internal class ChatBranches(
      */
     suspend fun forkConversation(
         fromMessageId: String,
-        settledReplies: Map<String, UiMessage>,
-    ): String? {
+        settledReplies: Map<String, ChatMessage>,
+    ): String? = copyPath(fromMessageId, settledReplies)?.conversationId
+
+    internal data class AdventureForkResult(
+        val conversationId: String,
+        val oldToNewMessageIds: Map<String, String>,
+    )
+
+    suspend fun forkAdventureBranch(
+        sourceConversationId: String,
+        fromMessageId: String,
+        settledReplies: Map<String, ChatMessage>,
+        title: String,
+    ): AdventureForkResult? = copyPath(fromMessageId, settledReplies, sourceConversationId, title)
+
+    private suspend fun copyPath(
+        fromMessageId: String,
+        settledReplies: Map<String, ChatMessage>,
+        adventureSourceId: String? = null,
+        title: String = "",
+    ): AdventureForkResult? {
         var originId: String? = null
-        val newId = db.withTransaction {
+        val adventureBranch = adventureSourceId != null
+        val result = db.withTransaction {
             val source = messages.findById(fromMessageId) ?: return@withTransaction null
             val origin = conversations.findById(source.conversationId) ?: return@withTransaction null
+            if (adventureBranch && (origin.id != adventureSourceId || !origin.fictionalChat ||
+                    origin.adventureState !in setOf("active", "ended", "returned"))
+            ) return@withTransaction null
             originId = origin.id
 
             val path = MessageTree.pathTo(messages.getAllFor(source.conversationId), fromMessageId)
@@ -65,9 +88,11 @@ internal class ChatBranches(
             conversations.upsert(
                 ConversationEntity(
                     id = forkedId,
-                    title = forkedTitle(origin.title),
+                    title = if (adventureBranch) title.trim().ifBlank { origin.title } else forkedTitle(origin.title),
                     mode = origin.mode,
                     imageChat = origin.imageChat,
+                    fictionalChat = origin.fictionalChat,
+                    adventureState = if (adventureBranch) "active" else origin.adventureState,
                     provider = origin.provider,
                     model = origin.model,
                     systemPrompt = origin.systemPrompt,
@@ -121,11 +146,15 @@ internal class ChatBranches(
 
             // Commit the fork only after its memory preference is safely stored.
             personal?.inheritConversationPause(origin.id, forkedId)
-            forkedId
+            AdventureForkResult(forkedId, oldToNew)
         } ?: return null
 
         val sourceId = originId
         if (sourceId != null && branchLabelStore != null) {
+            val newId = result.conversationId
+            if (adventureBranch) branchLabelStore.modelLockFor(sourceId)?.let {
+                branchLabelStore.setConversationModelLock(newId, it.profileId, it.modelId)
+            }
             copyConversationOverridesForFork(
                 originConversationId = sourceId,
                 forkedConversationId = newId,
@@ -137,7 +166,7 @@ internal class ChatBranches(
                 enableImmersiveRoleplay = branchLabelStore::enableImmersiveRoleplay,
             )
         }
-        return newId
+        return result
     }
 
     /**
@@ -169,10 +198,10 @@ internal class ChatBranches(
     // `MessageTree.activePath(all)` 走出来的那条路径。
 
     /** 当前对话：从根沿 active 走到底。 */
-    suspend fun loadActivePath(conversationId: String): List<UiMessage> {
+    suspend fun loadActivePath(conversationId: String): List<ChatMessage> {
         val pathRows = messages.pathRows(conversationId)
         if (pathRows.isEmpty()) return emptyList()
-        val activeIds = activeIdsFromPathRows(pathRows)
+        val activeIds = MessageTree.activeIds(pathRows)
         if (activeIds.isEmpty()) return emptyList()
         val counts = MessageTree.siblingCountsOf(pathRows.map { it.parentId })
         val rawEntities = if (activeIds.size < pathRows.size) {
@@ -183,7 +212,7 @@ internal class ChatBranches(
         /*
          * 映射与字符计数预热放到后台线程：
          * `toUi()` 要解 timeline / attachments 两段 JSON 并构造字符串；同时顺手预热
-         * `UiMessage` 的懒字符计数，让切会话首帧主线程的 `baseContextMetrics` 降至 O(1)。
+         * `ChatMessage` 的懒字符计数，让切会话首帧主线程的 `baseContextMetrics` 降至 O(1)。
          */
         val loaded = withContext(Dispatchers.Default) {
             val byId = rawEntities.associateBy { it.id }
@@ -217,6 +246,7 @@ internal class ChatBranches(
                     val conversation = conversationCache.getOrPut(row.conversationId) {
                         conversations.findById(row.conversationId)
                     } ?: return@mapNotNull null
+                    if (conversation.fictionalChat) return@mapNotNull null
                     if (!localCitationTitleMatches(conversation.title, title)) return@mapNotNull null
                     LocalReference("conversation", id, conversation.title, row.content.take(1100), row.conversationId)
                 }.distinctBy { it.id }
@@ -224,22 +254,6 @@ internal class ChatBranches(
                     timeline = message.timeline + ReplyBlock.Text("", localReferences = restored),
                 )
             }
-        }
-    }
-
-    private fun activeIdsFromPathRows(rows: List<com.simplechat.app.db.MessagePathRow>): List<String> {
-        val firstActiveByParent = HashMap<String, com.simplechat.app.db.MessagePathRow>(rows.size)
-        for (row in rows) {
-            if (row.active) firstActiveByParent.putIfAbsent(row.parentId, row)
-        }
-        val out = ArrayList<String>()
-        val visited = HashSet<String>()
-        var parentId = MessageEntity.ROOT_PARENT
-        while (true) {
-            val next = firstActiveByParent[parentId] ?: return out
-            if (!visited.add(next.id)) return out
-            out.add(next.id)
-            parentId = next.id
         }
     }
 
@@ -303,7 +317,7 @@ internal class ChatBranches(
     ): String? = messages.findVariantId(conversationId, parentId, variantIndex)
 
     /** 串行读取某个父亲下当前激活的版本。 */
-    suspend fun activeMessageAt(conversationId: String, parentId: String): UiMessage? {
+    suspend fun activeMessageAt(conversationId: String, parentId: String): ChatMessage? {
         // 精准单行索引查询 + 超大行截断兜底，避免全量加载整会话。
         val node = runCatching { messages.findActiveChild(conversationId, parentId) }
             .getOrElse { error ->

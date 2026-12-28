@@ -15,7 +15,7 @@ from datetime import datetime
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = "com.simplechat.benchmark/androidx.test.runner.AndroidJUnitRunner"
-FRAME_CASES = ("streamCode", "streamText", "scroll", "open")
+FRAME_CASES = ("streamCode", "streamText", "streamMixed", "scroll", "open")
 BENCHMARK_CLASS = "com.simplechat.benchmark.ChatFrameBenchmark"
 REPORT_NAME = "com.simplechat.benchmark-benchmarkData.json"
 WORK_DEFINITION = ("Same paired application frames as AndroidX FrameTimingQuery 1.4.1. "
@@ -26,6 +26,14 @@ WORK_DEFINITION = ("Same paired application frames as AndroidX FrameTimingQuery 
                    "with a reported jank type. Percentiles pool frames across iterations; indices are zero-based.")
 
 
+def budget_counts(samples):
+    over_120 = sum(value >= 8.33 for value in samples)
+    over_60 = sum(value >= 16.7 for value in samples)
+    return {"frameCount": len(samples), "atOrAbove8_33": over_120, "atOrAbove16_7": over_60,
+            "atOrAbove8_33Percent": 100 * over_120 / len(samples),
+            "atOrAbove16_7Percent": 100 * over_60 / len(samples)}
+
+
 def check_frame_budget(report, cases=FRAME_CASES):
     results = {}
     for row in report["benchmarks"]:
@@ -34,6 +42,11 @@ def check_frame_budget(report, cases=FRAME_CASES):
             metric = row["sampledMetrics"]["frameDurationCpuMs"]
             if len(metric["runs"]) != 5 or not all(metric["runs"]):
                 raise ValueError(f"Incomplete frame samples for {name}")
+            samples = [value for run in metric["runs"] for value in run]
+            counts = row["frameDurationCpuBudget"] = budget_counts(samples)
+            print(f"{name}: frameDurationCpuMs >=8.33 ms {counts['atOrAbove8_33']}/{len(samples)} "
+                  f"({counts['atOrAbove8_33Percent']:.1f}%), >=16.7 ms {counts['atOrAbove16_7']}/{len(samples)} "
+                  f"({counts['atOrAbove16_7Percent']:.1f}%)")
             results[name] = metric["P95"]
     if results.keys() != set(cases):
         raise ValueError(f"Missing benchmark cases: {set(cases) - results.keys()}")
@@ -97,8 +110,8 @@ def work_stats(frames):
     work = sorted(f.work_ms for f in frames)
     classified = sum(f.stuffed is not None for f in frames)
     stuffed = sum(f.stuffed is True for f in frames)
-    return {"frameCount": len(work), "P50": percentile(work, 50), "P95": percentile(work, 95),
-            "max": work[-1], "atOrAbove16_7": sum(x >= 16.7 for x in work),
+    return {**budget_counts(work), "P50": percentile(work, 50), "P95": percentile(work, 95),
+            "max": work[-1],
             "bufferStuffingCount": stuffed, "classifiedFrameCount": classified,
             "bufferStuffingPercent": 100 * stuffed / classified if classified else None}
 
@@ -245,7 +258,7 @@ def measure_frames(adb, remote, output, emulator, cases=FRAME_CASES):
     combined = {"benchmarks": []}
     for case in cases:
         # AndroidX 1.4.1's on-device trace processor can crash after several long emulator traces.
-        batches = 5 if emulator and case == "streamText" else 1
+        batches = 5 if emulator and case in ("streamText", "streamMixed") else 1
         rows = []
         for index in range(batches):
             part = case if batches == 1 else f"{case}-{index + 1}"
@@ -276,7 +289,8 @@ def report_frame_budget(report, serial, emulator, cases=FRAME_CASES):
         if work := row.get("applicationWorkMs"):
             work_results.append(work["atOrAbove16_7"] == 0)
             print(f"{row['name']}: application work P50/P95/max = {work['P50']:.3f}/"
-                  f"{work['P95']:.3f}/{work['max']:.3f} ms, >=16.7 ms "
+                  f"{work['P95']:.3f}/{work['max']:.3f} ms, "
+                  f">=8.33 ms {work['atOrAbove8_33']}/{work['frameCount']}, >=16.7 ms "
                   f"{work['atOrAbove16_7']}/{work['frameCount']}, Buffer Stuffing "
                   f"{work['bufferStuffingCount']}/{work['classifiedFrameCount']}")
     device_kind = "emulator" if emulator else "physical device"
@@ -298,7 +312,7 @@ def main():
                         help="Require AndroidX/host agreement for every iteration; retry isolated on-device "
                              "trace processor failures up to three times, preserving each attempt")
     parser.add_argument("--cases", nargs="+", default=list(FRAME_CASES),
-                        help="Benchmark cases to run (default: streamCode streamText scroll open)")
+                        help="Benchmark cases to run (default: %(default)s)")
     args = parser.parse_args()
     if args.require_native and not args.trace_processor:
         parser.error("--require-native requires --trace-processor PATH")
@@ -327,7 +341,7 @@ def main():
     if bundled_java and "JAVA_HOME" not in env:
         env["JAVA_HOME"] = str(bundled_java)
     if not args.no_build:
-        subprocess.run([str(wrapper), ":app:assemble" + build, ":benchmark:assemble" + build], cwd=ROOT,
+        subprocess.run([str(wrapper), "-PskipReleaseSigning=true", ":app:assemble" + build, ":benchmark:assemble" + build], cwd=ROOT,
                        env=env, check=True)
     for module in ("app", "benchmark"):
         apk_dir = ROOT / module / "build" / "outputs" / "apk" / variant
@@ -346,26 +360,22 @@ def main():
         text = rules.read_text(encoding="utf-8")
         if "Lcom/simplechat/app/ui/chat/" not in text:
             raise ValueError("The profile does not contain the measured chat path")
-        target = ROOT / "app" / "src" / "main" / "baseline-prof.txt"
-        target.write_bytes(rules.read_bytes())
-        print(f"Recorded {len(text.splitlines())} baseline rules in {target}")
+        startup_out = output / "startup"
+        instrument(adb, "com.simplechat.benchmark.ChatProfile#generateStartup",
+                   remote + "-startup", startup_out, emulator)
+        [startup] = list(startup_out.glob("*-startup-prof.txt"))
+        startup_text = startup.read_text(encoding="utf-8")
+        if "Lcom/simplechat/app/" not in startup_text:
+            raise ValueError("The startup profile does not contain the measured app path")
 
-        startup_methods = []
-        startup_classes = set()
-        cls_re = re.compile(r"^[HSP]+(L[^;]+;)->")
-        for line in text.splitlines():
-            s = line.strip()
-            if not s or "Lcom/simplechat/app/benchmark/" in s:
-                continue
-            m = cls_re.match(s)
-            if m and "S" in s[:s.index("L")]:
-                startup_methods.append(s)
-                startup_classes.add(m.group(1))
-        startup_lines = sorted(startup_classes) + startup_methods
-        startup_target = ROOT / "app" / "src" / "main" / "baselineProfiles" / "startup-prof.txt"
+        main = ROOT / "app" / "src" / "main"
+        target = main / "baseline-prof.txt"
+        startup_target = main / "baselineProfiles" / "startup-prof.txt"
         startup_target.parent.mkdir(parents=True, exist_ok=True)
-        startup_target.write_text("\n".join(startup_lines) + "\n", encoding="utf-8")
-        print(f"Recorded {len(startup_lines)} startup rules in {startup_target}")
+        target.write_bytes(rules.read_bytes())
+        startup_target.write_bytes(startup.read_bytes())
+        print(f"Recorded {len(text.splitlines())} baseline rules in {target}")
+        print(f"Recorded {len(startup_text.splitlines())} startup rules in {startup_target}")
     else:
         cases = tuple(args.cases)
         if args.trace_processor:
@@ -383,8 +393,8 @@ def main():
                     "Install the official Perfetto trace_processor_shell on PATH, set TRACE_PROCESSOR_SHELL, "
                     "or pass --trace-processor PATH to collect application work metrics.")
                 print(report["applicationWorkUnavailable"], file=sys.stderr)
-        (output / REPORT_NAME).write_text(json.dumps(report, indent=2), encoding="utf-8")
         passed = report_frame_budget(report, args.serial, emulator, cases=cases)
+        (output / REPORT_NAME).write_text(json.dumps(report, indent=2), encoding="utf-8")
         if args.action == "check" and not passed:
             return 1
     return 0

@@ -1,7 +1,6 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -9,25 +8,23 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,52 +37,47 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.withTimeoutOrNull
 import com.simplechat.app.R
-import com.simplechat.app.ui.guide.GuideTarget
-import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.LocalImeSuppressed
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.IconCircleButton
-import com.simplechat.app.ui.common.VoiceBars
 import com.simplechat.app.ui.common.ChatComposerPill
+import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.MotionEasing
+import com.simplechat.app.ui.common.VoiceBars
 import com.simplechat.app.ui.common.rememberAssistantProfile
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalChatColors
-import com.simplechat.app.ui.common.WobblyCircleShape
-import com.simplechat.app.ui.common.crayonPressable
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** 按住说话时，上滑超过这个距离即视为取消。 */
+private val VoiceCancelSlop = 56.dp
 
 /**
  * 输入区。
@@ -171,9 +163,9 @@ fun InputBar(
     /** 上下文小签的根坐标，退出组合时重置为 [Rect.Zero]。 */
     onStatsChipPositioned: ((Rect) -> Unit)? = null,
     onResumeReading: (() -> Unit)? = null,
+    focusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     val colors = LocalChatColors.current
-    val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val haptic = LocalHapticFeedback.current
     val window = LocalWindowInfo.current
@@ -518,112 +510,4 @@ fun InputBar(
             }
         }
     }
-}
-
-@Composable
-internal fun ChatComposerSendButton(stopping: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val colors = LocalChatColors.current
-    PillButton(
-        icon = if (stopping) AppIcons.Stop else AppIcons.ArrowUp,
-        contentDescription = stringResource(if (stopping) R.string.input_stop else R.string.input_send),
-        onClick = onClick,
-        enabled = enabled,
-        shape = if (stopping) CircleShape else WobblyCircleShape,
-        background = when {
-            !enabled -> colors.fieldBackground
-            stopping -> MaterialTheme.colorScheme.onBackground
-            else -> MaterialTheme.colorScheme.primary
-        },
-        tint = if (enabled) colors.card else colors.placeholder,
-        iconSize = if (stopping) 18.dp else 22.dp,
-    )
-}
-
-@Composable
-internal fun ChatComposerAttachButton(
-    expanded: Boolean,
-    enabled: Boolean = true,
-    contentDescription: String = stringResource(if (expanded) R.string.input_more_collapse else R.string.input_more),
-    onClick: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val spin = animateFloatAsState(
-        targetValue = if (expanded) 45f else 0f,
-        animationSpec = tween(200, easing = MotionEasing),
-        label = "attachSpin",
-    )
-    PillButton(
-        icon = AppIcons.Add,
-        contentDescription = contentDescription,
-        onClick = onClick,
-        enabled = enabled,
-        background = if (expanded) colors.capsuleSelected else Color.Transparent,
-        tint = when {
-            !enabled -> colors.placeholder
-            expanded -> colors.sayText
-            else -> MaterialTheme.colorScheme.onBackground
-        },
-        iconModifier = Modifier.graphicsLayer { rotationZ = spin.value },
-    )
-}
-
-/** 胶囊里两颗圆钮的直径（demo `.pill .b`）。 */
-private val PillButtonSize = 44.dp
-
-/** 按住说话时，上滑超过这个距离即视为取消。 */
-private val VoiceCancelSlop = 56.dp
-
-/** 胶囊里的圆钮：按下往右下压一下（[crayonPressable]），不描边、不投影。 */
-@Composable
-private fun PillButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    background: Color,
-    tint: Color,
-    enabled: Boolean = true,
-    shape: Shape = CircleShape,
-    iconSize: Dp = 22.dp,
-    iconModifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = Modifier
-            .size(PillButtonSize)
-            .crayonPressable(
-                shape = shape,
-                background = background,
-                onClick = onClick,
-                shadow = false,
-                borderWidth = 0.dp,
-                enabled = enabled,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = iconModifier.size(iconSize),
-        )
-    }
-}
-
-/** 无背景的圆形图标按钮，48dp 触控目标。等价于 [IconCircleButton] 的大尺寸预设。 */
-@Composable
-fun IconAction(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    tint: Color = MaterialTheme.colorScheme.onBackground,
-    modifier: Modifier = Modifier,
-) {
-    IconCircleButton(
-        icon = icon,
-        contentDescription = contentDescription,
-        onClick = onClick,
-        modifier = modifier,
-        size = 48.dp,
-        iconSize = 24.dp,
-        tint = tint,
-    )
 }

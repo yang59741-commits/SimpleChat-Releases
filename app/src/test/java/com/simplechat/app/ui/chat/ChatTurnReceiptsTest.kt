@@ -1,5 +1,8 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.isReceiptCarrierBlock
+import com.simplechat.app.chat.localReferences
+import com.simplechat.app.chat.memoryMutations
 import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.MemoryMutation
 import com.simplechat.app.net.ReplyBlock

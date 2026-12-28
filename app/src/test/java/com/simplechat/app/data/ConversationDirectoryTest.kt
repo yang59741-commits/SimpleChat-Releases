@@ -7,10 +7,47 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationDirectoryTest {
+    @Test fun aRecallQuestionPreservesTheShortTopicAndDoesNotSearchEmptyFiller() {
+        assertEquals("\"海岛\"", SearchTokens.directoryQuery("还记得我们之前聊过的海岛吗？").match)
+        assertTrue(SearchTokens.directoryQuery("那件事后来呢？").isEmpty)
+        assertTrue(SearchTokens.directoryQuery("Do you remember the aquarium?").match.contains("aquarium"))
+    }
+
+    @Test fun automaticQueriesBoundLongPhrasesWhileKeepingPartialMatches() {
+        val query = SearchTokens.directoryQuery("周末爬山时看见了漫山遍野的小花要怎么识别这些植物和树木的具体品种呢".repeat(3))
+        assertTrue(query.phrases.size in 1..10)
+        assertTrue(query.phrases.all { it.expression.count { c -> c == ' ' } < 4 })
+        assertTrue(query.phrases.any { "爬山" in it.expression })
+        assertEquals(1, query.groups)
+    }
+
     private val utc = ZoneId.of("UTC")
     private fun row(id: String, title: String, at: Long = 1_700_000_000_000L) = LinkedConversationRow(id, title, at)
     private fun summary(id: String, text: String, keywords: String = "") =
         ConversationSummaryEntity(id, text, keywords, messageCount = 6, throughMessageId = "m6", updatedAt = 1_700_000_000_000L)
+
+    @Test fun sixRecentConversationsKeepPriorityAndTwoOlderMatchesFillTheRemainingSlots() {
+        val recent = (1..8).map { row("r$it", "最近$it", 100L - it) }
+        val related = listOf(
+            row("self", "当前"), row("fiction", "故事").copy(fictionalChat = true),
+            recent.first(), row("blank", "   "), row("a", "约定"), row("a", "重复"),
+            row("b", "称呼"), row("c", "第三条"),
+        )
+        val selected = ConversationDirectory.select("self", recent, related)
+        assertEquals(recent.take(6).map { it.id } + listOf("a", "b"), selected.map { it.id })
+        assertTrue(ConversationDirectory.block(selected, zone = utc).length <= ConversationDirectory.MAX_TOTAL_CHARS)
+    }
+
+    @Test fun relatedSlotsFallBackToRecentWithoutRepeatingConversations() {
+        val recent = (1..8).map { row("r$it", "最近$it") }
+        assertEquals(recent, ConversationDirectory.select("self", recent, emptyList()))
+        val match = row("old", "上次的猫")
+        assertEquals(
+            recent.take(6) + match + recent[6],
+            ConversationDirectory.select("self", recent, listOf(recent[1], match, match)),
+        )
+        assertEquals(recent.take(3), ConversationDirectory.select("self", recent.take(3), emptyList()))
+    }
 
     @Test fun `directory lists titles and dates without ids and includes natural association guidance`() {
         val text = ConversationDirectory.block(

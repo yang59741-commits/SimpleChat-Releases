@@ -20,6 +20,7 @@ import org.json.JSONObject
 
 internal const val Target = "com.simplechat.app.publicedition.benchmark"
 internal const val TextPrompt = "PERF_TEXT"
+internal const val MixedPrompt = "PERF_MIXED"
 internal const val CodePrompt = "PERF_CODE"
 private const val Timeout = 30_000L
 
@@ -28,6 +29,12 @@ internal fun fixtureServer() = MockWebServer().apply {
         "第 ${i} 段。" + "晚风掠过书页，我们沿河岸慢慢走回家。".repeat(5)
     }
     val code = "```kotlin\n" + (1..200).joinToString("\n") { "val line$it = $it" } + "\n```"
+    val mixed = (1..10).joinToString("\n\n") { i ->
+        "## Section $i\n\n" + "**Layout** with `inline code` and a longer paragraph. ".repeat(6) +
+            "\n\n| Item | Value | Notes |\n| --- | ---: | --- |\n" +
+            (1..6).joinToString("\n") { "| Row $it | ${i * it} | **Measured** value |" } +
+            "\n\n```kotlin\nval results = (1..$i).map { it * it }\n```"
+    }
     fun stream(content: String, marker: String): MockResponse {
         val body = buildString {
             (content + "\n\n" + marker).chunked(6).forEach { chunk ->
@@ -52,6 +59,7 @@ internal fun fixtureServer() = MockWebServer().apply {
                 body?.optBoolean("stream") != true -> MockResponse.Builder().body(
                     """{"choices":[{"message":{"role":"assistant","content":"Fixture"}}]}"""
                 ).build()
+                last.contains(MixedPrompt) -> stream(mixed, "MIXED_COMPLETE")
                 last.contains(CodePrompt) -> stream(code, "CODE_COMPLETE")
                 last.contains(TextPrompt) -> stream(prose, "TEXT_COMPLETE")
                 else -> MockResponse.Builder().code(400).body("Unexpected fixture request").build()
@@ -229,7 +237,7 @@ internal fun MacrobenchmarkScope.exerciseInputPanels() {
 
 internal fun MacrobenchmarkScope.visitMoreAndReturn() {
     val chat = By.desc("Chat history").pkg(Target)
-    val settings = By.text("Import config file").pkg(Target)
+    val settings = By.text("Models & services").pkg(Target)
     clickBottomTab("More")
     device.requireObject(settings)
     check(device.wait(Until.gone(chat), Timeout))
@@ -243,22 +251,16 @@ internal fun MacrobenchmarkScope.visitTabsAndReturn(includeZineSubTab: Boolean =
     val chat = By.desc("Chat history").pkg(Target)
     val memory = By.text("Long-term memory").pkg(Target)
     val checkIn = By.text("Daily check-in").pkg(Target)
-    val settings = By.text("Import config file").pkg(Target)
+    val settings = By.text("Models & services").pkg(Target)
 
     clickBottomTab("Memory")
     device.requireObject(memory)
     device.wait(Until.gone(chat), 3_000L)
     if (includeZineSubTab) {
-        device.findObject(By.textStartsWith("Weekly Zine").pkg(Target))?.let { zineTab ->
-            zineTab.click()
-            device.wait(Until.hasObject(By.text("Weekly Zine").pkg(Target)), 3_000L)
-            device.waitForIdle(500L)
-        }
-        device.findObject(By.textStartsWith("Memories").pkg(Target))?.let { libTab ->
-            libTab.click()
-            device.wait(Until.hasObject(memory), 3_000L)
-            device.waitForIdle(500L)
-        }
+        device.requireObject(By.textStartsWith("Weekly (").pkg(Target)).click()
+        device.requireObject(By.text("Weekly Journal").pkg(Target))
+        device.requireObject(By.textStartsWith("Memories (").pkg(Target)).click()
+        device.requireObject(memory)
     }
 
     clickBottomTab("Check-in")

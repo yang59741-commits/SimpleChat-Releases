@@ -15,6 +15,25 @@ class ConversationSummariesTest {
 
     private fun summary(count: Int, through: String) = ConversationSummaryEntity("c", "旧摘要", "", count, through, 0L)
 
+    @Test fun anActiveDescendantOfAnAbandonedBranchCannotSupplyPriorContext() {
+        val rows = path(5).mapIndexed { i, row ->
+            row.copy(parentId = listOf("", "m1", "m2", "m1", "m4")[i], active = i != 1)
+        }
+        val current = ConversationLookup.activeEvidence(rows)
+        val abandoned = summary(3, "m3")
+        assertEquals(listOf("m1", "m4", "m5"), current.map { it.id })
+        assertFalse(ConversationSummaries.matchesPath(current, abandoned))
+        assertTrue(ConversationSummaries.matchesPath(current, summary(2, "m4")))
+    }
+
+    @Test fun changedCoverageRequiresARewriteEvenWhenTheLastMessageIsStillVisible() {
+        val shortened = path(6).filterNot { it.id == "m2" }
+        val old = summary(4, "m4")
+        assertFalse(ConversationSummaries.matchesPath(shortened, old))
+        assertTrue(ConversationSummaries.needsSummary(shortened, old, minNew = 4))
+        assertTrue(ConversationSummaries.matchesPath(path(6), old))
+    }
+
     @Test fun `parse reads both lines and splits keywords`() {
         val parsed = ConversationSummaries.parse("摘要：讨论了减脂期间的饮食安排。\n关键词：减脂、减肥，饮食；控糖、减脂")
         assertEquals("讨论了减脂期间的饮食安排。", parsed!!.summary)

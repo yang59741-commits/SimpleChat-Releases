@@ -21,7 +21,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.App
-import com.simplechat.app.balance.deepSeekBalanceAliases
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.AppConfirmDialog
@@ -35,7 +34,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 // 新刊即使当周没有便签也已保存评语，只有缺少快照的旧刊需要本地回填。
@@ -51,9 +49,6 @@ internal fun ZineIssue.withLegacyStickyBoard(
     ))
 }
 
-/**
- * 5 页可翻阅手账周刊阅读器（严格对齐 `design/weekly-zine-demo/app.js` 的 5 页结构与交互）。
- */
 @Composable
 fun ZineReaderScreen(
     issueId: String,
@@ -99,45 +94,6 @@ fun ZineReaderScreen(
     val issue = remember(forDisplay, privateCheckIns, zineState.clippedPolaroids) {
         if (privateCheckIns) forDisplay.checkInCopy(zineState.clippedPolaroids) else forDisplay
     }
-    val showCostInsteadOfVoice = issue.voiceClips.isEmpty()
-    var weeklyCost by remember(issue.id, issue.weeklyCost, showCostInsteadOfVoice, finalized) {
-        mutableStateOf(if (showCostInsteadOfVoice) issue.weeklyCost else null)
-    }
-    var weeklyCostLoading by remember(issue.id, issue.weeklyCost, showCostInsteadOfVoice, finalized) {
-        mutableStateOf(!finalized && showCostInsteadOfVoice && shouldReloadWeeklyCost(issue))
-    }
-    LaunchedEffect(
-        issue.id, issue.weekStartIso, issue.weekEndIso, issue.createdAt, showCostInsteadOfVoice,
-        issue.weeklyCost, issue.coverFile, issue.magazineCoverFile, finalized,
-    ) {
-        if (finalized || !showCostInsteadOfVoice || !shouldReloadWeeklyCost(issue)) {
-            weeklyCostLoading = false
-            return@LaunchedEffect
-        }
-        weeklyCostLoading = true
-        try {
-            val live = ZineWeeklyCostCollector.loadForWeek(
-                weekStartIso = issue.weekStartIso,
-                balanceSnapshots = container.balanceSnapshots,
-                tokenLedgerStore = container.tokenLedgerStore,
-                database = container.database,
-                deepSeekAliases = container.settingsStore.flow.first().deepSeekBalanceAliases(),
-                snapshot = issue.weeklyCost,
-            )
-            weeklyCost = live
-            val saved = issue.weeklyCost
-            if (saved != null && (saved.deepSeekCny != live.deepSeekCny || saved.deepSeekUsd != live.deepSeekUsd)) {
-                container.zineStore.updateWeeklyCost(issue, live)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Log.w("ZineReader", "Weekly cost unavailable", error)
-            weeklyCost = issue.weeklyCost ?: ZineWeeklyCost()
-        } finally {
-            weeklyCostLoading = false
-        }
-    }
     val settings = zineState.settings
     var more by remember { mutableStateOf(false) }
     var edit by remember(privateCheckIns, finalized) { mutableStateOf(false) }
@@ -179,8 +135,6 @@ fun ZineReaderScreen(
         initialPage = initialPage,
         openingFromPreview = openingFromPreview,
         settings = settings,
-        weeklyCost = weeklyCost,
-        weeklyCostLoading = weeklyCostLoading,
         redrawing = !finalized && genProgress.coverRedrawingIssueId == issue.id,
         onUnseal = { container.zineStore.unsealIssue(issue.id) },
         onSealCapsule = { container.zineStore.sealCapsule(issue.id) },

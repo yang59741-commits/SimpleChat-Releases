@@ -1,5 +1,14 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.isReceiptCarrierBlock
+import com.simplechat.app.chat.legacyConversationCitations
+import com.simplechat.app.chat.localCitationTitleMatches
+import com.simplechat.app.chat.localReferences
+import com.simplechat.app.chat.memoryMutations
+import com.simplechat.app.chat.referencedLocalSources
+import com.simplechat.app.chat.referencesFromEvidence
+import com.simplechat.app.chat.withoutLocalCitationMarkers
+import com.simplechat.app.chat.withoutLocalReceipts
 import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.ReplyBlocks

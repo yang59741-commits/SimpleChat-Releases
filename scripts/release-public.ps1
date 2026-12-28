@@ -1,6 +1,9 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([string]$NotesFile)
+param(
+    [string]$NotesFile,
+    [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedApkSha256
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -204,6 +207,9 @@ try {
     $hashes = @{}
     foreach ($name in $files.Keys) {
         $hashes[$name] = (Get-FileHash -Algorithm SHA256 -LiteralPath $files[$name]).Hash.ToLowerInvariant()
+    }
+    if ($ExpectedApkSha256 -and $hashes[$apkName] -ne $ExpectedApkSha256) {
+        throw 'The release APK differs from the APK used for upgrade acceptance. Stop before pushing.'
     }
     if ($same.Count) {
         $release = $same[0]

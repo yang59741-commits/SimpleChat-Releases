@@ -35,6 +35,10 @@ internal class ReplyToolSession(
     private val prefix = turn.prefix
     private val userTurn = turn.userTurn
     private val receipts = turn.receipts
+    private val interaction = CompanionTurn(chat, turn)
+    suspend fun companionScopeFor(settled: UiMessage): String? = interaction.scopeFor(settled)
+    fun markCompanionUsed() = interaction.markUsed()
+    suspend fun commitCompanion(settled: UiMessage) = interaction.commit(settled)
 
     private val stickyNoteStore = chat.stickyNoteStore
     private val repository = chat.repository
@@ -72,6 +76,11 @@ internal class ReplyToolSession(
     val engagedMemoryIds get() = synchronized(recalledOrUpdatedMemoryIds) { recalledOrUpdatedMemoryIds.toSet() }
 
     suspend fun prepare(): ReplyInputs {
+        if (turn.adventure) {
+            val current = turn.requestHistory.currentAttachmentTurn(continuing = prefix != null)
+            current?.let { originalFileProblem(it.attachments, turn.baseUrl) }?.let { throw AppTextException(it) }
+            return ReplyInputs(turn.systemPrompt(), current?.id, null, null, null, null, ReplyWebSearch())
+        }
         // 冷启动时界面的暂停列表可能还没加载完，读取失败时不发送便签也不开放工具。
         val pausedAtStart = if (turnStartedPaused || chat.memory.isMemoryPaused(conversationId) ||
             stickyNoteStore == null || userTurn == null
@@ -98,22 +107,22 @@ internal class ReplyToolSession(
                 throw AppTextException(it)
             }
         }
-        // Optional: recent chat titles so the model notices when a task depends on them.
+        val companion = interaction.prepare()
         val directory = if (turn.stored.recentDirectory && turn.historyAuthorized) {
-            try { repository.recentConversationDirectory(conversationId) }
+            try { repository.recentConversationDirectory(conversationId, interaction.query) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { "" }
         } else ""
         val memory = userTurn?.takeUnless { turnStartedPaused }?.let { user ->
             memoryEngine.contextWithSources(
-                query = user.content,
+                query = interaction.query,
                 aliasOf = { refAliases.memoryAlias(it.id) },
                 conversationId = conversationId,
                 birthday = turn.stored.splashBirthday,
                 immersive = turn.immersiveRoleplay,
             ).also(receipts::recordMemory)
         }
-        val system = turn.systemAtSend.withSystemMemory(memory?.systemMemory.orEmpty())
+        val system = turn.systemPrompt().withSystemMemory(memory?.systemMemory.orEmpty())
         turnSemanticScores = memory?.semanticScores.orEmpty()
         val guardedMemoryTools = memoryTools(memory)
         val (stickyNoteContext, stickyNoteTools) = stickyNoteTools(pausedAtStart)
@@ -162,7 +171,7 @@ internal class ReplyToolSession(
         val imageTools = imageTools()
         val historySearch: (suspend (com.simplechat.app.net.HistoryQuery) -> String)? = if (turn.historyAuthorized) { query ->
             check(turn.mayReadHistory())
-            repository.searchLinkedConversations(conversationId, query.query, query.since, query.until)
+            repository.searchLinkedConversations(conversationId, query.query, query.since, query.until, turn.immersiveRoleplay)
         } else null
         val historyRead: (suspend (com.simplechat.app.net.HistoryReadQuery) -> String)? = if (turn.historyAuthorized) { req ->
             check(turn.mayReadHistory())
@@ -205,7 +214,8 @@ internal class ReplyToolSession(
                 }
             }
         }
-        return ReplyInputs(web.systemPrompt(system), currentUserId, turnContext, memoryTools, historySearch, historyRead, web)
+        return ReplyInputs(web.systemPrompt(system), currentUserId, turnContext, memoryTools, historySearch, historyRead, web,
+            companion, ::markCompanionUsed)
     }
 
     private suspend fun memoryTools(memory: MemoryContext?): MemoryTools? {
@@ -458,6 +468,8 @@ internal class ReplyInputs(
     val historySearch: (suspend (com.simplechat.app.net.HistoryQuery) -> String)?,
     val historyRead: (suspend (com.simplechat.app.net.HistoryReadQuery) -> String)?,
     val web: ReplyWebSearch,
+    val companion: (suspend (Int) -> String)? = null,
+    val markCompanionUsed: () -> Unit = {},
 )
 
 private val LocalClockFormatter: DateTimeFormatter =

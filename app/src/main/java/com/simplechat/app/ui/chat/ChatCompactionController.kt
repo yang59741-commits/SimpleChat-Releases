@@ -22,6 +22,8 @@ import com.simplechat.app.net.streamPlainText
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -75,14 +77,14 @@ internal class ChatCompactionController(private val chat: ChatSession) {
     private var compactJobIsAuto = false
     private var compactGeneration = 0
 
-    /** 自动压缩失败过的会话：不再每轮回复都重试一次（每次都是一整段输入的费用）。 */
-    private val autoCompactBlocked = mutableMapOf<String, Long>()
+    private val autoCompactBlocked = mutableMapOf<String, CompactionRetry>()
 
-    fun autoCompactCoolingDown(id: String) =
-        (autoCompactBlocked[id] ?: 0L) > android.os.SystemClock.elapsedRealtime()
+    fun autoCompactCoolingDown(id: String, path: List<UiMessage>) =
+        autoCompactBlocked[id]?.applies(path, android.os.SystemClock.elapsedRealtime()) == true
 
-    private fun deferAutoCompact(id: String, retryable: Boolean = true) {
-        autoCompactBlocked[id] = if (retryable) android.os.SystemClock.elapsedRealtime() + 60_000L else Long.MAX_VALUE
+    private fun deferAutoCompact(id: String, retryable: Boolean = true, anchor: String? = null) {
+        val backoff = if (retryable) 60_000L else 300_000L
+        autoCompactBlocked[id] = CompactionRetry(anchor, android.os.SystemClock.elapsedRealtime() + backoff)
     }
 
     fun clearCooldown(id: String) {
@@ -153,33 +155,42 @@ internal class ChatCompactionController(private val chat: ChatSession) {
         val createdAt = localRecord?.createdAt ?: System.currentTimeMillis()
         val protocol = resolveCompactionProtocol(prepared.compactConnection, compactKind)
         val candidates = prepared.toSummarize
-        var cursor = 0
-        var runningSummary = previousSummary
+        val refine = candidates.isEmpty()
+        val windows = CompactionWindows(
+            candidates, existingHeader, newHeader, userPrefix, aiPrefix, hasImageMarker,
+            maxTotalChars.coerceAtMost(CompactionOverview.SECTION_CHARS), AlieStickers::compactionText,
+        )
+        val checkpoints = CompactionCheckpoints(
+            candidates, prepared.activePathIds, existing, prepared.mode, prepared.chatFamily, recapIntro,
+        )
         var lastCommitted: CompactionEntity? = null
 
         fun stopWithError(reason: String, retryable: Boolean = true): CompactionEntity? {
             if (currentConversationId == prepared.conversationId) {
                 chat.banner = Res.get(R.string.compact_failed_detail, reason)
             }
-            if (auto) deferAutoCompact(prepared.conversationId, retryable)
+            if (auto) deferAutoCompact(prepared.conversationId, retryable, prepared.activePathIds.lastOrNull())
             return lastCommitted
         }
 
         // 手动重新压缩即使没有可合并的新消息，也可单独精简旧摘要一次。
         do {
-            val batch = ContextCompactionPolicy.nextCompactionBatch(
-                previousSummary = runningSummary,
-                remaining = candidates.subList(cursor, candidates.size),
-                existingHeader = existingHeader,
-                newHeader = newHeader,
-                userPrefix = userPrefix,
-                aiPrefix = aiPrefix,
-                hasImageMarker = hasImageMarker,
-                maxAttachmentCharsPerFile = 8_000,
-                maxTotalChars = maxTotalChars,
-                normalizeContent = AlieStickers::compactionText,
-            ) ?: return stopWithError(Res.get(R.string.compact_input_too_large), retryable = false)
-            val budget = compactionSummaryBudget(prepared.mode, batch, runningSummary, compactFamily, compactMaxOutput)
+            val window = withContext(Dispatchers.Default) {
+                if (refine) {
+                    ContextCompactionPolicy.nextCompactionBatch(
+                        previousSummary, emptyList(), existingHeader, newHeader, userPrefix, aiPrefix, hasImageMarker,
+                        maxTotalChars = maxTotalChars,
+                    )?.let { CompactionWindow(it, 0, true) }
+                } else {
+                    // Each new section is independent of the prior overview. Do not pay to
+                    // summarize that overview again or displace a turn from a small window.
+                    windows.next(null)
+                }
+            } ?: return stopWithError(Res.get(R.string.compact_input_too_large), retryable = false)
+            val batch = window.batch
+            val budget = compactionSummaryBudget(
+                prepared.mode, batch, previousSummary.takeIf { refine }, compactFamily, compactMaxOutput,
+            )
 
             val collected = StringBuilder()
             var failure: String? = null
@@ -196,6 +207,7 @@ internal class ChatCompactionController(private val chat: ChatSession) {
                     maxTokens = budget.maxTokens,
                     temperature = 0.3,
                     protocol = protocol,
+                    requireTerminalEvent = true,
                 ).collect { event ->
                     val chunk = when (event) {
                         is StreamEvent.Content -> event.text
@@ -224,7 +236,7 @@ internal class ChatCompactionController(private val chat: ChatSession) {
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (t: Throwable) {
+            } catch (t: Exception) {
                 failure = t.userMessage()
             }
 
@@ -237,30 +249,37 @@ internal class ChatCompactionController(private val chat: ChatSession) {
                 return stopWithError(failure ?: Res.get(R.string.error_no_content), retryable)
             }
 
-            val covered = candidates.subList(cursor, cursor + batch.messageCount)
-            if (!compactionSavesTokens(runningSummary, covered, batchSummary, recapIntro, prepared.chatFamily)) {
+            val result = withContext(Dispatchers.Default) { checkpoints.add(window, batchSummary) } ?: continue
+            if (!result.savesTokens) {
+                // The next complete turn may amortize the first recap's header.
+                if (result.overview.isNotEmpty() && windows.hasNext) continue
                 if (currentConversationId == prepared.conversationId) chat.banner = Res.get(R.string.compact_no_saving)
-                if (auto) deferAutoCompact(prepared.conversationId)
+                if (auto) deferAutoCompact(prepared.conversationId, anchor = prepared.activePathIds.lastOrNull())
                 return lastCommitted
             }
 
             val entity = CompactionEntity(
                 id = targetId,
                 conversationId = prepared.conversationId,
-                throughMessageId = covered.lastOrNull()?.id ?: requireNotNull(existing).throughMessageId,
+                throughMessageId = result.through,
                 scopeMessageId = scope,
-                summary = batchSummary,
+                summary = result.overview,
+                segments = result.segments,
                 createdAt = createdAt,
                 updatedAt = System.currentTimeMillis(),
             )
-            repository.saveCompaction(entity)
+            if (!repository.commitCompaction(entity, lastCommitted ?: existing, prepared.activePathIds)) {
+                // A newer edit or a different live branch owns the summary now.
+                val live = repository.getCompactions(prepared.conversationId)
+                if (currentConversationId == prepared.conversationId) storedCompactions = live
+                return MessageTree.selectActiveCompaction(live, prepared.conversationId, prepared.activePathIds)
+            }
             if (currentConversationId == prepared.conversationId) {
                 storedCompactions = storedCompactions.filterNot { it.id == entity.id } + entity
             }
-            cursor += batch.messageCount
-            runningSummary = batchSummary
+            checkpoints.committed(result)
             lastCommitted = entity
-        } while (cursor < candidates.size)
+        } while (windows.hasNext)
 
         autoCompactBlocked.remove(prepared.conversationId)
         return lastCommitted
@@ -382,10 +401,11 @@ internal class ChatCompactionController(private val chat: ChatSession) {
                     scopeMessageId = scope,
                     throughMessageId = if (summary.isEmpty()) scope else existing.throughMessageId,
                     summary = summary,
+                    segments = emptyList(),
                     createdAt = if (local) existing.createdAt else now,
                     updatedAt = now,
                 )
-                repository.saveCompaction(updated)
+                if (!repository.commitCompaction(updated, existing, pathIds)) return@launch
                 if (currentConversationId == conversationId) {
                     storedCompactions = storedCompactions.filterNot { it.id == updated.id } + updated
                 }
@@ -420,11 +440,11 @@ internal class ChatCompactionController(private val chat: ChatSession) {
      * 支持切走会话后的后台自动压缩：即使用户已打开其他对话，仍会从数据库读取该会话的
      * 最新活跃路径与压缩记录，安静完成压缩而不干扰前台界面。
      *
-     * 失败后在该会话里不再自动重试（见 [autoCompactBlocked]），手动压缩成功或调整配置后解除。
+     * 自动失败按当前路径短暂退避，手动压缩成功或调整配置后解除。
      */
     fun maybeAutoCompact(conversationId: String) {
         if (!globalSettings.autoCompact) return
-        if (autoCompactCoolingDown(conversationId)) return
+        if (conversationId == currentConversationId && autoCompactCoolingDown(conversationId, messages)) return
         if (replies.isStreaming(conversationId)) return
         if (compactJob?.isActive == true) return
 
@@ -449,6 +469,7 @@ internal class ChatCompactionController(private val chat: ChatSession) {
         val launched = chat.scope.launch {
             try {
                 val path = repository.loadActivePath(conversationId)
+                if (autoCompactCoolingDown(conversationId, path)) return@launch
                 if (replies.isStreaming(conversationId)) return@launch
                 val compactions = repository.getCompactions(conversationId)
                 val conversation = repository.findConversation(conversationId)

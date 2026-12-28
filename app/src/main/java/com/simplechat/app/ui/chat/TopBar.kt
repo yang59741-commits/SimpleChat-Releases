@@ -71,10 +71,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
+import com.simplechat.app.ui.common.AdventureCompass
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
@@ -99,7 +101,7 @@ private val AvatarSize = 104.dp
  * **浮在消息列表上面**：背景是纸色往下渐隐（上 78% 实色），正文滚上去会从它底下化开。
  * 本身不拦触摸 —— 只有几个按钮可点，渐隐那一截底下的消息照样点得到。
  *
- * 点头像或名字恢复完整头像，再显示下方三个入口。
+ * 点头像或名字恢复完整头像，沉浸模式下多显示一个奇遇入口。
  */
 @Composable
 fun ChatTopBar(
@@ -122,6 +124,9 @@ fun ChatTopBar(
     onOpenStickyNotes: (() -> Unit)? = null,
     onAvatarMenuOpenChange: (Boolean) -> Unit = {},
     onMoreMenuOpenChange: (Boolean) -> Unit = {},
+    onOpenAdventure: (() -> Unit)? = null,
+    adventurePlaying: Boolean = false,
+    adventureTurns: Int? = null,
 ) {
     val colors = LocalChatColors.current
     val bg = colors.pageBackground
@@ -238,6 +243,8 @@ fun ChatTopBar(
                             onProfile = onOpenCard,
                             onJournal = onOpenJournal,
                             onDraw = onGenerateImage,
+                            onAdventure = onOpenAdventure,
+                            adventurePlaying = adventurePlaying,
                         )
                     }
                 }
@@ -261,8 +268,24 @@ fun ChatTopBar(
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 150.dp),
+                        modifier = Modifier.weight(1f, fill = false).widthIn(max = 150.dp),
                     )
+                    if (adventureTurns != null && onOpenAdventure != null && fold == 0f && !hubOpen) {
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = if (adventurePlaying) stringResource(R.string.adventure_ui_progress, adventureTurns)
+                                else stringResource(R.string.adventure_ui_review),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = AdventureInk,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AdventureHoney)
+                                .clickable(onClick = onOpenAdventure)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             },
         ) { measurables, constraints ->
@@ -340,6 +363,8 @@ private fun AvatarActions(
     onProfile: () -> Unit,
     onJournal: () -> Unit,
     onDraw: () -> Unit,
+    onAdventure: (() -> Unit)?,
+    adventurePlaying: Boolean,
 ) {
     val motion = rememberMotionEnabled()
     var closing by remember { mutableStateOf(false) }
@@ -370,19 +395,28 @@ private fun AvatarActions(
         onDismissRequest = { closing = true },
         properties = PopupProperties(focusable = true),
     ) {
+        val four = onAdventure != null
         Row(
-            Modifier.width(318.dp).pointerInput(Unit) {
+            Modifier.width(if (four) 344.dp else 318.dp).pointerInput(Unit) {
                 detectTapGestures { closing = true }
             }.padding(start = 6.dp, top = 30.dp, end = 6.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             if (!ready) return@Row
+            val slot = if (four) Modifier.weight(1f) else Modifier.width(88.dp)
             AvatarAction(AppIcons.Users, stringResource(R.string.journal_profile), Color(0xFFF7D5A4),
-                side = -1, progress = { spread.value }) { select(onProfile) }
+                slot, side = -1f, progress = { spread.value }) { select(onProfile) }
             AvatarAction(AppIcons.JournalBook, stringResource(R.string.journal_button), Color(0xFFBBDDC7),
-                side = 0, progress = { spread.value }, unread = unread) { select(onJournal) }
+                slot, side = if (four) -1f / 3f else 0f, progress = { spread.value }, unread = unread) { select(onJournal) }
+            if (onAdventure != null) {
+                AvatarAction(
+                    AppIcons.AdventureCompass,
+                    stringResource(if (adventurePlaying) R.string.adventure_ui_guide else R.string.adventure_ui_label),
+                    AdventureHoney, slot, side = 1f / 3f, progress = { spread.value },
+                ) { select(onAdventure) }
+            }
             AvatarAction(AppIcons.Brush, stringResource(R.string.journal_draw), Color(0xFFBBDCF2),
-                side = 1, progress = { spread.value }) { select(onDraw) }
+                slot, side = 1f, progress = { spread.value }) { select(onDraw) }
         }
     }
 }
@@ -392,28 +426,29 @@ private fun AvatarAction(
     icon: ImageVector,
     label: String,
     tint: Color,
-    side: Int,
+    modifier: Modifier,
+    side: Float,
     progress: () -> Float,
     unread: Boolean = false,
     onClick: () -> Unit,
 ) {
-    // 手账先落，两个侧钮依次晚 32ms。开合共用一条轨迹，中途点击空白也能原路折返。
+    // 中间的入口先落，两个侧钮依次晚 32ms。
     val delay = when (side) {
-        0 -> 0f
-        -1 -> .1f
-        else -> .2f
+        -1f -> .1f
+        1f -> .2f
+        else -> 0f
     }
     fun phase() = (progress() * 1.2f - delay).coerceIn(0f, 1f)
-    val drop = if (side == 0) 52.dp else 0.dp
+    val drop = if (delay == 0f) 52.dp else 0.dp
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) side else -side
-    val sticker = Modifier.padding(top = drop).width(88.dp).graphicsLayer {
+    val sticker = modifier.padding(top = drop).graphicsLayer {
         val t = phase()
         val remaining = 1f - StickerEase.transform(t)
         transformOrigin = TransformOrigin(.5f, 28.dp.toPx() / size.height)
         translationX = -direction * 109.dp.toPx() * remaining
         translationY = -(drop + 18.dp).toPx() * remaining
-        if (side != 0) translationY -= 12.dp.toPx() * 4f * t * (1f - t)
-        rotationZ = (if (side == 0) -7f else direction * 14f) * remaining
+        if (side != 0f) translationY -= 12.dp.toPx() * 4f * t * (1f - t)
+        rotationZ = (if (side == 0f) -7f else direction * 14f) * remaining
         scaleX = 1f - .62f * remaining
         scaleY = scaleX
         alpha = (t * 4f).coerceAtMost(1f)
@@ -432,6 +467,7 @@ private fun AvatarAction(
         }.clickable { if (phase() > .42f) onClick() }.background(colors.card, RoundedCornerShape(18.dp))
             .border(1.dp, colors.outline, RoundedCornerShape(18.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

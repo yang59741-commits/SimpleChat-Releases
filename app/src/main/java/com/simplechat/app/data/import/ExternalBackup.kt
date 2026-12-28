@@ -6,15 +6,17 @@ import com.simplechat.app.data.AppText
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.ApiImage
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.ImportBudget
 import com.simplechat.app.data.ImportFailure
+import com.simplechat.app.data.ImportLimits
+import com.simplechat.app.data.limitedImport
+import com.simplechat.app.data.readImportBytes
 import com.simplechat.app.data.ImportSource
 import com.simplechat.app.data.BackupConversation
 import com.simplechat.app.data.BackupFile
 import com.simplechat.app.data.BackupMessage
 import com.simplechat.app.data.BackupPreset
-import com.simplechat.app.data.OriginalFileImport
 import com.simplechat.app.data.Res
-import com.simplechat.app.data.archive.ChatArchive
 import java.io.File
 import java.util.Base64
 import java.util.UUID
@@ -149,6 +151,7 @@ object ExternalBackup {
             return parseZip(bytes, scratchDir, naming)
         }
 
+        if (bytes.size > ImportLimits.BACKUP) throw AppTextException(R.string.import_size_exceeded)
         val text = bytes.decodeToString()
         val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
             ?: throw AppTextException(R.string.err_unrecognised_file)
@@ -165,52 +168,6 @@ object ExternalBackup {
         }
 
         throw AppTextException(R.string.err_unrecognised_format, format ?: "null")
-    }
-
-    /**
-     * 读本应用自己的 ZIP 归档（`manifest.json` + `backup.json`）。
-     *
-     * 返回 null 表示"不是我们的包"，调用方接着按 Chatbox 处理。
-     * 同一份 `BackupFile` 模型贯穿两种导出形态，所以这里不需要任何映射。
-     */
-    private fun readOwnArchive(zip: ZipFile): BackupFile? {
-        val streaming = com.simplechat.app.data.archive.StreamingChatArchive
-        val metadata = streaming.metadata(zip)
-        if (metadata != null) {
-            // This explicit materializing API also supports callers that do not own a Room repository.
-            val conversations = streaming.conversations(zip, metadata).map { conversation ->
-                conversation.copy(messages = conversation.messages.map { message ->
-                    message.copy(attachments = message.attachments.map { a ->
-                        val path = a.path ?: return@map a
-                        if (!streaming.isAttachmentEntry(a, path)) throw AppTextException(R.string.err_archive_damaged)
-                        val entry = zip.getEntry(path) ?: throw AppTextException(R.string.err_archive_damaged)
-                        val bytes = zip.getInputStream(entry).use { input ->
-                            if (!a.isOriginal) input.readBytes() else {
-                                if (entry.size !in 1L..OriginalFileImport.MAX_INLINE_BYTES.toLong()) {
-                                    throw AppTextException(R.string.err_archive_damaged)
-                                }
-                                val body = ByteArray(entry.size.toInt())
-                                java.io.DataInputStream(input).readFully(body)
-                                if (input.read() != -1) throw AppTextException(R.string.err_archive_damaged)
-                                body
-                            }
-                        }
-                        a.copy(
-                            path = null, data = Base64.getEncoder().encodeToString(bytes),
-                            byteCount = if (a.isOriginal) bytes.size else a.byteCount,
-                        )
-                    })
-                })
-            }.toList()
-            return metadata.copy(conversations = conversations, conversationEntries = emptyList())
-        }
-        return ChatArchive.readBackupJson { name ->
-            // 读单个条目失败（包被截断）不该把整次导入变成一句英文异常：
-            // 读不到就当"不是我们的归档"，交给后面的分支给出更准确的判断
-            runCatching {
-                zip.getEntry(name)?.let { entry -> zip.getInputStream(entry).readBytes() }
-            }.getOrNull()
-        }
     }
 
     // ── ZIP 形态的 Chatbox 备份 ───────────────────────────
@@ -254,8 +211,9 @@ object ExternalBackup {
         if (read >= 2 && head[0] == ZIP_MAGIC_0 && head[1] == ZIP_MAGIC_1) {
             ZipFile(file).use { zip -> return parseZip(zip, naming, onProgress) }
         }
-        // 非 ZIP（单文件 JSON 备份）才整份读成文本，那种文件不会有多大
-        return parse(file.readBytes(), scratchDir, naming)
+        if (file.length() > ImportLimits.BACKUP) throw AppTextException(R.string.import_size_exceeded)
+        val bytes = file.inputStream().limitedImport(ImportLimits.BACKUP).use { it.readBytes() }
+        return parse(bytes, scratchDir, naming)
     }
 
     private fun parseZip(bytes: ByteArray, scratchDir: File, naming: ImportNaming): Parsed {
@@ -303,7 +261,7 @@ object ExternalBackup {
 
         val manifestEntry = zip.getEntry("manifest.json") ?: throw AppTextException(R.string.err_no_manifest)
         val manifest = runCatching {
-            zip.getInputStream(manifestEntry).use { json.parseToJsonElement(it.readBytes().decodeToString()).jsonObject }
+            json.parseToJsonElement(zip.readImportBytes(manifestEntry, ImportLimits.MANIFEST).decodeToString()).jsonObject
         }.getOrNull() ?: throw AppTextException(R.string.err_manifest_parse)
         val format = manifest["format"]?.jsonPrimitive?.contentOrNull
         if (format != CHATBOX_FORMAT) throw AppTextException(R.string.err_not_chatbox, format ?: "null")
@@ -314,22 +272,24 @@ object ExternalBackup {
         val sessions = entries.asSequence().mapNotNull { entry ->
             onProgress(0f)
             runCatching {
-                zip.getInputStream(entry).use { json.parseToJsonElement(it.readBytes().decodeToString()).jsonObject }
+                json.parseToJsonElement(zip.readImportBytes(entry, ImportLimits.SESSION).decodeToString()).jsonObject
             }.getOrElse {
-                failures += ImportFailure(null, entry.name, ImportFailure.Reason.UNREADABLE)
+                val reason = if (entry.size > ImportLimits.SESSION) ImportFailure.Reason.TOO_LARGE else ImportFailure.Reason.UNREADABLE
+                failures += ImportFailure(null, entry.name, reason)
                 null
             }
         }
 
+        val media = ImportBudget(if (naming.storeImage == null) ImportLimits.INLINE_TOTAL else ImportLimits.MEDIA_TOTAL)
         val resources = indexResources(manifest)
         val stored = mutableMapOf<String, Attachment>()
         fun imageOf(key: String): Attachment? {
             stored[key]?.let { return it }
             val ref = resources[key] ?: return null
             val entry = zip.getEntry(ref.path) ?: return null
-            if (entry.isDirectory || entry.size == 0L) return null
+            if (entry.isDirectory || entry.size !in 1L..ImportLimits.IMAGE.toLong()) return null
             if (naming.previewOnly) return Attachment(Attachment.Kind.IMAGE, ref.path, ref.mime, "")
-            val blob = runCatching { zip.getInputStream(entry).use { it.readBytes() } }.getOrNull() ?: return null
+            val blob = runCatching { zip.readImportBytes(entry, ImportLimits.IMAGE, media) }.getOrNull() ?: return null
             val image = buildImageAttachment(ref, blob, naming)
             // 同一个资源可能被多个会话引用。只缓存成功落盘的引用，不累积内联图片。
             if (image.isStored) stored[key] = image
@@ -611,6 +571,7 @@ object ExternalBackup {
         if (isZip(bytes)) {
             CHATBOX_FORMAT
         } else {
+            if (bytes.size > ImportLimits.BACKUP) return@runCatching null
             json.parseToJsonElement(bytes.decodeToString()).jsonObject["format"]
                 ?.jsonPrimitive?.contentOrNull
         }

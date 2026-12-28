@@ -15,7 +15,7 @@ class ProfileRestoreTest {
         val ordinary = MemoryEntry(id = "book", content = "下个月准备读一本书", category = "goal")
         val profile = MemoryEntry(id = "profile", content = "叫我小雨", category = "profile")
         val persona = MemoryEntry(id = "persona", content = "灰色的狼", topic = "我的人设")
-        val merged = PersonalArchive.mergeMemory(local, BackupMemory(entries = listOf(ordinary, profile, persona)))
+        val merged = MemoryArchive.mergeMemory(local, BackupMemory(entries = listOf(ordinary, profile, persona)))
         assertEquals(local.entries + ordinary, merged.state.entries)
         assertEquals(listOf(profile, persona), merged.overflowToWarehouse.map { it.entry })
         assertEquals(0, merged.overLimit)
@@ -30,7 +30,7 @@ class ProfileRestoreTest {
         val pinned = MemoryEntry(id = "pinned", content = "固定记忆", pinned = true)
         val reminder = MemoryEntry(id = "reminder", content = "带书", remindAt = 10_000L)
         for (protectedItems in listOf(listOf(reminder, pinned), listOf(pinned, reminder))) {
-            val merged = PersonalArchive.mergeMemory(local, BackupMemory(entries = listOf(ordinary) + protectedItems))
+            val merged = MemoryArchive.mergeMemory(local, BackupMemory(entries = listOf(ordinary) + protectedItems))
             assertEquals(local.entries + protectedItems.first(), merged.state.entries)
             assertEquals(listOf(ordinary), merged.overflowToWarehouse.map { it.entry })
             assertEquals(1, merged.overLimit)

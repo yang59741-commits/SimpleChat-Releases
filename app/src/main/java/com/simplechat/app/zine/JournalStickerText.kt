@@ -26,7 +26,7 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.chat.AlieSticker
 import com.simplechat.app.ui.chat.AlieStickers
 import com.simplechat.app.ui.chat.StickerArt
-import com.simplechat.app.ui.chat.StickerPart
+import com.simplechat.app.stickers.StickerPart
 import com.simplechat.app.ui.common.CharacterKitStore
 
 internal data class JournalLine(val text: AnnotatedString, val body: String, val art: List<AlieSticker>)

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 活跃记忆容量与超出 30 条折叠提示 -->
-    <string name="memory_active_count">活跃记忆 %1$d/%2$d</string>
-    <string name="memory_active_capacity_hint">活跃区有 %1$d 条记忆。新增时会自动将低频记忆移入公共仓库，新记忆受保护 10 轮。</string>
-    <string name="memory_active_hard_full">活跃区 %1$d 条记忆均受保护。可手动将没有待触发提醒的记忆移入公共仓库，再继续新增。</string>
+    <string name="memory_active_count">普通 %1$d/%2$d · 奇遇 %3$d/%4$d</string>
+    <string name="memory_active_capacity_hint">普通记忆已达 %1$d 条。再新增时会自动将低频普通记忆移入公共仓库，新记忆受保护 10 轮。</string>
+    <string name="memory_active_hard_full">%1$d 条普通记忆均受保护。可以先把没有待触发提醒的普通记忆移入公共仓库。</string>
     <string name="memory_active_overflow_divider">超过 30 条 · 其余 %1$d 条</string>
     <string name="memory_active_scroll_more_cue">下滑查看超出 30 条的记忆</string>
 
@@ -40,7 +40,7 @@
     <string name="memory_category_daily">日常</string>
     <string name="memory_category_daily_filter">日常（仓库）</string>
     <string name="memory_warehouse_help">移入仓库的记忆会发给辅助模型（默认直连 DeepSeek Flash）提炼为简记。入仓未满 7 天且尚未压缩时，可将待提炼的记忆或简记恢复到活跃区。仓库不限条数，超过 10 万字后会在空闲时压缩，目标是降至 8 万字。压缩后只保留摘要和关键词。</string>
-    <string name="memory_warehouse_pending">%1$d 条记忆等待提炼。请确认已在设置中配置辅助模型连接。</string>
+    <string name="memory_warehouse_pending">%1$d 条记忆待提炼，提炼前不会出现在搜索结果中，聊天助手也无法检索。若尚未连接辅助模型，请在设置中配置。</string>
     <string name="memory_warehouse_pending_title">待提炼记忆 %1$d</string>
     <string name="memory_warehouse_cancel_archive">退回活跃区</string>
     <string name="memory_warehouse_expired">入仓已满 7 天，无法恢复到活跃区。</string>
@@ -76,7 +76,8 @@
     <string name="memory_warehouse_promoted">已恢复到活跃记忆</string>
     <string name="memory_warehouse_promoted_evicted">已恢复到活跃记忆，另有 1 条记忆移入仓库</string>
     <string name="memory_warehouse_already_active">该条目已在活跃记忆中</string>
-    <string name="memory_warehouse_promote_full">活跃区 %1$d 条记忆均受保护，请先手动将记忆移入公共仓库后再恢复</string>
+    <string name="memory_warehouse_promote_full">%1$d 条普通记忆均受保护，请先移一条普通记忆到公共仓库后再恢复。</string>
+    <string name="memory_warehouse_promote_adventure_full">%1$d 条奇遇记忆均受保护，请先移一条奇遇记忆到公共仓库后再恢复。</string>
     <string name="memory_warehouse_promote_duplicate">活跃记忆中已存在相同内容的条目</string>
     <string name="memory_warehouse_not_found">该仓库条目已不存在或已变动</string>
     <string name="memory_warehouse_edit">编辑简记</string>

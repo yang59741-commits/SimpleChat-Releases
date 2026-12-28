@@ -1,5 +1,11 @@
 package com.simplechat.app.ui.markdown
 
+import com.simplechat.app.markdown.ContentSegment
+import com.simplechat.app.markdown.convertBareMathToLatex
+import com.simplechat.app.markdown.convertBareSlashesToFractions
+import com.simplechat.app.markdown.extractBareMath
+import com.simplechat.app.markdown.mathSourceRanges
+import com.simplechat.app.markdown.normalizeFormulaTex
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

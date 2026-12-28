@@ -14,11 +14,24 @@ object MemoryWriteMode {
 }
 
 object MemoryOrigin {
+    const val ADVENTURE = "adventure"
     const val MODEL_CHAT = "model_chat"
     const val MODEL_SUGGEST = "model_suggest"
     const val VOICE = "voice"
     const val MANUAL = "manual"
 }
+
+/** 标记随正文进入普通上下文、语音和记忆检索，不能只给界面贴标签。 */
+internal const val ADVENTURE_MEMORY_TAG = "【奇遇·共同虚构故事，非现实经历】"
+internal val MemoryEntry.isAdventureMemory: Boolean
+    get() = origin == MemoryOrigin.ADVENTURE || content.trimStart().startsWith(ADVENTURE_MEMORY_TAG)
+
+/** 旧版仅有正文前缀。手动编辑、备份恢复和移入仓库时保留身份，分类仍沿用日常。 */
+internal fun MemoryEntry.asAdventureMemory(archived: Boolean): MemoryEntry = copy(
+    origin = MemoryOrigin.ADVENTURE,
+    category = if (archived) "daily" else "",
+    content = ADVENTURE_MEMORY_TAG + content.trim().removePrefix(ADVENTURE_MEMORY_TAG).trim(),
+)
 
 @Serializable
 data class MemoryEntry(

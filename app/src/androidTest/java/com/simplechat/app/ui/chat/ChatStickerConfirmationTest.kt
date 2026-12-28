@@ -101,6 +101,11 @@ class ChatStickerConfirmationTest {
         assertEquals(1, draws.get())
     }
 
+    @Test fun tuningDoesNotOpenAPreviouslyHiddenChatKeyboard() = withStickerChat { vm, _, draws, _, _ ->
+        withContext(Dispatchers.IO) { StickerConfirmationBarUiTest().exerciseWithKeyboardHidden(vm) }
+        assertEquals(0, draws.get())
+    }
+
     private fun withStickerChat(
         exercise: suspend (ChatViewModel, String, AtomicInteger, CustomStickerStore, ChatRepository) -> Unit,
     ) = runBlocking {

@@ -4,13 +4,13 @@ import kotlin.math.exp
 import kotlin.math.ln
 
 /**
- * 分层长期记忆（Active <= 160 + Public Warehouse + Reversible Forgetting）的纯计算规则。
+ * 分层长期记忆（活跃区常规 160、奇遇 120，另有记忆仓库和可撤回的遗忘）的纯计算规则。
  *
  * 包含：
  * - 三类真实使用信号收集（显式引用、过滤检索/更新、本地高置信匹配），严格排除被动提示词注入；
  * - 无记忆指数衰减评分（未命中条目无需逐轮落盘改写）；
  * - 主动冷迁资格判定（20 轮 + 7 天，保留置顶、待提醒以及新增和恢复后的保护期）；
- * - 160 满容淘汰排序与防抖动（Promotion Cooldown）规则。
+ * - 同类满容淘汰排序与防抖动（Promotion Cooldown）规则。
  */
 internal object MemoryTiering {
     const val STALE_TURN_THRESHOLD_N = 20L
@@ -37,7 +37,7 @@ internal object MemoryTiering {
         } else {
             WAREHOUSE_COMPRESS_THRESHOLD_CHARS
         }
-        return warehouse.textLength > limit
+        return warehouse.compressibleLength > limit
     }
 
     const val WEIGHT_VERIFIED_CITATION = 2.0
@@ -102,7 +102,9 @@ internal object MemoryTiering {
         citedMemoryIds.forEach { record(it, WEIGHT_VERIFIED_CITATION) }
         recalledOrUpdatedIds.forEach { record(it, WEIGHT_TOOL_RECALL_OR_UPDATE) }
         val queryTerms = if (userText.isNotBlank()) MemorySelection.terms(userText) else emptySet()
+        val browseStories = userText.trim() == "奇遇"
         for (entry in activeEntries) {
+            if (browseStories && entry.isAdventureMemory) continue
             val lexicalMatch = queryTerms.isNotEmpty() &&
                 MemorySelection.relevance(entry, queryTerms) >= LOCAL_LEXICAL_THRESHOLD
             val semanticMatch = (semanticScores[entry.id] ?: 0f) >= LOCAL_SEMANTIC_THRESHOLD
@@ -156,9 +158,10 @@ internal object MemoryTiering {
         activeEntries: List<MemoryEntry>,
         currentTurn: Long,
         excludeIds: Set<String> = emptySet(),
+        adventure: Boolean = false,
     ): MemoryEntry? =
         activeEntries.asSequence()
-            .filter { it.id !in excludeIds && canAutoArchive(it, currentTurn) }
+            .filter { it.isAdventureMemory == adventure && it.id !in excludeIds && canAutoArchive(it, currentTurn) }
             .minWithOrNull(evictionComparator(currentTurn))
 
     /** 新增条目初始化温热活跃分，避免刚记住的新条目被立刻淘汰。 */

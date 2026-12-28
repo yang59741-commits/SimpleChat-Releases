@@ -25,6 +25,10 @@ object MessageTree {
     fun activeTailId(all: List<MessagePathRow>): String =
         walkActivePath(all, MessagePathRow::id, MessagePathRow::parentId, MessagePathRow::active) {}
 
+    fun activeIds(all: List<MessagePathRow>): List<String> = buildList {
+        walkActivePath(all, MessagePathRow::id, MessagePathRow::parentId, MessagePathRow::active) { add(it.id) }
+    }
+
     /** Select only the sibling versions needed to show a search hit, including its inactive ancestors. */
     fun branchesToActivate(rows: List<MessagePathRow>, targetId: String): List<MessagePathRow> {
         val byId = rows.associateBy { it.id }

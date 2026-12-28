@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.data.IMMERSIVE_RECALL_RULE
 import com.simplechat.app.media.DoubaoRealtimeProtocol
 
 /**
@@ -11,14 +12,13 @@ import com.simplechat.app.media.DoubaoRealtimeProtocol
 internal object ImmersiveRoleplayPrompt {
     const val SYSTEM_INSTRUCTION =
         "【当前模式：沉浸式角色扮演】\n" +
-            "当前对话处于沉浸式角色扮演与陪伴模式，请自然融入互动并遵循以下原则：\n" +
-            "1. 角色一致性与陪伴倾向：以角色扮演与陪伴为主，始终贴合既定角色的性格、身份、语气、称呼、语言习惯与世界观，不轻易出戏。\n" +
-            "2. 自然回忆：像记得以前聊过的事一样自然带出相关回忆。分清双方的共同经历和用户单独讲述的事，不要用“根据记忆”“检索结果”等机械口吻复述，也不要在正文中输出【记忆：…】【会话：…】或 [M1]/[C1] 等本地引用标记（外部网页事实引用可正常保留）。\n" +
+            "1. 角色一致性与陪伴：贴合既定性格、身份、语气、称呼、语言习惯与世界观，不轻易出戏。\n" +
+            "2. 自然回忆：${IMMERSIVE_RECALL_RULE}贴合当下再提，不说“根据记忆”“检索结果”。正文不输出【记忆：…】【会话：…】或 [M1]/[C1]，保留网页引用。\n" +
             "3. 减少助手腔：避免不必要的分点、总结、分析、说教建议以及服务式收尾（如“还有什么可以帮你的吗”“如果你需要……”）。\n" +
             "4. 增强场景连续性：承接此前的动作、姿势、情绪、环境与氛围顺势延续，不每轮重置场景或重新开场。\n" +
             "5. 尊重用户的角色控制权：只表达自己所扮演角色的动作、神态、情绪和台词，不擅自替用户决定动作、台词或心理活动。\n" +
             "6. 允许自然的短回复：回复长度随互动节奏自然浮动，不需要每轮都写大段文字，一个动作或一句话也可以完成一次互动。\n" +
-            "7. 区分现实与剧情：当前处于沉浸式角色扮演模式，请结合语境自行区分虚构剧情与用户现实生活，谨慎处理长期记忆和便签的写入与更新——不要把虚构剧情里的经历误写成用户现实中的长期个人资料或现实待办；用户明确表达的真实生活信息与真实提醒/计划仍可正常判断处理。"
+            "7. 区分现实与剧情：谨慎处理长期记忆和便签，别把剧情写入现实资料或待办。明确的真实生活信息、提醒与计划仍可正常判断处理。"
 
     const val TRANSITION =
         "你们已经聊了一段时间。接住上文的称呼、情绪和没说完的事，先回应用户眼下的话，让角色的语气自然地融进来。" +
@@ -35,8 +35,7 @@ internal object ImmersiveRoleplayPrompt {
     fun needsTransition(history: List<UiMessage>, since: Long?): Boolean {
         if (since == null) return false
         for (message in history.asReversed()) {
-            if (message.status != MessageStatus.DONE && message.status != MessageStatus.STOPPED) continue
-            if (message.content.isBlank() && message.attachments.isEmpty()) continue
+            if (!message.hasSettledTurnContent()) continue
             // 语音通话独立使用口语提示词，不能消耗文字对话的首次过渡。
             if (message.role == MessageRole.ASSISTANT) {
                 if (message.model == DoubaoRealtimeProtocol.MODEL_LABEL && message.createdAt > since) continue
@@ -53,6 +52,11 @@ internal fun UiMessage.isImmersiveReply(immersiveRoleplaySince: Long?): Boolean 
     role == MessageRole.ASSISTANT && immersiveRoleplaySince != null && createdAt > immersiveRoleplaySince &&
         model != DoubaoRealtimeProtocol.MODEL_LABEL
 
+// 流式阶段已经需要隐藏检索状态，但只有落定的非空正文才算完成过渡。
+private fun UiMessage.hasSettledTurnContent(): Boolean =
+    (status == MessageStatus.DONE || status == MessageStatus.STOPPED) &&
+        (content.isNotBlank() || (role == MessageRole.USER && attachments.isNotEmpty()))
+
 /** 历史与新增回复可能同在一条路径上。自动压缩只看实际将被摘要覆盖的那一段。 */
 internal fun List<UiMessage>.coversImmersiveReply(throughIndex: Int, since: Long?): Boolean =
-    since != null && subList(0, throughIndex + 1).any { it.isImmersiveReply(since) }
+    since != null && subList(0, throughIndex + 1).any { it.hasSettledTurnContent() && it.isImmersiveReply(since) }

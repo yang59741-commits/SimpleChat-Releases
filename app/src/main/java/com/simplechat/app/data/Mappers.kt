@@ -4,12 +4,12 @@ import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.net.ReplyBlocks
-import com.simplechat.app.ui.chat.ConversationMode
-import com.simplechat.app.ui.chat.MessageRole
-import com.simplechat.app.ui.chat.MessageStatus
-import com.simplechat.app.ui.chat.Preset
-import com.simplechat.app.ui.chat.ReasoningLevel
-import com.simplechat.app.ui.chat.UiMessage
+import com.simplechat.app.chat.ConversationMode
+import com.simplechat.app.chat.MessageRole
+import com.simplechat.app.chat.MessageStatus
+import com.simplechat.app.chat.Preset
+import com.simplechat.app.chat.ReasoningLevel
+import com.simplechat.app.chat.ChatMessage
 
 /**
  * 实体 ↔ 领域模型映射。
@@ -40,7 +40,7 @@ fun Preset.toEntity(now: Long, order: Int): PresetEntity = PresetEntity(
     updatedAt = now,
 )
 
-fun MessageEntity.toUi(): UiMessage = UiMessage(
+fun MessageEntity.toUi(): ChatMessage = ChatMessage(
     id = id,
     role = if (role == "user") MessageRole.USER else MessageRole.ASSISTANT,
     content = content,

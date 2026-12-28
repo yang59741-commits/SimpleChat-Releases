@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Active memory capacity and >30 overflow cues -->
-    <string name="memory_active_count">Active %1$d/%2$d</string>
-    <string name="memory_active_capacity_hint">At %1$d active entries, adding a memory moves a low-activity entry to the warehouse. New entries are protected for 10 turns.</string>
-    <string name="memory_active_hard_full">All %1$d active entries are protected. Manually archive an entry without a pending reminder to add another.</string>
+    <string name="memory_active_count">Regular %1$d/%2$d · Adventures %3$d/%4$d</string>
+    <string name="memory_active_capacity_hint">All %1$d regular slots are in use. Adding another regular memory archives a less active one. New memories are protected for 10 turns.</string>
+    <string name="memory_active_hard_full">All %1$d regular memories are protected. Archive a regular memory without a pending reminder to add another.</string>
     <string name="memory_active_overflow_divider">Beyond 30 · %1$d more</string>
     <string name="memory_active_scroll_more_cue">Scroll to view more</string>
 
@@ -40,7 +40,7 @@
     <string name="memory_category_daily">Daily life</string>
     <string name="memory_category_daily_filter">Daily life (warehouse)</string>
     <string name="memory_warehouse_help">Archived memories go to the helper model (DeepSeek Flash directly by default) for processing. Pending memories and uncompressed notes can return to active memory for 7 days after archiving. There is no item limit. Above 100,000 characters, compression runs when idle with a target of 80,000. Only summaries and keywords remain after compression.</string>
-    <string name="memory_warehouse_pending">Memories awaiting processing: %1$d. Check the helper model connection in Settings.</string>
+    <string name="memory_warehouse_pending">%1$d memories awaiting processing. Until processed, they are excluded from search results and the chat assistant cannot retrieve them. If needed, connect a helper model in Settings.</string>
     <string name="memory_warehouse_pending_title">Pending memory %1$d</string>
     <string name="memory_warehouse_cancel_archive">Return to active</string>
     <string name="memory_warehouse_expired">The 7-day window to restore this memory has ended.</string>
@@ -77,7 +77,8 @@
     <string name="memory_warehouse_promoted">Restored to active memory</string>
     <string name="memory_warehouse_promoted_evicted">Restored to active memory. One memory moved to the warehouse.</string>
     <string name="memory_warehouse_already_active">Already in active memory</string>
-    <string name="memory_warehouse_promote_full">All %1$d active entries are protected. Manually archive an entry first.</string>
+    <string name="memory_warehouse_promote_full">All %1$d regular memories are protected. Archive a regular memory before restoring another.</string>
+    <string name="memory_warehouse_promote_adventure_full">All %1$d adventure memories are protected. Archive an adventure memory before restoring another.</string>
     <string name="memory_warehouse_promote_duplicate">An active memory with the same content already exists</string>
     <string name="memory_warehouse_not_found">Warehouse entry no longer exists</string>
     <string name="memory_warehouse_edit">Edit note</string>

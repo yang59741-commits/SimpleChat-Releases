@@ -45,6 +45,26 @@ class ImmersiveRoleplayPromptTest {
     }
 
     @Test
+    fun blankFailedAndStreamingAssistantTurnsCannotConsumeTheTransitionOrSwitchCompaction() {
+        val since = 100L
+        val prior = UiMessage("old", MessageRole.USER, "继续", createdAt = 90L)
+        val next = UiMessage("new", MessageRole.ASSISTANT, "接住上文。", createdAt = 101L)
+        val image = com.simplechat.app.data.Attachment(com.simplechat.app.data.Attachment.Kind.IMAGE, "photo", data = "")
+        for (unsettled in listOf(
+            next.copy(content = "  "), next.copy(content = "", attachments = listOf(image)),
+            next.copy(status = MessageStatus.STREAMING), next.copy(status = MessageStatus.ERROR),
+            next.copy(status = MessageStatus.STOPPED, content = ""),
+        )) {
+            val path = listOf(prior, unsettled)
+            assertTrue(ImmersiveRoleplayPrompt.needsTransition(path, since))
+            assertFalse(path.coversImmersiveReply(path.lastIndex, since))
+        }
+        val stopped = listOf(prior, next.copy(status = MessageStatus.STOPPED))
+        assertFalse(ImmersiveRoleplayPrompt.needsTransition(stopped, since))
+        assertTrue(stopped.coversImmersiveReply(stopped.lastIndex, since))
+    }
+
+    @Test
     fun `old replies keep their references and only covered immersive replies change automatic compaction`() {
         val since = 100L
         val streaming = UiMessage("old", MessageRole.ASSISTANT, "旧回复", status = MessageStatus.STREAMING, createdAt = 99L)

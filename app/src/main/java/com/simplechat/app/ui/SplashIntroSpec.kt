@@ -5,6 +5,8 @@ import kotlin.math.sin
 
 /** Timing and page geometry from the B greeting, in the coordinate system of the live window. */
 internal object SplashIntroSpec {
+    const val GlowMs = 160L
+    const val PeekMs = 540L
     const val TurnStartMs = 1536L
     const val EndMs = 2066L
     const val SkipDurationMs = 240L

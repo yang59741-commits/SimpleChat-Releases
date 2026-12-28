@@ -3,6 +3,9 @@ package com.simplechat.app.data
 import android.content.Context
 import androidx.room.withTransaction
 import com.simplechat.app.R
+import com.simplechat.app.adventure.AdventureBlueprint
+import com.simplechat.app.adventure.AdventureStore
+import com.simplechat.app.adventure.forCustomImport
 import com.simplechat.app.data.import.ExternalBackup
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.db.ConversationEntity
@@ -24,6 +27,7 @@ internal class ChatBackupImporter(
     private val assets: ChatMessageAssets,
     private val presetStore: ChatPresetStore,
     private val deletion: ChatConversationDeletion,
+    private val adventureStore: AdventureStore?,
 ) {
     private val conversations = db.conversationDao()
     private val messages = db.messageDao()
@@ -110,6 +114,9 @@ internal class ChatBackupImporter(
         images: ImportImages = ImportImages(context),
     ): Pair<ImportReport, String> {
         val parsed = source.parsed
+        val shelf = if (parsed.source == ExternalBackup.Source.SIMPLE_CHAT) parsed.file.adventureShelf else emptyList()
+        val previousBooks = if (shelf.isEmpty()) emptySet() else
+            adventureStore?.read()?.customStories.orEmpty().mapTo(hashSetOf()) { it.id }
         val remappedConversations = LinkedHashMap<String, String>()
         val remappedMessages = LinkedHashMap<String, String>()
         val importedConversationIds = mutableSetOf<String>()
@@ -135,8 +142,12 @@ internal class ChatBackupImporter(
             },
         )
         // 个人数据与会话的导入模式无关：永远只补不删，本机已有的为准（见 PersonalBackup）
+        val books = adventureStore?.restoreBackupShelf(shelf).orEmpty()
         val personalReport = if (parsed.source == ExternalBackup.Source.SIMPLE_CHAT && personal != null) {
-            personal.restore(parsed.file, source.reader, remappedConversations, remappedMessages, importedConversationIds)
+            personal.restore(parsed.file, source.reader, remappedConversations, remappedMessages, importedConversationIds).copy(
+                adventureStoriesAdded = books.distinctBy { it.id }.count { it.id !in previousBooks },
+                adventureStoriesInvalid = books.size != shelf.size,
+            )
         } else null
         if (report.conversations > 0 || (personalReport?.memoriesAdded ?: 0) > 0) {
             semanticIndexer?.request()
@@ -160,6 +171,7 @@ internal class ChatBackupImporter(
      */
     suspend fun importParsed(file: BackupFile, mode: ImportMode): ImportReport =
         importStream(file.conversations.asSequence(), file.presets, mode, expected = file.conversations.size).also {
+            adventureStore?.restoreBackupShelf(file.adventureShelf)
             if (it.conversations > 0) semanticIndexer?.request()
         }
 
@@ -216,6 +228,17 @@ internal class ChatBackupImporter(
                 outcome.overrideRestore?.let { restore ->
                     restore.replacedConversationId?.let { removedConversationIds += it }
                     removedConversationIds.remove(restore.conversationId)
+                    if (restore.keepAdventureMapping) {
+                        adventureStore?.resetMappedRun(restore.conversationId, restore.completed, restore.updatedAt)
+                    } else if (restore.replacedConversationId == restore.conversationId) {
+                        adventureStore?.removeConversations(listOf(restore.conversationId))
+                    }
+                    restore.blueprint?.let { blueprint ->
+                        adventureStore?.restoreBackupRun(
+                            restore.conversationId, blueprint, restore.completed, restore.endingId, restore.updatedAt,
+                            archived = restore.archived,
+                        )
+                    }
                     branchLabelStore?.let { store ->
                         restore.labels.forEach(store::setLabel)
                         restore.modelLock?.let { store.setConversationModelLock(restore.conversationId, it.profileId, it.modelId) }
@@ -274,21 +297,7 @@ internal class ChatBackupImporter(
             }
         }
 
-        val batchSize = if (images.streamsFromArchive) 1 else ImportBatchSize
-        for (conversation in conversationsSeq) {
-            currentCoroutineContext().ensureActive()
-            batch += conversation
-            if (batch.size >= batchSize) {
-                flush()
-                if (expected != null && expected > 0) onProgress((alreadyPresent + importedConversations + writeFailures.size).toFloat() / expected)
-            }
-        }
-        flush()
-
-        if (removedConversationIds.isNotEmpty()) {
-            val container = (context.applicationContext as? com.simplechat.app.App)?.container
-            deletion.removeConversationReferences(removedConversationIds, container)
-        }
+        // 会话关联表有即刻生效的外键。导入新设备时，首批会话写入前必须先建好预设。
         if (presetsToWrite.isNotEmpty()) {
             db.withTransaction {
                 for (preset in presetsToWrite) {
@@ -306,6 +315,21 @@ internal class ChatBackupImporter(
             }
         }
 
+        val batchSize = if (images.streamsFromArchive) 1 else ImportBatchSize
+        for (conversation in conversationsSeq) {
+            currentCoroutineContext().ensureActive()
+            batch += conversation
+            if (batch.size >= batchSize) {
+                flush()
+                if (expected != null && expected > 0) onProgress((alreadyPresent + importedConversations + writeFailures.size).toFloat() / expected)
+            }
+        }
+        flush()
+
+        if (removedConversationIds.isNotEmpty()) {
+            val container = (context.applicationContext as? com.simplechat.app.App)?.container
+            deletion.removeConversationReferences(removedConversationIds, container)
+        }
         return ImportReport(
             conversations = importedConversations,
             messages = importedMessages,
@@ -398,6 +422,12 @@ internal class ChatBackupImporter(
         val labels: Map<String, String>,
         val modelLock: ConversationModelLock?,
         val immersiveRoleplaySince: Long?,
+        val blueprint: AdventureBlueprint?,
+        val keepAdventureMapping: Boolean,
+        val archived: Boolean,
+        val completed: Boolean,
+        val endingId: String?,
+        val updatedAt: Long,
     )
 
     private data class ConversationIdRemap(
@@ -423,8 +453,15 @@ internal class ChatBackupImporter(
     ): ConversationWrite {
         val decision = targets.decide(
             mode, raw.id, raw.title, exists = conversations.findExistingId(raw.id) != null,
-        ) { conversations.linkedHeader(it)?.title } ?: return ConversationWrite(skipped = true)
+        ) { conversations.findTitle(it) } ?: return ConversationWrite(skipped = true)
         val replacedConversationId = decision.replaceId
+        val isStory = raw.adventureState in setOf("active", "ended", "returned")
+        // 先校验再覆盖。已存在的有效会话不能被无效的外来节点图替换掉。
+        if (isStory && raw.adventureBlueprint?.builtIn == false) {
+            requireNotNull(raw.adventureBlueprint.forCustomImport()) { "Invalid adventure blueprint" }
+        }
+        val keepAdventureMapping = isStory && raw.adventureBlueprint == null && replacedConversationId == raw.id &&
+            conversations.findById(raw.id)?.adventureState in setOf("active", "ended", "returned")
         if (replacedConversationId != null) {
             targets.reserveReplacement(replacedConversationId)
             files.released += attachmentRefs.pathsOf(replacedConversationId)
@@ -456,6 +493,11 @@ internal class ChatBackupImporter(
                 updatedAt = conversation.updatedAt,
                 pinned = conversation.pinned,
                 pinnedAt = conversation.pinnedAt,
+                fictionalChat = conversation.tavernChat == true || isStory,
+                adventureState = conversation.adventureState?.takeIf {
+                    it in setOf("active", "ended", "returned") || (it == "home" && conversation.tavernChat != true)
+                },
+                adventureEndedAt = conversation.adventureEndedAt?.takeIf { conversation.adventureState in setOf("ended", "returned") },
             ),
         )
 
@@ -512,6 +554,12 @@ internal class ChatBackupImporter(
                 labels = labels,
                 modelLock = conversation.modelLock,
                 immersiveRoleplaySince = conversation.immersiveRoleplaySince,
+                blueprint = conversation.adventureBlueprint?.takeIf { isStory },
+                keepAdventureMapping = keepAdventureMapping,
+                archived = conversation.adventureArchived,
+                completed = conversation.adventureState in setOf("ended", "returned"),
+                endingId = conversation.adventureEndingId,
+                updatedAt = conversation.updatedAt,
             ),
             idRemap = idRemap,
         )

@@ -1,7 +1,7 @@
 package com.simplechat.app.data
 
 import com.simplechat.app.R
-import com.simplechat.app.ui.chat.AlieStickers
+import com.simplechat.app.stickers.AlieStickers
 
 /** 标题最多多少字。抽屉一行放得下，也不会挤掉分组标签。 */
 const val TITLE_MAX_CHARS = 20

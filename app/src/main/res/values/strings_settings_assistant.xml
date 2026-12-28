@@ -45,4 +45,10 @@
     <string name="settings_proposal_undo">撤销本次变更</string>
     <string name="settings_proposal_rejected_title">以下高危或无效项已自动拦截（请手动修改）</string>
     <string name="settings_nav_go_prefix">前往：%1$s</string>
+
+    <string name="settings_assistant_tool_categories">正在读取设置目录…</string>
+    <string name="settings_assistant_tool_search">正在检索相关设置项…</string>
+    <string name="settings_assistant_tool_state">正在检查当前配置状态…</string>
+    <string name="settings_assistant_tool_proposal">正在校验并生成设置提案…</string>
+    <string name="settings_assistant_tool_navigate">正在准备设置页直达入口…</string>
 </resources>

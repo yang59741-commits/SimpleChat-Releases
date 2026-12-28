@@ -15,6 +15,7 @@ import com.simplechat.app.medication.MedicationNudge
 import com.simplechat.app.medication.MedicationReminder
 import com.simplechat.app.memory.MemoryReminderTime
 import com.simplechat.app.memory.MemoryRules
+import com.simplechat.app.memory.isAdventureMemory
 import com.simplechat.app.notes.StickyNoteReminderRules
 import com.simplechat.app.notes.StickyNoteStatus
 import com.simplechat.app.net.GatewayKeyHealthStatus
@@ -244,8 +245,11 @@ internal class SettingsCatalogDiagnostics(
                 buildJsonObject {
                     put("enabled", env.memory.enabled)
                     put("write_mode", env.memory.writeMode)
-                    put("entry_count", env.memory.entries.size)
+                    val adventures = env.memory.entries.count { it.isAdventureMemory }
+                    put("entry_count", env.memory.entries.size - adventures)
                     put("max_entries", MemoryRules.MAX_ENTRIES)
+                    put("adventure_entry_count", adventures)
+                    put("max_adventure_entries", MemoryRules.MAX_ADVENTURE_ENTRIES)
                     put("reminders_enabled", env.memory.remindersEnabled)
                     put("pending_reminders", pendingMemReminders)
                     put("background_reminder_cloud", env.memory.backgroundReminderCloud)

@@ -21,7 +21,7 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.parseMarkdown
 import com.simplechat.app.net.LocalReference
 import com.simplechat.app.ui.chat.SourceRef
-import com.simplechat.app.ui.chat.referencedLocalSources
+import com.simplechat.app.chat.referencedLocalSources
 import com.simplechat.app.ui.chat.resolveCitationLinks
 import com.simplechat.app.ui.chat.resolveLocalCitationLinks
 import org.intellij.markdown.MarkdownElementTypes

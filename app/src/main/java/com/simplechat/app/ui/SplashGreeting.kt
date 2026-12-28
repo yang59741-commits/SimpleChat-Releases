@@ -46,12 +46,12 @@ internal fun Modifier.splashGreeting(art: SplashArtwork, dark: Boolean, timeMs: 
             translate(x, y)
             scale(unit, unit, Offset.Zero)
         }) {
-            drawRect(glow, Offset(-60f, -85f), Size(510f, 510f), alpha = ease(ms, 160f, 850f))
+            drawRect(glow, Offset(-60f, -85f), Size(510f, 510f), alpha = ease(ms, SplashIntroSpec.GlowMs.toFloat(), 850f))
             if (art.look.flourish == SplashFlourish.CONFETTI && ms > 1030f) {
                 drawConfetti(tint, ms)
             }
             if (ms > 800f && art.wish != null) drawWish(art.wish, dark, tint, ms)
-            if (ms > 540f) {
+            if (ms > SplashIntroSpec.PeekMs) {
                 // The bottom edge stays behind the upper row of letters as Alie peeks out.
                 clipRect(0f, 0f, 390f, 265f) { drawAlie(art, ms) }
             }
@@ -84,7 +84,7 @@ private fun pop(ms: Float, start: Float, end: Float): Float {
 }
 
 private fun DrawScope.drawAlie(art: SplashArtwork, ms: Float) {
-    val lift = pop(ms, 540f, 950f)
+    val lift = pop(ms, SplashIntroSpec.PeekMs.toFloat(), 950f)
     val rise = if (lift > 1f) 1f + (lift - 1f) * .34f else lift
     val nod = sin(PI.toFloat() * ease(ms, 930f, 1140f))
     val rest = 2.4f * sin((ms - 1100f) / 100f) * ease(ms, 1100f, 1280f)

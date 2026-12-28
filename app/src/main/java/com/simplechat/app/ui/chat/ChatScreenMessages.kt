@@ -131,7 +131,8 @@ internal fun ChatScreenMessages(
             ) {
                 EmptyState(
                     assistantName = assistantName,
-                    showSuggestions = composer.loaded && composer.input.value.isBlank() && composer.pending.value.isEmpty(),
+                    showSuggestions = !vm.adventure.readOnly && composer.loaded &&
+                        composer.input.value.isBlank() && composer.pending.value.isEmpty(),
                     onSuggestion = { text ->
                         val (_, currentSticker) = splitDraft(composer.input.value)
                         composer.input.value = withDraftSticker(text, currentSticker)
@@ -149,8 +150,11 @@ internal fun ChatScreenMessages(
             )
             val lastAnchoredBottomPx = remember(listState) { intArrayOf(-1) }
             MessageList(
+                readOnly = vm.adventure.readOnly,
+                adventure = vm.adventure.isAdventure,
+                assistantOpening = vm.adventure.isAdventure || vm.adventure.home,
                 focusReading = focusReading,
-                onRememberText = onRememberText?.let { open ->
+                onRememberText = onRememberText?.takeUnless { vm.adventure.fictional }?.let { open ->
                     { text ->
                         controls.dismissInput()
                         open(text)

@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.localReferences
+import com.simplechat.app.chat.memoryMutations
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ApiStyle

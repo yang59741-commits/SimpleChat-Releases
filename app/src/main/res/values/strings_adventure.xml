@@ -1,0 +1,8 @@
+<resources>
+    <string name="adventure_depart_request">和我一起出发吧。用中文从旅途的第一幕开始。</string>
+    <string name="adventure_empty">这段奇遇已没有可回顾的消息。</string>
+    <string name="adventure_retry">没有收到完整回复，已保留原对话。请重试。</string>
+    <string name="adventure_memory_not_saved">已回到日常。这段奇遇没有写入记忆。</string>
+    <string name="adventure_read_only">这段故事仅供回顾，请新建对话继续聊天。</string>
+    <string name="adventure_text_only">奇遇中请使用文字聊天，回到日常后可再通话或绘图。</string>
+</resources>

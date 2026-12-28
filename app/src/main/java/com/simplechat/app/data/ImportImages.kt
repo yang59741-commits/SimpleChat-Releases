@@ -27,7 +27,7 @@ internal class ImportImages(
         if (!StreamingChatArchive.isAttachmentEntry(attachment, path)) throw AppTextException(R.string.err_archive_damaged)
         val input = archive.open(path) ?: throw AppTextException(R.string.err_archive_damaged)
         val local = input.use {
-            AttachmentFiles.saveStream(context, it, attachment.mime, if (attachment.isOriginal) OriginalFileImport.MAX_BYTES else null)
+            AttachmentFiles.saveStream(context, it, attachment.mime, if (attachment.isOriginal) OriginalFileImport.MAX_BYTES else ImportLimits.IMAGE)
         }
         created += local
         val restored = attachment.copy(path = local, data = "")

@@ -26,6 +26,9 @@ internal class ChatVoiceCalls(private val chat: ChatSession) {
 
     suspend fun prepareRealtimeSession(assistantName: String): RealtimeChatSession {
         chat.conversations.awaitVoiceNavigation()
+        if (chat.adventure.fictional) throw com.simplechat.app.data.AppTextException(
+            com.simplechat.app.R.string.adventure_text_only,
+        )
 
         val originId = currentConversationId
         val draftPaused = chat.memory.draftConversationMemoryPaused

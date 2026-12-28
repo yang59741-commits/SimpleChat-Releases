@@ -10,23 +10,18 @@ import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.derivedTitle
 import com.simplechat.app.data.userMessage
-import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.DraftEntity
 import com.simplechat.app.media.ImageGenerationStatus
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.chat.ChatViewModel.MessageJump
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** 管理活跃路径、导航世代和未落库的对话。文字、生图和通话使用同一把草稿锁。 */
@@ -205,6 +200,7 @@ internal class ConversationController(private val chat: ChatSession) {
                 if (currentConversationId == conversationId) {
                     currentConversationTitle = entity?.title
                     activeConversation.onObserved(conversationId, entity)
+                    chat.adventure.select(entity)
                 }
             }
         }
@@ -231,29 +227,6 @@ internal class ConversationController(private val chat: ChatSession) {
             return
         }
         chat.scope.launch { repository.renameConversation(conversationId, title) }
-    }
-
-    /** 并行读取同一会话的路径与附属数据，最后在一份 Compose 快照中切换。 */
-    private suspend fun loadConversation(
-        id: String,
-        messageId: String?,
-        activeReplyIds: List<String>,
-        existingConversation: com.simplechat.app.db.ConversationEntity,
-    ): OpenConversationBundle = withContext(Dispatchers.IO) {
-        repository.resolveDanglingStreams(id, activeReplyIds)
-        if (messageId != null) repository.revealMessage(id, messageId)
-        coroutineScope {
-            val pathDeferred = async { repository.loadActivePath(id) }
-            val convDeferred = async { repository.findConversation(id) ?: existingConversation }
-            val presetsDeferred = async { repository.getEnabledPresetIds(id) }
-            val compactionsDeferred = async { repository.getCompactions(id) }
-            OpenConversationBundle(
-                path = pathDeferred.await(),
-                conversation = convDeferred.await(),
-                enabledPresetIds = presetsDeferred.await(),
-                compactions = compactionsDeferred.await(),
-            )
-        }
     }
 
     /** 旧加载结果不得覆盖后发的切换。只有当前世代可以结束 switching。 */
@@ -315,6 +288,7 @@ internal class ConversationController(private val chat: ChatSession) {
                 if (freezeSnapshot != null) chat.metrics.freeze(freezeSnapshot)
                 switching = true
                 activeConversation.select(id, existingConversation.imageChat)
+                chat.adventure.select(existingConversation)
                 chat.notes.selectConversation(id, changed = !sameConversation)
                 if (!sameConversation) {
                     chat.resetMcpTools()
@@ -339,7 +313,7 @@ internal class ConversationController(private val chat: ChatSession) {
                     it.managedReply && it.status == ImageGenerationStatus.RUNNING
                 }.map { it.resultMessageId } + pendingReplies.keys
                 val hadActiveCompactionEdit = chat.compaction.compactionEditJob?.isActive == true
-                val bundle = loadConversation(id, messageId, activeReplyIds, existingConversation)
+                val bundle = loadConversationBundle(repository, id, messageId, activeReplyIds, existingConversation)
                 val loaded = bundle.path
                 val conversation = bundle.conversation
                 val enabledPresetIds = bundle.enabledPresetIds
@@ -382,6 +356,10 @@ internal class ConversationController(private val chat: ChatSession) {
                 val decorated = chat.images.decorateImageMessages(loaded.map { row ->
                     pendingReplies[row.id]?.message ?: row
                 })
+                if (conversation.fictionalChat) {
+                    chat.adventure.restoreProgress(conversation, decorated)
+                    if (generation != switchGeneration) return@launch
+                }
                 val nextMode = conversation.mode.toConversationModeSafe()
                 val nextSystemPrompt = conversation.systemPrompt.orEmpty()
 
@@ -439,6 +417,7 @@ internal class ConversationController(private val chat: ChatSession) {
         titleObserverJob?.cancel()
         currentConversationId?.let(chat.summaries::onLeave)
         activeConversation.startNew()
+        chat.adventure.select(null)
         chat.notes.selectConversation(null, changed = true)
         // 「新对话」的待用标题还在（与草稿一样，不因为点了新建就被吞掉）
         currentConversationTitle = pendingTitle
@@ -608,56 +587,6 @@ internal class ConversationController(private val chat: ChatSession) {
         }
     }
 }
-
-/**
- * 同步追踪当前会话 ID 与「是否为画室生图聊天」（`imageChat == true`）。
- *
- * 建会话后首图落库时立刻由 [markImageChat] 置位，消除点击返回与 Room Flow 回流之间的竞态；
- * 且首轮落库前的旧快照（`imageChat == null`）不会把已确认的生图标记冲回 `false`。
- */
-internal class CurrentImageChatTracker {
-    var currentConversationId by mutableStateOf<String?>(null)
-        private set
-    var isImageChat by mutableStateOf(false)
-        private set
-
-    fun select(conversationId: String, imageChat: Boolean?) {
-        currentConversationId = conversationId
-        isImageChat = imageChat == true
-    }
-
-    fun startNew() {
-        currentConversationId = null
-        isImageChat = false
-    }
-
-    fun materialize(conversationId: String) {
-        currentConversationId = conversationId
-        isImageChat = false
-    }
-
-    fun markImageChat(conversationId: String) {
-        if (currentConversationId == conversationId) {
-            isImageChat = true
-        }
-    }
-
-    fun onObserved(conversationId: String, entity: com.simplechat.app.db.ConversationEntity?) {
-        if (currentConversationId != conversationId) return
-        isImageChat = when {
-            entity == null -> false
-            entity.imageChat != null -> entity.imageChat
-            else -> isImageChat
-        }
-    }
-}
-
-private data class OpenConversationBundle(
-    val path: List<UiMessage>,
-    val conversation: com.simplechat.app.db.ConversationEntity,
-    val enabledPresetIds: List<String>,
-    val compactions: List<CompactionEntity>,
-)
 
 internal fun String.toConversationModeSafe(): ConversationMode =
     runCatching { ConversationMode.valueOf(this) }.getOrDefault(ConversationMode.CREATIVE)

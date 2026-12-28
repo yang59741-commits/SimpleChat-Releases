@@ -174,7 +174,7 @@ internal fun MintStickerDialog(
                 }
             }
             errorText?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.danger)
+                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.dangerText)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SheetButton(stringResource(R.string.action_cancel), onDismiss, Modifier.weight(1f), enabled = !working)
@@ -323,7 +323,7 @@ internal fun ClipToZineDialog(
                 )
                 AppSwitch(checked = requestCover, onCheckedChange = null, enabled = !coverLocked && !working)
             }
-            errorText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.danger) }
+            errorText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.dangerText) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SheetButton(stringResource(R.string.action_cancel), onDismiss, Modifier.weight(1f), enabled = !working)
                 SheetButton(

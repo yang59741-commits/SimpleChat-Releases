@@ -182,8 +182,9 @@ internal fun rememberChatSubmission(
 
     /** 发送键：严格模式下逾期未打卡先拦一下，其余照常发。 */
     fun onSendPressed() {
+        if (vm.adventure.readOnly) return
         if (!draftInputReady()) return
-        if (composer.editing.value == null && composer.pending.value.isEmpty()) {
+        if (!vm.adventure.fictional && composer.editing.value == null && composer.pending.value.isEmpty()) {
             val (typed, sticker) = splitDraft(composer.input.value)
             if (sticker == null) {
                 SettingsTriggerParser.matchSubmitTrigger(typed)?.let { match ->

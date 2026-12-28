@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.stickers.StickerPart
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
@@ -196,6 +197,7 @@ fun StickerPreview(
     onDismiss: () -> Unit,
     onSend: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    attachToDraft: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     var confirmDelete by remember(sticker.id) { mutableStateOf(false) }
@@ -269,7 +271,8 @@ fun StickerPreview(
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SheetButton(stringResource(R.string.action_close), onDismiss, Modifier.weight(1f))
             if (onSend != null) {
-                SheetButton(stringResource(R.string.sticker_art_send), {
+                val action = if (attachToDraft) R.string.sticker_attach_to_draft else R.string.sticker_art_send
+                SheetButton(stringResource(action), {
                     onDismiss()
                     onSend()
                 }, Modifier.weight(1f), primary = true)

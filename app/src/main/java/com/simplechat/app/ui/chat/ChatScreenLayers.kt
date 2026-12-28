@@ -49,6 +49,7 @@ internal class ChatHeaderNavigation(
     val onOpenJournal: (LocalDate, Boolean) -> Unit,
     val onOpenZineIssue: (String) -> Unit,
     val onOpenSettingsAssistant: (String?) -> Unit,
+    val onOpenAdventureBookshelf: (() -> Unit)? = null,
 )
 
 @Composable
@@ -83,6 +84,18 @@ internal fun BoxScope.ChatScreenHeader(
         }
     }
     val entry = rememberJournalEntry(appContainer)
+    val adventure = vm.adventure
+    fun clearPanels() {
+        controls.dismissInput()
+        controls.dismissBookmark()
+        controls.sidebar.dismiss()
+        if (controls.messageIndex.isOpen || controls.messageIndex.revealed > 0f) {
+            controls.messageIndex.collapse()
+        }
+        controls.panels.close()
+    }
+    val showAdventure = !vm.switching && !settingsAssistantOpen &&
+        (adventure.isAdventure || (vm.immersiveRoleplay && !adventure.fictional))
     val binding by appContainer.zineGenerator.progress.collectAsStateWithLifecycle()
     val overridePose = when {
         vm.compacting -> GuidePose.Compression
@@ -92,15 +105,15 @@ internal fun BoxScope.ChatScreenHeader(
     GuidePortraitOverride(overridePose) {
         ChatTopBar(
             journalUnread = entry.unread,
-            onAvatarExpand = {
-                controls.dismissInput()
-                controls.dismissBookmark()
-                controls.sidebar.dismiss()
-                if (controls.messageIndex.isOpen || controls.messageIndex.revealed > 0f) {
-                    controls.messageIndex.collapse()
-                }
-                controls.panels.close()
-            },
+            onAvatarExpand = ::clearPanels,
+            onOpenAdventure = if (showAdventure && navigation.onOpenAdventureBookshelf != null) ({
+                clearPanels()
+                controls.panels.assistantCardOpen = false
+                controls.panels.assistantEditOpen = false
+                navigation.onOpenAdventureBookshelf()
+            }) else null,
+            adventurePlaying = adventure.playing,
+            adventureTurns = if (adventure.isAdventure) adventure.turnCount else null,
             onOpenJournal = {
                 val issue = entry.issue
                 if (issue != null) navigation.onOpenZineIssue(issue.id)
@@ -392,7 +405,7 @@ internal fun ChatNavigationOverlays(
         },
         branchTree = vm.branchTree,
         onRequestBranchTree = vm::refreshBranchTree,
-        canSwitchBranch = !vm.isStreaming && !vm.switching,
+        canSwitchBranch = !vm.isStreaming && !vm.switching && !vm.adventure.readOnly,
         onSwitchBranch = { targetId ->
             viewport.scroll.detached = true
             vm.switchToBranch(targetId)

@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.stickers.buildRecentRank
 import java.io.File
 import java.util.Base64
 import org.junit.After

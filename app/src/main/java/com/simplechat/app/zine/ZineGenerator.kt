@@ -1,22 +1,15 @@
 package com.simplechat.app.zine
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
 import com.simplechat.app.R
-import com.simplechat.app.balance.BalanceSnapshots
-import com.simplechat.app.balance.TokenLedgerStore
-import com.simplechat.app.balance.deepSeekBalanceAliases
+import com.simplechat.app.adventure.isYiHui
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.LocaleHelper
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.data.StoredSettings
-import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.data.auxiliaryConnection
 import com.simplechat.app.data.auxiliaryModel
-import com.simplechat.app.data.exifOrientationMatrix
+import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.media.ImageOptions
 import com.simplechat.app.media.MediaApi
 import com.simplechat.app.media.MediaConfigStore
@@ -26,23 +19,17 @@ import com.simplechat.app.medication.MedicationStore
 import com.simplechat.app.medication.RewardState
 import com.simplechat.app.medication.RewardStore
 import com.simplechat.app.medication.RewardStyle
-import com.simplechat.app.medication.RewardStyles
-import com.simplechat.app.memory.MemoryStore
 import com.simplechat.app.memory.MemoryState
-import com.simplechat.app.notes.StickyNoteStore
+import com.simplechat.app.memory.MemoryStore
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.requestPlainText
+import com.simplechat.app.notes.StickyNoteStore
 import com.simplechat.app.ui.common.CharacterKitStore
-import java.io.ByteArrayOutputStream
-import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.max
-import kotlin.math.roundToInt
-import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,23 +46,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class ZineGenStage { IDLE, COLLECT, SUMMARIZE, COVER, BIND, DONE, ERROR }
-
-internal fun ZineSettings.allowsAutoCover(scheduled: Boolean): Boolean = autoCover && allowsCloud(scheduled)
-
-internal data class ZineEditorialInput(val raw: ZineCompiler.WeekRawData, val modelJson: String? = null) {
-    fun withMemoryPermission(enabled: Boolean): ZineEditorialInput =
-        if (enabled || raw.newMemoryCount == 0) this else ZineEditorialInput(raw.copy(memories = emptyList(), newMemoryCount = 0))
-}
-
-internal fun ZineIssue.redrawPrompt(memoryEnabled: Boolean, privateCheckIns: Boolean = false): String =
-    if (memoryEnabled) coverForRequest(privateCheckIns, coverPrompt.ifBlank { title })
-    else ZineCompiler.seasonalCoverPrompt(ZineSeasonAnimal.fromId(seasonAnimal))
-
-private fun ZineIssue.coverForRequest(privateCheckIns: Boolean, prompt: String = coverPrompt): String =
-    if (privateCheckIns && prompt.checkInText() != prompt) ZineCompiler.seasonalCoverPrompt(ZineSeasonAnimal.fromId(seasonAnimal))
-    else prompt
-
 private inline fun <T> optionalZineInput(block: () -> T): T? = try {
     block()
 } catch (cancelled: CancellationException) {
@@ -86,18 +56,6 @@ private inline fun <T> optionalZineInput(block: () -> T): T? = try {
 
 internal suspend fun readZineMemory(read: suspend () -> MemoryState): MemoryState =
     optionalZineInput { read() } ?: MemoryState(enabled = false)
-
-data class ZineGenProgress(
-    val stage: ZineGenStage = ZineGenStage.IDLE,
-    val detail: String = "",
-    val resultIssueId: String? = null,
-    val errorMessage: String? = null,
-    val usedModelLabel: String = "",
-    val coverRedrawingIssueId: String? = null,
-) {
-    val isRunning: Boolean
-        get() = stage in setOf(ZineGenStage.COLLECT, ZineGenStage.SUMMARIZE, ZineGenStage.COVER, ZineGenStage.BIND)
-}
 
 /**
  * 每周手账周刊 4 步生成流水线：
@@ -121,8 +79,7 @@ class ZineGenerator internal constructor(
     private val mediaApi: MediaApi = MediaApi(),
     private val onImageGenerated: suspend (model: String, referenceCount: Int, estimatedCostFen: Int) -> Unit = { _, _, _ -> },
     private val stickyNoteStore: StickyNoteStore? = null,
-    private val balanceSnapshots: BalanceSnapshots? = null,
-    private val tokenLedgerStore: TokenLedgerStore? = null,
+    private val adventureStore: com.simplechat.app.adventure.AdventureStore? = null,
 ) {
     private val appContext = context.applicationContext
 
@@ -531,22 +488,35 @@ class ZineGenerator internal constructor(
             val finalIssue = withContext(Dispatchers.IO) {
                 refreshMemoryPermission()
                 if (!zineStore.read().settings.allowsCloud(scheduled)) input = input.copy(modelJson = null)
-                val weeklyCost = optionalZineInput {
-                    ZineWeeklyCostCollector.loadForWeek(
-                        weekStartIso = window.start.toString(),
-                        balanceSnapshots = balanceSnapshots,
-                        tokenLedgerStore = tokenLedgerStore,
-                        database = database,
-                        deepSeekAliases = stored.deepSeekBalanceAliases(),
-                        snapshot = existing?.weeklyCost,
-                        zone = zone,
-                    ).takeIf(ZineWeeklyCost::hasAnyData)
-                } ?: existing?.weeklyCost
+                // 只在装订时读取奇遇，避免虚构情节进入云端编辑、封面提示或日常统计。
+                val adventure = optionalZineInput {
+                    database.adventureDao().completedBetween(window.startEpochMs, window.endEpochMs)
+                        .firstNotNullOfOrNull { story ->
+                            val endedAt = story.adventureEndedAt ?: return@firstNotNullOfOrNull null
+                            val blueprint = adventureStore?.storyForConversation(story.id, story.title)
+                            val endingId = adventureStore?.endingIdForConversation(story.id)
+                            val endingNode = endingId?.let { blueprint?.nodeById(it) }
+                            val storyMessages = database.messageDao().getAllFor(story.id)
+                            zineAdventure(
+                                endedAt = endedAt,
+                                zone = zone,
+                                messages = storyMessages,
+                                storyTitle = blueprint?.title ?: story.title,
+                                genreLabel = blueprint?.genreLabel.orEmpty(),
+                                endingTitle = endingNode?.title.orEmpty(),
+                                endingHidden = endingNode?.isHidden == true,
+                                footer = blueprint?.resolvedTicketFooter().orEmpty(),
+                                coverArtId = blueprint?.coverArtId.orEmpty(),
+                                npcs = blueprint?.npcs.orEmpty(),
+                                yiHui = blueprint?.isYiHui == true,
+                            )
+                        }
+                }
                 val issue = assemble(coverFile).copy(
                     coverIsArtwork = coverFile?.let(ZineStore::isCoverName) == true,
                     autoBound = scheduled,
                     pendingCloudRetry = scheduled && retryable && zineStore.read().settings.allowBackgroundCloud,
-                    weeklyCost = weeklyCost,
+                    adventure = adventure,
                 )
                 zineStore.saveIssue(issue)
             }
@@ -588,74 +558,6 @@ class ZineGenerator internal constructor(
         }
     }
 
-    private fun loadNormalizedCoverArtwork(file: File): Pair<ByteArray, String>? {
-        if (!file.isFile) return null
-        val size = file.length()
-        if (size <= 0L || size > MediaApi.MAX_IMAGE.toLong()) return null
-        val raw = runCatching { file.readBytes() }.getOrNull() ?: return null
-        if (raw.isEmpty()) return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
-        val longest = max(bounds.outWidth, bounds.outHeight)
-        if (longest <= 0) return null
-        // 只上传重新编码的像素，避免将原图的 EXIF 定位和设备信息一并传出。
-        var sample = 1
-        while (longest / (sample * 2) >= MAGAZINE_ARTWORK_MAX_EDGE) sample *= 2
-        val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: return null
-        var oriented: Bitmap? = null
-        var scaled: Bitmap? = null
-        var flattened: Bitmap? = null
-        return try {
-            val matrix = exifOrientationMatrix { raw.inputStream() }
-            val upright = if (matrix != null) {
-                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also { oriented = it }
-            } else {
-                decoded
-            }
-            val edge = max(upright.width, upright.height)
-            val resized = if (edge > MAGAZINE_ARTWORK_MAX_EDGE) {
-                val ratio = MAGAZINE_ARTWORK_MAX_EDGE.toFloat() / edge
-                Bitmap.createScaledBitmap(
-                    upright,
-                    (upright.width * ratio).roundToInt().coerceAtLeast(1),
-                    (upright.height * ratio).roundToInt().coerceAtLeast(1),
-                    true,
-                ).also { scaled = it }
-            } else {
-                upright
-            }
-            val solid = if (resized.hasAlpha()) {
-                Bitmap.createBitmap(resized.width, resized.height, Bitmap.Config.ARGB_8888).also {
-                    flattened = it
-                    Canvas(it).apply {
-                        drawColor(Color.WHITE)
-                        drawBitmap(resized, 0f, 0f, null)
-                    }
-                }
-            } else {
-                resized
-            }
-            val out = ByteArrayOutputStream()
-            if (!solid.compress(Bitmap.CompressFormat.JPEG, 92, out) || out.size() <= 0) return null
-            out.toByteArray() to "image/jpeg"
-        } finally {
-            flattened?.recycle()
-            scaled?.recycle()
-            oriented?.recycle()
-            decoded.recycle()
-        }
-    }
-
-    private fun pickCoverStyle(rewardState: RewardState): RewardStyle? {
-        val candidates = if (rewardState.settings.characterRefs.isEmpty()) {
-            rewardState.settings.styles.filter { it.ref != null }
-        } else {
-            rewardState.settings.styles
-        }
-        return RewardStyles.pick(candidates, Random.Default)
-    }
-
     private suspend fun loadCoverReferences(
         rewardState: RewardState,
         style: RewardStyle? = pickCoverStyle(rewardState),
@@ -674,41 +576,10 @@ class ZineGenerator internal constructor(
             .orEmpty()
     }
 
-    private fun buildCoverPrompt(
-        basePrompt: String,
-        rewardState: RewardState,
-        style: RewardStyle?,
-        privateCheckIns: Boolean = false,
-        hasFallbackCharacterRef: Boolean = false,
-    ): String {
-        val parts = mutableListOf<String>()
-        val charCount = rewardState.settings.characterRefs.size
-        if (charCount > 0) {
-            val idxDesc = if (charCount == 1) "Image 1" else "Images 1 to $charCount"
-            parts += "Featuring the companion character from $idxDesc."
-        } else if (hasFallbackCharacterRef) {
-            parts += "Featuring the companion character from Image 1."
-        }
-        val charNote = rewardState.settings.characterNote.trim().let {
-            if (privateCheckIns) it.checkInText() else it
-        }
-        if (charNote.isNotBlank()) parts += "Character: $charNote."
-        parts += basePrompt.trim()
-        if (style == null) parts += "Warm pastel crayon storybook journal cover art, soft handmade paper texture."
-        else {
-            if (style.ref != null) parts += "Use Image ${charCount + 1} solely for brushwork, line, texture and shading. Preserve the character's identity and inherent colours."
-            style.note.trim().let { if (privateCheckIns) it.checkInText() else it }
-                .takeIf { it.isNotBlank() }?.let { parts += "Render in this style: $it." }
-        }
-        parts += "Horizontal 4:3 composition, zero text, zero letters, zero numbers."
-        return parts.joinToString(" ")
-    }
-
     companion object {
         private const val LLM_TIMEOUT_MS = 35_000L
         private const val COVER_TIMEOUT_MS = 90_000L
         private const val MAGAZINE_TIMEOUT_MS = 120_000L
-        private const val MAGAZINE_ARTWORK_MAX_EDGE = 1536
 
         internal fun editorialModels(connection: StoredSettings, selectedId: String): List<ModelInfo> =
             connection.activeProfile?.pickerModels(alwaysIncludeId = selectedId.ifBlank { connection.modelId })

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,7 +52,6 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
-import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
@@ -189,12 +187,12 @@ internal fun MemoryFilterBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
             .background(colors.fieldBackground, SearchBoxShape)
             .crayonBorder(SearchBoxShape, color = colors.outline, width = 1.2.dp, seed = 23)
-            .padding(start = 12.dp, end = 6.dp, top = FieldThickness - 5.dp, bottom = FieldThickness - 5.dp),
+            .padding(start = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(AppIcons.Search, contentDescription = null, tint = colors.placeholder, modifier = Modifier.size(16.dp))
         Box(Modifier.weight(1f)) {
@@ -219,9 +217,8 @@ internal fun MemoryFilterBar(
         if (query.isNotEmpty()) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable { onQueryChange("") },
+                    .size(48.dp)
+                    .clickable(role = Role.Button) { onQueryChange("") },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(AppIcons.Close, contentDescription = stringResource(R.string.action_clear), tint = colors.placeholder, modifier = Modifier.size(14.dp))
@@ -320,11 +317,11 @@ internal fun MemorySearchBar(
                 rotationZ = -1.2f * (1f - p)
                 alpha = p.coerceIn(0f, 1f)
             }
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .hardShadow(SearchBoxShape, offsetX = 1.5.dp, offsetY = 2.5.dp)
             .background(colors.card, SearchBoxShape)
             .crayonBorder(SearchBoxShape, color = colors.outline, width = 1.2.dp, seed = 23)
-            .padding(start = 6.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -373,8 +370,7 @@ internal fun MemorySearchBar(
         )
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
+                .size(48.dp)
                 .clickable(role = Role.Button, onClick = onClose),
             contentAlignment = Alignment.Center,
         ) {

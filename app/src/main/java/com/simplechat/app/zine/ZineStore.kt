@@ -1,20 +1,14 @@
 package com.simplechat.app.zine
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Looper
-import android.util.Base64
 import android.util.Log
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.data.AttachmentImport
 import com.simplechat.app.data.PersonalArchive
-import com.simplechat.app.data.exifOrientationMatrix
 import com.simplechat.app.db.ZineMessageRow
 import com.simplechat.app.medication.MedicationState
 import com.simplechat.app.medication.RewardState
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
@@ -23,7 +17,6 @@ import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +27,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -87,6 +79,9 @@ class ZineStore internal constructor(filesDir: File) {
     /** 内存缓存本周消息快照：切走再切回时间胶囊周刊时当日印章保持已盖状态，不会先空后补盖。 */
     @Volatile
     private var weekMessagesCache: Pair<String, List<ZineMessageRow>>? = null
+
+    private val edits = ZineIssueEdits(this, ::persist, ::deleteFiles)
+    private val images = ZineImageFiles(edits)
 
     init {
         persistScope.launch(Dispatchers.IO) { ensureLoaded() }
@@ -234,11 +229,6 @@ class ZineStore internal constructor(filesDir: File) {
         _flow.value = state
     }
 
-    private fun deleteFileAndEvict(file: File) {
-        runCatching { file.delete() }
-        evictZineImage(file.name)
-    }
-
     private fun writeStateToDisk(state: ZineState, filesToDelete: List<File>) {
         dir.mkdirs()
         val bundle = ZineDiskBundle(
@@ -301,170 +291,34 @@ class ZineStore internal constructor(filesDir: File) {
         color: Int,
         now: Long = System.currentTimeMillis(),
         source: ZineExcerptSource? = null,
-    ) {
-        require(text.isNotBlank() && text.length <= 2000 && note.length <= 160 && color in 0..3)
-        val date = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
-        val week = ZineCompiler.weekWindow(date).id
-        val entry = ZineExcerpt(java.util.UUID.randomUUID().toString(), week, text.trim(), note.trim(), color, now, source)
-        val state = read()
-        val current = state.issues.firstOrNull { it.id == week }
-        // 手账允许继续摘录。已定稿的周刊只保留装订时收录的内容。
-        persist(if (current != null && !current.isFinalized()) {
-            state.copy(issues = state.issues.map { if (it.id == week) it.copy(excerpts = listOf(entry) + it.excerpts) else it })
-        } else {
-            state.copy(pendingExcerpts = listOf(entry) + state.pendingExcerpts)
-        }, synchronous = true)
-    }
+    ) = edits.clipExcerpt(text, note, color, now, source)
 
     @Synchronized
-    internal fun removeExcerpt(entry: ZineExcerpt) {
-        val state = read()
-        val current = state.issues.firstOrNull { it.id == entry.weekId }
-        if (current != null && current.isFinalized() && current.excerpts.any { it.id == entry.id }) {
-            throw ZineFinalizedException()
-        }
-        persist(state.copy(
-            issues = state.issues.map { issue ->
-                if (issue.id == entry.weekId) issue.copy(excerpts = issue.excerpts.filterNot { it.id == entry.id }) else issue
-            },
-            pendingExcerpts = state.pendingExcerpts.filterNot { it.id == entry.id },
-        ), synchronous = true)
-    }
+    internal fun removeExcerpt(entry: ZineExcerpt) = edits.removeExcerpt(entry)
 
     @Synchronized
-    fun saveIssue(issue: ZineIssue): ZineIssue {
-        ensureLoaded()
-        val cur = _flow.value
-        val existing = cur.issues.firstOrNull { it.id == issue.id }
-        val now = System.currentTimeMillis()
-        // 装订可能跨过截止时间。只回收未被引用的候选封面，不能用迟到的结果替换定稿。
-        if (existing != null && existing.isFinalized(now)) {
-            val pending = cur.pendingCovers[issue.id]
-            val next = if (pending == null) cur else cur.copy(pendingCovers = cur.pendingCovers - issue.id)
-            val discarded = listOfNotNull(pending, issue.coverFile).distinct().mapNotNull { unusedCoverFile(next, it) }
-            if (pending != null) persist(next, discarded, synchronous = true) else deleteFiles(discarded)
-            return existing
-        }
-        val oldCover = existing?.coverFile?.takeIf { coverFile(it)?.isFile == true }
-        val keepOldCover = oldCover != null && (issue.autoBound || coverFile(issue.coverFile)?.isFile != true)
-        val manualCover = cur.pendingCovers[issue.id]?.takeIf { coverFile(it)?.isFile == true }
-        val nextCover = when {
-            existing != null && existing.isCoverLocked(now) -> existing.coverAfterCheckIns(issue.days)
-            manualCover != null -> manualCover
-            keepOldCover -> oldCover
-            else -> issue.coverFile
-        }
-        val clips = cur.clippedPolaroids.filter { it.weekId == issue.id }.sortedByDescending { it.createdAt }.map { it.toPolaroid() }
-        val nextMagazine = existing?.magazineForCover(nextCover)
-        val saved = issue.copy(
-            createdAt = issue.createdAt.takeIf { it > 0L } ?: now,
-            firstBoundAt = existing?.firstBoundAt ?: existing?.createdAt ?: issue.firstBoundAt,
-            coverLockedByUser = existing?.coverLockedByUser ?: issue.coverLockedByUser,
-            coverCaption = if (existing?.isCoverLocked(now) == true) existing.coverCaption else issue.coverCaption,
-            excerpts = existing?.excerpts ?: (cur.excerptsFor(issue.id) + issue.excerpts).distinctBy { it.id },
-            coverFile = nextCover,
-            coverIsArtwork = when {
-                nextCover == null -> false
-                nextCover == existing?.coverFile -> existing.coverIsArtwork
-                nextCover == manualCover -> true
-                else -> issue.coverIsArtwork || clips.any { it.imageFile == nextCover }
-            },
-            magazineCoverFile = nextMagazine,
-            magazineCoverIsFull = nextMagazine != null && existing.magazineCoverIsFull,
-            magazineDesign = issue.magazineDesign ?: existing?.magazineDesign,
-            polaroids = if (clips.isEmpty()) issue.polaroids else
-                (clips + issue.polaroids).distinctBy { it.imageFile }.take(6),
-            autoBound = issue.autoBound || existing?.autoBound == true,
-            capsuleSealed = issue.capsuleSealed || existing?.capsuleSealed == true,
-            sealed = issue.sealed && existing?.sealed != false,
-        ).keepEditorialFrom(existing, scheduled = issue.autoBound)
-        val nextIssues = (cur.issues.filterNot { it.id == saved.id } + saved)
-            .sortedWith(compareByDescending<ZineIssue> { it.weekStartIso }.thenByDescending { it.vol })
-        val nextState = cur.copy(
-            issues = nextIssues, pendingCovers = cur.pendingCovers - issue.id,
-            pendingExcerpts = cur.pendingExcerpts.filterNot { it.weekId == issue.id },
-        )
-        val toDelete = buildList {
-            unusedCoverFile(nextState, oldCover)?.let(::add)
-            unusedCoverFile(nextState, existing?.magazineCoverFile)?.let(::add)
-            unusedCoverFile(nextState, manualCover)?.let(::add)
-            if (issue.coverFile != saved.coverFile) unusedCoverFile(nextState, issue.coverFile)?.let(::add)
-        }.distinct()
-        persist(nextState, toDelete, synchronous = true)
-        return saved
-    }
+    fun saveIssue(issue: ZineIssue): ZineIssue = edits.saveIssue(issue)
 
     @Synchronized
-    internal fun setIssueLocks(issueId: String, fields: Set<ZineEditorialField>, cover: Boolean) {
-        val state = read()
-        val updated = state.issues.map { issue ->
-            if (issue.id != issueId || issue.isFinalized()) issue else issue.copy(
-                lockedFields = fields,
-                coverLockedByUser = cover,
-                pendingCloudRetry = issue.pendingCloudRetry && (issue.editedFields + fields).size < ZineEditorialField.entries.size,
-            )
-        }
-        if (updated != state.issues) persist(state.copy(issues = updated))
-    }
+    internal fun setIssueLocks(issueId: String, fields: Set<ZineEditorialField>, cover: Boolean) = edits.setIssueLocks(issueId, fields, cover)
 
     @Synchronized
-    internal fun updateWeeklyCost(original: ZineIssue, cost: ZineWeeklyCost) {
-        val state = readOrThrow()
-        val current = state.issues.firstOrNull { it.id == original.id } ?: return
-        if (current.isFinalized() || current.createdAt != original.createdAt || current.weeklyCost != original.weeklyCost) return
-        persist(state.copy(issues = state.issues.map {
-            if (it.id == original.id) it.copy(weeklyCost = cost) else it
-        }))
-    }
+    internal fun updateWeeklyCost(original: ZineIssue, cost: ZineWeeklyCost) = edits.updateWeeklyCost(original, cost)
 
     @Synchronized
-    fun updateEditorial(issueId: String, title: String, epigraph: String, letterText: String) {
-        val state = readOrThrow()
-        if (title.isBlank()) return
-        val current = state.issues.firstOrNull { it.id == issueId } ?: throw IOException("Journal issue no longer exists")
-        if (current.isFinalized()) throw ZineFinalizedException()
-        persist(state.copy(issues = state.issues.map { issue ->
-            if (issue.id != issueId) issue else issue.editText(title, epigraph, letterText)
-        }), synchronous = true)
-    }
+    fun updateEditorial(issueId: String, title: String, epigraph: String, letterText: String) = edits.updateEditorial(issueId, title, epigraph, letterText)
 
     @Synchronized
-    internal fun finishCloudRetry(issueId: String) {
-        val state = read()
-        persist(state.copy(issues = state.issues.map { if (it.id == issueId) it.copy(pendingCloudRetry = false) else it }))
-    }
+    internal fun finishCloudRetry(issueId: String) = edits.finishCloudRetry(issueId)
 
     @Synchronized
-    internal fun applyPolishedEditorial(original: ZineIssue, polished: ZineIssue, scheduled: Boolean): ZineIssue? {
-        val state = read()
-        val current = state.issues.firstOrNull { it.id == original.id } ?: return null
-        if (current.isFinalized() || current.title != original.title ||
-            current.epigraph != original.epigraph || current.letter != original.letter
-        ) return null
-        val edited = current.copy(
-            title = polished.title, epigraph = polished.epigraph, moods = polished.moods,
-            magazineDesign = polished.magazineDesign ?: current.magazineDesign,
-            letter = polished.letter, editorialSource = polished.editorialSource, pendingCloudRetry = false,
-        ).keepEditorialFrom(current, scheduled)
-        persist(state.copy(issues = state.issues.map { if (it.id == current.id) edited else it }))
-        return edited
-    }
+    internal fun applyPolishedEditorial(original: ZineIssue, polished: ZineIssue, scheduled: Boolean): ZineIssue? = edits.applyPolishedEditorial(original, polished, scheduled)
 
     @Synchronized
-    fun unsealIssue(issueId: String) {
-        ensureLoaded()
-        val cur = _flow.value
-        val next = cur.issues.map { if (it.id == issueId) it.copy(sealed = false) else it }
-        if (next != cur.issues) persist(cur.copy(issues = next))
-    }
+    fun unsealIssue(issueId: String) = edits.unsealIssue(issueId)
 
     @Synchronized
-    fun sealCapsule(issueId: String) {
-        ensureLoaded()
-        val cur = _flow.value
-        val next = cur.issues.map { if (it.id == issueId && !it.isFinalized()) it.copy(capsuleSealed = true) else it }
-        if (next != cur.issues) persist(cur.copy(issues = next))
-    }
+    fun sealCapsule(issueId: String) = edits.sealCapsule(issueId)
 
     @Synchronized
     internal fun attachMagazineCover(
@@ -474,120 +328,19 @@ class ZineStore internal constructor(filesDir: File) {
         design: String? = null,
         fullCover: Boolean = false,
         replaceExisting: Boolean = false,
-    ): Boolean {
-        val state = read()
-        val issue = state.issues.firstOrNull { it.id == issueId }
-        val hasExistingMagazine = issue != null && coverFile(issue.magazineCoverFile)?.isFile == true
-        if (issue == null || issue.isFinalized() || issue.coverFile != sourceName || !PersonalArchive.isSafeName(sourceName) ||
-            sourceName == fileName || coverFile(fileName)?.isFile != true ||
-            (!replaceExisting && hasExistingMagazine)
-        ) {
-            unusedCoverFile(state, fileName)?.let { deleteFiles(listOf(it)) }
-            return false
-        }
-        val nextDesign = design?.takeIf { it.isNotBlank() }
-        val previousMagazine = issue.magazineCoverFile.takeIf { it != fileName }
-        val nextState = state.copy(issues = state.issues.map {
-            if (it.id == issueId) it.copy(
-                magazineCoverFile = fileName,
-                magazineCoverIsFull = fullCover,
-                magazineDesign = nextDesign ?: it.magazineDesign,
-            ) else it
-        })
-        val toDelete = listOfNotNull(unusedCoverFile(nextState, previousMagazine))
-        // 月份书架的杂志封面可补画或重画，内页原画、锁状态与定稿时间均保持不变。
-        persist(nextState, toDelete)
-        return true
-    }
+    ): Boolean = edits.attachMagazineCover(issueId, sourceName, fileName, design, fullCover, replaceExisting)
 
     @Synchronized
-    internal fun saveMagazineDesign(issueId: String, design: String) {
-        if (design.isBlank()) return
-        val state = read()
-        val updated = state.issues.map { issue ->
-            if (issue.id == issueId && !issue.isFinalized() && issue.magazineDesign != design) issue.copy(magazineDesign = design) else issue
-        }
-        if (updated != state.issues) persist(state.copy(issues = updated))
-    }
+    internal fun saveMagazineDesign(issueId: String, design: String) = edits.saveMagazineDesign(issueId, design)
 
     @Synchronized
-    internal fun discardUnusedCover(fileName: String) {
-        val state = read()
-        unusedCoverFile(state, fileName)?.let { deleteFiles(listOf(it)) }
-    }
+    internal fun discardUnusedCover(fileName: String) = edits.discardUnusedCover(fileName)
 
     @Synchronized
-    fun updateIssueCover(issueId: String, coverFile: String, caption: String? = null): Boolean {
-        ensureLoaded()
-        val cur = _flow.value
-        val old = cur.issues.firstOrNull { it.id == issueId }
-        // 画图期间可能刚好跨过定稿时间，写入前再按当前这期判断。
-        if (old == null || old.isCoverLocked()) {
-            unusedCoverFile(cur, coverFile)?.let { deleteFiles(listOf(it)) }
-            return false
-        }
-        val next = cur.issues.map {
-            if (it.id == issueId) {
-                val nextMagazine = it.magazineForCover(coverFile)
-                it.copy(
-                    coverFile = coverFile,
-                    coverIsArtwork = isCoverName(coverFile),
-                    magazineCoverFile = nextMagazine,
-                    magazineCoverIsFull = nextMagazine != null && it.magazineCoverIsFull,
-                    coverCaption = caption?.takeIf { c -> c.isNotBlank() } ?: it.coverCaption,
-                )
-            } else it
-        }
-        val nextState = cur.copy(issues = next, pendingCovers = cur.pendingCovers - issueId)
-        val toDelete = listOfNotNull(
-            unusedCoverFile(nextState, old.coverFile),
-            unusedCoverFile(nextState, old.magazineCoverFile),
-            unusedCoverFile(nextState, cur.pendingCovers[issueId]),
-        ).distinct()
-        persist(nextState, toDelete)
-        return true
-    }
-
-    private fun unusedCoverFile(state: ZineState, name: String?): File? =
-        if (name != null && name !in state.pendingCovers.values &&
-            state.issues.none { it.coverFile == name || it.magazineCoverFile == name }
-        ) {
-            coverFile(name)
-        } else {
-            null
-        }
-
-    private fun unusedClipFiles(state: ZineState, candidates: List<String>): List<File> {
-        if (candidates.isEmpty()) return emptyList()
-        val retained = state.clippedPolaroids.mapTo(HashSet()) { it.imageFile }
-        state.issues.forEach { issue ->
-            issue.coverFile?.let(retained::add)
-            issue.polaroids.mapNotNullTo(retained) { it.imageFile }
-            issue.days.forEach { day ->
-                day.photoFile?.let(retained::add)
-                day.rewardFile?.let(retained::add)
-            }
-        }
-        return candidates.filterNot(retained::contains).distinct().mapNotNull { clipFile(it) }
-    }
+    fun updateIssueCover(issueId: String, coverFile: String, caption: String? = null): Boolean = edits.updateIssueCover(issueId, coverFile, caption)
 
     @Synchronized
-    fun syncMemoryPinned(memoryId: String, pinned: Boolean) {
-        ensureLoaded()
-        val cur = _flow.value
-        var changed = false
-        val next = cur.issues.map { issue ->
-            if (issue.isFinalized() || issue.memories.none { it.id == memoryId }) {
-                issue
-            } else {
-                changed = true
-                issue.copy(
-                    memories = issue.memories.map { if (it.id == memoryId) it.copy(pinned = pinned) else it },
-                )
-            }
-        }
-        if (changed) persist(cur.copy(issues = next))
-    }
+    fun syncMemoryPinned(memoryId: String, pinned: Boolean) = edits.syncMemoryPinned(memoryId, pinned)
 
     /**
      * 将最新的每日打卡与奖励图同步回已装订的对应周刊：
@@ -600,69 +353,10 @@ class ZineStore internal constructor(filesDir: File) {
         rewardState: RewardState,
         day: LocalDate? = null,
         zone: ZoneId = ZoneId.systemDefault(),
-    ): Boolean {
-        ensureLoaded()
-        val cur = _flow.value
-        if (cur.issues.isEmpty()) return false
-        val targetWeekIds = if (day != null) {
-            setOf(ZineCompiler.weekWindow(day, zone).id)
-        } else {
-            val today = LocalDate.now(zone)
-            setOf(
-                ZineCompiler.weekWindow(today, zone).id,
-                ZineCompiler.weekWindow(today.minusWeeks(1), zone).id,
-            )
-        }
-        var changed = false
-        val droppedMagazines = mutableListOf<String>()
-        val nextIssues = cur.issues.map { issue ->
-            if (issue.id !in targetWeekIds) {
-                issue
-            } else {
-                val synced = ZineCompiler.syncIssueWithMedication(
-                    issue = issue,
-                    medicationState = medicationState,
-                    rewardState = rewardState,
-                    clippedPolaroids = cur.clippedPolaroids,
-                    zone = zone,
-                )
-                if (synced != issue) {
-                    changed = true
-                    if (synced.magazineCoverFile == null) issue.magazineCoverFile?.let(droppedMagazines::add)
-                    synced
-                } else {
-                    issue
-                }
-            }
-        }
-        if (changed) {
-            val next = cur.copy(issues = nextIssues)
-            persist(next, droppedMagazines.mapNotNull { unusedCoverFile(next, it) })
-        }
-        return changed
-    }
+    ): Boolean = edits.syncMedication(medicationState, rewardState, day, zone)
 
     @Synchronized
-    fun deleteIssue(issueId: String) {
-        ensureLoaded()
-        val cur = _flow.value
-        val target = cur.issues.firstOrNull { it.id == issueId } ?: return
-        val removed = cur.clippedPolaroids.filter { it.weekId == issueId }
-        val nextState = cur.copy(
-            issues = cur.issues.filterNot { it.id == issueId },
-            clippedPolaroids = cur.clippedPolaroids.filterNot { it.weekId == issueId },
-            pendingCovers = cur.pendingCovers - issueId,
-        )
-        val toDelete = buildList {
-            unusedCoverFile(nextState, target.coverFile)?.let(::add)
-            unusedCoverFile(nextState, target.magazineCoverFile)?.let(::add)
-            unusedCoverFile(nextState, cur.pendingCovers[issueId])?.let(::add)
-            val clips = removed.map { it.imageFile } + target.polaroids.mapNotNull { it.imageFile } +
-                listOfNotNull(target.coverFile) + target.days.flatMap { listOfNotNull(it.photoFile, it.rewardFile) }
-            addAll(unusedClipFiles(nextState, clips))
-        }.distinct()
-        persist(nextState, toDelete)
-    }
+    fun deleteIssue(issueId: String) = edits.deleteIssue(issueId)
 
     @Synchronized
     fun dismissArrivalBanner(issueId: String) {
@@ -684,143 +378,23 @@ class ZineStore internal constructor(filesDir: File) {
     }
 
     /** 把生成的封面图压到长边 1600px 的 JPEG 存进 `filesDir/zine/`。 */
-    suspend fun saveCoverImage(weekId: String, image: Attachment): String = withContext(Dispatchers.IO) {
-        require(isWeekId(weekId))
-        val bytes = Base64.decode(image.data, Base64.DEFAULT)
-        val jpegBytes = encodeNormalizedJpeg(bytes, MAX_COVER_EDGE, "undecodable cover image")
-        dir.mkdirs()
-        writeWeekImage("cover", weekId, jpegBytes)
-    }
-
-    private fun encodeNormalizedJpeg(bytes: ByteArray, maxEdge: Int, errorMessage: String): ByteArray {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val sample = computeCoverSampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
-        val decoded = BitmapFactory.decodeByteArray(
-            bytes, 0, bytes.size,
-            BitmapFactory.Options().apply { inSampleSize = sample },
-        ) ?: error(errorMessage)
-        var current = decoded
-        return try {
-            val matrix = exifOrientationMatrix { bytes.inputStream() }
-            if (matrix != null) {
-                val oriented = Bitmap.createBitmap(current, 0, 0, current.width, current.height, matrix, true)
-                if (oriented !== current) {
-                    current.recycle()
-                    current = oriented
-                }
-            }
-            val scale = maxEdge.toFloat() / max(current.width, current.height).coerceAtLeast(1)
-            if (scale < 1f) {
-                val scaled = Bitmap.createScaledBitmap(
-                    current,
-                    (current.width * scale).roundToInt().coerceAtLeast(1),
-                    (current.height * scale).roundToInt().coerceAtLeast(1),
-                    true,
-                )
-                if (scaled !== current) {
-                    current.recycle()
-                    current = scaled
-                }
-            }
-            val out = ByteArrayOutputStream()
-            check(current.compress(Bitmap.CompressFormat.JPEG, 90, out) && out.size() > 0) {
-                "failed to compress zine jpeg"
-            }
-            out.toByteArray()
-        } finally {
-            if (!current.isRecycled) current.recycle()
-        }
-    }
-
-    private fun centerCropSquareBitmap(decoded: Bitmap, maxEdge: Int = 384): Bitmap {
-        val edge = minOf(decoded.width, decoded.height).coerceAtLeast(1)
-        val left = (decoded.width - edge) / 2
-        val top = (decoded.height - edge) / 2
-        val cropped = Bitmap.createBitmap(decoded, left, top, edge, edge)
-        if (cropped !== decoded) decoded.recycle()
-        val targetSize = minOf(maxEdge, edge)
-        return if (edge > targetSize) {
-            Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true).also { cropped.recycle() }
-        } else {
-            cropped
-        }
-    }
-
-    private fun decodeAttachmentBitmap(context: Context, image: Attachment): Bitmap {
-        val inline = com.simplechat.app.data.AttachmentFiles.materialize(context, image)
-        val bytes = Base64.decode(inline.data, Base64.DEFAULT)
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("undecodable badge image")
-    }
-
-    private fun saveBadgeBitmap(slot: ZineBadgeSlot, decoded: Bitmap): String {
-        val scaled = centerCropSquareBitmap(decoded, maxEdge = 384)
-        dir.mkdirs()
-        val prefix = when (val season = slot.season) {
-            null -> "custom-paw-"
-            else -> "custom-stamp-${season.id}-"
-        }
-        val output = File.createTempFile(prefix, ".png", dir)
-        try {
-            output.outputStream().use { stream -> check(scaled.compress(Bitmap.CompressFormat.PNG, 100, stream)) }
-            synchronized(this@ZineStore) {
-                val curSettings = readOrThrow().settings
-                val previous = badgeFile(slot, curSettings)
-                updateSettings { s ->
-                    when (val season = slot.season) {
-                        null -> s.copy(customPawFile = output.name)
-                        else -> s.copy(customSeasonStamps = s.customSeasonStamps + (season.id to output.name))
-                    }
-                }
-                if (previous != null && previous.name != output.name) {
-                    deleteFileAndEvict(previous)
-                }
-            }
-            ZineStamps.clearStampCache()
-            return output.name
-        } catch (error: Exception) {
-            output.delete()
-            throw error
-        } finally {
-            scaled.recycle()
-        }
-    }
+    suspend fun saveCoverImage(weekId: String, image: Attachment): String = images.saveCoverImage(weekId, image)
 
     /** 导入用户自定义满勤主徽章图片（保留 PNG 透明通道或 JPEG 居中裁剪成 384×384 方形）。 */
-    suspend fun importCustomPaw(context: Context, uri: Uri): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val decoded = AttachmentImport.decodeImage(context, uri, maxSide = 768)
-            saveBadgeBitmap(ZineBadgeSlot.ATTENDANCE, decoded)
-        }
-    }
+    suspend fun importCustomPaw(context: Context, uri: Uri): Result<String> = images.importCustomPaw(context, uri)
 
     /** 保存 AI 生成或内存附件为满勤主徽章图片。 */
-    suspend fun saveCustomPawFromAttachment(context: Context, image: Attachment): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val decoded = decodeAttachmentBitmap(context, image)
-            saveBadgeBitmap(ZineBadgeSlot.ATTENDANCE, decoded)
-        }
-    }
+    suspend fun saveCustomPawFromAttachment(context: Context, image: Attachment): Result<String> = images.saveCustomPawFromAttachment(context, image)
 
     /** 导入用户自定义的四季手账徽章图片（居中裁切缩放至 ≤384×384 PNG）。 */
-    suspend fun importSeasonStamp(context: Context, animal: ZineSeasonAnimal, uri: Uri): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val decoded = AttachmentImport.decodeImage(context, uri, maxSide = 768)
-            saveBadgeBitmap(ZineBadgeSlot.fromAnimal(animal), decoded)
-        }
-    }
+    suspend fun importSeasonStamp(context: Context, animal: ZineSeasonAnimal, uri: Uri): Result<String> = images.importSeasonStamp(context, animal, uri)
 
     /** 保存 AI 生成或内存附件为对应四季手账徽章图片。 */
     suspend fun saveSeasonStampFromAttachment(
         context: Context,
         animal: ZineSeasonAnimal,
         image: Attachment,
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val decoded = decodeAttachmentBitmap(context, image)
-            saveBadgeBitmap(ZineBadgeSlot.fromAnimal(animal), decoded)
-        }
-    }
+    ): Result<String> = images.saveSeasonStampFromAttachment(context, animal, image)
 
     /** 导入指定槽位（满勤主徽章或四季徽章）的本地图片。 */
     suspend fun importBadge(context: Context, slot: ZineBadgeSlot, uri: Uri): Result<String> =
@@ -883,87 +457,7 @@ class ZineStore internal constructor(filesDir: File) {
         weather: String = "",
         setAsCover: Boolean = false,
         anchor: java.time.LocalDate = java.time.LocalDate.now(),
-    ): ClippedZinePolaroid = withContext(Dispatchers.IO) {
-        val inline = com.simplechat.app.data.AttachmentFiles.materialize(context, image)
-        val window = ZineCompiler.weekWindow(anchor)
-        val bytes = Base64.decode(inline.data, Base64.DEFAULT)
-        val jpegBytes = encodeNormalizedJpeg(bytes, MAX_COVER_EDGE, "undecodable clip image")
-        dir.mkdirs()
-        val now = System.currentTimeMillis()
-        val clipFileName = writeWeekImage("clip", window.id, jpegBytes)
-        var coverFileName: String? = null
-        try {
-            if (setAsCover) coverFileName = writeWeekImage("cover", window.id, jpegBytes)
-            val weekdays = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-            val wd = weekdays[(anchor.dayOfWeek.value - 1).coerceIn(0, 6)]
-            val md = "%02d.%02d".format(anchor.monthValue, anchor.dayOfMonth)
-            val cleanTitle = caption.trim().take(24).ifBlank { "$md 手账画作" }
-            val entry = ClippedZinePolaroid(
-                weekId = window.id,
-                day = wd,
-                date = md,
-                title = cleanTitle,
-                weather = weather.trim(),
-                imageFile = clipFileName,
-                createdAt = now,
-            )
-            synchronized(this@ZineStore) {
-                ensureLoaded()
-                val cur = _flow.value
-                val nextClips = (cur.clippedPolaroids + entry).takeLast(36)
-                val currentIssue = cur.issues.firstOrNull { it.id == window.id }
-                if (currentIssue?.isFinalized() == true) throw ZineFinalizedException()
-                val acceptedCover = coverFileName?.takeUnless { currentIssue?.isCoverLocked() == true }
-                val nextPendingCovers = if (acceptedCover != null) {
-                    cur.pendingCovers + (window.id to acceptedCover)
-                } else cur.pendingCovers
-                val nextIssues = if (currentIssue != null) {
-                    cur.issues.map { issue ->
-                        if (issue.id != window.id) issue
-                        else {
-                            val mergedPolaroids = (listOf(entry.toPolaroid()) + issue.polaroids)
-                                .distinctBy { it.imageFile }
-                                .take(6)
-                            val nextCover = acceptedCover ?: issue.coverFile
-                            val nextMagazine = issue.magazineForCover(nextCover)
-                            issue.copy(
-                                polaroids = mergedPolaroids,
-                                coverFile = nextCover,
-                                coverIsArtwork = acceptedCover != null || issue.coverIsArtwork,
-                                magazineCoverFile = nextMagazine,
-                                magazineCoverIsFull = nextMagazine != null && issue.magazineCoverIsFull,
-                                coverCaption = if (acceptedCover != null && caption.isNotBlank()) cleanTitle else issue.coverCaption,
-                            )
-                        }
-                    }
-                } else cur.issues
-                val nextState = cur.copy(issues = nextIssues, clippedPolaroids = nextClips, pendingCovers = nextPendingCovers)
-                val toDelete = buildList {
-                    if (coverFileName != null) {
-                        unusedCoverFile(nextState, coverFileName)?.let(::add)
-                        unusedCoverFile(nextState, cur.pendingCovers[window.id])?.let(::add)
-                        unusedCoverFile(nextState, currentIssue?.coverFile)?.let(::add)
-                        unusedCoverFile(nextState, currentIssue?.magazineCoverFile)?.let(::add)
-                    }
-                    val dropped = cur.clippedPolaroids.dropLast((nextClips.size - 1).coerceAtLeast(0))
-                    addAll(unusedClipFiles(nextState, dropped.map { it.imageFile }))
-                }.distinct()
-                persist(nextState, toDelete, synchronous = true)
-            }
-            entry
-        } catch (error: Exception) {
-            synchronized(this@ZineStore) {
-                ensureLoaded()
-                val state = _flow.value
-                val toDelete = buildList {
-                    addAll(unusedClipFiles(state, listOf(clipFileName)))
-                    unusedCoverFile(state, coverFileName)?.let(::add)
-                }.distinct()
-                deleteFiles(toDelete)
-            }
-            throw error
-        }
-    }
+    ): ClippedZinePolaroid = images.clipImageToWeek(context, image, caption, weather, setAsCover, anchor)
 
     /**
      * 在外部目录（如 `medication/`、`medication/reward/`）删除照片前调用：
@@ -974,79 +468,7 @@ class ZineStore internal constructor(filesDir: File) {
     fun preserveExternalImage(fileName: String, sourceFile: File): Boolean {
         ensureLoaded()
         if (loadFailed) throw IOException("Cannot verify image references while the zine state is unreadable")
-        if (fileName.isBlank() || !sourceFile.isFile) return false
-        val cur = _flow.value
-        val referenced = cur.issues.any { issue ->
-            issue.coverFile == fileName ||
-                issue.polaroids.any { it.imageFile == fileName } ||
-                issue.days.any { it.rewardFile == fileName || it.photoFile == fileName }
-        }
-        if (!referenced) return false
-        val bytes = sourceFile.readBytes()
-        if (bytes.isEmpty()) return false
-        dir.mkdirs()
-        val createdFiles = mutableListOf<File>()
-        return try {
-            val nextIssues = cur.issues.map { issue ->
-                val safeWeekId = issue.id.takeIf(::isWeekId) ?: "2026-W01"
-                val hasCoverRef = issue.coverFile == fileName
-                val hasPolaroidRef = issue.polaroids.any { it.imageFile == fileName }
-                val hasMedDayRef = issue.days.any { it.rewardFile == fileName || it.photoFile == fileName }
-                val isProof = issue.days.any { it.photoFile == fileName }
-                val isUnlockedReward = !isProof && issue.days.any { it.done && it.rewardFile == fileName }
-                val archivedClip = if (hasPolaroidRef || hasMedDayRef) {
-                    writeWeekImage("clip", safeWeekId, bytes).also { createdFiles += File(dir, it) }
-                } else {
-                    null
-                }
-                val nextCover = when {
-                    !hasCoverRef -> issue.coverFile
-                    (isProof || isUnlockedReward) && archivedClip != null -> archivedClip
-                    else -> writeWeekImage("cover", safeWeekId, bytes).also { createdFiles += File(dir, it) }
-                }
-                val nextCoverIsArtwork = when {
-                    !hasCoverRef -> issue.coverIsArtwork
-                    isProof -> false
-                    isUnlockedReward -> true
-                    else -> issue.coverIsArtwork
-                }
-                val nextPolaroids = if (hasPolaroidRef && archivedClip != null) {
-                    issue.polaroids.map { polaroid ->
-                        if (polaroid.imageFile == fileName) polaroid.copy(imageFile = archivedClip) else polaroid
-                    }
-                } else {
-                    issue.polaroids
-                }
-                val nextDays = if (hasMedDayRef && archivedClip != null) {
-                    issue.days.map { day ->
-                        day.copy(
-                            rewardFile = if (day.rewardFile == fileName) archivedClip else day.rewardFile,
-                            photoFile = if (day.photoFile == fileName) archivedClip else day.photoFile,
-                        )
-                    }
-                } else {
-                    issue.days
-                }
-                if (nextCover != issue.coverFile || nextCoverIsArtwork != issue.coverIsArtwork ||
-                    nextPolaroids != issue.polaroids || nextDays != issue.days
-                ) {
-                    issue.copy(
-                        coverFile = nextCover,
-                        coverIsArtwork = nextCoverIsArtwork,
-                        polaroids = nextPolaroids,
-                        days = nextDays,
-                    )
-                } else {
-                    issue
-                }
-            }
-            // 调用方会在返回后删除外部文件，归档引用必须先落盘。
-            persist(cur.copy(issues = nextIssues), synchronous = true)
-            true
-        } catch (error: Exception) {
-            createdFiles.forEach(::deleteFileAndEvict)
-            throw error
-        }
+        return images.preserveExternalImage(fileName, sourceFile)
     }
 
     @Synchronized
@@ -1086,35 +508,6 @@ class ZineStore internal constructor(filesDir: File) {
             }
         }
         return removed
-    }
-
-    private fun writeWeekImage(prefix: String, weekId: String, bytes: ByteArray): String {
-        dir.mkdirs()
-        val tmp = File.createTempFile("$prefix-$weekId-", ".tmp", dir)
-        val target = File(dir, tmp.name.removeSuffix(".tmp") + ".jpg")
-        try {
-            tmp.outputStream().use { stream ->
-                stream.write(bytes)
-                stream.flush()
-                runCatching { stream.fd.sync() }
-            }
-            if (!target.exists() && tmp.renameTo(target)) return target.name
-            val fallback = File.createTempFile("$prefix-$weekId-", ".jpg", dir)
-            try {
-                if (!tmp.renameTo(fallback)) {
-                    fallback.writeBytes(bytes)
-                }
-                return fallback.name
-            } catch (error: Exception) {
-                fallback.delete()
-                throw error
-            } finally {
-                tmp.delete()
-            }
-        } catch (error: Exception) {
-            tmp.delete()
-            throw error
-        }
     }
 
     /** 备份恢复：补进本机没有的期数（同一周以本机为准），若本机为空则同步恢复设置。 */
@@ -1168,7 +561,6 @@ class ZineStore internal constructor(filesDir: File) {
 
     internal companion object {
         private const val LOG_TAG = "ZineStore"
-        private const val MAX_COVER_EDGE = 1600
         private const val ORPHAN_MIN_AGE_MS = 10L * 60 * 1000L
         private val WEEK_ID = Regex("""[0-9]{4}-W[0-9]{2}""")
         private val COVER_NAME = Regex("""cover-[0-9]{4}-W[0-9]{2}--?[0-9]+\.jpg""")

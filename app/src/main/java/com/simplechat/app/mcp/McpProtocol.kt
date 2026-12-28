@@ -53,13 +53,18 @@ internal object McpProtocol {
     val supportedVersions = setOf(PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05")
     private val managedHeaders = setOf("authorization", "host", "connection", "content-length", "content-type", "accept", "transfer-encoding", "mcp-session-id", "mcp-protocol-version", "proxy-authorization", "cookie")
 
+    private val headerName = Regex("[A-Za-z0-9-]+")
+
+    fun validCustomHeader(name: String, value: String): Boolean =
+        name.matches(headerName) && name.lowercase() !in managedHeaders &&
+            value.isNotBlank() && value.all { it.code in 32..126 }
+
     fun parseHeaders(raw: String): Map<String, String>? {
         val result = linkedMapOf<String, String>()
         for (line in raw.lineSequence().filter { it.isNotBlank() }) {
             val name = line.substringBefore(':').trim()
             val value = line.substringAfter(':', "").trim()
-            if (value.isEmpty() || name.lowercase() in managedHeaders || !name.matches(Regex("[A-Za-z0-9-]+")) ||
-                value.any { it.code !in 32..126 } || result.keys.any { it.equals(name, ignoreCase = true) }) return null
+            if (!validCustomHeader(name, value) || result.keys.any { it.equals(name, ignoreCase = true) }) return null
             result[name] = value
         }
         return result

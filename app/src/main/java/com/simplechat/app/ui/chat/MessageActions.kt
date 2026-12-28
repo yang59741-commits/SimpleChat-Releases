@@ -87,6 +87,8 @@ internal fun MessageActions(
     onFork: () -> Unit = {},
     onDelete: () -> Unit = {},
     onVariantChange: (Int) -> Unit = {},
+    readOnly: Boolean = false,
+    canRegenerate: Boolean = true,
 ) {
     val colors = LocalChatColors.current
     val alignEnd = kind == MessageActionsKind.USER
@@ -119,7 +121,7 @@ internal fun MessageActions(
                             onClick = onOpenCopy,
                         )
                     }
-                    Box {
+                    if (canRegenerate) Box {
                         ToolButton(
                             icon = AppIcons.Refresh,
                             description = stringResource(R.string.bookmark_regen_menu),
@@ -172,18 +174,6 @@ internal fun MessageActions(
                             } else null,
                         )
                     }
-                    ToolButton(
-                        icon = AppIcons.Branch,
-                        description = stringResource(R.string.msg_fork_from_here),
-                        onClick = onFork,
-                    )
-                    VerticalDashedDivider(color = colors.outline.copy(alpha = 0.85f))
-                    ToolButton(
-                        icon = AppIcons.Trash,
-                        description = stringResource(R.string.action_delete),
-                        onClick = onDelete,
-                        tintOverride = colors.danger,
-                    )
                 }
 
                 MessageActionsKind.USER -> {
@@ -194,38 +184,26 @@ internal fun MessageActions(
                             onClick = onOpenCopy,
                         )
                     }
-                    ToolButton(
-                        icon = AppIcons.Branch,
-                        description = stringResource(R.string.msg_fork_from_here),
-                        onClick = onFork,
-                    )
-                    VerticalDashedDivider(color = colors.outline.copy(alpha = 0.85f))
-                    ToolButton(
-                        icon = AppIcons.Trash,
-                        description = stringResource(R.string.action_delete),
-                        onClick = onDelete,
-                        tintOverride = colors.danger,
-                    )
                 }
-
-                MessageActionsKind.MANAGED_IMAGE -> {
-                    ToolButton(
-                        icon = AppIcons.Branch,
-                        description = stringResource(R.string.msg_fork_from_here),
-                        onClick = onFork,
-                    )
-                    VerticalDashedDivider(color = colors.outline.copy(alpha = 0.85f))
-                    ToolButton(
-                        icon = AppIcons.Trash,
-                        description = stringResource(R.string.action_delete),
-                        onClick = onDelete,
-                        tintOverride = colors.danger,
-                    )
-                }
+                MessageActionsKind.MANAGED_IMAGE -> Unit
+            }
+            if (!readOnly) {
+                ToolButton(
+                    icon = AppIcons.Branch,
+                    description = stringResource(R.string.msg_fork_from_here),
+                    onClick = onFork,
+                )
+                VerticalDashedDivider(color = colors.outline.copy(alpha = 0.85f))
+                ToolButton(
+                    icon = AppIcons.Trash,
+                    description = stringResource(R.string.action_delete),
+                    onClick = onDelete,
+                    tintOverride = colors.danger,
+                )
             }
         }
 
-        if (message.variantCount > 1) {
+        if (!readOnly && message.variantCount > 1) {
             VariantSwitcher(
                 index = message.variantIndex,
                 count = message.variantCount,

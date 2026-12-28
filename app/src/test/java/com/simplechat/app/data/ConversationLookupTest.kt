@@ -10,6 +10,31 @@ class ConversationLookupTest {
     private fun row(id: String, parent: String = "", active: Boolean = true, text: String = "项目发布方案", excluded: Boolean = false, status: String = "DONE") =
         LinkedMessageRow(id, parent, active, excluded, status, "user", text, 1)
 
+    @Test fun `fiction stays out of the directory and every cross-chat evidence view`() {
+        val home = LinkedConversationRow("home", "今晚的列车", 10)
+        val story = LinkedConversationRow("story", "云端列车", 20, fictionalChat = true)
+        val entries = listOf(
+            story to listOf(row("s", text = "云端列车")),
+            home to listOf(row("h", text = "今晚的列车")),
+        )
+        val terms = listOf("列车")
+        assertEquals(listOf(home), ConversationLookup.rank("other", terms, entries).map { it.conversation })
+        assertEquals(listOf(home), ConversationLookup.recent("other", entries, 1).map { it.conversation })
+        assertEquals(ConversationDirectory.block(listOf(home)), ConversationDirectory.block(listOf(story, home)))
+
+        val candidates = entries.map { (header, messages) -> ConversationLookup.Candidate(header, messages, 1) }
+        for (result in listOf(
+            ConversationLookup.fullOverviewJson(candidates, ""),
+            ConversationLookup.recentCandidatesJson(candidates, ""),
+            ConversationLookup.candidatesJson(candidates, terms),
+        )) {
+            val visible = Json.parseToJsonElement(result).jsonObject.getValue("candidates").jsonArray
+            assertEquals(home.id, visible.single().jsonObject.getValue("conversation_id").jsonPrimitive.content)
+        }
+        val direct = ConversationLookup.evidenceJson(story, entries.first().second, terms)
+        assertEquals(ConversationLookup.evidenceJson(null, emptyList(), terms), direct)
+    }
+
     @Test fun `keywords are bounded and Chinese phrases provide partial recall`() {
         val terms = ConversationLookup.terms("项目发布方案 Kotlin API 搜索 测试 预算 酒店 攻略 额外")
         assertEquals(8, terms.size)

@@ -24,6 +24,9 @@ internal object ConversationSummaries {
 
     data class Parsed(val summary: String, val keywords: List<String>)
 
+    fun matchesPath(path: List<LinkedMessageRow>, summary: ConversationSummaryEntity): Boolean =
+        summary.messageCount in 1..path.size && path[summary.messageCount - 1].id == summary.throughMessageId
+
     /**
      * 需不需要（重）写摘要。
      *
@@ -35,7 +38,7 @@ internal object ConversationSummaries {
             (path.size >= SHORT_MIN_MESSAGES && path.sumOf { it.content.trim().length } >= SHORT_MIN_CHARS)
         if (!eligible) return false
         if (existing == null) return true
-        if (path.none { it.id == existing.throughMessageId }) return true
+        if (!matchesPath(path, existing)) return true
         return path.size - existing.messageCount >= minNew
     }
 

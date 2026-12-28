@@ -1,4 +1,5 @@
 <resources>
+    <string name="sticker_attach_to_draft">添加到草稿</string>
     <string name="sticker_picker_open">角色表情包</string>
     <string name="sticker_group_recent">最近</string>
     <string name="sticker_group_daily">角色贴纸</string>

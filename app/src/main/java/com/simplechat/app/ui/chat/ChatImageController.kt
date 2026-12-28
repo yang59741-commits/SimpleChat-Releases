@@ -250,6 +250,12 @@ internal class ChatImageController(private val chat: ChatSession) {
         fromStudio: Boolean = false,
     ): Boolean {
         if (prompt.isBlank() || !canGenerateImage) return false
+        if (chat.adventure.fictional) {
+            if (fromStudio) chat.conversations.startNewConversation() else {
+                chat.banner = Res.get(R.string.adventure_text_only)
+                return false
+            }
+        }
         val sourceConversationId = currentConversationId
         val state = imageGenerations.value
         if (sourceConversationId != null && (state.records + state.pendingRequests).any {

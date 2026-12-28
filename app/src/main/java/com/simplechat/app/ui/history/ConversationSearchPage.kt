@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,7 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -55,7 +55,6 @@ import java.time.LocalDate
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.ConversationSearchHit
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.crayonBorder
@@ -122,15 +121,14 @@ internal fun ConversationSearchPage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable {
+                    .size(48.dp)
+                    .clickable(role = Role.Button) {
                         keyboard?.hide()
                         onBack()
                     },
@@ -147,9 +145,10 @@ internal fun ConversationSearchPage(
             Row(
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 48.dp)
                     .background(colors.fieldBackground, SearchFieldShape)
                     .crayonBorder(SearchFieldShape, color = colors.outline, width = 1.2.dp, seed = 9)
-                    .padding(horizontal = 14.dp, vertical = FieldThickness),
+                    .padding(start = 14.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -185,9 +184,8 @@ internal fun ConversationSearchPage(
                 if (query.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .clickable { onQueryChange("") },
+                            .size(48.dp)
+                            .clickable(role = Role.Button) { onQueryChange("") },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(

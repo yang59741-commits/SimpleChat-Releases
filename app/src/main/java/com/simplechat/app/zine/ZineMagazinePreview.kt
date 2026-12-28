@@ -102,7 +102,8 @@ internal fun FloatingZineBook(
     val motion = rememberMotionEnabled()
     var pose by rememberSaveable(issue.id) { mutableStateOf(BookPose.Preview) }
     val lift = remember(issue.id) { Animatable(if (motion && pose == BookPose.Preview) 0f else 1f) }
-    val pager = rememberPagerState(pageCount = { 5 })
+    val pages = remember(issue) { issue.readerPages() }
+    val pager = rememberPagerState(pageCount = { pages.size })
     val close = { if (pose == BookPose.Preview) pose = BookPose.Shelf }
     LaunchedEffect(pose, motion) {
         when (pose) {
@@ -183,7 +184,7 @@ internal fun FloatingZineBook(
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.matchParentSize().clearAndSetSemantics {}) {
                             if (page == 0) MagazineFront(issue, settings)
-                            else ZineInteriorPage(page = page, issue = issue, settings = settings)
+                            else ZineInteriorPage(page = pages[page], issue = issue, settings = settings)
                         }
                         // 在分页器内拦下轻点，让横向拖动仍交给分页器；预览不能触发内页操作。
                         Box(

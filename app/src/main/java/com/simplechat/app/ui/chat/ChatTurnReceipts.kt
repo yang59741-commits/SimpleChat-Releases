@@ -1,5 +1,11 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.distinctLocalReferences
+import com.simplechat.app.chat.localReferences
+import com.simplechat.app.chat.memoryMutations
+import com.simplechat.app.chat.referencedLocalSources
+import com.simplechat.app.chat.referencesFromEvidence
+import com.simplechat.app.chat.withoutLocalReceipts
 import com.simplechat.app.memory.MemoryContext
 import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.MemoryMutation

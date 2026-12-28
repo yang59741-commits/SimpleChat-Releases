@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.thinkingSeconds
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent

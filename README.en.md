@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://app.287471.xyz/#versions) · [GitHub v1.8.0-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.8.0-public)
+[Download the public APK](https://app.287471.xyz/#versions) · [GitHub v1.8.2-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.8.2-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -35,7 +35,8 @@ Good for:
 
 ## Features
 
-- **Crayon-journal UI & deep 120Hz performance tuning**: Hand-drawn crayon borders, paper grain textures, and light/dark themes built natively in Jetpack Compose, tuned end to end for high-refresh screens — zero-lag IME transitions, instant tab switching with preserved state, uncompressed `mmap` TTF font loading, Startup DEX optimization, and tiered bitmap/AST caches.
+- **Crayon journal and high-refresh displays.** Light and dark themes feature hand-drawn borders and paper grain. Markdown layout for long replies adapts to the current screen refresh rate, including 60 Hz and 120 Hz.
+- **Adventure Shelf.** In an immersive chat, tap the assistant’s avatar at the top and choose **Adventure**. Pick a story, write or import a script, or generate one from a single idea. Return to the shelf to save your place. Revisit a choice in the story tree to explore another ending. When the story ends, you can save it as a fictional memory.
 - **Switch characters in one step.** Preview a local image in More → Character Studio and apply it to the avatar, splash, drawer and built-in stickers. Restore individual images at any time. Your custom stickers stay in the library.
 - **Try a character first.** Choose a reference in Character Studio, then select **Draw one sample** to preview the day avatar. Discard it, keep it on its own, or draw 13 more images to replace both avatars, the splash images and sidebar portraits together. Stickers are excluded. When a per-image rate is available, the preview shows estimates for the full set and the remaining images.
 - **Create a sticker in chat.** Try telling a tool-capable model “I wish I had a sticker of you waving.” The bar above the message box shows the name, reference count and cost information. Use **Pose & style** to adjust this sticker. Selecting **Draw one** sends the pose image directly to your image provider. Choose **Not now** or send another message to skip the offer. The result appears in the original reply and in Custom. Long-press a custom sticker to save it to your gallery or move it to a group.
@@ -44,11 +45,11 @@ Good for:
 - **Daily goals.** Choose Anytime to check in as soon as you finish. Reminders stop once you check in. Scheduled lets you choose a start time and a grace period of 1–12 hours. Each day ends at 03:00 local time, even if the grace period would run longer. Skipping setup keeps the 09:00 start with reminders off. Existing plans stay scheduled until you switch modes in Daily goal.
 - **Multi-Provider BYOK (Zero Bundled Keys)**: Save and switch freely among multiple OpenAI-compatible endpoints plus DeepSeek and OpenCode Go presets; the official DeepSeek endpoint also supports the **Anthropic-compatible extended channel** (smart web search, link reading, and inline `[ⁿ]` citations). Balance monitoring and the local Token Ledger use only user-provided read-only credentials or pure on-device accounting.
 - **MCP Tool Support**: Connect custom Streamable HTTP Model Context Protocol (MCP) servers and call external tools directly inside chat.
-- **Proactive Memory & Hybrid Cross-Chat Search**: Local long-term memory with hybrid confirmation, auto-save, or read-only modes, gentle reminder check-ins, and stale-goal review; FTS4 full-text search combined with optional semantic vector retrieval lets the model look up past conversations.
+- **Cross-chat memory.** With long-term memory and **Recent chat directory** enabled, the assistant can search older chats by date and topic and revisit preferences or plans shared with the same character. Later corrections, rescheduling and cancellations take priority. In immersive small talk, the character may occasionally bring up a happy memory. Regular chats stick to the topic at hand.
 - **Visual Vault & Red-Crayon Circle Editing**: Conversational and standalone image generation, multi-reference citations, character & style vault cards, red-crayon circle-to-edit markup directly on images, and one-tap sticker minting with white journal borders.
 - **Offline Speech-to-Text & Realtime Voice**: On-demand offline SenseVoice transcription via ONNX Runtime (with optional tone cues), system TTS read-aloud with voice preview, and user-configured realtime voice calls with camera/gallery vision bridging.
 - **Live Streaming, Native Math & Offline Mermaid**: Token-by-token SSE Markdown streaming, collapsible thinking timer, in-place continue generating, native Compose LaTeX math (`$…$` / `$$…$$` / `\[…\]`), and offline Mermaid diagrams with fullscreen zoom.
-- **Message Tree & Smart Context Management**: Tree-structured replies via `parentId` with branch switching and conversation forking; CJK-weighted token estimation, input usage ring, dedicated compaction model support, and incremental rolling compaction.
+- **Branches and context summaries.** Regenerate a reply without losing the original branch or fork a conversation from a message. Long chats are summarized in sections at complete turn boundaries. The original messages stay on your device. Tap the context percentage by the message box to see the overview. Once there are at least two sections, select **View summaries** to browse them.
 - **Full Backup & Reconciled Import**: JSON backup and full ZIP archive export (including attachments, per-chat Markdown, long-term memory, check-ins, zines, visual vault, and custom stickers); imports Fu chat / SimpleChat backups, Chatbox backups, and DeepSeek official exports (`deepseek_data-*.zip`) with item-by-item reconciliation.
 - **Bilingual UI & Verified In-App Updates**. The UI, prompts, and export templates support Simplified Chinese and English. From 1.8.0, the updater checks signed public releases through the website, CNB, and GitHub.
 
@@ -112,6 +113,20 @@ If the helper connection is unavailable, tasks run locally where possible or pau
 Choose a provider for image generation, vision, embeddings or compatible read-aloud. Saved connections supply the address only. Enter a key for that provider and select **Fetch models** to search the catalog. You can also enter a model ID manually. Recommendations compare prices in the same currency and unit when available. Lightweight labels do not indicate actual prices. Save the configuration to apply your choices.
 
 Manage magazine cover providers and keys separately below Image generation. Journal settings show the current choice and let you switch models on the linked provider.
+
+### Upgrading to 1.8.2-public
+
+[Release notes in Chinese](release-notes/1.8.2-public.md) · Version code 13
+
+Install the update over the existing stable public edition without uninstalling it. We recommend choosing **Export full backup (ZIP)** in Settings → Data management first. Alpha, Beta and the stable public edition store data separately. Installing the stable app does not automatically import test data.
+
+- Existing chats, memories and summaries are preserved. Older conversations remain searchable. Messages without character information stay unassigned. Linking eligible new interactions to a character requires memory writes and automatic extraction to be enabled.
+- Compacting a long chat can take several model requests. Saving a manually edited overview replaces the section summaries and keeps the original messages.
+- This update also improves light theme contrast and touch targets, restores the keyboard after sticker adjustments if it was open, and limits how much data the app reads when importing backups and scripts.
+
+### Upgrading to 1.8.1-public
+
+Install over your existing public edition. Enable immersive roleplay in the assistant profile to start with the next reply. It stays on for that chat, so start a new chat to return to regular mode. You can also snooze note reminders for 30 minutes and create groups with the plus button at the end of the sticker tabs.
 
 ### Upgrading to 1.8.0-public
 
@@ -179,7 +194,7 @@ sh gradlew :app:assembleRelease      # release build (com.simplechat.app.publice
 
 Unit tests cover pure logic, protocol parsing, update verification, backup/import, and state machines with no emulator required.
 
-The public Debug build uses `com.simplechat.app.publicedition.debug`. Open **Fu Dev Console** from the launcher or **More → About** to simulate check-ins, the daily cutoff, journal stickers, sticker offers, character previews, interrupted batches and model selection offline. Try dark mode, larger text or the other language. Prices are examples. Stickers and templates stay in the test app unless you explicitly export a sticker to the gallery.
+The Debug package, `com.simplechat.app.publicedition.debug`, stores its data separately from the stable public edition.
 
 ## Tech stack
 
@@ -205,6 +220,7 @@ Full dependency list: [`gradle/libs.versions.toml`](gradle/libs.versions.toml).
 
 ```text
 app/src/main/java/com/simplechat/app/
+├─ adventure/     adventure scripts, bookshelf, branches and endings
 ├─ balance/       balance monitoring, quota trend analysis, and local token ledger
 ├─ data/          repository layer: conversations, backup/import, attachments, Keystore crypto, token estimation
 │  ├─ archive/    ZIP archive and Markdown bundling
@@ -220,6 +236,7 @@ app/src/main/java/com/simplechat/app/
 ├─ update/        verified GitHub `-public` release checker and installer
 ├─ zine/          Weekly Zine, seasonal badges, badge customization studio, and 2x poster export
 └─ ui/
+   ├─ adventure/  Adventure Shelf, script editor, story tree and endings
    ├─ chat/       chat screen, message list, input bar, character stickers, streaming timeline
    ├─ history/    history drawer and fullscreen hybrid search
    ├─ settings/   settings screens (API, models & keys, balance, data management, about)

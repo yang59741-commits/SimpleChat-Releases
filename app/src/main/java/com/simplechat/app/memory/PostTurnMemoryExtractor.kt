@@ -99,9 +99,10 @@ internal object PostTurnMemoryExtractor {
         val arr = obj["candidates"] as? JsonArray ?: return emptyList()
 
         val previous = confirmedPrevious(userText, previousUserText)
-        val existingContentKeys = existing.map { MemoryRules.key(it.content) }.toSet()
-        val existingById = existing.associateBy { it.id }
-        val existingByTopic = existing.filter { it.topic.isNotBlank() }.associateBy { MemoryRules.key(it.topic) }
+        val ordinary = existing.filterNot { it.isAdventureMemory }
+        val existingContentKeys = ordinary.map { MemoryRules.key(it.content) }.toSet()
+        val existingById = ordinary.associateBy { it.id }
+        val existingByTopic = ordinary.filter { it.topic.isNotBlank() }.associateBy { MemoryRules.key(it.topic) }
         val seenContentKeys = mutableSetOf<String>()
         val seenTopicKeys = mutableSetOf<String>()
 

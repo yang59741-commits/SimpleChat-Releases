@@ -24,14 +24,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.App
 import com.simplechat.app.R
@@ -48,10 +56,12 @@ import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun StickerConfirmationBar(
     proposal: PendingImageProposal,
+    editorFocusRequester: FocusRequester,
     submitting: Boolean,
     onAdjust: (StickerDrawing) -> Unit,
     onConfirm: (PendingImageProposal) -> Unit,
@@ -64,6 +74,8 @@ internal fun StickerConfirmationBar(
     }.collectAsStateWithLifecycle(initialValue = null)
     val active = templates?.active
     var editing by remember(proposal.id) { mutableStateOf(false) }
+    val chatView = LocalView.current
+    var restoreKeyboard by remember(proposal.id, editorFocusRequester) { mutableStateOf(false) }
     val chosen = proposal.stickerPlan?.adjustment
     var initial by remember(proposal.id, active, chosen != null) { mutableStateOf<StickerDrawing?>(null) }
     LaunchedEffect(proposal.id, templates != null, active, chosen != null) {
@@ -91,6 +103,18 @@ internal fun StickerConfirmationBar(
             onDismiss = { editing = false },
             onApply = { onAdjust(it); editing = false },
         )
+    } else if (restoreKeyboard) {
+        // 微调有独立窗口。主窗口重新取得焦点后，再把输入连接交还给原会话的草稿。
+        val window = LocalWindowInfo.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(editorFocusRequester) {
+            snapshotFlow { window.isWindowFocused }.first { it }
+            if (editorFocusRequester.requestFocus()) {
+                withFrameNanos { }
+                keyboard?.show()
+            }
+            restoreKeyboard = false
+        }
     }
     val motion = rememberMotionEnabled()
     val fade = remember(proposal.id, motion) { Animatable(if (motion) 0f else 1f) }
@@ -165,7 +189,11 @@ internal fun StickerConfirmationBar(
         ) {
             CapsuleButton(
                 text = stringResource(R.string.sticker_tune),
-                onClick = { editing = true },
+                onClick = {
+                    restoreKeyboard = ViewCompat.getRootWindowInsets(chatView)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    editing = true
+                },
                 enabled = !submitting && ((drawing != null && templates != null) || failed),
                 tintedPaper = true,
             )

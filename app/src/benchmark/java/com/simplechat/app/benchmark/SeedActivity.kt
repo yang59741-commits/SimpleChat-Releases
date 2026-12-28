@@ -12,7 +12,12 @@ import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.net.NetworkPreferences
 import com.simplechat.app.net.NetworkRouting
 import com.simplechat.app.db.MessageEntity
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.TourCompleted
+import com.simplechat.app.zine.journalPrefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Only the isolated benchmark APK includes this setup activity. */
 class SeedActivity : ComponentActivity() {
@@ -22,6 +27,14 @@ class SeedActivity : ComponentActivity() {
         require(port in 1..65535)
         val container = (application as App).container
         lifecycleScope.launch {
+            // The fixture represents a returning reader. First-run tour dialogs otherwise
+            // intercept the benchmark's clicks after a clean install or a data reset.
+            withContext(Dispatchers.IO) {
+                val editor = journalPrefs().edit().putBoolean("met", true)
+                TourChapter.entries.forEach { editor.putInt("tour.page.${it.name}", TourCompleted) }
+                check(editor.commit())
+                container.medicationStore.skipGoalGuide()
+            }
             NetworkRouting.save(NetworkPreferences(chat = "SYSTEM"))
             container.settingsStore.apply {
                 setProvider("CUSTOM", "http://127.0.0.1:$port/v1", "fixture")

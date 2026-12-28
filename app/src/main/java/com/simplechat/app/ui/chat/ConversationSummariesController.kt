@@ -168,7 +168,7 @@ internal class ConversationSummariesController(private val chat: ChatSession) {
     /** 真的发了请求（不论成败）返回 true；不需要摘要返回 false。 */
     private suspend fun summarizeConversation(conversationId: String, minNew: Int): Boolean {
         val (title, path) = repository.summaryMaterial(conversationId) ?: return false
-        val existing = repository.conversationSummary(conversationId)
+        val existing = repository.conversationSummary(conversationId)?.takeIf { ConversationSummaries.matchesPath(path, it) }
         if (!ConversationSummaries.needsSummary(path, existing, minNew)) return false
 
         val material = ConversationSummaries.material(title, existing?.summary, path)

@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
@@ -93,9 +94,9 @@ fun ZineArrivalBanner(
                 .background(Brush.linearGradient(listOf(zinePage, colors.capsuleSelected)), ZineCardShape)
                 .border(1.dp, colors.outline, ZineCardShape)
                 .clickable(onClick = onOpen)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(start = 12.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(
                 modifier = Modifier
@@ -159,9 +160,8 @@ fun ZineArrivalBanner(
 
             Box(
                 modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onDismiss),
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -380,7 +380,7 @@ fun ZineGenerateScreen(
                 Text(
                     text = progress.errorMessage.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.danger,
+                    color = colors.dangerText,
                 )
             }
 

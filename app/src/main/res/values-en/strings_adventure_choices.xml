@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adventure_collection">Collection</string>
+    <string name="adventure_collection_details">Routes %1$d/%2$d · Endings %3$d/%4$d</string>
+    <string name="adventure_choice_tree_hint">Revisit a place you have reached to choose again on the page.</string>
+    <string name="adventure_choice_required">Choose an option on the page to continue</string>
+    <string name="adventure_free_turns">No turn limit</string>
+    <string name="adventure_story_background">Story background</string>
+    <string name="adventure_sign_expand_cd">Expand story background</string>
+    <string name="adventure_turning_page">Turning the page…</string>
+    <string name="adventure_yi_hui_bottle_cap">Memories keepsake for completing the collection, a winning bottle cap</string>
+</resources>

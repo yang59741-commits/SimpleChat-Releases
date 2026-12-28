@@ -4,25 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,14 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.App
@@ -51,16 +36,14 @@ import com.simplechat.app.media.imageUnitRate
 import com.simplechat.app.ui.settings.RowDivider
 import com.simplechat.app.ui.settings.SettingsActionRow
 import com.simplechat.app.ui.settings.SettingsCard
-import com.simplechat.app.ui.settings.SettingsNavRow
 import com.simplechat.app.ui.settings.SettingsSectionLabel
-import com.simplechat.app.ui.theme.LocalChatColors
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
 
 internal enum class CharacterStudioDrawGate { READY, MISSING_REFERENCE, MISSING_KEY }
 
@@ -69,28 +52,6 @@ internal fun characterStudioDrawGate(hasReference: Boolean, hasImageKey: Boolean
     !hasImageKey -> CharacterStudioDrawGate.MISSING_KEY
     else -> CharacterStudioDrawGate.READY
 }
-
-// 相册打开时 Activity 可能被系统回收，仅保存目标标识，避免丢失选图结果。
-internal sealed class StudioUploadTarget(val key: String) {
-    data object Reference : StudioUploadTarget("reference")
-    data class Slot(val slot: CharacterAssetSlot) : StudioUploadTarget("slot:" + slot.id)
-    data class Sticker(val preset: CharacterStickerPreset) : StudioUploadTarget("sticker:" + preset.id)
-
-    companion object {
-        fun restore(key: String): StudioUploadTarget? = when (key.substringBefore(':')) {
-            "reference" -> Reference
-            "slot" -> CharacterAssetSlot.entries.firstOrNull { it.id == key.substringAfter(':') }?.let { Slot(it) }
-            "sticker" -> CharacterKitPrompts.StickerPresets.firstOrNull { it.id == key.substringAfter(':') }?.let { Sticker(it) }
-            else -> null
-        }
-    }
-}
-
-@Immutable
-private data class StudioGenerationProgress(val currentLabel: String, val currentIndex: Int = 1, val totalCount: Int = 1)
-
-@Immutable
-private data class StudioBatchSummary(val succeeded: Int, val total: Int, val errors: List<String>)
 
 private data class StudioSingleDraw(val label: String, val slot: CharacterAssetSlot?, val draw: () -> Unit)
 
@@ -134,7 +95,6 @@ fun CharacterStudioScreen(
         CharacterAssetCategory.entries.firstOrNull { it.name == selectedCategoryName } ?: CharacterAssetCategory.AVATAR
     }
 
-    var pendingUploadKey by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var progress by remember { mutableStateOf<StudioGenerationProgress?>(null) }
     var batchSummary by remember { mutableStateOf<StudioBatchSummary?>(null) }
@@ -162,48 +122,11 @@ fun CharacterStudioScreen(
         Toast.makeText(context, resources.getString(toastRes), Toast.LENGTH_SHORT).show()
     }
 
-    suspend fun handlePickedImage(target: StudioUploadTarget, uri: Uri) {
-        when (target) {
-            StudioUploadTarget.Reference -> {
-                val ok = kitStore.saveReference(uri)
-                Toast.makeText(context, resources.getString(if (ok) R.string.fu_studio_ref_saved else R.string.fu_studio_ref_failed), Toast.LENGTH_SHORT).show()
-            }
-            is StudioUploadTarget.Slot -> {
-                val ok = kitStore.saveSlotFromUri(target.slot, uri)
-                val label = resources.getString(target.slot.labelRes)
-                val msg = if (ok) resources.getString(R.string.fu_studio_slot_applied, label) else resources.getString(R.string.fu_studio_ref_failed)
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-            }
-            is StudioUploadTarget.Sticker -> {
-                val bitmap = kitStore.decodeUriBitmap(uri, maxEdge = 1024)
-                if (bitmap == null) {
-                    Toast.makeText(context, resources.getString(R.string.fu_studio_ref_failed), Toast.LENGTH_SHORT).show()
-                } else {
-                    val label = target.preset.localizedLabel(english)
-                    container.customStickerStore.addBitmapSticker(bitmap, label, target.preset.sceneHint)
-                        .onSuccess { Toast.makeText(context, resources.getString(R.string.fu_studio_sticker_added, label), Toast.LENGTH_SHORT).show() }
-                        .onFailure { err -> Toast.makeText(context, resources.getString(R.string.fu_studio_draw_failed, label, err.userMessage()), Toast.LENGTH_SHORT).show() }
-                }
-            }
-        }
-    }
-
-    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val target = pendingUploadKey?.let { StudioUploadTarget.restore(it) }
-        pendingUploadKey = null
-        if (uri != null && target != null) {
-            savingAppearance = true
-            scope.launch {
-                try { handlePickedImage(target, uri) } finally { savingAppearance = false }
-            }
-        }
-    }
-
-    fun launchPicker(target: StudioUploadTarget) {
-        if (pendingUploadKey != null || activeJob != null || savingAppearance) return
-        pendingUploadKey = target.key
-        mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    }
+    val launchPicker = rememberStudioPicker(
+        kitStore, scope, english,
+        canPick = { activeJob == null && !savingAppearance },
+        onSaving = { savingAppearance = it },
+    )
 
     suspend fun studioReferences(): List<Attachment>? {
         val design = template?.let { container.stickerTemplates.load(it) }
@@ -418,67 +341,21 @@ fun CharacterStudioScreen(
 
     Column(modifier = modifier.fillMaxWidth()) {
         // ── 1. 工坊准备 ───────────────────────────────────────────
-        SettingsSectionLabel(stringResource(R.string.fu_studio_setup_section), help = stringResource(R.string.fu_studio_intro))
-        SettingsCard {
-            ReferencePhotoSection(
-                kitStore = kitStore,
-                hasReference = kitState.hasReference,
-                referenceVersion = kitState.referenceVersion,
-                enabled = kitState.initialized && !isBusy,
-                onPick = { launchPicker(StudioUploadTarget.Reference) },
-                onClear = {
-                    scope.launch {
-                        kitStore.clearReference()
-                        Toast.makeText(context, resources.getString(R.string.fu_studio_ref_cleared), Toast.LENGTH_SHORT).show()
-                    }
-                },
-            )
-            if (kitState.hasReference || kitState.overrideVersion > 0L) {
-                RowDivider()
-                CharacterSwitchControls(
-                    active = kitState.overrideVersion > 0L,
-                    canApply = kitState.hasReference,
-                    enabled = kitState.initialized && !isBusy,
-                    onSwitch = { apply ->
-                        scope.launch {
-                            savingAppearance = true
-                            val ok = try { if (apply) kitStore.applyReferenceAsOverride() else kitStore.clearOverride() } finally { savingAppearance = false }
-                            val msg = when {
-                                !ok -> R.string.character_switch_failed
-                                apply -> R.string.character_switch_applied
-                                else -> R.string.character_switch_restored
-                            }
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                )
-            }
-            RowDivider()
-            SettingsNavRow(
-                icon = AppIcons.Key,
-                label = stringResource(R.string.fu_studio_model_section),
-                value = null,
-                hint = if (mediaConfig.hasImageApiKey) mediaConfig.imageModel.ifBlank { "—" } else stringResource(R.string.fu_studio_model_key_missing),
-                onClick = onOpenImageModelSettings,
-            )
-            RowDivider()
-            StyleGuideRow(
-                effectivePrompt = effectiveStylePrompt,
-                isCustom = kitState.customStylePrompt.isNotBlank(),
-                onCopy = { copyToClipboard(effectiveStylePrompt, R.string.fu_studio_style_copied) },
-                onEdit = { styleEditorOpen = true },
-                onReset = {
-                    scope.launch {
-                        kitStore.resetStylePrompt()
-                        Toast.makeText(context, resources.getString(R.string.fu_studio_style_reset_done), Toast.LENGTH_SHORT).show()
-                    }
-                },
-            )
-            RowDivider()
-            templates?.let { StickerTemplateSettingsRow(it, enabled = !isBusy) }
-            if (templateError) Text(stringResource(R.string.sticker_templates_error), Modifier.padding(16.dp),
-                color = MaterialTheme.colorScheme.error)
-        }
+        CharacterStudioSetup(
+            kitStore = kitStore,
+            kitState = kitState,
+            scope = scope,
+            isBusy = isBusy,
+            mediaConfig = mediaConfig,
+            templates = templates,
+            templateError = templateError,
+            effectiveStylePrompt = effectiveStylePrompt,
+            onOpenImageModelSettings = onOpenImageModelSettings,
+            onPickReference = { launchPicker(StudioUploadTarget.Reference) },
+            onCopyStyle = { copyToClipboard(effectiveStylePrompt, R.string.fu_studio_style_copied) },
+            onEditStyle = { styleEditorOpen = true },
+            onSaving = { savingAppearance = it },
+        )
 
         // ── 2. 四大种类工坊区 ─────────────────────────────────────
         SettingsSectionLabel(stringResource(R.string.fu_studio_workshop_section))
@@ -693,48 +570,5 @@ fun CharacterStudioScreen(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun GenerationProgressBanner(progress: StudioGenerationProgress, onCancel: () -> Unit) {
-    val colors = LocalChatColors.current
-    val statusText = if (progress.totalCount > 1) {
-        stringResource(R.string.fu_studio_progress_batch, progress.currentIndex, progress.totalCount, progress.currentLabel)
-    } else {
-        stringResource(R.string.fu_studio_progress_single, progress.currentLabel)
-    }
-    SettingsCard {
-        Row(
-            modifier = Modifier.fillMaxWidth().background(colors.capsuleSelected).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.2.dp, color = MaterialTheme.colorScheme.primary)
-            Text(statusText, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-            CapsuleButton(stringResource(R.string.action_cancel), leadingIcon = AppIcons.Close, onClick = onCancel)
-        }
-    }
-}
-
-@Composable
-private fun BatchSummaryBanner(summary: StudioBatchSummary, onDismiss: () -> Unit) {
-    val colors = LocalChatColors.current
-    val hasErrors = summary.errors.isNotEmpty()
-    val header = if (!hasErrors) {
-        stringResource(R.string.fu_studio_batch_done, summary.succeeded, summary.total)
-    } else {
-        stringResource(R.string.fu_studio_batch_partial, summary.succeeded, summary.total, summary.errors.size)
-    }
-    SettingsCard {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(header, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = if (hasErrors) colors.dangerText else MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                IconCircleButton(AppIcons.Close, stringResource(R.string.action_close), onClick = onDismiss, size = 30.dp, iconSize = 16.dp)
-            }
-            summary.errors.take(4).forEach { err ->
-                Text(text = "• $err", style = MaterialTheme.typography.labelSmall, color = colors.dangerText)
-            }
-        }
     }
 }

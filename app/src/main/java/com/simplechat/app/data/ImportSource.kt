@@ -20,8 +20,11 @@ internal class ImportSource(
     val droppedImages: () -> Int = { parsed.droppedImages },
 ) {
     val reader = zip?.let { archive ->
+        val media = ImportBudget()
         ArchiveEntryReader { name ->
-            archive.getEntry(name)?.takeIf { !it.isDirectory && it.size > 0 }?.let(archive::getInputStream)
+            archive.getEntry(name)?.takeIf { !it.isDirectory && it.size in 1L..media.remaining }
+                ?.let(archive::getInputStream)
+                ?.limitedImport(OriginalFileImport.MAX_BYTES, media)
         }
     }
 }

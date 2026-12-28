@@ -1,10 +1,13 @@
 package com.simplechat.app.data
 
 import com.simplechat.app.R
+import com.simplechat.app.adventure.AdventureBlueprint
+import com.simplechat.app.data.archive.StreamingChatArchive
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
 import java.util.Base64
+import java.util.zip.ZipFile
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -45,6 +48,22 @@ class StreamingBackupJsonTest {
 
     @Test fun emptyConversationListPreservesMetadata() {
         assertEquals(metadata, roundTrip(emptyList()))
+    }
+
+    @Test fun unreadShelfIsBackedUpWithoutAnyConversations() = runBlocking {
+        val book = AdventureBlueprint("unread", title = "星际", hook = "星光", background = "深夜", goal = "看星星")
+        val shelfOnly = BackupFile(exportedAt = 12, adventureShelf = listOf(book))
+        val json = ByteArrayOutputStream()
+        StreamingBackupJson.write(shelfOnly, 0, json, load = { error("No chats") }, resolve = { null })
+        assertEquals(shelfOnly, backupJson.decodeFromString<BackupFile>(json.toString("UTF-8")))
+        val archive = temporary.newFile()
+        StreamingChatArchive.write(
+            shelfOnly, 0, archive.outputStream(), load = { error("No chats") },
+            markdown = { null }, image = { null }, extras = emptyList(), progress = {},
+        )
+        ZipFile(archive).use { assertEquals(shelfOnly, StreamingChatArchive.metadata(it)) }
+        assertEquals(listOf(R.string.adventure_shelf_title), shelfOnly.personalSections())
+        assertEquals(1, shelfOnly.personalRecordCount())
     }
 
     @Test fun roundTripPreservesEscapesAndNestedListsInOrder() {

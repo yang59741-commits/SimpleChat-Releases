@@ -1,26 +1,28 @@
 package com.simplechat.app.data.import
 
+import com.simplechat.app.data.import.DeepSeekFragments.arrOrEmpty
+import com.simplechat.app.data.import.DeepSeekFragments.long
+import com.simplechat.app.data.import.DeepSeekFragments.parsedMessage
+import com.simplechat.app.data.import.DeepSeekFragments.str
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.ApiImage
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.BackupConversation
 import com.simplechat.app.data.BackupMessage
+import com.simplechat.app.data.ImportBudget
 import com.simplechat.app.data.ImportFailure
+import com.simplechat.app.data.ImportLimits
+import com.simplechat.app.data.readImportBytes
 import com.simplechat.app.net.ReplyBlock
-import com.simplechat.app.net.WebSource
-import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 import java.util.Base64
 import java.util.zip.ZipFile
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 
 /**
  * DeepSeek 官方导出的聊天记录（`deepseek_data-日期.zip`）。
@@ -170,6 +172,7 @@ internal object DeepSeekHistory {
         val total = sessionEntries.size.coerceAtLeast(1)
         var done = 0
 
+        val media = ImportBudget(if (naming.storeImage == null) ImportLimits.INLINE_TOTAL else ImportLimits.MEDIA_TOTAL)
         val sessions = sessionEntries.asSequence().mapNotNull { entry ->
             // 进度按"解析完多少条会话"报，含图片读取 —— 大包主要时间都在这
             onProgress((done.toFloat() / total).coerceIn(0f, 1f))
@@ -180,7 +183,7 @@ internal object DeepSeekHistory {
                 return null
             }
 
-            val raw = runCatching { zip.readBounded(entry, MaxSessionJsonBytes)?.decodeToString() }
+            val raw = runCatching { zip.readImportBytes(entry, MaxSessionJsonBytes).decodeToString() }
                 .getOrNull()
                 ?: return@mapNotNull failed(
                     if (entry.size > MaxSessionJsonBytes) ImportFailure.Reason.TOO_LARGE
@@ -210,7 +213,7 @@ internal object DeepSeekHistory {
             val images = HashMap<String, Attachment?>()
             fun imageOf(path: String): Attachment? {
                 if (images.containsKey(path)) return images[path]
-                val image = readImage(zip, path, naming)
+                val image = readImage(zip, path, naming, media)
                 if (image == null) onImageDropped()
                 images[path] = image
                 return image
@@ -317,90 +320,6 @@ internal object DeepSeekHistory {
             updatedAt = head.str("updated_at"),
             messages = messages,
         )
-    }
-
-    private fun parsedMessage(message: JsonObject): ParsedMessage? {
-        val number = message.long("id") ?: return null
-        val request = StringBuilder()
-        val response = StringBuilder()
-        val template = StringBuilder()
-        val thinks = ArrayList<Pair<String, Long>>()
-        val images = ArrayList<String>()
-        val missingFiles = ArrayList<String>()
-        val fragments = message.arrOrEmpty("fragments")
-        // Most imported messages have no tools and only need the ordinary content/reasoning fields.
-        val timeline = if (fragments.any { it.str("type") in toolFragmentTypes }) ArrayList<ReplyBlock>() else null
-        for ((index, fragment) in fragments.withIndex()) {
-            timeline?.let { appendTimelineFragment(it, fragment, "archive-$number-$index") }
-            when (fragment.str("type")) {
-                "REQUEST" -> request.append(fragment.str("content").orEmpty())
-                "RESPONSE" -> response.append(fragment.str("content").orEmpty())
-                "TEMPLATE_RESPONSE" -> template.append(fragment.str("content").orEmpty())
-                "THINK" -> thinks += fragment.str("content").orEmpty() to fragment.longOrZero("elapsed_secs")
-                "FILE" -> fragment.arrOrEmpty("files").forEach { entry ->
-                    if (entry.str("is_image") == "true") {
-                        entry.str("export_path")?.let { images += it }
-                    } else {
-                        entry.str("file_name")?.takeIf(String::isNotBlank)?.let { missingFiles += it }
-                    }
-                }
-            }
-        }
-        return ParsedMessage(
-            number = number,
-            parentNumber = message.long("parent_id"),
-            role = message.str("role"),
-            status = message.str("status"),
-            insertedAt = message.str("inserted_at"),
-            request = request.toString(),
-            response = response.toString(),
-            template = template.toString(),
-            thinks = thinks,
-            imagePaths = images,
-            missingFiles = missingFiles,
-            timeline = timeline.orEmpty(),
-        )
-    }
-
-    private val toolFragmentTypes = setOf("TOOL_SEARCH", "TOOL_OPEN", "TOOL_FIND", "READ_LINK")
-
-    private fun appendTimelineFragment(blocks: MutableList<ReplyBlock>, fragment: JsonObject, id: String) {
-        val status = fragment.str("status")
-        val failed = status == "FAILED" || status == "WIP"
-        when (fragment.str("type")) {
-            "THINK" -> blocks += ReplyBlock.Thinking(fragment.str("content").orEmpty())
-            "RESPONSE", "TEMPLATE_RESPONSE" -> blocks += ReplyBlock.Text(fragment.str("content").orEmpty())
-            "TOOL_SEARCH" -> {
-                val kind = if (fragment.long("stage_id") != null) "deep_search" else "search"
-                val queries = (fragment["queries"] as? JsonArray).orEmpty()
-                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                blocks += ReplyBlock.ToolUse(id, "deepseek_web_search", kind, "search", queries = queries)
-                val sources = fragment.arrOrEmpty("results").mapNotNull { result ->
-                    val url = result.str("url")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                    WebSource(url, title = result.str("title"), siteName = result.str("site_name"),
-                        siteIcon = result.str("site_icon"), snippet = result.str("snippet"), pageAge = result.str("published_at"))
-                }
-                blocks += ReplyBlock.SearchResult(id, kind, sources, failed)
-            }
-            "TOOL_OPEN" -> {
-                val url = fragment.str("url").orEmpty()
-                blocks += ReplyBlock.ToolUse(id, "deepseek_web_search", "deep_search", "open_page", url = url)
-                blocks += ReplyBlock.FetchResult(id, "deep_search", url, fragment.str("title"),
-                    publishedAt = fragment.str("published_at"), failed = failed)
-            }
-            "TOOL_FIND" -> {
-                blocks += ReplyBlock.ToolUse(id, "deepseek_web_search", "deep_search", "find_in_page",
-                    pattern = fragment.str("pattern").orEmpty())
-                blocks += ReplyBlock.SearchResult(id, "deep_search", failed = failed || status == "NO_RESULT")
-            }
-            "READ_LINK" -> fragment.arrOrEmpty("results").forEachIndexed { index, result ->
-                val linkId = "$id-$index"
-                val url = result.str("url").orEmpty()
-                blocks += ReplyBlock.ToolUse(linkId, "deepseek_read_url", "read_link", "read_link", url = url)
-                blocks += ReplyBlock.FetchResult(linkId, "read_link", url, result.str("title"),
-                    signature = result.str("signature"))
-            }
-        }
     }
 
     // ══════════════════════════════════════════════════════
@@ -606,21 +525,14 @@ internal object DeepSeekHistory {
         zip: ZipFile,
         path: String,
         naming: ExternalBackup.ImportNaming,
+        media: ImportBudget,
     ): Attachment? {
         val entry = zip.getEntry(path) ?: return null
         if (naming.previewOnly) {
             if (entry.isDirectory || entry.size !in 1L..MaxSingleImageBytes.toLong()) return null
             return Attachment(Attachment.Kind.IMAGE, path, data = "")
         }
-        /*
-         * 有界读取，但只挡"异常的单张"（[MaxSingleImageBytes]，64MB）。
-         *
-         * 早先这里有两个配额（单张 6MB、单次导入 24MB），那是**内联存库**时代的
-         * 妥协：附件与正文在同一行，而 CursorWindow 只有 2MB。字节落盘之后
-         * 行里只剩文件名，这两个配额就没有存在理由了 —— 现在只留一个防呆上限，
-         * 挡住"条目本身坏掉、size 是天文数字"的情况。
-         */
-        val bytes = runCatching { zip.readBounded(entry, MaxSingleImageBytes) }.getOrNull()
+        val bytes = runCatching { zip.readImportBytes(entry, ImportLimits.IMAGE, media) }.getOrNull()
             ?: return null
         if (bytes.isEmpty()) return null
         val size = imageSizeOf(bytes)
@@ -638,58 +550,16 @@ internal object DeepSeekHistory {
         )
     }
 
-    /**
-     * 有界读取：超过 [limit] 直接放弃（返回 null），不会先把整块分配出来。
-     *
-     * 这是修 OOM 的关键 —— `readBytes()` 是按条目大小一次性分配的，
-     * 而归档里完全可能存在几十兆的图片，堆里根本放不下。
-     */
-    private fun ZipFile.readBounded(entry: java.util.zip.ZipEntry, limit: Int): ByteArray? {
-        // 中央目录里有长度：能提前否掉就不读
-        if (entry.size > limit) return null
-        val expected = entry.size.coerceAtLeast(0L).toInt()
-        val out = java.io.ByteArrayOutputStream(minOf(expected, limit))
-        getInputStream(entry).use { input ->
-            val buffer = ByteArray(BufferChunk)
-            var total = 0
-            while (true) {
-                val read = input.read(buffer)
-                if (read <= 0) break
-                total += read
-                if (total > limit) return null
-                out.write(buffer, 0, read)
-            }
-        }
-        return out.toByteArray()
-    }
-
-    /** 读取用的块大小。64KB：够快，又不会自己变成一次大分配。 */
-    private const val BufferChunk = 64 * 1024
-
     private fun readJson(zip: ZipFile, name: String): JsonObject? {
         val entry = zip.getEntry(name) ?: return null
-        val text = runCatching { zip.getInputStream(entry).readBytes().decodeToString() }.getOrNull()
+        val limit = if (name == MANIFEST) ImportLimits.MANIFEST else ImportLimits.SESSION
+        val text = try { zip.readImportBytes(entry, limit).decodeToString() } catch (_: java.io.IOException) { null }
             ?: return null
         return runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
     }
 
-    /** 一条消息里某类片段的正文拼接。 */
-    private fun JsonObject.fragmentsOf(type: String): List<JsonObject> =
-        arrOrEmpty("fragments").filter { it.str("type") == type }
-
-    private fun JsonObject.arrOrEmpty(key: String): List<JsonObject> =
-        (this[key] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-
-    private fun JsonObject.str(key: String): String? =
-        runCatching { this[key]?.jsonPrimitive?.contentOrNull }.getOrNull()
-
-    private fun JsonObject.long(key: String): Long? =
-        runCatching { this[key]?.jsonPrimitive?.longOrNull }.getOrNull()
-
-    private fun JsonObject.longOrZero(key: String): Long = long(key) ?: 0L
-
     /** 单张图片上限：再大的塞进数据库只会拖垮列表滚动。 */
-    private const val MaxSingleImageBytes = 64 * 1024 * 1024
+    private const val MaxSingleImageBytes = ImportLimits.IMAGE
 
     /**
      * 单个会话 JSON 的上限（24 MB）。超过就跳过这一条会话，并在导入结果里说清楚。
@@ -699,168 +569,8 @@ internal object DeepSeekHistory {
      *
      * 为什么还要有上限：归档是用户从别处拿来的文件，一个坏条目就能是几百兆。
      */
-    private const val MaxSessionJsonBytes = 24 * 1024 * 1024
+    private const val MaxSessionJsonBytes = ImportLimits.SESSION
 
     /** 没有标题的会话用首条提问的前若干字当标题。 */
     private const val FallbackTitleChars = 24
-}
-
-/**
- * 极简 JSON 切片器：**只切原文，不建树**。
- *
- * 与 kotlinx 的分工很清楚：
- * - 这里负责"跳过 / 切出一段原文"（对象字段、数组元素），代价是零对象分配；
- * - 真正解析仍交给 kotlinx —— 只交给它**一条消息**或**几个标量**那么大的一块。
- *
- * 为什么需要它见 [DeepSeekHistory.parseSession]：整棵树建出来的内存是原文的 2~3 倍，
- * 长会话因此没法导入。这个类只认 JSON 文法的骨架（字符串、括号、逗号），
- * 足够切分，不会误解内容。
- */
-internal class JsonCursor(private val text: String) {
-
-    private var index = 0
-
-    fun at(position: Int): JsonCursor {
-        index = position
-        return this
-    }
-
-    /** 遍历一个对象的字段，回调拿到字段名与值的原文切片（`[first, last]` 闭区间）。 */
-    fun forEachField(block: (name: String, value: IntRange) -> Unit) {
-        expect('{')
-        skipWhitespace()
-        if (text.getOrNull(index) == '}') {
-            index++
-            return
-        }
-        while (true) {
-            val name = rawString()
-            expect(':')
-            val value = sliceValue()
-            block(name, value)
-            skipWhitespace()
-            when (text.getOrNull(index)) {
-                ',' -> index++
-                '}' -> {
-                    index++
-                    return
-                }
-
-                else -> fail("对象字段之间缺少逗号")
-            }
-        }
-    }
-
-    /** 遍历一个数组的元素，回调拿到每个元素的原文切片（闭区间）。 */
-    fun forEachElement(block: (IntRange) -> Unit) {
-        expect('[')
-        skipWhitespace()
-        if (text.getOrNull(index) == ']') {
-            index++
-            return
-        }
-        while (true) {
-            block(sliceValue())
-            skipWhitespace()
-            when (text.getOrNull(index)) {
-                ',' -> index++
-                ']' -> {
-                    index++
-                    return
-                }
-
-                else -> fail("数组元素之间缺少逗号")
-            }
-        }
-    }
-
-    private fun expect(expected: Char) {
-        skipWhitespace()
-        if (text.getOrNull(index) != expected) fail("期望 '$expected'")
-        index++
-    }
-
-    /** 读一个 JSON 字符串，返回**未转义**之前的原文（不含引号）。字段名都是 ASCII，够用。 */
-    private fun rawString(): String {
-        skipWhitespace()
-        if (text.getOrNull(index) != '"') fail("期望字符串")
-        val start = ++index
-        var escaped = false
-        while (index < text.length) {
-            val char = text[index]
-            when {
-                escaped -> escaped = false
-                char == '\\' -> escaped = true
-                char == '"' -> {
-                    val raw = text.substring(start, index)
-                    index++
-                    return raw
-                }
-            }
-            index++
-        }
-        fail("字符串没有闭合")
-    }
-
-    private fun sliceValue(): IntRange {
-        skipWhitespace()
-        val start = index
-        when (text.getOrNull(index)) {
-            null -> fail("意外结束")
-            '"' -> rawString()
-            '{', '[' -> skipContainer()
-            else -> skipLiteral()
-        }
-        return start..(index - 1)
-    }
-
-    /** 跳过一个完整的对象/数组（含嵌套，字符串里的括号不算）。 */
-    private fun skipContainer() {
-        var depth = 0
-        var inString = false
-        var escaped = false
-        while (index < text.length) {
-            val char = text[index]
-            when {
-                inString -> when {
-                    escaped -> escaped = false
-                    char == '\\' -> escaped = true
-                    char == '"' -> inString = false
-                }
-
-                char == '"' -> inString = true
-                char == '{' || char == '[' -> depth++
-                char == '}' || char == ']' -> {
-                    depth--
-                    if (depth == 0) {
-                        index++
-                        return
-                    }
-                }
-            }
-            index++
-        }
-        fail("括号没有闭合")
-    }
-
-    /** 数字 / true / false / null：一直吃到分隔符为止。 */
-    private fun skipLiteral() {
-        while (index < text.length) {
-            when (text[index]) {
-                ',', '}', ']', ' ', '\n', '\r', '\t' -> return
-                else -> index++
-            }
-        }
-    }
-
-    private fun skipWhitespace() {
-        while (index < text.length) {
-            when (text[index]) {
-                ' ', '\n', '\r', '\t' -> index++
-                else -> return
-            }
-        }
-    }
-
-    private fun fail(message: String): Nothing = throw IllegalArgumentException("JSON 切片失败：$message（位置 $index）")
 }

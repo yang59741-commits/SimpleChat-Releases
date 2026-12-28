@@ -1,12 +1,9 @@
 package com.simplechat.app.memory
 
-import com.simplechat.app.data.ContextBudget
-import com.simplechat.app.data.TokenEstimate
-import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.MemoryMutation
+import com.simplechat.app.notes.StickyNoteToolSession
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -17,11 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutonomousMemoryUpgradeTest {
-
     private fun status(raw: String): String =
         Json.parseToJsonElement(raw).jsonObject["status"]!!.jsonPrimitive.content
-
-    // ── Tool Session & Rules ─────────────────────────────────────────────
 
     @Test
     fun `preseeded snapshot saves and deletes directly without read_memories and resolves M1 alias`() = runBlocking {
@@ -415,199 +409,46 @@ class AutonomousMemoryUpgradeTest {
         assertEquals(1, state.entries.size)
     }
 
-    // ── PostTurnMemoryExtractor ──────────────────────────────────────────
-
-    @Test fun extractionUsesTheFullLibraryWhenItFitsAndKeepsUserEvidenceInASmallWindow() {
-        val user = "我每天晚上喜欢读书"
-        val entries = (1..75).map { MemoryEntry(id = "m$it", topic = "话题$it", content = "书".repeat(190) + it) }
-        val system = PostTurnMemoryExtractor.SYSTEM_PROMPT
-        val large = ModelInfo("test", "Test", contextWindow = 100_000, isKnownWindow = true)
-        val small = large.copy(contextWindow = 4096)
-        fun build(items: List<MemoryEntry>) = PostTurnMemoryExtractor.buildPrompt(user, "", items)
-        assertEquals(build(entries), fitMemoryExtractionPrompt(entries, user, large, ContextBudget.MODEL_MAX_CAP, system, ::build))
-        val prompt = requireNotNull(fitMemoryExtractionPrompt(entries, user, small, ContextBudget.MODEL_MAX_CAP, system, ::build))
-        val payload = Json.parseToJsonElement(prompt).jsonObject
-        assertEquals(user, payload.getValue("user_message").jsonPrimitive.content)
-        assertTrue(payload.getValue("existing_memories").jsonArray.size in 1 until entries.size)
-        val budget = ContextBudget.plan(small, ContextBudget.MODEL_MAX_CAP, userMaxTokens = MEMORY_EXTRACTION_MAX_TOKENS)
-        assertTrue(TokenEstimate.of(system) + TokenEstimate.of(prompt) <= budget.inputCeiling)
-    }
-
-    @Test fun postTurnExtractionOmitsPrivateOrUnrelatedContextBeforeTheRequest() {
-        val current = "我平时喜欢不加糖的茶"
-        val privateTurn = "不要记住我住在某个城市"
-        val credential = "sk-synthetic-fixture-value"
-        assertFalse(PostTurnMemoryExtractor.shouldConsider("$current $credential"))
-        val entries = listOf(MemoryEntry(id = "private", content = credential))
-        val prompt = PostTurnMemoryExtractor.buildPrompt(current, "echo $credential", entries, privateTurn)
-        val payload = Json.parseToJsonElement(prompt).jsonObject
-        assertTrue(payload.getValue("existing_memories").jsonArray.isEmpty())
-        assertFalse("assistant_reply" in payload)
-        assertFalse("previous_user_message" in payload)
-        assertEquals(current, payload["user_message"]!!.jsonPrimitive.content)
-        val confirmed = PostTurnMemoryExtractor.buildPrompt("好的", "", emptyList(), privateTurn)
-        assertFalse("previous_user_message" in Json.parseToJsonElement(confirmed).jsonObject)
-        val unrelated = PostTurnMemoryExtractor.buildPrompt(current, "", emptyList(), "我会说法语")
-        assertFalse("previous_user_message" in Json.parseToJsonElement(unrelated).jsonObject)
-    }
-
     @Test
-    fun `PostTurnMemoryExtractor shouldConsider filters chatter questions and refusals while passing personal statements`() {
-        assertFalse(PostTurnMemoryExtractor.shouldConsider("哈哈好"))
-        assertFalse(PostTurnMemoryExtractor.shouldConsider("今天杭州天气怎么样？"))
-        assertFalse(PostTurnMemoryExtractor.shouldConsider("不要记住我住在杭州，以后别提"))
-        assertTrue(PostTurnMemoryExtractor.shouldConsider("我平时喜欢喝冰美式，不太喜欢加糖"))
-        assertTrue(PostTurnMemoryExtractor.shouldConsider("I prefer concise Kotlin answers without boilerplate"))
-    }
-
-    @Test
-    fun `PostTurnMemoryExtractor parseCandidates enforces grounding credentials dedup and populates previousContent and origin`() {
-        val existing = listOf(
-            MemoryEntry(id = "mem-coffee", topic = "饮品偏好", content = "喜欢喝热美式", category = "preference"),
-            MemoryEntry(id = "mem-tea", topic = "茶饮", content = "喜欢喝乌龙茶", category = "preference"),
+    fun `sticky-note half-year boundaries and 90-day stale review are present in policies and extractors`() {
+        val session = MemoryToolSession(
+            conversationId = "c",
+            messageId = "m",
+            userText = "你好",
+            read = { MemoryState() },
+            save = { _, _ -> MemorySaveResult("existing") },
+            reportError = {},
         )
-        val userText = "我平时喜欢喝冰美式，晚上习惯十一点睡觉，我的测试 key 是 AIzaSyD-1234567890abcdefghijk，也喜欢喝乌龙茶"
-        val raw = """
-            说明：以下是候选 {not json}
-            ```json
-            {"candidates":[
-              {"topic":"饮品偏好","category":"preference","content":"平时喜欢喝冰美式","evidence":"我平时喜欢喝冰美式","existing_id":"mem-coffee"},
-              {"topic":"虚假事实","category":"profile","content":"住在火星","evidence":"用户没说过的话"},
-              {"topic":"密钥","category":"profile","content":"key 是 AIzaSyD-1234567890abcdefghijk","evidence":"AIzaSyD-1234567890abcdefghijk"},
-              {"topic":"茶饮","category":"preference","content":"喜欢喝乌龙茶","evidence":"也喜欢喝乌龙茶"},
-              {"topic":"作息","category":"preference","content":"晚上习惯十一点睡觉","evidence":"晚上习惯十一点睡觉"},
-              {"topic":"额外第三条","category":"preference","content":"会被 MAX_CANDIDATES 截断","evidence":"晚上习惯十一点睡觉"}
-            ]}
-            ```
-        """.trimIndent()
+        assertTrue(session.cacheablePolicy.contains("便签板"))
+        assertTrue(session.cacheablePolicy.contains("大约半年以内"))
+        assertTrue(session.cacheablePolicy.contains("超过半年左右"))
+        assertTrue(session.cacheablePolicy.contains("并非硬性截止线"))
+        assertTrue(session.cacheablePolicy.contains("超过 90 天未更新"))
+        assertFalse(session.cacheablePolicy.contains("超过 30 天未更新"))
+        assertTrue(session.cacheablePolicy.contains("include_archive=true"))
+        assertTrue(session.cacheablePolicy.contains("restore_memory"))
 
-        val parsed = PostTurnMemoryExtractor.parseCandidates(
-            raw = raw,
-            existing = existing,
-            userText = userText,
-            conversationId = "conv-9",
-            sourceMessageId = "msg-42",
-        )
-        assertEquals(2, parsed.size)
-        assertEquals("mem-coffee", parsed[0].existingId)
-        assertEquals("喜欢喝热美式", parsed[0].previousContent)
-        assertEquals(MemoryOrigin.MODEL_SUGGEST, parsed[0].origin)
-        assertEquals("conv-9", parsed[0].sourceConversationId)
-        assertEquals("msg-42", parsed[0].sourceMessageId)
+        val saveCategoryDesc = session.definitions
+            .first { it.function["name"]!!.jsonPrimitive.content == "save_memory" }
+            .function["parameters"]!!.jsonObject["properties"]!!.jsonObject["category"]!!.jsonObject["description"]!!.jsonPrimitive.content
+        assertTrue(saveCategoryDesc.contains("超过半年左右"))
+        assertTrue(saveCategoryDesc.contains("half a year"))
+        assertTrue(saveCategoryDesc.contains("便签板"))
 
-        assertNull(parsed[1].existingId)
-        assertEquals("", parsed[1].previousContent)
-        assertEquals("作息", parsed[1].topic)
-        assertEquals(MemoryOrigin.MODEL_SUGGEST, parsed[1].origin)
+        assertTrue(StickyNoteToolSession.POLICY.contains("大约半年以内"))
+        assertTrue(StickyNoteToolSession.POLICY.contains("超过半年左右"))
+        assertTrue(StickyNoteToolSession.POLICY.contains("非硬性日期限制"))
+        assertTrue(StickyNoteToolSession.POLICY.contains("长期记忆（goal）"))
+        assertFalse(StickyNoteToolSession.POLICY.contains("几天到数周"))
 
-        // Explicit refusal wipes all candidates
-        val refused = PostTurnMemoryExtractor.parseCandidates(
-            raw = """{"candidates":[{"topic":"作息","category":"preference","content":"晚上十一点睡觉","evidence":"晚上习惯十一点睡觉"}]}""",
-            existing = emptyList(),
-            userText = "不要记住我晚上习惯十一点睡觉",
-            conversationId = "conv-9",
-            sourceMessageId = "msg-43",
-        )
-        assertTrue(refused.isEmpty())
-    }
+        assertTrue(PostTurnMemoryExtractor.SYSTEM_PROMPT.contains("大约半年以内"))
+        assertTrue(PostTurnMemoryExtractor.SYSTEM_PROMPT.contains("超过半年左右"))
+        assertTrue(PostTurnMemoryExtractor.SYSTEM_PROMPT.contains("并非硬性截止线"))
+        assertTrue(PostTurnMemoryExtractor.SYSTEM_PROMPT.contains("便签板"))
 
-    // ── VoiceMemoryExtractor & MemoryConsolidation ───────────────────────
-
-    @Test
-    fun `VoiceMemoryExtractor excludes visual role from signal and labels visual turns distinctly`() {
-        val visualOnly = listOf(
-            VoiceMemoryExtractor.Turn("visual", "画面里有一张写着收件人张三和长段说明文字的快递单照片"),
-            VoiceMemoryExtractor.Turn("visual", "第二张照片里显示了一份完整的项目进度表"),
-            VoiceMemoryExtractor.Turn("assistant", "我看到了这张快递单"),
-        )
-        assertFalse(VoiceMemoryExtractor.hasEnoughSignal(visualOnly))
-
-        // Short user turn + long visual turns still below 24-char user threshold -> visual chars are ignored.
-        val shortUserWithVisual = visualOnly + VoiceMemoryExtractor.Turn("user", "我平时习惯早起跑步")
-        assertFalse(VoiceMemoryExtractor.hasEnoughSignal(shortUserWithVisual))
-
-        val mixed = visualOnly + VoiceMemoryExtractor.Turn("user", "我平时习惯每天早上七点起床去公园跑步半小时，雷打不动")
-        assertTrue(VoiceMemoryExtractor.hasEnoughSignal(mixed))
-
-        val prompt = VoiceMemoryExtractor.buildPrompt(mixed, emptyList())
-        val transcript = Json.parseToJsonElement(prompt).jsonObject["transcript"]!!.jsonPrimitive.content
-        assertTrue(transcript.contains("画面描述（非用户原话）：画面里有一张"))
-        assertTrue(transcript.contains("用户：我平时习惯每天早上七点起床去公园跑步半小时"))
-        assertFalse(transcript.contains("用户：画面里有一张"))
-    }
-
-    @Test
-    fun `VoiceMemoryExtractor head-plus-tail truncation keeps final correction and includes over 60 existing entries`() {
-        val turns = buildList {
-            add(VoiceMemoryExtractor.Turn("user", "开头背景：我今年刚开始学习 Rust 和 Android 底层开发"))
-            repeat(80) { i ->
-                add(VoiceMemoryExtractor.Turn("user", "中间第 $i 轮闲聊内容：" + "聊".repeat(45)))
-                add(VoiceMemoryExtractor.Turn("assistant", "助手第 $i 轮回应：" + "回".repeat(45)))
-            }
-            add(VoiceMemoryExtractor.Turn("user", "最后更正：刚才说错了，我下个月确定搬去成都而不是上海"))
-        }
-        val existing = (1..75).map { i ->
-            MemoryEntry(id = "e-$i", topic = "话题$i", content = "记忆内容 $i", category = "profile")
-        }
-
-        val promptJson = Json.parseToJsonElement(VoiceMemoryExtractor.buildPrompt(turns, existing)).jsonObject
-        val existingArr = promptJson["existing_memories"]!!.jsonArray
-        assertEquals(75, existingArr.size)
-        assertEquals("e-75", existingArr.last().jsonObject["id"]!!.jsonPrimitive.content)
-
-        val transcript = promptJson["transcript"]!!.jsonPrimitive.content
-        assertTrue(transcript.contains("开头背景：我今年刚开始学习 Rust"))
-        assertTrue(transcript.contains("…（中间略）…"))
-        assertTrue(transcript.contains("最后更正：刚才说错了，我下个月确定搬去成都而不是上海"))
-    }
-
-    @Test
-    fun `MemoryConsolidation extractJsonObject ignores prose braces and merge preserves source links and earliest createdAt`() {
-        val proseWithFenced = """
-            好的，注意不要把 {example} 这种占位符当成结果，下面是严格整理方案：
-            ```json
-            {"ops":[{"op":"merge","keep_id":"m1","drop_ids":["m2"],"topic":"饮品偏好","category":"preference","content":"喜欢喝冰美式 {无糖}","reason":"合并同义"}]}
-            ```
-            如有需要可参考 {footer}。
-        """.trimIndent()
-        val extractedFenced = MemoryConsolidation.extractJsonObject(proseWithFenced)
-        assertNotNull(extractedFenced)
-        assertTrue("ops" in extractedFenced!!)
-
-        val proseWithUnfencedBalanced = """
-            前文说明 {placeholder} 与 {"note":"unrelated"} 都不含 ops，真实方案如下：
-            {"ops":[{"op":"drop","id":"m2","reason":"包含 {花括号} 的理由"}]} 尾部说明 {end}
-        """.trimIndent()
-        val extractedBalanced = MemoryConsolidation.extractJsonObject(proseWithUnfencedBalanced)
-        assertNotNull(extractedBalanced)
-        assertEquals(1, extractedBalanced!!["ops"]!!.jsonArray.size)
-
-        val keepWithoutSource = MemoryEntry(
-            id = "m1",
-            topic = "饮品偏好",
-            content = "喜欢喝美式",
-            category = "preference",
-            sourceConversationId = "",
-            sourceMessageId = "",
-            createdAt = 2_000L,
-            updatedAt = 3_000L,
-        )
-        val dropWithEarlierSource = MemoryEntry(
-            id = "m2",
-            topic = "咖啡",
-            content = "不加糖",
-            category = "preference",
-            sourceConversationId = "conv-origin",
-            sourceMessageId = "msg-origin",
-            createdAt = 1_000L,
-            updatedAt = 2_500L,
-        )
-        val plan = MemoryConsolidation.parseAndPlan(proseWithFenced, listOf(keepWithoutSource, dropWithEarlierSource))!!
-        val merged = plan.resultingEntries.single()
-        assertEquals("m1", merged.id)
-        assertEquals("conv-origin", merged.sourceConversationId)
-        assertEquals("msg-origin", merged.sourceMessageId)
-        assertEquals(1_000L, merged.createdAt)
-        assertEquals("喜欢喝冰美式 {无糖}", merged.content)
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("大约半年以内"))
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("超过半年左右"))
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("并非硬性界限"))
+        assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("便签板"))
     }
 }

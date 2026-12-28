@@ -1,0 +1,8 @@
+<resources>
+    <string name="adventure_depart_request">Let’s set off together. Write the opening scene in English and continue in English.</string>
+    <string name="adventure_empty">There are no messages left in this story.</string>
+    <string name="adventure_retry">No complete reply was received. Your chat is safe. Please try again.</string>
+    <string name="adventure_memory_not_saved">Back in everyday chat. This story was not added to memory.</string>
+    <string name="adventure_read_only">This story is for reading. Start a new chat to keep talking.</string>
+    <string name="adventure_text_only">Use text during the adventure. Calls and image creation are available in everyday chats.</string>
+</resources>

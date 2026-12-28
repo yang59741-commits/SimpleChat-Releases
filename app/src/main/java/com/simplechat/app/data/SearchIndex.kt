@@ -92,6 +92,25 @@ internal object SearchTokens {
         return Query(phrases.distinctBy { it.expression }.take(24), groups)
     }
 
+    private val recallLead = Regex(
+        """还记得吗?|你记得|我记得|那件事|这件事|那次|上次|上回|后来呢|聊过的?|提过的?|说过的?|你答应|""" +
+            """\b(?:(?:do you )?remember(?: the)?|previously|what happened|last time|that thing|did we|we discussed|you promised)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val recallFiller = Regex("""当时|之前|我们(?:一起)?|关于|的事|怎么样了?|[吗呢呀啊](?=[?？!！。\s]|$)""")
+
+    fun historyTopic(text: String): String {
+        if (!recallLead.containsMatchIn(text)) return text
+        return recallFiller.replace(recallLead.replace(text, " "), " ")
+    }
+
+    /** Bound FTS work for a whole user turn. Keep short phrases and partial matches. */
+    fun directoryQuery(raw: String): Query {
+        val parsed = query(historyTopic(raw.take(500)))
+        val selected = parsed.phrases.filter { phrase -> phrase.expression.count { it == ' ' } < 4 }.take(10)
+        return Query(selected, selected.distinctBy { it.group }.size)
+    }
+
     private fun quote(tokens: List<String>) = "\"" + tokens.joinToString(" ") + "\""
 }
 

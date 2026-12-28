@@ -317,7 +317,7 @@ class ContextCompactionPolicyTest {
     // ── Tier-2 Safe Compaction Transcript Builder ─────────
 
     @Test
-    fun `next batch preserves the summary, roles, image marker and head and tail of a large attachment`() {
+    fun `next batch preserves the summary, roles, image marker and complete text of a large attachment`() {
         val hugeDoc = "START_" + "A".repeat(12_000) + "_END"
         val messages = listOf(
             msg("u1", MessageRole.USER, "oldest turn " + "X".repeat(800)),
@@ -328,7 +328,7 @@ class ContextCompactionPolicyTest {
             )),
         )
 
-        // First verify per-file attachment head+tail clipping without total cap
+        // Legacy per-file limits must not silently drop the middle.
         val batch = requireNotNull(ContextCompactionPolicy.nextCompactionBatch(
             previousSummary = "前序核心设定",
             remaining = messages,
@@ -346,8 +346,7 @@ class ContextCompactionPolicyTest {
         assertTrue(unCapped.startsWith("【已有摘要】\n前序核心设定\n【新增对话】\n"))
         assertTrue(unCapped.contains("START_"))
         assertTrue(unCapped.contains("_END"))
-        assertTrue(unCapped.contains("附件《big.txt》过长"))
-        assertFalse(unCapped.contains("A".repeat(500)))
+        assertTrue(unCapped.contains(hugeDoc))
         assertTrue(unCapped.contains("NEWEST TURN[含图]"))
         assertTrue(unCapped.contains("slides.pdf"))
         assertFalse(unCapped.contains("JVBERi0xLjc="))
@@ -463,31 +462,26 @@ class ContextCompactionPolicyTest {
         assertNull(cutPlan.skipReason)
         assertEquals(listOf("m0", "m1", "m2", "m3"), cutPlan.toSummarize.map { it.id })
 
-        // With no summary two entries fit. The model's actual first summary leaves room for only one.
-        var remaining = cutPlan.toSummarize
-        val seen = mutableListOf<String>()
+        // The longer rolling summary leaves room for m2 and only the start of m3.
+        val windows = CompactionWindows(
+            cutPlan.toSummarize, "[summary]", "[messages]", "U:", "A:", "[image]", 500, { it },
+        )
+        val seen = StringBuilder()
         for ((index, previous) in listOf(null, "S".repeat(160), "shorter").withIndex()) {
-            val batch = requireNotNull(ContextCompactionPolicy.nextCompactionBatch(
-                previousSummary = previous,
-                remaining = remaining,
-                existingHeader = "[summary]",
-                newHeader = "[messages]",
-                userPrefix = "U:",
-                aiPrefix = "A:",
-                hasImageMarker = "[image]",
-                maxTotalChars = 500,
-            ))
-            assertEquals(if (index == 0) 2 else 1, batch.messageCount)
-            assertTrue(batch.transcript.length <= 500)
-            if (previous != null) assertTrue(batch.transcript.startsWith("[summary]${previous}[messages]"))
-            val consumed = remaining.take(batch.messageCount)
-            for (message in consumed) assertTrue(batch.transcript.contains(message.content))
-            seen += consumed.map { it.id }
-            remaining = remaining.drop(batch.messageCount)
-            for (message in remaining) assertFalse(batch.transcript.contains(message.content))
+            val window = requireNotNull(windows.next(previous))
+            assertEquals(listOf(2, 3, 4)[index], window.throughExclusive)
+            assertEquals(index != 1, window.canCommit)
+            assertEquals(if (index == 2) 1 else 2, window.batch.messageCount)
+            val transcript = window.batch.transcript
+            assertTrue(transcript.length <= 500)
+            val header = if (previous == null) "" else "[summary]${previous}[messages]"
+            assertTrue(transcript.startsWith(header))
+            transcript.removePrefix(header).split("\n\n").filter { it.isNotEmpty() }.forEach {
+                seen.append(it.removePrefix("U:").removePrefix("A:"))
+            }
         }
-        assertTrue(remaining.isEmpty())
-        assertEquals(cutPlan.toSummarize.map { it.id }, seen)
+        assertFalse(windows.hasNext)
+        assertEquals(cutPlan.toSummarize.joinToString("") { it.content }, seen.toString())
     }
 
     @Test
@@ -496,16 +490,12 @@ class ContextCompactionPolicyTest {
         val later = msg("later", MessageRole.ASSISTANT, "fits alone")
         fun batch(summary: String?, messages: List<UiMessage>, cap: Int) =
             ContextCompactionPolicy.nextCompactionBatch(summary, messages, "old:", "new:", "U:", "A:", "", maxTotalChars = cap)
-        val folded = requireNotNull(batch("summary", listOf(huge, later), 400))
-        assertEquals(1, folded.messageCount)
-        assertTrue(folded.transcript.contains("head") && folded.transcript.contains("tail"))
-        assertTrue(folded.transcript.length <= 400)
-        assertFalse(folded.transcript.contains(later.content))
+        assertNull(batch("summary", listOf(huge, later), 400))
         assertNull(batch("S".repeat(400), listOf(later), 400))
         val exact = requireNotNull(batch(null, listOf(huge), huge.content.length + 4))
         assertEquals(1, exact.messageCount)
         assertEquals("U:" + huge.content + "\n\n", exact.transcript)
-        assertEquals(1, requireNotNull(batch(null, listOf(huge), exact.transcript.length - 1)).messageCount)
+        assertNull(batch(null, listOf(huge), exact.transcript.length - 1))
     }
 
     // ── P1-4: Hard-trim final budget check ────────────────

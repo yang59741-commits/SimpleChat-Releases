@@ -234,8 +234,12 @@ class ImageComposerOverlayTest {
                 }
             }
             val density = activity.resources.displayMetrics.density
-            fun usualSize(node: SemanticsNode) =
-                abs(node.boundsInWindow.width - 44 * density) <= 1 && abs(node.boundsInWindow.height - 44 * density) <= 1
+            fun matchesButtonSize(node: SemanticsNode, layoutDp: Int): Boolean {
+                val bounds = node.boundsInWindow
+                val touch = node.touchBoundsInRoot
+                return abs(bounds.width - layoutDp * density) <= 1 && abs(bounds.height - layoutDp * density) <= 1 &&
+                    touch.width >= 48 * density - 1 && touch.height >= 48 * density - 1
+            }
             fun tap(label: Int) {
                 val point = PointF()
                 await("No enabled, visible button for ${activity.getString(label)}") {
@@ -258,11 +262,14 @@ class ImageComposerOverlayTest {
                 val history = button(R.string.imagegen_history_open) ?: return@await false
                 val newChat = button(R.string.topbar_new_chat) ?: return@await false
                 val gap = newChat.boundsInWindow.left - history.boundsInWindow.right
-                listOf(back, history, newChat).all(::usualSize) && back.boundsInWindow.right <= history.boundsInWindow.left &&
+                listOf(back, history, newChat).all { matchesButtonSize(it, layoutDp = 48) } &&
+                    back.boundsInWindow.right <= history.boundsInWindow.left &&
                     abs(history.boundsInWindow.center.y - newChat.boundsInWindow.center.y) <= 1 && gap in 0f..(12 * density + 1)
             }
-            await("An empty prompt should leave the 44dp send button disabled") {
-                button(R.string.input_send)?.let { usualSize(it) && SemanticsProperties.Disabled in it.config } == true
+            await("The disabled 44dp send button should keep its 48dp touch target") {
+                button(R.string.input_send)?.let {
+                    matchesButtonSize(it, layoutDp = 44) && SemanticsProperties.Disabled in it.config
+                } == true
             }
             // CrayonSheet owns a Dialog window. Inspect its virtual descendants explicitly:
             // provider-side text searches need not traverse Compose's accessibility nodes.

@@ -1,9 +1,9 @@
 package com.simplechat.app.data
 
 import com.simplechat.app.R
-import com.simplechat.app.ui.chat.MessageRole
-import com.simplechat.app.ui.chat.UiMessage
-import com.simplechat.app.ui.chat.withoutAssistantCitations
+import com.simplechat.app.chat.MessageRole
+import com.simplechat.app.chat.ChatMessage
+import com.simplechat.app.chat.withoutAssistantCitations
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -12,7 +12,7 @@ private fun Attachment.exportLabel(): String =
     if (isImage) Res.get(R.string.export_image_attachment, name, width, height)
     else Res.get(R.string.export_attachment, name)
 
-internal fun formatConversationMarkdown(title: String, model: String, path: List<UiMessage>): String {
+internal fun formatConversationMarkdown(title: String, model: String, path: List<ChatMessage>): String {
     val exportedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
         .format(Date(System.currentTimeMillis()))
 
@@ -54,7 +54,7 @@ internal fun formatConversationMarkdown(title: String, model: String, path: List
     }
 }
 
-internal fun formatConversationText(title: String, path: List<UiMessage>): String {
+internal fun formatConversationText(title: String, path: List<ChatMessage>): String {
     return buildString {
         appendLine(title)
         for (message in path) {

@@ -1,5 +1,6 @@
 package com.simplechat.app.data
 
+import com.simplechat.app.adventure.AdventureBlueprint
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.MessageDigestEntity
@@ -8,6 +9,8 @@ import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.ReplyBlocks
 import java.util.UUID
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -34,6 +37,7 @@ internal val backupJson: Json = Json {
  *
  * 不带 `notification`/`UI` 之类的派生字段 —— 只存数据，不存状态。
  */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class BackupFile(
     val format: String = FORMAT,
@@ -52,12 +56,14 @@ data class BackupFile(
     /** 全 App 角色卡与画风卡视觉记忆库；图片放在 ZIP 的 `personal/visual-vault/` 下。 */
     val visualVault: com.simplechat.app.media.BackupVisualVault? = null,
     /** 自制透明贴纸库；图片放在 ZIP 的 `personal/custom-stickers/` 下。 */
-    val customStickers: com.simplechat.app.ui.chat.BackupCustomStickers? = null,
+    val customStickers: com.simplechat.app.stickers.BackupCustomStickers? = null,
     val personalAssets: BackupPersonalAssets? = null,
     /** ZIP v2 stores each conversation separately. Plain JSON backups keep the inline list. */
     val conversationEntries: List<String> = emptyList(),
     /** 便签板（含活跃、已完成与未过期回收站便签；不含未确认临时提案）。旧备份无此字段，默认 null。 */
     val stickyNotes: BackupStickyNotes? = null,
+    /** 书架独立于聊天记录。已移除的剧本只随关联会话归档。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val adventureShelf: List<AdventureBlueprint> = emptyList(),
 ) {
     companion object {
         const val FORMAT = "simplechat-backup"
@@ -70,6 +76,7 @@ data class BackupFile(
     }
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class BackupConversation(
     val id: String,
@@ -99,6 +106,13 @@ data class BackupConversation(
     val messageDigests: List<BackupMessageDigest> = emptyList(),
     /** 沉浸模式首次开启的毫秒时间戳；旧备份没有这一字段，导入时不改变已有边界。 */
     val immersiveRoleplaySince: Long? = null,
+    val tavernChat: Boolean? = null,
+    val adventureState: String? = null,
+    val adventureEndedAt: Long? = null,
+    /** 仅完整备份携带本局剧本与结局，分享单会话不输出这些字段。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val adventureBlueprint: AdventureBlueprint? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val adventureEndingId: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val adventureArchived: Boolean = false,
 )
 
 @Serializable
@@ -117,6 +131,7 @@ data class BackupCompaction(
     val createdAt: Long,
     val updatedAt: Long,
     val scopeMessageId: String? = null,
+    val segments: List<com.simplechat.app.db.RecapSegment> = emptyList(),
 )
 
 /** 旧备份里，生图面板的回复会保留原提示词、生成图片，并且没有聊天模型名。 */
@@ -171,6 +186,7 @@ data class BackupMessage(
     /** 结束原因（`end_turn` / `max_tokens` / `refusal` 等）。 */
     val stopReason: String? = null,
     val createdAt: Long,
+    val companionScope: String? = null,
 )
 
 @Serializable
@@ -212,6 +228,9 @@ internal fun ConversationEntity.toBackup(
     compactionModeOverride = compactionModeOverride,
     messageDigests = messageDigests.map { it.toBackup() },
     immersiveRoleplaySince = immersiveRoleplaySince,
+    tavernChat = fictionalChat.takeIf { it },
+    adventureState = adventureState,
+    adventureEndedAt = adventureEndedAt,
 )
 
 internal fun MessageDigestEntity.toBackup(): BackupMessageDigest = BackupMessageDigest(
@@ -236,6 +255,7 @@ internal fun CompactionEntity.toBackup(): BackupCompaction = BackupCompaction(
     createdAt = createdAt,
     updatedAt = updatedAt,
     scopeMessageId = scopeMessageId,
+    segments = segments,
 )
 
 internal fun BackupCompaction.toEntity(conversationId: String): CompactionEntity = CompactionEntity(
@@ -246,6 +266,7 @@ internal fun BackupCompaction.toEntity(conversationId: String): CompactionEntity
     createdAt = createdAt,
     updatedAt = updatedAt,
     scopeMessageId = scopeMessageId,
+    segments = com.simplechat.app.db.RecapSegments.validated(segments, throughMessageId, summary),
 )
 
 internal fun PresetEntity.toBackup(): BackupPreset = BackupPreset(
@@ -275,6 +296,7 @@ internal fun MessageEntity.toBackup(): BackupMessage = BackupMessage(
     timeline = com.simplechat.app.net.ReplyBlocks.decode(timeline),
     stopReason = stopReason,
     createdAt = createdAt,
+    companionScope = companionScope,
 )
 
 internal fun BackupMessage.toEntity(conversationId: String): MessageEntity = MessageEntity(
@@ -296,6 +318,7 @@ internal fun BackupMessage.toEntity(conversationId: String): MessageEntity = Mes
     timeline = com.simplechat.app.net.ReplyBlocks.encode(timeline),
     stopReason = stopReason,
     createdAt = createdAt,
+    companionScope = companionScope?.takeIf { role == "assistant" && it.length == 64 },
 )
 
 /**
@@ -371,6 +394,7 @@ internal fun BackupConversation.withFreshIds(newId: String): BackupConversation 
                 id = remap(it.id),
                 throughMessageId = remap(it.throughMessageId),
                 scopeMessageId = it.scopeMessageId?.let(::remap),
+                segments = it.segments.map { segment -> segment.remap(::remap) },
             )
         },
         messageDigests = messageDigests.map {
@@ -410,6 +434,9 @@ internal fun forkCompactions(
         conversationId = newConversationId,
         throughMessageId = remappedThrough,
         scopeMessageId = remappedScope,
+        segments = compaction.segments.map { segment ->
+            segment.remap { id -> oldToNewMessageId[id] ?: return@mapNotNull null }
+        },
     )
 }
 
@@ -457,7 +484,9 @@ internal suspend fun prepareImportedCompactions(
             rawId
         }
         assignedIds += resolvedId
-        result += compaction.toEntity(conversationId).copy(id = resolvedId)
+        val imported = compaction.toEntity(conversationId)
+        val valid = imported.segments.all { it.startId in validMessageIds && it.endId in validMessageIds }
+        result += imported.copy(id = resolvedId, segments = if (valid) imported.segments else emptyList())
     }
     return result
 }

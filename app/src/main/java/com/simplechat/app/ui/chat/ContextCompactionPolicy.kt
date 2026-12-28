@@ -256,38 +256,11 @@ object ContextCompactionPolicy {
             else -> true
         }
 
-    private fun formatCompactionEntry(
-        message: UiMessage,
-        userPrefix: String,
-        aiPrefix: String,
-        hasImageMarker: String,
-        maxAttachmentCharsPerFile: Int,
-        normalizeContent: (String) -> String,
-    ): String = buildString {
-        append(if (message.role == MessageRole.USER) userPrefix else aiPrefix)
-        append(normalizeContent(message.content))
-        message.attachments
-            .filter { it.kind == Attachment.Kind.TEXT }
-            .forEach { attachment ->
-                val bounded = if (maxAttachmentCharsPerFile > 0 && attachment.data.length > maxAttachmentCharsPerFile) {
-                    val half = (maxAttachmentCharsPerFile / 2).coerceAtLeast(1)
-                    val clipped = buildString {
-                        append(attachment.data.take(half))
-                        append("\n\n[… 附件《${attachment.name}》过长（共 ${attachment.data.length} 字），压缩时已截取首尾 …]\n\n")
-                        append(attachment.data.takeLast(half))
-                    }
-                    attachment.copy(data = clipped)
-                } else {
-                    attachment
-                }
-                append("\n").append(bounded.toPromptBlock())
-            }
-        if (message.attachments.any { it.isImage }) append(hasImageMarker)
-        message.attachments.filter { it.isOriginal }.forEach { append("\n[附件：").append(it.name).append(']') }
-        append("\n\n")
-    }
-
-    /** An empty message list is used only for explicitly shortening an existing summary. */
+    /**
+     * Stateless callers can only advance by whole turns. Use CompactionWindows to carry
+     * a partial message into the next request. The old per-file limit no longer discards text.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun nextCompactionBatch(
         previousSummary: String?,
         remaining: List<UiMessage>,
@@ -301,38 +274,13 @@ object ContextCompactionPolicy {
         normalizeContent: (String) -> String = { it },
     ): CompactionBatch? {
         val limit = if (maxTotalChars > 0) maxTotalChars else Int.MAX_VALUE
-        val transcript = StringBuilder()
-        if (!previousSummary.isNullOrBlank()) {
-            transcript.append(existingHeader).append(previousSummary)
-            if (remaining.isEmpty()) {
-                return if (transcript.length <= limit) CompactionBatch(transcript.toString(), 0) else null
-            }
-            transcript.append(newHeader)
+        if (remaining.isEmpty()) {
+            if (previousSummary.isNullOrBlank() || previousSummary.length > limit - existingHeader.length) return null
+            return CompactionBatch(existingHeader + previousSummary, 0)
         }
-        if (transcript.length >= limit) return null
-        val attachmentCap = if (maxAttachmentCharsPerFile > 0) {
-            minOf(maxAttachmentCharsPerFile, maxOf(500, (limit - transcript.length) / 2))
-        } else 0
-        var consumed = 0
-        for (message in remaining) {
-            val entry = formatCompactionEntry(
-                message, userPrefix, aiPrefix, hasImageMarker, attachmentCap, normalizeContent,
-            )
-            if (entry.length > limit - transcript.length) {
-                val marker = "\n[… ]\n"
-                val available = limit - transcript.length - marker.length
-                // Never discard a message's middle just because the previous recap consumed the space.
-                if (consumed == 0 && entry.length > limit && available >= 32 && message.content.length > available) {
-                    val head = available / 2
-                    transcript.append(entry.take(head)).append(marker).append(entry.takeLast(available - head))
-                    consumed++
-                }
-                break
-            }
-            transcript.append(entry)
-            consumed++
-        }
-        return if (consumed == 0) null else CompactionBatch(transcript.toString(), consumed)
+        return CompactionWindows(
+            remaining, existingHeader, newHeader, userPrefix, aiPrefix, hasImageMarker, limit, normalizeContent,
+        ).next(previousSummary)?.takeIf { it.canCommit }?.batch
     }
 
     /**

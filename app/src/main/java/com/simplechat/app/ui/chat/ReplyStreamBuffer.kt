@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.thinkingSeconds
 import com.simplechat.app.net.ChatStreamProgress
 import com.simplechat.app.net.ChatStreamStage
 import com.simplechat.app.net.ReplyBlock
@@ -465,13 +466,3 @@ internal data class ReplyUsage(
 private const val STREAM_THROTTLE_MS = 32L
 
 private const val CHECKPOINT_INTERVAL_MS = 1_500L
-
-/**
- * 思考耗时 → 展示用秒数。
- *
- * 四舍五入，再兜底到 1：直接截断会把 0.9 秒的思考显示成「0 秒」，
- * 看着像计时坏了。
- *
- * `internal` 是为了能单测 —— 取整边界是最容易写错、又最不容易被发现的地方。
- */
-internal fun thinkingSeconds(ms: Long): Long = ((ms + 500) / 1000).coerceAtLeast(1)

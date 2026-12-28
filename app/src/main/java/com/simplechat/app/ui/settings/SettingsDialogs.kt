@@ -367,7 +367,7 @@ internal fun TextInputDialog(
                 Text(
                     text = shownError,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.danger,
+                    color = colors.dangerText,
                 )
             }
             Spacer(Modifier.size(18.dp))

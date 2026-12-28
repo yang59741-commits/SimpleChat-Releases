@@ -10,10 +10,22 @@ from pathlib import Path
 import re
 import subprocess
 
-from frame_trace import read_frames
+from frame_trace import PACKAGE, read_frames
 from run import find_processor, percentile, REPORT_NAME
 
-PACKAGE = "com.simplechat.app.benchmark"
+# A trace can start with an unfinished runnable state followed by real switches.
+# Bound open states before clipping to measureBlock, using the next state of that thread.
+APP_STATES = """
+WITH states AS (
+    SELECT id, utid, ts, state, io_wait, blocked_function,
+           CASE WHEN dur=-1 THEN LEAD(ts) OVER (PARTITION BY utid ORDER BY ts,id)
+                ELSE ts+dur END AS stop_ts
+    FROM thread_state WHERE utid IN (SELECT utid FROM app_tracks) AND dur!=0
+)
+SELECT id, utid, MAX(ts,a) ts, MIN(COALESCE(stop_ts,b),b) end_ts, state, io_wait, blocked_function
+FROM states JOIN m ON ts<b AND COALESCE(stop_ts,b)>MAX(ts,a)
+"""
+
 # Each result set has a unique first column. csv.reader preserves newlines inside quoted fields.
 SQL = f"""
 INCLUDE PERFETTO MODULE android.binder;
@@ -22,6 +34,7 @@ CREATE PERFETTO TABLE app_tracks AS
 SELECT tt.id track, t.utid, t.tid=p.pid main, t.name thread_name FROM thread_track tt
 JOIN thread t USING(utid) JOIN process p USING(upid)
 WHERE p.name='{PACKAGE}' AND (t.tid=p.pid OR t.name='RenderThread');
+CREATE PERFETTO TABLE app_states AS {APP_STATES};
 SELECT a window_start,b FROM m;
 SELECT name trace_issue,severity,idx,value FROM stats WHERE severity IN ('error','data_loss') AND value>0;
 SELECT DISTINCT s.name period_name FROM slice s,m WHERE s.ts>=a AND s.ts<b AND s.name GLOB 'onComposerHalVsync 0 *ns';
@@ -39,19 +52,15 @@ SELECT s.id transaction_id,s.ts, s.name raw_kind, tx.interface,tx.method_name,tx
 FROM slice s JOIN app_tracks t ON t.track=s.track_id AND t.main JOIN m ON s.ts>=a AND s.ts<b
 LEFT JOIN android_binder_txns tx ON tx.binder_txn_id=s.id
 WHERE s.name IN ('binder transaction','binder transaction async') ORDER BY s.ts;
-SELECT t.track state_track, t.utid,t.main,MAX(a,st.ts) ts,
-       MIN(b,CASE WHEN st.dur=-1 THEN b ELSE st.ts+st.dur END) end_ts, st.state, st.io_wait,
+SELECT t.track state_track, t.utid,t.main,st.ts,st.end_ts, st.state, st.io_wait,
        st.blocked_function,st.id
-FROM thread_state st JOIN app_tracks t USING(utid) JOIN m ON st.ts<b AND (st.dur=-1 OR st.ts+st.dur>a)
-WHERE st.dur!=0 ORDER BY t.track,st.ts;
+FROM app_states st JOIN app_tracks t USING(utid) ORDER BY t.track,st.ts;
 SELECT t.track wait_track,s.ts, s.ts+s.dur end_ts FROM app_tracks t JOIN slice s ON s.track_id=t.track
 JOIN m ON s.ts<b AND s.dur>0 AND s.ts+s.dur>a
 WHERE (t.main AND s.name='postAndWait') OR (NOT t.main AND s.name GLOB 'eglSwapBuffers*');
-SELECT st.id io_id,s.name,s.depth,MAX(a,s.ts,st.ts) ts,
-       MIN(b,s.ts+s.dur,CASE WHEN st.dur=-1 THEN b ELSE st.ts+st.dur END) end_ts
-FROM thread_state st JOIN app_tracks t USING(utid) JOIN m ON st.ts<b AND (st.dur=-1 OR st.ts+st.dur>a)
-JOIN slice s ON s.track_id=t.track AND s.dur>0 AND s.ts<b AND s.ts+s.dur>a
-    AND s.ts<CASE WHEN st.dur=-1 THEN b ELSE st.ts+st.dur END AND s.ts+s.dur>st.ts
+SELECT st.id io_id,s.name,s.depth,MAX(s.ts,st.ts) ts,MIN(s.ts+s.dur,st.end_ts) end_ts
+FROM app_states st JOIN app_tracks t USING(utid)
+JOIN slice s ON s.track_id=t.track AND s.dur>0 AND s.ts<st.end_ts AND s.ts+s.dur>st.ts
 WHERE t.main AND st.state GLOB 'D*' AND st.io_wait=1 ORDER BY st.id,s.depth;
 SELECT s.name event_name,t.main,t.track,s.ts,MIN(s.ts+s.dur,b)-s.ts dur,COALESCE(parent.name,'') parent
 FROM slice s JOIN app_tracks t ON t.track=s.track_id JOIN m ON s.ts>=a AND s.ts<b
@@ -490,6 +499,7 @@ def summarize(runs):
                 "P50": percentile(values, 50),
                 "P95": percentile(values, 95),
                 "max": values[-1],
+                "atOrAbove8_33ms": sum(v >= 8_330_000 for v in values),
                 "atOrAbove16_7ms": sum(v >= 16_700_000 for v in values),
             }
     scheduling = dict(
@@ -530,7 +540,7 @@ def main():
         "sourceReport": str(source),
         "apiLevel": api,
         "definitions": {
-            "scope": "Package com.simplechat.app.benchmark; one complete AndroidX measureBlock per trace. Times are ns in Perfetto's clock.",
+            "scope": f"Package {PACKAGE}; one complete AndroidX measureBlock per trace. Times are ns in Perfetto's clock.",
             "streamBatches": "Completed main-thread SimpleChat.streamBatch slice starts in the union of completed streamReveal intervals. Batch rate measures UI text updates, not screen presentations. Each unique AndroidX-matched doFrame that overlaps a reveal window is counted once. Left-inclusive/right-exclusive attribution; starts outside a matched frame remain separate. Streaks count neighboring matched doFrames sharing a track and reveal interval, not necessarily neighboring display VSYNC slots. No cross-trace pairs; missing marks give null.",
             "binder": "Raw main-thread outbound transaction/async slices starting in measureBlock, joined by slice ID to android_binder_txns. Only exact decoded IContentService methods count; unknown transactions are listed. Counts do not identify which library registered an observer.",
             "events": "App UI/RenderThread slices starting inside measureBlock, durations clipped at its end. Per-kind wall times union nested spans per thread; do not add categories. Framebuffer calls include ordinary display bindings; allocation, attachment and layer indicators remain distinguishable by exact names. 872–888px wide, >1800px tall uploads are geometry candidates only. Other large = at least 512×512 pixels in area.",

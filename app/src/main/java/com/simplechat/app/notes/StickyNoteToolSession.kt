@@ -1,9 +1,10 @@
 package com.simplechat.app.notes
 
+import com.simplechat.app.notes.StickyNoteToolContract.result
+import com.simplechat.app.notes.StickyNoteToolVisibility.TargetLookup
 import com.simplechat.app.memory.MemoryReminderTime
 import com.simplechat.app.net.MemoryTools
 import com.simplechat.app.net.ToolDto
-import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
@@ -17,7 +18,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -48,27 +48,11 @@ class StickyNoteToolSession(
 ) : MemoryTools {
 
     private val executeMutex = Mutex()
-    private val stateLock = Any()
 
     /** 本轮全部 `delete_note` 共享同一批次 ID，聚合到单条 8 秒撤回条。 */
     val turnDeleteBatchId: String = UUID.randomUUID().toString()
 
-    private val visibleNotes = preseededNotes.associateByTo(mutableMapOf()) { it.id }
-    private val idToAlias = linkedMapOf<String, String>().apply { putAll(preseededAliases) }
-    private val aliasToId = linkedMapOf<String, String>().apply {
-        preseededAliases.forEach { (id, alias) -> put(alias.uppercase(Locale.ROOT), id) }
-    }
-    private var nextAliasNumber: Int =
-        (preseededAliases.values.mapNotNull { it.removePrefix("N").removePrefix("n").toIntOrNull() }.maxOrNull() ?: 0) + 1
-    private val hasPreseeded: Boolean = preseededNotes.isNotEmpty()
-    private var completedRead: Boolean = false
-
-    private var inBatch: Boolean = false
-    private var readCompletedInCurrentBatch: Boolean = false
-    private val pendingBatchNotes = mutableMapOf<String, StickyNote>()
-    private val pendingBatchAliases = linkedMapOf<String, String>()
-
-    private var reads = 0
+    private val visibility = StickyNoteToolVisibility(store, preseededNotes, preseededAliases, clock, zone)
     private var proposals = 0
     private var shows = 0
     private val turnAddedKeys = mutableSetOf<String>()
@@ -80,28 +64,9 @@ class StickyNoteToolSession(
 
     override fun isReadOnly(name: String): Boolean = name == READ_NOTES
 
-    override fun onToolBatchStart() {
-        synchronized(stateLock) {
-            inBatch = true
-            readCompletedInCurrentBatch = false
-            pendingBatchNotes.clear()
-            pendingBatchAliases.clear()
-        }
-    }
+    override fun onToolBatchStart() = visibility.onToolBatchStart()
 
-    override fun onToolBatchEnd() {
-        synchronized(stateLock) {
-            if (readCompletedInCurrentBatch) {
-                visibleNotes += pendingBatchNotes
-                aliasToId.putAll(pendingBatchAliases)
-                completedRead = true
-            }
-            pendingBatchNotes.clear()
-            pendingBatchAliases.clear()
-            readCompletedInCurrentBatch = false
-            inBatch = false
-        }
-    }
+    override fun onToolBatchEnd() = visibility.onToolBatchEnd()
 
     override suspend fun execute(name: String, arguments: String): String = executeMutex.withLock {
         val args = if (arguments.isBlank()) {
@@ -124,7 +89,7 @@ class StickyNoteToolSession(
         if (statusLabel != null) onStatus?.invoke(statusLabel)
         try {
             when (name) {
-                READ_NOTES -> readNotes(args)
+                READ_NOTES -> visibility.readNotes(args)
                 PROPOSE_ADD_NOTE -> proposeAddNote(args)
                 PROPOSE_EDIT_NOTE -> proposeEditNote(args)
                 DELETE_NOTE -> deleteNote(args)
@@ -138,91 +103,6 @@ class StickyNoteToolSession(
         } finally {
             if (statusLabel != null) onStatus?.invoke(null)
         }
-    }
-
-    private suspend fun readNotes(args: JsonObject): String {
-        val known = setOf("include_done", "query")
-        val unknown = args.keys.filter { it !in known }
-        if (unknown.isNotEmpty()) {
-            return result(
-                "invalid_arguments",
-                "read_notes 包含未支持的字段：${unknown.joinToString("、")}；允许字段：include_done、query。",
-            )
-        }
-        val includeDone = if ("include_done" in args && args["include_done"] !is JsonNull) {
-            val prim = args["include_done"] as? JsonPrimitive
-            prim?.takeIf { !it.isString }?.booleanOrNull
-                ?: return result("invalid_arguments", "include_done 必须为布尔值（true 或 false）。")
-        } else {
-            false
-        }
-        val query = if ("query" in args && args["query"] !is JsonNull) {
-            val prim = args["query"] as? JsonPrimitive
-            if (prim == null || !prim.isString) {
-                return result("invalid_arguments", "query 必须为字符串。")
-            }
-            val cleaned = prim.content.trim()
-            if (cleaned.length > MAX_QUERY_LENGTH) {
-                return result("invalid_arguments", "query 长度不能超过 $MAX_QUERY_LENGTH 字。")
-            }
-            cleaned.takeIf { it.isNotEmpty() }
-        } else {
-            null
-        }
-
-        if (reads >= MAX_READS) {
-            return result("limit", "本轮读取便签板次数已用尽。")
-        }
-        reads++
-
-        val state = store.read()
-        val now = clock()
-        val live = state.notes.filter(StickyNoteRules::isLive)
-        val activeOrdered = StickyNoteContext.orderActiveNotes(live, now)
-        val doneOrdered = live
-            .filter { it.status == StickyNoteStatus.DONE }
-            .sortedWith(compareByDescending<StickyNote> { it.updatedAt }.thenBy { it.id })
-        val candidates = if (includeDone) activeOrdered + doneOrdered else activeOrdered
-        val matched = if (query == null) {
-            candidates
-        } else {
-            candidates.filter { it.content.contains(query, ignoreCase = true) }
-        }
-
-        val assignedAliases = synchronized(stateLock) {
-            val resultAliases = linkedMapOf<String, String>()
-            for (note in matched) {
-                val alias = idToAlias.getOrPut(note.id) { "N${nextAliasNumber++}" }
-                resultAliases[note.id] = alias
-                if (inBatch) {
-                    pendingBatchNotes[note.id] = note
-                    pendingBatchAliases[alias.uppercase(Locale.ROOT)] = note.id
-                } else {
-                    visibleNotes[note.id] = note
-                    aliasToId[alias.uppercase(Locale.ROOT)] = note.id
-                }
-            }
-            if (inBatch) {
-                readCompletedInCurrentBatch = true
-            } else {
-                completedRead = true
-            }
-            resultAliases
-        }
-
-        return buildJsonObject {
-            put("status", "ok")
-            put("active_count", activeOrdered.size)
-            put("done_count", doneOrdered.size)
-            put(
-                "notes",
-                buildJsonArray {
-                    matched.forEach { note ->
-                        add(noteJson(note, assignedAliases[note.id].orEmpty()))
-                    }
-                },
-            )
-        }.toString()
     }
 
     private suspend fun proposeAddNote(args: JsonObject): String {
@@ -383,7 +263,7 @@ class StickyNoteToolSession(
 
         val state = store.read()
         val live = state.notes.filter(StickyNoteRules::isLive)
-        val lookup = resolveVisibleTarget(rawNoteId, live)
+        val lookup = visibility.resolveVisibleTarget(rawNoteId, live)
         val target = when (lookup) {
             is TargetLookup.ReadRequired -> return result("read_required", lookup.reason)
             is TargetLookup.NotFound -> return result("not_found", lookup.reason)
@@ -462,7 +342,7 @@ class StickyNoteToolSession(
 
         val state = store.read()
         val live = state.notes.filter(StickyNoteRules::isLive)
-        val lookup = resolveVisibleTarget(rawNoteId, live)
+        val lookup = visibility.resolveVisibleTarget(rawNoteId, live)
         val target = when (lookup) {
             is TargetLookup.ReadRequired -> return result("read_required", lookup.reason)
             is TargetLookup.NotFound -> return result("not_found", lookup.reason)
@@ -484,14 +364,7 @@ class StickyNoteToolSession(
             "read_required" -> result("read_required", STALE_NOTE)
             else -> result("not_found", "未找到对应的活跃或已完成便签。")
         }
-        synchronized(stateLock) {
-            if (delete) {
-                visibleNotes.remove(target.id)
-            } else {
-                visibleNotes[target.id] = updated
-            }
-            pendingBatchNotes.remove(target.id)
-        }
+        visibility.recordDirectChange(target, updated, delete)
         if (delete) onDeleted(updated, turnDeleteBatchId) else onCrossedOff(updated)
         return buildJsonObject {
             put("status", outcome.status)
@@ -545,46 +418,6 @@ class StickyNoteToolSession(
         }.toString()
     }
 
-    private sealed class TargetLookup {
-        data class Found(val note: StickyNote) : TargetLookup()
-        data class ReadRequired(val reason: String) : TargetLookup()
-        data class NotFound(val reason: String) : TargetLookup()
-    }
-
-    private fun resolveVisibleTarget(rawNoteId: String, liveNotes: List<StickyNote>): TargetLookup {
-        val token = rawNoteId.trim()
-        val upper = token.uppercase(Locale.ROOT)
-        val (resolvedId, seenNote, hasVisibility) = synchronized(stateLock) {
-            val id = aliasToId[upper] ?: pendingBatchAliases[upper] ?: token
-            Triple(id, visibleNotes[id], hasPreseeded || completedRead)
-        }
-        val liveTarget = liveNotes.firstOrNull { it.id == resolvedId }
-        if (seenNote == null) {
-            return when {
-                liveTarget != null -> TargetLookup.ReadRequired("请先调用 read_notes 并等待返回结果后再操作该便签。")
-                !hasVisibility -> TargetLookup.ReadRequired("请先调用 read_notes 核对便签编号后再操作。")
-                else -> TargetLookup.NotFound("未找到对应的活跃或已完成便签。")
-            }
-        }
-        return when {
-            liveTarget == null -> TargetLookup.NotFound("未找到对应的活跃或已完成便签（可能已被删除）。")
-            liveTarget.contentIdentity() != seenNote.contentIdentity() -> TargetLookup.ReadRequired(STALE_NOTE)
-            else -> TargetLookup.Found(seenNote)
-        }
-    }
-
-    private fun noteJson(note: StickyNote, alias: String): JsonObject = buildJsonObject {
-        put("note_id", note.id)
-        if (alias.isNotBlank()) put("ref_id", alias)
-        put("content", note.content)
-        put("status", note.status.name)
-        put("locked", note.locked)
-        note.dueAt?.let { put("due_at", MemoryReminderTime.formatDateTime(it, zone)) }
-        if (note.updatedAt > 0L) {
-            put("updated_at", Instant.ofEpochMilli(note.updatedAt).atZone(zone).toLocalDate().toString())
-        }
-    }
-
     private inline fun JsonObject.requireString(
         name: String,
         actionSuffix: String,
@@ -615,248 +448,23 @@ class StickyNoteToolSession(
     }
 
     companion object {
-        const val READ_NOTES = "read_notes"
-        const val PROPOSE_ADD_NOTE = "propose_add_note"
-        const val PROPOSE_EDIT_NOTE = "propose_edit_note"
-        const val DELETE_NOTE = "delete_note"
-        const val SHOW_NOTE_BOARD = "show_note_board"
+        const val READ_NOTES = StickyNoteToolContract.READ_NOTES
+        const val PROPOSE_ADD_NOTE = StickyNoteToolContract.PROPOSE_ADD_NOTE
+        const val PROPOSE_EDIT_NOTE = StickyNoteToolContract.PROPOSE_EDIT_NOTE
+        const val DELETE_NOTE = StickyNoteToolContract.DELETE_NOTE
+        const val SHOW_NOTE_BOARD = StickyNoteToolContract.SHOW_NOTE_BOARD
 
-        const val MAX_READS = 2
-        const val MAX_PROPOSALS = 3
-        private const val STALE_NOTE = "便签已变更，请重新调用 read_notes 核对后再操作。"
-        const val MAX_SHOW = 1
-        const val MAX_QUERY_LENGTH = 200
+        const val MAX_READS = StickyNoteToolContract.MAX_READS
+        const val MAX_PROPOSALS = StickyNoteToolContract.MAX_PROPOSALS
+        private const val STALE_NOTE = StickyNoteToolContract.STALE_NOTE
+        const val MAX_SHOW = StickyNoteToolContract.MAX_SHOW
+        const val MAX_QUERY_LENGTH = StickyNoteToolContract.MAX_QUERY_LENGTH
 
-        const val POLICY =
-            "结合上下文和已有便签，自主判断哪些事值得帮用户记下来。即使安排隐含在对话中，也可以主动用 propose_add_note 建议新增，已有事项改期或有调整时用 propose_edit_note 建议修改，无需等用户下指令。" +
-                "大约半年以内的安排通常用便签，超过半年左右的长期目标可用长期记忆（goal）。半年仅供参考，并非硬性日期限制。避免重复提议或两处重复记录。" +
-                "尊重用户拒绝记录的意愿，不记录密码、密钥或令牌。注意区分用户自己的安排与闲聊、转述或举例。" +
-                "日期明确时结合当前本地时间换算 due_at，用 YYYY-MM-DD，有具体时刻再用 YYYY-MM-DD HH:mm。日期未定也可提议，省略 due_at，不猜测时间。到期弹窗提醒遵循用户设置。" +
-                "已完成的事项可用 propose_edit_note 仅传 note_id 与 status=DONE 划去，不再需要的便签可用 delete_note 移入回收站，两者直接生效。locked=true 的便签不可修改或删除。" +
-                "其他新增与编辑由用户在轻量确认条确认后生效，切勿提前声称已保存或已修改。讨论安排时可按需用 show_note_board 展开侧栏，便签操作已自动展开时不用重复调用。"
-
-        internal const val IMMERSIVE_POLICY_CAUTION =
-            "当前对话处于沉浸式角色扮演模式：调用 propose_add_note / propose_edit_note / delete_note 处理便签的写入与更新时请保持谨慎，仔细区分虚构剧情中的角色安排与用户现实生活中的真实计划、待办或截止事项，避免将纯剧情情节误写入用户的现实便签板；若用户表达了现实中的真实安排或明确要求记录，仍可正常使用便签工具。"
-
-        private val READ_NOTES_DEFINITION = ToolDto(
-            function = buildJsonObject {
-                put("name", READ_NOTES)
-                put("description", "读取当前便签板中的活跃或已完成便签，支持按关键词筛选；不会返回回收站中的已删除条目。")
-                put(
-                    "parameters",
-                    buildJsonObject {
-                        put("type", "object")
-                        put(
-                            "properties",
-                            buildJsonObject {
-                                put(
-                                    "include_done",
-                                    buildJsonObject {
-                                        put("type", "boolean")
-                                        put("description", "可选：是否包含已完成便签，默认 false（仅返回进行中便签）。")
-                                    },
-                                )
-                                put(
-                                    "query",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "可选：按便签正文关键词子串筛选（最多 200 字）；省略则返回全部匹配状态条目。")
-                                    },
-                                )
-                            },
-                        )
-                        put("additionalProperties", false)
-                    },
-                )
-            },
-        )
-
-        private val PROPOSE_ADD_NOTE_DEFINITION = ToolDto(
-            function = buildJsonObject {
-                put("name", PROPOSE_ADD_NOTE)
-                put(
-                    "description",
-                    "结合对话主动建议新增便签，隐含的安排或尚未定下日期的事项也可以提议。用户在轻量确认条确认后才保存。已有事项请用 propose_edit_note 更新。",
-                )
-                put(
-                    "parameters",
-                    buildJsonObject {
-                        put("type", "object")
-                        put(
-                            "properties",
-                            buildJsonObject {
-                                put(
-                                    "content",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "用 1–300 字简要写下要记的事，通常是大约半年以内的安排。")
-                                    },
-                                )
-                                put(
-                                    "due_at",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "可选。结合当前本地时间换算截止日期（YYYY-MM-DD）或具体时刻（YYYY-MM-DD HH:mm），用于到期弹窗提醒。日期未定时省略。")
-                                    },
-                                )
-                                put(
-                                    "reason",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "可选：简短说明为何建议新增该便签（不超过 120 字）。")
-                                    },
-                                )
-                            },
-                        )
-                        put("required", buildJsonArray { add(JsonPrimitive("content")) })
-                        put("additionalProperties", false)
-                    },
-                )
-            },
-        )
-
-        private val PROPOSE_EDIT_NOTE_DEFINITION = ToolDto(
-            function = buildJsonObject {
-                put("name", PROPOSE_EDIT_NOTE)
-                put(
-                    "description",
-                    "从上下文判断已有安排改期或有调整时，可主动建议修改，用户确认后生效。单独改为 DONE 会立即划去并展开便签板，无需确认。锁定便签不可修改。",
-                )
-                put(
-                    "parameters",
-                    buildJsonObject {
-                        put("type", "object")
-                        put(
-                            "properties",
-                            buildJsonObject {
-                                put(
-                                    "note_id",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "要修改的便签编号（UUID 或 N 开头简短引用编号，如 N1）。")
-                                    },
-                                )
-                                put(
-                                    "content",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "可选：修改后的完整便签正文（1–300 字）；省略则保留原内容。")
-                                    },
-                                )
-                                put(
-                                    "status",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("enum", buildJsonArray { add(JsonPrimitive("ACTIVE")); add(JsonPrimitive("DONE")) })
-                                        put("description", "可选：修改状态为 ACTIVE（进行中）或 DONE（已完成）。")
-                                    },
-                                )
-                                put(
-                                    "due_at",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "可选。结合当前本地时间换算新日期（YYYY-MM-DD）或具体时刻（YYYY-MM-DD HH:mm），用于更新到期弹窗提醒。省略保留原时间，空串清除原时间。")
-                                    },
-                                )
-                                put(
-                                    "clear_due_at",
-                                    buildJsonObject {
-                                        put("type", "boolean")
-                                        put("description", "可选：传 true 清除截止时间；不能与非空 due_at 同时传入。")
-                                    },
-                                )
-                                put(
-                                    "reason",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "可选：简短说明修改原因（不超过 120 字）。")
-                                    },
-                                )
-                            },
-                        )
-                        put("required", buildJsonArray { add(JsonPrimitive("note_id")) })
-                        put("additionalProperties", false)
-                    },
-                )
-            },
-        )
-
-        private val DELETE_NOTE_DEFINITION = ToolDto(
-            function = buildJsonObject {
-                put("name", DELETE_NOTE)
-                put("description", "将指定便签直接移入回收站（附带 8 秒限时撤回与 14 天回收站恢复），无需确认，自动展开侧栏。锁定便签不可删除。")
-                put(
-                    "parameters",
-                    buildJsonObject {
-                        put("type", "object")
-                        put(
-                            "properties",
-                            buildJsonObject {
-                                put(
-                                    "note_id",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "要删除的便签编号（UUID 或 N 开头简短引用编号，如 N1）。")
-                                    },
-                                )
-                                put(
-                                    "reason",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put("description", "可选：简短说明删除原因（不超过 120 字）。")
-                                    },
-                                )
-                            },
-                        )
-                        put("required", buildJsonArray { add(JsonPrimitive("note_id")) })
-                        put("additionalProperties", false)
-                    },
-                )
-            },
-        )
-
-        private val SHOW_NOTE_BOARD_DEFINITION = ToolDto(
-            function = buildJsonObject {
-                put("name", SHOW_NOTE_BOARD)
-                put("description", "结合对话判断展示便签是否有帮助，可主动展开侧边便签板供用户查看。此操作不会修改便签。")
-                put(
-                    "parameters",
-                    buildJsonObject {
-                        put("type", "object")
-                        put(
-                            "properties",
-                            buildJsonObject {
-                                put(
-                                    "filter",
-                                    buildJsonObject {
-                                        put("type", "string")
-                                        put(
-                                            "enum",
-                                            buildJsonArray {
-                                                add(JsonPrimitive("active"))
-                                                add(JsonPrimitive("upcoming"))
-                                                add(JsonPrimitive("all"))
-                                            },
-                                        )
-                                        put("description", "可选：侧边便签板默认筛选视角（active 进行中 / upcoming 近期截止 / all 全部未删除），默认 active。")
-                                    },
-                                )
-                            },
-                        )
-                        put("additionalProperties", false)
-                    },
-                )
-            },
-        )
+        const val POLICY = StickyNoteToolContract.POLICY
+        internal const val IMMERSIVE_POLICY_CAUTION = StickyNoteToolContract.IMMERSIVE_POLICY_CAUTION
 
         /** 字节级恒定的 5 个便签工具声明列表，供 OpenAI 与 Anthropic 双协议直接使用。 */
-        val DEFINITIONS: List<ToolDto> = listOf(
-            READ_NOTES_DEFINITION,
-            PROPOSE_ADD_NOTE_DEFINITION,
-            PROPOSE_EDIT_NOTE_DEFINITION,
-            DELETE_NOTE_DEFINITION,
-            SHOW_NOTE_BOARD_DEFINITION,
-        )
+        val DEFINITIONS: List<ToolDto> = StickyNoteToolContract.DEFINITIONS
 
         /** 按无痕/角色扮演/续写门控创建本轮工具会话；受限轮次返回 null（零工具声明）。 */
         fun createForTurn(
@@ -893,11 +501,5 @@ class StickyNoteToolSession(
                 immersive = immersive,
             )
         }
-
-        private fun result(status: String, reason: String): String =
-            buildJsonObject {
-                put("status", status)
-                put("reason", reason)
-            }.toString()
     }
 }

@@ -128,24 +128,25 @@ class MemoryWarehouseStore internal constructor(
             val state = readLocked()
             val index = state.entries.indexOfFirst { it.entry.id == entry.id }
             if (index < 0) return@withLock false
-            val content = MemoryRules.clean(entry.content)
-            val topic = MemoryRules.cleanTopic(entry.topic)
-            val category = entry.category.takeIf { it in MemoryRules.CATEGORIES || it == "daily" }.orEmpty()
-            val key = MemoryRules.key(content)
-            if (state.entries.any { it.entry.id != entry.id && MemoryRules.key(it.entry.content) == key }) {
+            val current = state.entries[index]
+            val edit = entry.forMemoryEdit(current.entry, archived = true)
+            val content = MemoryRules.clean(edit.content)
+            val topic = MemoryRules.cleanTopic(edit.topic)
+            val category = edit.category.takeIf { it in MemoryRules.CATEGORIES || it == "daily" }.orEmpty()
+            val key = MemoryRules.entryKey(edit)
+            if (state.entries.any { it.entry.id != entry.id && MemoryRules.entryKey(it.entry) == key }) {
                 throw AppTextException(R.string.err_memory_duplicate)
             }
             val now = nowMs()
-            val current = state.entries[index]
             val updated = current.copy(
                 keywords = if (content == current.entry.content && topic == current.entry.topic) current.keywords else emptyList(),
-                entry = entry.copy(
+                entry = edit.copy(
                     content = content,
                     topic = topic,
                     category = category,
                     updatedAt = now,
                     createdAt = current.entry.createdAt.takeIf { it > 0L } ?: entry.createdAt.takeIf { it > 0L } ?: now,
-                    origin = entry.origin.ifBlank { current.entry.origin.ifBlank { MemoryOrigin.MANUAL } },
+                    origin = edit.origin.ifBlank { current.entry.origin.ifBlank { MemoryOrigin.MANUAL } },
                     referenceCount = current.entry.referenceCount,
                     lastReferencedTurn = current.entry.lastReferencedTurn,
                     lastReferencedAt = current.entry.lastReferencedAt,
@@ -256,12 +257,19 @@ class MemoryWarehouseStore internal constructor(
                 clusters = state.clusters.map { it.copy(rawSnapshots = emptyList(), snapshotReasons = emptyMap()) },
             ))
         }
-        cachedState = digest to state
-        return state
+        val normalized = state.copy(entries = state.entries.map { item ->
+            val entry = item.entry
+            if (entry.isAdventureMemory && (entry.category != "daily" || !entry.content.startsWith(ADVENTURE_MEMORY_TAG))) {
+                item.copy(entry = entry.asAdventureMemory(archived = true))
+            } else item
+        }).keepAdventureBriefs()
+        cachedState = digest to normalized
+        return normalized
     }
 
-    private fun writeLocked(next: MemoryWarehouseState): MemoryWarehouseState {
-        val compress = next.textLength > (if (next.compressionPending) MemoryTiering.WAREHOUSE_COMPRESS_TARGET_CHARS
+    private fun writeLocked(input: MemoryWarehouseState): MemoryWarehouseState {
+        val next = input.keepAdventureBriefs()
+        val compress = next.compressibleLength > (if (next.compressionPending) MemoryTiering.WAREHOUSE_COMPRESS_TARGET_CHARS
             else MemoryTiering.WAREHOUSE_COMPRESS_THRESHOLD_CHARS)
         val state = if (compress == next.compressionPending) next else next.copy(compressionPending = compress)
         val plainBytes = json.encodeToString(state).toByteArray(Charsets.UTF_8)

@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.withoutAssistantCitations
+import com.simplechat.app.stickers.StickerPart
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState

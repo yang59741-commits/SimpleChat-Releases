@@ -1,0 +1,44 @@
+name: Public app checks
+
+on:
+  pull_request:
+  push:
+    branches-ignore: ['**alpha**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Check source boundaries and changed scripts
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            BASE=$(git rev-parse --verify HEAD^ || git hash-object -t tree /dev/null)
+          elif ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git fetch --depth=1 origin "$BASE"
+          fi
+          python3 scripts/check-source.py "$BASE"
+          python3 -B -m unittest discover -s benchmark -p 'test_*.py'
+          if ! git diff --quiet "$BASE" HEAD -- site; then node site/check.mjs; fi
+          if ! git diff --quiet "$BASE" HEAD -- 'scripts/sync-cnb*'; then node --test scripts/sync-cnb.test.mjs; fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Compile and run JVM tests
+        run: ./gradlew -PskipReleaseSigning=true :app:compileDebugKotlin :app:testDebugUnitTest

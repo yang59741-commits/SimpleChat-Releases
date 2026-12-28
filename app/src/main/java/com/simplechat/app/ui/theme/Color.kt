@@ -39,7 +39,7 @@ val AiBubbleLight = Color(0xFFF1EBE0)
 val AiBubbleDark = Color(0xFF2E2620)
 
 // ── 过程面板（思考区）────────────────────────────────────
-val ProcessTextLight = Color(0xFF9A8676)
+val ProcessTextLight = Color(0xFF776354)
 val ProcessTextDark = Color(0xFFA6968A)
 val ProcessBarLight = Color(0xFFE6DAC4)
 val ProcessBarDark = Color(0xFF4A3F35)
@@ -51,12 +51,12 @@ val TextPrimaryDark = Color(0xFFEDE3D3)
 /** 分组说明与脚注（V3 设计稿的 `--sub`）。 */
 val TextSecondaryLight = Color(0xFF705D50)
 val TextSecondaryDark = Color(0xFFB2A294)
-val InactiveTabLight = Color(0xFF8C7462)
+val InactiveTabLight = Color(0xFF78624E)
 val InactiveTabDark = Color(0xFFA6968A)
-val PlaceholderLight = Color(0xFF8D7B68)
+val PlaceholderLight = Color(0xFF76624F)
 val PlaceholderDark = Color(0xFFAD9D8C)
 /** 旁白 / 动作描写（`--act`）。 */
-val ActionTextLight = Color(0xFF8C7462)
+val ActionTextLight = Color(0xFF78624E)
 val ActionTextDark = Color(0xFFB8A390)
 /** 默认柿子橙的强调文字，在浅色纸面和选中底色上比按钮用色更深。 */
 val SayTextLight = Color(0xFFA34723)

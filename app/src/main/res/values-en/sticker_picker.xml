@@ -1,4 +1,5 @@
 <resources>
+    <string name="sticker_attach_to_draft">Add to draft</string>
     <string name="sticker_picker_open">Character stickers</string>
     <string name="sticker_group_recent">Recent</string>
     <string name="sticker_group_daily">Character stickers</string>

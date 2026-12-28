@@ -87,9 +87,6 @@ internal fun ZineReaderPages(
     onSealCapsule: () -> Unit,
     onBack: () -> Unit,
     onFinish: () -> Unit,
-    stickyBoard: ZineStickyBoard = issue.stickyBoard,
-    weeklyCost: ZineWeeklyCost? = null,
-    weeklyCostLoading: Boolean = false,
     redrawing: Boolean = false,
     onRedrawCover: ((showNotice: (String) -> Unit) -> Unit)? = null,
     onOpenMemory: ((String) -> Unit)? = null,
@@ -106,7 +103,8 @@ internal fun ZineReaderPages(
     val colors = LocalChatColors.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = initialPage.coerceIn(0, 4), pageCount = { 5 })
+    val pages = remember(issue) { issue.readerPages() }
+    val pagerState = rememberPagerState(initialPage = initialPage.coerceIn(pages.indices), pageCount = { pages.size })
     var coverReady by remember(issue.id, issue.sealed) { mutableStateOf(false) }
     LaunchedEffect(pagerState, issue.id, issue.sealed, openingFromPreview) {
         if (issue.sealed || openingFromPreview) return@LaunchedEffect
@@ -203,13 +201,7 @@ internal fun ZineReaderPages(
 
             messages()
             if (!finalized) {
-                val bookmarkLabels = listOf(
-                    stringResource(R.string.zine_tab_cover),
-                    stringResource(R.string.zine_tab_stamps),
-                    stringResource(R.string.zine_tab_memories),
-                    stringResource(if (issue.voiceClips.isEmpty()) R.string.zine_tab_cost else R.string.zine_tab_voice),
-                    stringResource(R.string.zine_tab_letter),
-                )
+                val bookmarkLabels = pages.map { stringResource(it.label) }
                 ZineBookmarkTabs(
                     pagerState = pagerState,
                     labels = bookmarkLabels,
@@ -247,12 +239,9 @@ internal fun ZineReaderPages(
                             },
                         )
                         else -> ZineInteriorPage(
-                            page = page,
+                            page = pages[page],
                             issue = issue,
                             settings = settings,
-                            stickyBoard = stickyBoard,
-                            weeklyCost = weeklyCost,
-                            weeklyCostLoading = weeklyCostLoading,
                             showMemorySection = showMemorySection,
                             animateSea = page == 2 && pagerState.settledPage == 2,
                             onOpenMemory = onOpenMemory,
@@ -328,12 +317,9 @@ internal fun ZineReaderPages(
 
 @Composable
 internal fun ZineInteriorPage(
-    page: Int,
+    page: ZineReaderPage,
     issue: ZineIssue,
     settings: ZineSettings,
-    stickyBoard: ZineStickyBoard = issue.stickyBoard,
-    weeklyCost: ZineWeeklyCost? = issue.weeklyCost,
-    weeklyCostLoading: Boolean = false,
     showMemorySection: Boolean = false,
     animateSea: Boolean = false,
     onOpenMemory: ((String) -> Unit)? = null,
@@ -344,26 +330,23 @@ internal fun ZineInteriorPage(
     onSealCapsule: (() -> Unit)? = null,
 ) {
     when (page) {
-        1 -> ZinePageStamps(
+        ZineReaderPage.COVER -> Unit
+        ZineReaderPage.STAMPS -> ZinePageStamps(
             issue = issue,
             settings = settings,
             sample = onSampleStart != null,
             onInspectImage = onInspectImage,
         )
-        2 -> ZinePageTopicsMemories(
+        ZineReaderPage.MEMORIES -> ZinePageTopicsMemories(
             issue = issue,
             showMemorySection = showMemorySection,
             onOpenMemory = onOpenMemory,
             onChat = onChat,
             animateSea = animateSea,
         )
-        3 -> ZinePageVoice(
-            issue = issue,
-            stickyBoard = stickyBoard,
-            weeklyCost = weeklyCost,
-            weeklyCostLoading = weeklyCostLoading,
-        )
-        4 -> ZinePageLetter(
+        ZineReaderPage.VOICE, ZineReaderPage.NOTES -> ZinePageVoice(issue)
+        ZineReaderPage.ADVENTURE -> issue.adventure?.let { ZineAdventurePage(it) }
+        ZineReaderPage.LETTER -> ZinePageLetter(
             issue = issue,
             settings = settings,
             dipTrigger = dipTrigger,

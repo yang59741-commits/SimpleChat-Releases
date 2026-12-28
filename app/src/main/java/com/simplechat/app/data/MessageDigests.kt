@@ -64,6 +64,22 @@ object MessageDigests {
         return RenderedRow(clipped, source = "raw_clipped", isDigest = false)
     }
 
+    internal fun renderHistoryRow(
+        row: LinkedMessageRow,
+        digest: MessageDigestEntity?,
+        terms: List<String>,
+        immersive: Boolean,
+    ): RenderedRow {
+        if (!immersive || row.role != "assistant") return renderForDigestView(row, digest, terms)
+        val projected = ImmersiveHistoryDigest.project(row.content, validSummary(row, digest), terms, ASSISTANT_DIGEST_CHARS)
+        val source = when {
+            projected.fromSummary -> "condensed"
+            row.content.length <= ASSISTANT_DIGEST_CHARS -> "raw_short"
+            else -> "raw_clipped"
+        }
+        return RenderedRow(projected.text, source, projected.fromSummary)
+    }
+
     /** 导入时直接核验已解析的完整助手正文，避免回查包含大附件的消息行。 */
     internal fun validateImported(message: BackupMessage, digest: BackupMessageDigest): Boolean =
         message.role == "assistant" && message.status in setOf("DONE", "STOPPED") &&

@@ -6,8 +6,9 @@ import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.db.SemanticWatermarkRow
 import com.simplechat.app.media.MediaConfig
 import com.simplechat.app.memory.MemoryEntry
-import com.simplechat.app.memory.MemoryRules
 import com.simplechat.app.memory.MemoryState
+import com.simplechat.app.memory.recallBody
+import com.simplechat.app.memory.recallTopic
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -341,8 +342,11 @@ class SemanticIndexer internal constructor(
         )
         if (rawHits.isEmpty()) return@withContext emptyList()
 
+        // 备份替换或同步未追平时，向量库中仍可能有同 ID 的旧记录。
+        val visibleIds = db.conversationDao().linkedHeaders(rawHits.map { it.conversationId }.distinct())
+            .mapTo(HashSet()) { it.id }
         rawHits.groupBy { it.conversationId }
-            .filterKeys { it.isNotBlank() }
+            .filterKeys { it in visibleIds }
             .map { (convId, group) ->
                 val sumScore = group.filter { it.kind == SqliteVectorStore.KIND_SUMMARY }
                     .maxOfOrNull { it.score.toDouble() } ?: 0.0
@@ -369,6 +373,7 @@ class SemanticIndexer internal constructor(
      */
     internal suspend fun cachedMatchedMessageIds(conversationId: String, query: String): List<String> =
         withContext(Dispatchers.IO) {
+            if (db.conversationDao().isFictionalChat(conversationId) != false) return@withContext emptyList()
             val config = runCatching { configFlow.first() }.getOrNull() ?: return@withContext emptyList()
             if (!config.hasEmbedding) return@withContext emptyList()
             val queryVec = api.cachedQueryVector(config, query) ?: return@withContext emptyList()
@@ -434,7 +439,7 @@ class SemanticIndexer internal constructor(
                     val signature = config.embeddingSignature
                     val desired = LinkedHashMap<String, DesiredItem>(entries.size)
                     for (entry in entries) {
-                        val text = EmbeddingText.forMemory(entry.topic, entry.content)
+                        val text = EmbeddingText.forMemory(entry.recallTopic, entry.recallBody)
                         if (text.isEmpty()) continue
                         val key = "mem:${entry.id}"
                         desired[key] = DesiredItem(
@@ -499,11 +504,11 @@ class SemanticIndexer internal constructor(
     private suspend fun collectDesiredItems(): LinkedHashMap<String, DesiredItem> {
         val map = LinkedHashMap<String, DesiredItem>()
 
-        // 1. Active memories (<= 160 entries, MemoryRules.MAX_ENTRIES)
+        // 1. Both active memory pools already enforce their own limits.
         val memState = memoryStates.first()
         if (memState.enabled) {
-            for (entry in memState.entries.take(MemoryRules.MAX_ENTRIES)) {
-                val text = EmbeddingText.forMemory(entry.topic, entry.content)
+            for (entry in memState.entries) {
+                val text = EmbeddingText.forMemory(entry.recallTopic, entry.recallBody)
                 if (text.isEmpty()) continue
                 val key = "mem:${entry.id}"
                 map[key] = DesiredItem(
@@ -520,7 +525,7 @@ class SemanticIndexer internal constructor(
 
         // 2. Conversation summaries + meaningful titles
         val headers = db.conversationDao().allLinkedHeaders()
-        val summariesById = db.summaryDao().getAll().associateBy { it.conversationId }
+        val summariesById = com.simplechat.app.data.ActiveConversationSummaries(db).getAll().associateBy { it.conversationId }
         for (header in headers) {
             val sum = summariesById[header.id]
             val text = EmbeddingText.forSummary(

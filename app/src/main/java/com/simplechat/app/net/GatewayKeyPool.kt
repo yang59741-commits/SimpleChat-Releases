@@ -2,16 +2,13 @@ package com.simplechat.app.net
 
 import com.simplechat.app.data.GatewayCredentials
 import com.simplechat.app.data.GatewayKeyEntry
-import com.simplechat.app.data.GatewayKeyStrategy
+import com.simplechat.app.net.GatewayKeyRotation.SelectionResult
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 
 internal const val StreamRetryWindowMs = 15_000L
@@ -50,7 +47,7 @@ enum class GatewayKeyFailureAction {
  */
 class GatewayKeyPool(
     private val now: () -> Long = { System.nanoTime() / 1_000_000L },
-    private val wallClock: () -> Long = { System.currentTimeMillis() },
+    wallClock: () -> Long = { System.currentTimeMillis() },
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     /** 流式单次尝试在发出任何正文前的 HTTP 失败详情，供池决策冷却与切换。 */
@@ -72,102 +69,14 @@ class GatewayKeyPool(
         val retryAfterMs: Long? = null,
     )
 
-    private data class InternalKeyHealth(
-        val keyId: String,
-        val status: GatewayKeyHealthStatus = GatewayKeyHealthStatus.HEALTHY,
-        val cooldownUntilMonoMs: Long = 0L,
-        val cooldownUntilEpochMs: Long = 0L,
-        val lastError: String? = null,
-        val consecutiveFailures: Int = 0,
-        val successCount: Int = 0,
-        val failCount: Int = 0,
-        val failedAtGeneration: Long = -1L,
-    ) {
-        fun isCoolingAtMono(nowMonoMs: Long): Boolean =
-            status != GatewayKeyHealthStatus.HEALTHY && cooldownUntilMonoMs > nowMonoMs
+    private val rotation = GatewayKeyRotation(now, wallClock)
+    val healthFlow = rotation.healthFlow
 
-        fun toPublic(): GatewayKeyRuntimeHealth = GatewayKeyRuntimeHealth(
-            keyId = keyId,
-            status = status,
-            cooldownUntilEpochMs = cooldownUntilEpochMs,
-            lastError = lastError,
-            consecutiveFailures = consecutiveFailures,
-            successCount = successCount,
-            failCount = failCount,
-        )
-    }
+    fun resetCooldown(profileId: String, keyId: String? = null) =
+        rotation.resetCooldown(profileId, keyId)
 
-    private class ProfilePoolState {
-        val health = linkedMapOf<String, InternalKeyHealth>()
-        var stickyKeyId: String? = null
-        var roundRobinCursor: Int = 0
-        var generation: Long = 0L
-    }
-
-    private sealed interface SelectionResult {
-        data class Selected(val entry: GatewayKeyEntry, val startGeneration: Long) : SelectionResult
-        data class AllCooling(val minRemainingMs: Long) : SelectionResult
-        data object Exhausted : SelectionResult
-    }
-
-    private val lock = Any()
-    private val profiles = linkedMapOf<String, ProfilePoolState>()
-    private val _healthFlow = MutableStateFlow<Map<String, Map<String, GatewayKeyRuntimeHealth>>>(emptyMap())
-    val healthFlow: StateFlow<Map<String, Map<String, GatewayKeyRuntimeHealth>>> = _healthFlow.asStateFlow()
-
-    fun resetCooldown(profileId: String, keyId: String? = null) {
-        if (profileId.isBlank()) return
-        synchronized(lock) {
-            val state = profiles[profileId] ?: return
-            var changed = false
-            if (keyId != null) {
-                val prev = state.health[keyId] ?: return
-                state.health[keyId] = prev.copy(
-                    status = GatewayKeyHealthStatus.HEALTHY,
-                    cooldownUntilMonoMs = 0L,
-                    cooldownUntilEpochMs = 0L,
-                    consecutiveFailures = 0,
-                    lastError = null,
-                )
-                changed = true
-            } else {
-                for ((id, prev) in state.health.entries.toList()) {
-                    state.health[id] = prev.copy(
-                        status = GatewayKeyHealthStatus.HEALTHY,
-                        cooldownUntilMonoMs = 0L,
-                        cooldownUntilEpochMs = 0L,
-                        consecutiveFailures = 0,
-                        lastError = null,
-                    )
-                    changed = true
-                }
-            }
-            if (changed) {
-                state.generation++
-                publishHealthLocked()
-            }
-        }
-    }
-
-    fun recordSingleKeyTestSuccess(profileId: String, keyId: String) {
-        if (profileId.isBlank() || keyId.isBlank()) return
-        synchronized(lock) {
-            val state = profiles.getOrPut(profileId) { ProfilePoolState() }
-            val prev = state.health[keyId]
-            state.health[keyId] = InternalKeyHealth(
-                keyId = keyId,
-                status = GatewayKeyHealthStatus.HEALTHY,
-                cooldownUntilMonoMs = 0L,
-                cooldownUntilEpochMs = 0L,
-                lastError = null,
-                consecutiveFailures = 0,
-                successCount = (prev?.successCount ?: 0) + 1,
-                failCount = prev?.failCount ?: 0,
-                failedAtGeneration = prev?.failedAtGeneration ?: -1L,
-            )
-            publishHealthLocked()
-        }
-    }
+    fun recordSingleKeyTestSuccess(profileId: String, keyId: String) =
+        rotation.recordSingleKeyTestSuccess(profileId, keyId)
 
     fun recordSingleKeyTestFailure(
         profileId: String,
@@ -175,75 +84,13 @@ class GatewayKeyPool(
         httpCode: Int?,
         errorMessage: String?,
         retryAfterMs: Long? = null,
-    ) {
-        if (profileId.isBlank() || keyId.isBlank()) return
-        synchronized(lock) {
-            val nowMono = now()
-            val nowEpoch = wallClock()
-            val state = profiles.getOrPut(profileId) { ProfilePoolState() }
-            expireProfileLocked(state, nowMono)
-            val prev = state.health[keyId]
-            val action = httpCode?.let { classifyHttpFailure(it, errorMessage) } ?: GatewayKeyFailureAction.NO_ROTATE
-            val cleanError = cleanErrorSummary(errorMessage, httpCode)
-            state.generation++
-            val updated = if (action != GatewayKeyFailureAction.NO_ROTATE) {
-                val cooldownMs = computeCooldownMs(action, retryAfterMs)
-                InternalKeyHealth(
-                    keyId = keyId,
-                    status = action.toHealthStatus(),
-                    cooldownUntilMonoMs = nowMono + cooldownMs,
-                    cooldownUntilEpochMs = nowEpoch + cooldownMs,
-                    lastError = cleanError,
-                    consecutiveFailures = (prev?.consecutiveFailures ?: 0) + 1,
-                    successCount = prev?.successCount ?: 0,
-                    failCount = (prev?.failCount ?: 0) + 1,
-                    failedAtGeneration = state.generation,
-                )
-            } else {
-                val keepCooling = prev != null && prev.isCoolingAtMono(nowMono)
-                InternalKeyHealth(
-                    keyId = keyId,
-                    status = if (keepCooling) prev.status else GatewayKeyHealthStatus.HEALTHY,
-                    cooldownUntilMonoMs = if (keepCooling) prev.cooldownUntilMonoMs else 0L,
-                    cooldownUntilEpochMs = if (keepCooling) prev.cooldownUntilEpochMs else 0L,
-                    lastError = cleanError,
-                    consecutiveFailures = (prev?.consecutiveFailures ?: 0) + 1,
-                    successCount = prev?.successCount ?: 0,
-                    failCount = (prev?.failCount ?: 0) + 1,
-                    failedAtGeneration = prev?.failedAtGeneration ?: -1L,
-                )
-            }
-            state.health[keyId] = updated
-            publishHealthLocked()
-        }
-    }
+    ) = rotation.recordSingleKeyTestFailure(profileId, keyId, httpCode, errorMessage, retryAfterMs)
 
     /**
      * 选取当前最适合的一次性密钥（用于无法接入池重试的辅助调用，例如语音通话视觉兜底）。
      * 单密钥或全部冷却时回落到 [GatewayCredentials.primaryKey]。
      */
-    fun peekPreferredKey(credentials: GatewayCredentials): String {
-        val activeKeys = credentials.activeKeys
-        if (activeKeys.isEmpty()) return ""
-        if (activeKeys.size == 1) return activeKeys.first().key
-        synchronized(lock) {
-            val nowMono = now()
-            val state = profiles[credentials.profileId]
-            if (state != null) {
-                if (expireProfileLocked(state, nowMono)) publishHealthLocked()
-                fun isHealthy(entry: GatewayKeyEntry): Boolean =
-                    state.health[entry.id]?.isCoolingAtMono(nowMono) != true
-
-                if (credentials.strategy == GatewayKeyStrategy.STICKY_FAILOVER) {
-                    state.stickyKeyId?.let { stickyId ->
-                        activeKeys.firstOrNull { it.id == stickyId && isHealthy(it) }?.let { return it.key }
-                    }
-                }
-                activeKeys.firstOrNull(::isHealthy)?.let { return it.key }
-            }
-        }
-        return activeKeys.first().key
-    }
+    fun peekPreferredKey(credentials: GatewayCredentials): String = rotation.peekPreferredKey(credentials)
 
     /** 执行非流式请求（如拉取模型列表），在多密钥场景下支持自动冷却与切换。 */
     suspend fun <T> execute(
@@ -265,10 +112,10 @@ class GatewayKeyPool(
         }
         if (activeKeys.size == 1) {
             val single = activeKeys.first()
-            val startGen = currentGeneration(credentials.profileId)
+            val startGen = rotation.currentGeneration(credentials.profileId)
             return try {
                 val value = block(single.key)
-                recordSuccess(credentials.profileId, single.id, startGen, credentials.strategy)
+                rotation.recordSuccess(credentials.profileId, single.id, startGen, credentials.strategy)
                 onKeySucceeded?.invoke(single.id)
                 Result.success(value)
             } catch (cancelled: CancellationException) {
@@ -281,7 +128,7 @@ class GatewayKeyPool(
                         classificationText(info.serverMessage, info.rawBody),
                     )
                     if (action != GatewayKeyFailureAction.NO_ROTATE) {
-                        recordCooldownFailure(
+                        rotation.recordCooldownFailure(
                             profileId = credentials.profileId,
                             keyId = single.id,
                             action = action,
@@ -299,7 +146,7 @@ class GatewayKeyPool(
         var lastError: Throwable? = null
 
         for (attemptIndex in 0 until maxAttempts) {
-            val selection = selectNextKey(
+            val selection = rotation.selectNextKey(
                 credentials = credentials,
                 attemptedIds = attemptedIds,
                 preferredKeyId = if (attemptIndex == 0) preferredKeyId else null,
@@ -316,7 +163,7 @@ class GatewayKeyPool(
                     attemptedIds += entry.id
                     try {
                         val value = block(entry.key)
-                        recordSuccess(credentials.profileId, entry.id, selection.startGeneration, credentials.strategy)
+                        rotation.recordSuccess(credentials.profileId, entry.id, selection.startGeneration, credentials.strategy)
                         onKeySucceeded?.invoke(entry.id)
                         return Result.success(value)
                     } catch (cancelled: CancellationException) {
@@ -330,7 +177,7 @@ class GatewayKeyPool(
                         if (action == GatewayKeyFailureAction.NO_ROTATE) {
                             return Result.failure(error)
                         }
-                        recordCooldownFailure(
+                        rotation.recordCooldownFailure(
                             profileId = credentials.profileId,
                             keyId = entry.id,
                             action = action,
@@ -338,7 +185,7 @@ class GatewayKeyPool(
                             retryAfterMs = info?.retryAfterMs,
                         )
                         val hasMoreAttempts = attemptIndex + 1 < maxAttempts
-                        if (!hasMoreAttempts || !hasHealthyCandidate(credentials, attemptedIds)) {
+                        if (!hasMoreAttempts || !rotation.hasHealthyCandidate(credentials, attemptedIds)) {
                             return Result.failure(error)
                         }
                         pause(SWITCH_DELAY_MS)
@@ -387,9 +234,9 @@ class GatewayKeyPool(
 
         for (attemptIndex in 0 until maxAttempts) {
             val selection = if (activeKeys.size == 1 && !credentials.retryFirstKeyOnly) {
-                SelectionResult.Selected(activeKeys.single(), currentGeneration(credentials.profileId))
+                SelectionResult.Selected(activeKeys.single(), rotation.currentGeneration(credentials.profileId))
             } else {
-                selectNextKey(credentials, attemptedIds, preferredKeyId.takeIf { attemptIndex == 0 })
+                rotation.selectNextKey(credentials, attemptedIds, preferredKeyId.takeIf { attemptIndex == 0 })
             }
             when (selection) {
                 is SelectionResult.AllCooling -> {
@@ -489,7 +336,7 @@ class GatewayKeyPool(
 
                     if (failure == null) {
                         deferredCacheUsage?.let { emit(it) }
-                        recordSuccess(credentials.profileId, entry.id, selection.startGeneration, credentials.strategy)
+                        rotation.recordSuccess(credentials.profileId, entry.id, selection.startGeneration, credentials.strategy)
                         onKeySucceeded?.invoke(entry.id)
                         return@flow
                     }
@@ -518,7 +365,7 @@ class GatewayKeyPool(
                     lastFailure = failure
                     // A dropped socket says nothing about the key's health.
                     if (!failure.retryableDisconnect) {
-                        recordCooldownFailure(
+                        rotation.recordCooldownFailure(
                             profileId = credentials.profileId,
                             keyId = entry.id,
                             action = action,
@@ -529,7 +376,7 @@ class GatewayKeyPool(
 
                     val hasMoreAttempts = attemptIndex + 1 < maxAttempts
                     val transient = action == GatewayKeyFailureAction.ROTATE_TRANSIENT
-                    if (!hasMoreAttempts || !hasHealthyCandidate(credentials, attemptedIds) ||
+                    if (!hasMoreAttempts || !rotation.hasHealthyCandidate(credentials, attemptedIds) ||
                         !pauseForRetry(failure.httpCode, SWITCH_DELAY_MS, transient)
                     ) {
                         (failure.requestCacheUsage ?: deferredCacheUsage)?.let { emit(it) }
@@ -540,179 +387,6 @@ class GatewayKeyPool(
                 }
             }
         }
-    }
-
-    private fun currentGeneration(profileId: String): Long {
-        if (profileId.isBlank()) return 0L
-        return synchronized(lock) { profiles[profileId]?.generation ?: 0L }
-    }
-
-    private fun selectNextKey(
-        credentials: GatewayCredentials,
-        attemptedIds: Set<String>,
-        preferredKeyId: String?,
-    ): SelectionResult {
-        val activeKeys = credentials.activeKeys
-        synchronized(lock) {
-            val nowMono = now()
-            val state = profiles.getOrPut(credentials.profileId) { ProfilePoolState() }
-            if (expireProfileLocked(state, nowMono)) {
-                publishHealthLocked()
-            }
-
-            fun isHealthy(entry: GatewayKeyEntry): Boolean =
-                state.health[entry.id]?.isCoolingAtMono(nowMono) != true
-
-            if (preferredKeyId != null) {
-                activeKeys.firstOrNull {
-                    it.id == preferredKeyId && it.id !in attemptedIds && isHealthy(it)
-                }?.let { return SelectionResult.Selected(it, state.generation) }
-            }
-
-            val selected: GatewayKeyEntry? = when (credentials.strategy) {
-                GatewayKeyStrategy.PRIORITY_FAILOVER -> {
-                    activeKeys.firstOrNull { it.id !in attemptedIds && isHealthy(it) }
-                }
-                GatewayKeyStrategy.STICKY_FAILOVER -> {
-                    val sticky = state.stickyKeyId?.let { stickyId ->
-                        activeKeys.firstOrNull { it.id == stickyId && it.id !in attemptedIds && isHealthy(it) }
-                    }
-                    sticky ?: activeKeys.firstOrNull { it.id !in attemptedIds && isHealthy(it) }
-                }
-                GatewayKeyStrategy.ROUND_ROBIN -> {
-                    val size = activeKeys.size
-                    val start = ((state.roundRobinCursor % size) + size) % size
-                    var picked: GatewayKeyEntry? = null
-                    for (offset in 0 until size) {
-                        val idx = (start + offset) % size
-                        val candidate = activeKeys[idx]
-                        if (candidate.id !in attemptedIds && isHealthy(candidate)) {
-                            state.roundRobinCursor = (idx + 1) % size
-                            picked = candidate
-                            break
-                        }
-                    }
-                    picked
-                }
-            }
-
-            if (selected != null) {
-                return SelectionResult.Selected(selected, state.generation)
-            }
-
-            if (attemptedIds.isEmpty()) {
-                val minRemaining = activeKeys.mapNotNull { entry ->
-                    state.health[entry.id]?.takeIf { it.isCoolingAtMono(nowMono) }?.let {
-                        (it.cooldownUntilMonoMs - nowMono).coerceAtLeast(1_000L)
-                    }
-                }.minOrNull() ?: RATE_LIMIT_COOLDOWN_MS
-                return SelectionResult.AllCooling(minRemaining)
-            }
-            return SelectionResult.Exhausted
-        }
-    }
-
-    private fun hasHealthyCandidate(
-        credentials: GatewayCredentials,
-        attemptedIds: Set<String>,
-    ): Boolean = synchronized(lock) {
-        val nowMono = now()
-        val state = profiles[credentials.profileId]
-        credentials.activeKeys.any { entry ->
-            entry.id !in attemptedIds && (state?.health?.get(entry.id)?.isCoolingAtMono(nowMono) != true)
-        }
-    }
-
-    private fun recordSuccess(
-        profileId: String,
-        keyId: String,
-        startGeneration: Long,
-        strategy: GatewayKeyStrategy,
-    ) {
-        if (profileId.isBlank() || keyId.isBlank()) return
-        synchronized(lock) {
-            val state = profiles.getOrPut(profileId) { ProfilePoolState() }
-            val prev = state.health[keyId]
-            val newerFailureOccurred = prev != null && prev.failedAtGeneration > startGeneration
-            if (newerFailureOccurred) {
-                state.health[keyId] = prev.copy(successCount = prev.successCount + 1)
-            } else {
-                state.health[keyId] = InternalKeyHealth(
-                    keyId = keyId,
-                    status = GatewayKeyHealthStatus.HEALTHY,
-                    cooldownUntilMonoMs = 0L,
-                    cooldownUntilEpochMs = 0L,
-                    lastError = null,
-                    consecutiveFailures = 0,
-                    successCount = (prev?.successCount ?: 0) + 1,
-                    failCount = prev?.failCount ?: 0,
-                    failedAtGeneration = prev?.failedAtGeneration ?: -1L,
-                )
-                if (strategy == GatewayKeyStrategy.STICKY_FAILOVER) {
-                    state.stickyKeyId = keyId
-                }
-            }
-            publishHealthLocked()
-        }
-    }
-
-    private fun recordCooldownFailure(
-        profileId: String,
-        keyId: String,
-        action: GatewayKeyFailureAction,
-        errorSummary: String?,
-        retryAfterMs: Long?,
-    ) {
-        if (profileId.isBlank() || keyId.isBlank()) return
-        synchronized(lock) {
-            val nowMono = now()
-            val nowEpoch = wallClock()
-            val state = profiles.getOrPut(profileId) { ProfilePoolState() }
-            val prev = state.health[keyId]
-            val cooldownMs = computeCooldownMs(action, retryAfterMs)
-            state.generation++
-            state.health[keyId] = InternalKeyHealth(
-                keyId = keyId,
-                status = action.toHealthStatus(),
-                cooldownUntilMonoMs = nowMono + cooldownMs,
-                cooldownUntilEpochMs = nowEpoch + cooldownMs,
-                lastError = errorSummary,
-                consecutiveFailures = (prev?.consecutiveFailures ?: 0) + 1,
-                successCount = prev?.successCount ?: 0,
-                failCount = (prev?.failCount ?: 0) + 1,
-                failedAtGeneration = state.generation,
-            )
-            publishHealthLocked()
-        }
-    }
-
-    private fun expireProfileLocked(state: ProfilePoolState, nowMono: Long): Boolean {
-        var changed = false
-        for ((id, entry) in state.health.entries.toList()) {
-            if (entry.status != GatewayKeyHealthStatus.HEALTHY && entry.cooldownUntilMonoMs <= nowMono) {
-                state.health[id] = entry.copy(
-                    status = GatewayKeyHealthStatus.HEALTHY,
-                    cooldownUntilMonoMs = 0L,
-                    cooldownUntilEpochMs = 0L,
-                    consecutiveFailures = 0,
-                )
-                changed = true
-            }
-        }
-        return changed
-    }
-
-    private fun publishHealthLocked() {
-        val snapshot = linkedMapOf<String, Map<String, GatewayKeyRuntimeHealth>>()
-        for ((profileId, state) in profiles) {
-            if (state.health.isEmpty()) continue
-            val map = linkedMapOf<String, GatewayKeyRuntimeHealth>()
-            for ((keyId, entry) in state.health) {
-                map[keyId] = entry.toPublic()
-            }
-            snapshot[profileId] = map
-        }
-        _healthFlow.value = snapshot
     }
 
     companion object {
@@ -804,20 +478,13 @@ class GatewayKeyPool(
             GatewayKeyFailureAction.NO_ROTATE -> 0L
         }
 
-        private fun GatewayKeyFailureAction.toHealthStatus(): GatewayKeyHealthStatus = when (this) {
-            GatewayKeyFailureAction.ROTATE_RATE_LIMIT -> GatewayKeyHealthStatus.COOLING_RATE_LIMIT
-            GatewayKeyFailureAction.ROTATE_AUTH_OR_QUOTA -> GatewayKeyHealthStatus.COOLING_AUTH_OR_QUOTA
-            GatewayKeyFailureAction.ROTATE_TRANSIENT -> GatewayKeyHealthStatus.COOLING_TRANSIENT
-            GatewayKeyFailureAction.NO_ROTATE -> GatewayKeyHealthStatus.HEALTHY
-        }
-
         private fun classificationText(serverMessage: String?, rawBody: String?): String? =
             listOfNotNull(
                 serverMessage?.trim()?.takeIf { it.isNotEmpty() },
                 rawBody?.trim()?.takeIf { it.isNotEmpty() },
             ).joinToString(" ").takeIf { it.isNotEmpty() }
 
-        private fun cleanErrorSummary(message: String?, httpCode: Int?): String? =
+        internal fun cleanErrorSummary(message: String?, httpCode: Int?): String? =
             message?.trim()?.takeIf { it.isNotEmpty() }?.take(160)
                 ?: httpCode?.let { "HTTP $it" }
     }

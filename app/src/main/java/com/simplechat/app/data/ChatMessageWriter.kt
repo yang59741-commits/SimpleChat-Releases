@@ -11,11 +11,11 @@ import com.simplechat.app.embedding.SemanticIndexer
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.notes.StickyNoteStore
-import com.simplechat.app.ui.chat.MessageRole
-import com.simplechat.app.ui.chat.MessageStatus
-import com.simplechat.app.ui.chat.UiMessage
-import com.simplechat.app.ui.chat.localReferences
-import com.simplechat.app.ui.chat.memoryMutations
+import com.simplechat.app.chat.MessageRole
+import com.simplechat.app.chat.MessageStatus
+import com.simplechat.app.chat.ChatMessage
+import com.simplechat.app.chat.localReferences
+import com.simplechat.app.chat.memoryMutations
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -82,9 +82,25 @@ internal class ChatMessageWriter(
     }
 
     /** 把实体包成 UI 模型，补上兄弟数。 */
-    private suspend fun toUiWithCounts(conversationId: String, entity: MessageEntity): UiMessage {
+    private suspend fun toUiWithCounts(conversationId: String, entity: MessageEntity): ChatMessage {
         val count = messages.countSiblings(conversationId, entity.parentId).coerceAtLeast(1)
         return entity.toUi().copy(variantCount = count)
+    }
+
+    /** 选项与对应书页同进同出，退出后不会留下只有选项、没有后文的半个回合。 */
+    suspend fun appendAdventureChoice(
+        conversationId: String,
+        anchorId: String,
+        choice: String,
+        scene: String,
+    ): Pair<ChatMessage, ChatMessage>? = db.withTransaction {
+        if (conversations.findById(conversationId)?.adventureState != "active" ||
+            branches.tailId(conversationId) != anchorId
+        ) return@withTransaction null
+        val user = addSibling(conversationId, anchorId, MessageRole.USER, choice)
+        val reply = addSibling(conversationId, user.id, MessageRole.ASSISTANT, scene)
+        touchConversation(conversationId)
+        toUiWithCounts(conversationId, user) to toUiWithCounts(conversationId, reply)
     }
 
     /**
@@ -98,7 +114,7 @@ internal class ChatMessageWriter(
         content: String,
         attachments: List<Attachment>,
         fromImagePanel: Boolean,
-    ): UiMessage =
+    ): ChatMessage =
         assets.withAttachmentCleanup { files ->
             val parentId = branches.tailId(conversationId)
             val entity = addSibling(
@@ -197,7 +213,7 @@ internal class ChatMessageWriter(
      *
      * 与 [resetForRetry] 相对：那个是"这次请求重来"，这个是"接着上一次写"。
      */
-    suspend fun resumeStreaming(prefix: UiMessage) =
+    suspend fun resumeStreaming(prefix: ChatMessage) =
         messages.resumeStreaming(prefix.id, prefix.content, prefix.reasoning, ReplyBlocks.encode(prefix.timeline))
 
     suspend fun finishMessage(
@@ -215,10 +231,11 @@ internal class ChatMessageWriter(
         tokensOut: Int?,
         conversationId: String,
         unseen: Boolean,
+        companionScope: String?,
     ) {
         db.withTransaction {
             messages.finish(id, content, reasoning, status.toStorage(), errorMessage, ttftMs, tps,
-                thinkingMs, ReplyBlocks.encode(timeline), stopReason, tokensIn, tokensOut)
+                thinkingMs, ReplyBlocks.encode(timeline), stopReason, tokensIn, tokensOut, companionScope)
             touchConversation(conversationId)
             if (unseen) conversations.setReplyUnseen(conversationId, true)
         }
@@ -298,7 +315,7 @@ internal class ChatMessageWriter(
         tps: Float?,
         thinkingMs: Long?,
         timeline: List<ReplyBlock>,
-    ): UiMessage = assets.withAttachmentCleanup { files ->
+    ): ChatMessage = assets.withAttachmentCleanup { files ->
         // 仅编辑助手正文时保留该轮的本地引用与记忆变动回执（以纯回执载体块形式保存，正文仍以新 content 为准）。
         val preservedTimeline = when {
             timeline.isNotEmpty() -> timeline
@@ -343,7 +360,7 @@ internal class ChatMessageWriter(
         content: String,
         status: MessageStatus,
         model: String,
-    ): UiMessage {
+    ): ChatMessage {
         val result = db.withTransaction {
             val resolvedParent = parentId
                 ?.takeIf { it.isNotEmpty() && messages.findById(it) != null }
@@ -370,7 +387,7 @@ internal class ChatMessageWriter(
         messageId: String,
         content: String,
         status: MessageStatus,
-    ): UiMessage? {
+    ): ChatMessage? {
         val updated = db.withTransaction {
             val existing = messages.findById(messageId) ?: return@withTransaction null
             if (existing.conversationId != conversationId) return@withTransaction null

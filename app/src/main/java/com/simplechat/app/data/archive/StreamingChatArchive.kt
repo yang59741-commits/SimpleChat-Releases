@@ -5,7 +5,10 @@ import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.BackupConversation
 import com.simplechat.app.data.BackupFile
+import com.simplechat.app.data.ImportLimits
 import com.simplechat.app.data.OriginalFileImport
+import com.simplechat.app.data.limitedImport
+import com.simplechat.app.data.readImportBytes
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
@@ -108,13 +111,14 @@ internal object StreamingChatArchive {
 
     fun metadata(zip: ZipFile): BackupFile? {
         val entry = zip.getEntry(ChatArchive.MANIFEST) ?: return null
+        val bytes = zip.readImportBytes(entry, ImportLimits.MANIFEST)
         val manifest = try {
-            if (entry.size !in 1..(1024L * 1024)) return null
-            zip.getInputStream(entry).use { json.parseToJsonElement(it.bufferedReader().readText()).jsonObject }
+            json.parseToJsonElement(bytes.decodeToString()).jsonObject
         } catch (_: IllegalArgumentException) {
             return null
         }
         if (manifest["format"]?.jsonPrimitive?.content != ChatArchive.FORMAT) return null
+        if (bytes.size > 1024 * 1024) throw AppTextException(R.string.import_size_exceeded)
         when (manifest["version"]?.jsonPrimitive?.intOrNull) {
             1 -> return null
             2 -> Unit
@@ -134,7 +138,9 @@ internal object StreamingChatArchive {
     private inline fun <reified T> read(zip: ZipFile, name: String): T {
         val entry = zip.getEntry(name) ?: damaged()
         return try {
-            zip.getInputStream(entry).use { json.decodeFromStream<T>(it) }
+            val limit = if (name == ChatArchive.BACKUP) ImportLimits.BACKUP else ImportLimits.SESSION
+            if (entry.size > limit) throw AppTextException(R.string.import_size_exceeded)
+            zip.getInputStream(entry).limitedImport(limit).use { json.decodeFromStream<T>(it) }
         } catch (_: SerializationException) {
             damaged()
         }

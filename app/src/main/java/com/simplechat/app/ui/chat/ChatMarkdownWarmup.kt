@@ -1,5 +1,8 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.isReceiptCarrierBlock
+import com.simplechat.app.chat.localReferences
+import com.simplechat.app.stickers.StickerPart
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect

@@ -33,7 +33,7 @@ internal data class HistorySearchResult(
  */
 class SearchIndexer(private val db: AppDatabase) {
     private val dao = db.searchDao()
-    private val summaries = db.summaryDao()
+    private val summaries = ActiveConversationSummaries(db)
     private val mutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -180,10 +180,10 @@ internal class ConversationSearch(
     private val conversations = db.conversationDao()
     private val messages = db.messageDao()
     private val searchDao = db.searchDao()
-    private val summaries = db.summaryDao()
+    private val summaries = ActiveConversationSummaries(db)
     private val messageDigests = db.messageDigestDao()
 
-    suspend fun search(currentId: String, query: String, since: Long?, until: Long?): String = withContext(Dispatchers.IO) {
+    suspend fun search(currentId: String, query: String, since: Long?, until: Long?, immersive: Boolean = false): String = withContext(Dispatchers.IO) {
         val terms = ConversationLookup.terms(query)
         val tokens = SearchTokens.query(query)
         val ranged = since != null || until != null
@@ -201,6 +201,7 @@ internal class ConversationSearch(
                 candidates = all,
                 note = "未提供关键词，已按顺序全量浏览。$rangeNote",
                 digestsByConversation = digestsByConversation,
+                immersive = immersive,
             )
         }
         val lexical = try {
@@ -212,7 +213,7 @@ internal class ConversationSearch(
         val semanticHits = runCatching {
             semanticIndexer?.searchConversations(currentId, query, since, until).orEmpty()
         }.getOrDefault(emptyList())
-        val ranked = fuseCandidates(lexical, semanticHits, terms, since, until).take(RESULTS)
+        val ranked = fuseCandidates(lexical, summaries.filterSemantic(semanticHits), terms, since, until).take(RESULTS)
         if (ranked.isNotEmpty()) return@withContext ConversationLookup.candidatesJson(ranked, terms, rangeNote)
         // Keywords without a match: show the newest conversations instead of a dead end.
         ConversationLookup.recentCandidatesJson(recent(currentId, 8, since, until).take(5),
@@ -290,11 +291,9 @@ internal class ConversationSearch(
         limit: Int = RESULTS,
     ): List<ConversationLookup.Candidate> {
         val hits = searchDao.match(query.match, currentId).mapNotNull { row ->
-            val info = MatchInfo.parse(row.info) ?: return@mapNotNull null
-            if (info.phrases != query.phrases.size) return@mapNotNull null
             val message = row.kind == HistoryRanking.KIND_USER || row.kind == HistoryRanking.KIND_ASSISTANT
             if (message && ((since != null && row.createdAt < since) || (until != null && row.createdAt > until))) return@mapNotNull null
-            HistoryRanking.Hit(row.conversationId, row.refId, row.kind, row.createdAt, info.bm25(TOKENS_COLUMN))
+            row.historyHit(query)
         }
         if (hits.isEmpty()) return emptyList()
         val headers = hits.map { it.conversationId }.distinct().chunked(500)
@@ -317,15 +316,16 @@ internal class ConversationSearch(
             if (evidence.isEmpty()) null else header to evidence
         }
         val paths = verified.associate { (header, evidence) -> header.id to evidence.map { it.id }.toSet() }
+        val summaryById = summaries.findAll(paths.keys.toList()).associateBy { it.conversationId }
         val second = HistoryRanking.rank(
             hits.filter { hit ->
                 val path = paths[hit.conversationId] ?: return@filter false
-                hit.kind == HistoryRanking.KIND_TITLE || hit.kind == HistoryRanking.KIND_SUMMARY || hit.refId in path
+                if (hit.kind == HistoryRanking.KIND_SUMMARY) hit.conversationId in summaryById
+                else hit.kind == HistoryRanking.KIND_TITLE || hit.refId in path
             },
             query, updatedAt, now,
         ).take(limit)
         val evidenceById = verified.associate { (header, evidence) -> header.id to (header to evidence) }
-        val summaryById = summaries.findAll(second.map { it.conversationId }).associateBy { it.conversationId }
         return second.map { ranked ->
             val (header, evidence) = evidenceById.getValue(ranked.conversationId)
             ConversationLookup.Candidate(
@@ -454,23 +454,23 @@ internal class ConversationSearch(
             // 查询仍可使用上一次成功构建的索引。
         }
         val hits = try {
-            searchDao.matchAll(tokens.match).mapNotNull { row ->
-                val info = MatchInfo.parse(row.info) ?: return@mapNotNull null
-                if (info.phrases != tokens.phrases.size) return@mapNotNull null
-                HistoryRanking.Hit(row.conversationId, row.refId, row.kind, row.createdAt, info.bm25(TOKENS_COLUMN))
-            }
+            searchDao.matchAll(tokens.match).mapNotNull { it.historyHit(tokens) }
         } catch (_: SQLiteException) {
             return@withContext emptyList()
         }
         if (hits.isEmpty()) return@withContext emptyList()
         val convById = hits.map { it.conversationId }.distinct().chunked(500)
-            .flatMap { conversations.findByIds(it) }.associateBy { it.id }
+            .flatMap { conversations.findByIds(it) }.filterNot { it.fictionalChat }.associateBy { it.id }
         val now = System.currentTimeMillis()
         val updatedAt = { id: String -> convById[id]?.updatedAt ?: 0L }
-        val ranked = HistoryRanking.rank(hits.filter { it.conversationId in convById }, tokens, updatedAt, now)
-            .take(UI_RESULTS)
+        val candidates = hits.filter { it.conversationId in convById }
+        val shortlist = HistoryRanking.rank(candidates, tokens, updatedAt, now).take(UI_RESULTS * 2)
+        val ids = shortlist.mapTo(hashSetOf()) { it.conversationId }
         val summaryHits = hits.filter { it.kind == HistoryRanking.KIND_SUMMARY }.map { it.conversationId }.toSet()
-        val summaryById = summaries.findAll(ranked.map { it.conversationId }).associateBy { it.conversationId }
+        val summaryById = summaries.findAll(ids.intersect(summaryHits).toList()).associateBy { it.conversationId }
+        val ranked = HistoryRanking.rank(candidates.filter {
+            it.conversationId in ids && (it.kind != HistoryRanking.KIND_SUMMARY || it.conversationId in summaryById)
+        }, tokens, updatedAt, now).take(UI_RESULTS)
         val terms = ConversationLookup.terms(query)
         val summaryPrefix = runCatching { Res.get(com.simplechat.app.R.string.search_summary_match_prefix) }.getOrDefault("摘要命中：")
         val topMsgIds = ranked.mapNotNull { it.messageIds.firstOrNull() }.distinct()
@@ -515,13 +515,15 @@ internal class ConversationSearch(
         val indexerRef = semanticIndexer ?: return@withContext ftsHits
         if (query.trim().length < 2) return@withContext ftsHits
         val semantic = runCatching {
-            indexerRef.searchConversations("", query, null, null, timeoutMs = 1500L)
+            summaries.filterSemantic(indexerRef.searchConversations("", query, null, null, timeoutMs = 1500L))
         }.getOrDefault(emptyList())
         if (semantic.isEmpty()) return@withContext ftsHits
 
         val ftsById = ftsHits.associateBy { it.conversation.id }
         val extraIds = semantic.map { it.conversationId }.filterNot { it in ftsById }.take(20)
-        val extraConvs = if (extraIds.isEmpty()) emptyMap() else conversations.findByIds(extraIds).associateBy { it.id }
+        val extraConvs = if (extraIds.isEmpty()) emptyMap() else {
+            conversations.findByIds(extraIds).filterNot { it.fictionalChat }.associateBy { it.id }
+        }
         val extraSummaries = if (extraIds.isEmpty()) emptyMap() else summaries.findAll(extraIds).associateBy { it.conversationId }
         val summaryPrefix = runCatching { Res.get(com.simplechat.app.R.string.search_summary_match_prefix) }.getOrDefault("摘要命中：")
         val focusMsgIds = semantic.asSequence()

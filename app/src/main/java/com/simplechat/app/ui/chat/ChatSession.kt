@@ -51,6 +51,7 @@ internal class ChatSession(
     val stickyNoteStore: StickyNoteStore?,
     val stickerLoader: (suspend (String, Boolean) -> Attachment)?,
     val characterLoader: (suspend () -> Attachment?)?,
+    val adventureStore: com.simplechat.app.adventure.AdventureStore? = null,
 ) {
     val messages = mutableStateListOf<UiMessage>()
     val drafts = ChatDraftController(scope, repository.draftStore) { banner = it.userMessage() }
@@ -95,6 +96,7 @@ internal class ChatSession(
     private var unseenIds by mutableStateOf(emptySet<String>())
 
     val conversations = ConversationController(this)
+    val adventure = AdventureController(this)
     val branches = ChatBranchController(this)
     val configuration = ChatSettingsController(this)
     val context = ChatContextManager(this)

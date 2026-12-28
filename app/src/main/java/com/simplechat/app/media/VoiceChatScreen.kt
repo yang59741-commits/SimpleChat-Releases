@@ -2,39 +2,14 @@ package com.simplechat.app.media
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.net.Uri
-import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Velocity
-import androidx.compose.foundation.lazy.LazyColumn
-import com.simplechat.app.ui.chat.MessageRole
-import com.simplechat.app.ui.chat.copyToClipboard
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import com.simplechat.app.data.AttachmentImport
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,11 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,20 +34,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -93,17 +59,11 @@ import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AssistantAvatar
 import com.simplechat.app.ui.common.CapsuleButton
-import com.simplechat.app.ui.common.SketchShapes
-import com.simplechat.app.ui.common.SoftLineWidth
-import com.simplechat.app.ui.common.crayonBorder
-import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.performToggle
 import com.simplechat.app.ui.common.rememberAssistantProfile
-import com.simplechat.app.ui.common.softLine
 import com.simplechat.app.ui.theme.LocalChatColors
-import java.util.Locale
 
 /**
  * 豆包端到端实时语音通话页（Seeduplex `1.2.6.1`）。
@@ -140,7 +100,8 @@ fun VoiceChatScreen(
     var pendingCallId by rememberSaveable { mutableStateOf<String?>(null) }
     var resumeAfterPicker by rememberSaveable { mutableStateOf(false) }
     var pickerError by remember { mutableStateOf<String?>(null) }
-    var showTranscript by rememberSaveable { mutableStateOf(false) }
+    val transcriptVisible = rememberSaveable { mutableStateOf(false) }
+    var showTranscript by transcriptVisible
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
@@ -288,17 +249,6 @@ fun VoiceChatScreen(
         else -> colors.outline
     }
 
-    val userCaption = controller.userLiveText.ifBlank {
-        if (controller.assistantLiveText.isBlank() && controller.lastAssistantText.isBlank()) {
-            controller.lastUserText
-        } else {
-            ""
-        }
-    }
-    val assistantCaption = controller.assistantLiveText.ifBlank { controller.lastAssistantText }
-    val emptyCaption = stringResource(R.string.voicechat_empty)
-    val userPrefix = stringResource(R.string.voicechat_user_prefix)
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -411,84 +361,7 @@ fun VoiceChatScreen(
                     style = MaterialTheme.typography.labelSmall, color = colors.processText)
             }
 
-            // ── 实时字幕区（demo `.sub`）：居中大字，长回复可在框内滚动 ──
-            val captionScroll = rememberScrollState()
-            val swipeThreshold = with(LocalDensity.current) { 48.dp.toPx() }
-            val transcriptGesture = remember(swipeThreshold) {
-                object : NestedScrollConnection {
-                    var pulled = 0f
-                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                        if (source == NestedScrollSource.UserInput) {
-                            pulled = if (available.y < 0) pulled - available.y else 0f
-                            if (pulled >= swipeThreshold) {
-                                pulled = 0f
-                                showTranscript = true
-                            }
-                        }
-                        return Offset.Zero
-                    }
-                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                        pulled = 0f
-                        return Velocity.Zero
-                    }
-                }
-            }
-            LaunchedEffect(captionScroll) {
-                var wasAtBottom = true
-                var previousMax = Int.MAX_VALUE
-                androidx.compose.runtime.snapshotFlow {
-                    Triple(captionScroll.value, captionScroll.maxValue, captionScroll.isScrollInProgress)
-                }.collect { (position, max, scrolling) ->
-                    if (max == Int.MAX_VALUE) return@collect
-                    if (max != previousMax && wasAtBottom && !scrolling && max < Int.MAX_VALUE) captionScroll.scrollTo(max)
-                    previousMax = max
-                    wasAtBottom = captionScroll.value >= max - 2
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clickable(onClickLabel = stringResource(R.string.call_transcript)) { showTranscript = true }
-                    .nestedScroll(transcriptGesture)
-                    .padding(horizontal = 30.dp, vertical = 14.dp),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 310.dp)
-                        .verticalScroll(captionScroll),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (userCaption.isNotEmpty()) {
-                        Text(
-                            text = userPrefix + userCaption,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 23.sp),
-                            color = colors.processText,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    when {
-                        assistantCaption.isNotEmpty() -> Text(
-                            text = assistantCaption,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 27.sp),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center,
-                        )
-                        userCaption.isEmpty() -> {
-                            val pulse = if (status == RealtimeCallStatus.CONNECTING) rememberPulse() else null
-                            Text(
-                                text = emptyCaption,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 27.sp),
-                                color = colors.processText,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.graphicsLayer { alpha = pulse?.value ?: 1f },
-                            )
-                        }
-                    }
-                }
-            }
+            VoiceCallCaptions(controller, transcriptVisible)
 
             vm.medication?.takeIf { MedicationNudge.showBanner(it) }?.let { medStatus ->
                 MedicationBanner(
@@ -498,68 +371,7 @@ fun VoiceChatScreen(
                 )
             }
 
-            // ── 「拍给 TA 看」缩略图与识别状态芯片 ────────────────────
-            val sharedImg = controller.lastSharedImage
-            val visionNotice = controller.visionNotice
-            if (sharedImg != null || visionNotice != null) {
-                val thumbBmp = remember(sharedImg?.data) {
-                    sharedImg?.data?.takeIf { it.isNotBlank() }?.let { b64 ->
-                        runCatching {
-                            val bytes = Base64.decode(b64, Base64.DEFAULT)
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        }.getOrNull()
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .padding(horizontal = 24.dp, vertical = 6.dp)
-                        .widthIn(max = 316.dp)
-                        .hardShadow(SketchShapes.Card, offsetX = 2.dp, offsetY = 3.dp)
-                        .background(colors.card, SketchShapes.Card)
-                        .crayonBorder(SketchShapes.Card, color = colors.softLine, width = SoftLineWidth, seed = 67)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (thumbBmp != null) {
-                        Image(
-                            bitmap = thumbBmp.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .border(1.dp, colors.outline, RoundedCornerShape(9.dp)),
-                        )
-                    }
-                    Text(
-                        text = visionNotice.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (controller.visionError) colors.dangerText else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (controller.visionBusy) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .clickable { if (!controller.visionBusy) controller.clearVisionPreview() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Close,
-                                contentDescription = stringResource(R.string.action_close),
-                                tint = colors.processText,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                    }
-                }
-            }
+            VoiceCallPhotoPreview(controller)
 
             // ── 快捷操作胶囊：说话时「我说完了」、AI 说话时「打断」、接通时「拍给 TA 看 / 相册」、断开时「继续通话」──
             Row(
@@ -696,220 +508,5 @@ fun VoiceChatScreen(
                 )
             }
         }
-    }
-}
-
-internal fun formatCallDuration(seconds: Int): String {
-    val safe = seconds.coerceAtLeast(0)
-    val mins = safe / 60
-    val secs = safe % 60
-    return String.format(Locale.US, "%02d:%02d", mins, secs)
-}
-
-@Composable
-private fun CallTranscriptSheet(controller: DoubaoVoiceCallController, assistant: String, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val user = stringResource(R.string.voicechat_user_prefix)
-    val lines = controller.transcript
-    com.simplechat.app.ui.common.CrayonSheet(onDismiss = onDismiss) {
-        Text(stringResource(R.string.call_transcript), style = MaterialTheme.typography.titleMedium)
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 450.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(lines.size, key = { i -> lines[i].role.name + "/" + lines[i].providerId }) { i ->
-                val line = lines[i]
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (line.role == MessageRole.USER) user else assistant,
-                            style = MaterialTheme.typography.labelMedium, color = LocalChatColors.current.processText)
-                        Text(line.text, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    androidx.compose.material3.TextButton(onClick = { copyToClipboard(context, line.text) }) {
-                        Text(stringResource(R.string.action_copy))
-                    }
-                }
-            }
-            if (controller.userLiveText.isNotBlank()) item { Text(user + controller.userLiveText) }
-            if (controller.assistantLiveText.isNotBlank()) item { Text(assistant + " · " + controller.assistantLiveText) }
-            if (lines.isEmpty() && controller.userLiveText.isBlank() && controller.assistantLiveText.isBlank()) {
-                item { Text(stringResource(R.string.call_transcript_empty), color = LocalChatColors.current.processText) }
-            }
-        }
-    }
-}
-
-/** demo `.call .ctl .hang` 的 `#d9534f`。 */
-private val HangUpRed = Color(0xFFD9534F)
-
-/**
- * 通话页的圆钮（demo `.call .ctl button`）：60dp 卡片底 + 硬投影，按下往投影方向压。
- */
-@Composable
-private fun CallButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    size: Dp = 60.dp,
-    iconSize: Dp = 24.dp,
-    enabled: Boolean = true,
-    background: Color = LocalChatColors.current.card,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
-    iconRotation: Float = 0f,
-) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .crayonPressable(
-                shape = CircleShape,
-                background = background,
-                onClick = onClick,
-                borderWidth = 0.dp,
-                enabled = enabled,
-                onClickLabel = label,
-            )
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier
-                .size(iconSize)
-                .rotate(iconRotation),
-        )
-    }
-    Text(label, style = MaterialTheme.typography.labelSmall, color = LocalChatColors.current.processText, maxLines = 2)
-    }
-}
-
-/**
- * 头像外两圈往外扩、渐隐的蜡笔环（demo `@keyframes ring`：0.9 → 1.35 倍、2.2s、第二圈晚半程）。
- * 不在说话/连接中时只留一圈静止的淡环，免得空闲时也一直闪。
- */
-@Composable
-private fun CallRing(
-    active: Boolean,
-    ringColor: Color,
-    size: Dp,
-    content: @Composable () -> Unit,
-) {
-    val progress = if (active) {
-        rememberInfiniteTransition(label = "ring").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(RingMs, easing = LinearOutSlowInEasing)),
-            label = "ringProgress",
-        )
-    } else {
-        null
-    }
-    Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
-        if (progress != null) {
-            listOf(0f, 0.5f).forEachIndexed { i, phaseShift ->
-                Box(
-                    modifier = Modifier
-                        .size(size)
-                        .graphicsLayer {
-                            val t = (progress.value + phaseShift) % 1f
-                            val scale = 0.9f + 0.45f * t
-                            scaleX = scale
-                            scaleY = scale
-                            alpha = 0.9f * (1f - t)
-                        }
-                        .crayonBorder(CircleShape, ringColor, width = 2.4.dp, seed = 41 + i),
-                )
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(size)
-                    .crayonBorder(CircleShape, ringColor.copy(alpha = 0.35f), width = 2.4.dp, seed = 41),
-            )
-        }
-        content()
-    }
-}
-
-private const val RingMs = 2200
-
-/**
- * 通话最小化后悬在聊天页上方的蜡笔手账迷你通话条：随时点回全屏通话页，或直接静音 / 挂断。
- */
-@Composable
-fun ActiveVoiceCallBar(
-    onOpenCall: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val session = remember { (context.applicationContext as App).container.voiceCallSession }
-    if (!session.isLiveCall) return
-    val controller = session.controller
-    val colors = LocalChatColors.current
-    val haptic = LocalHapticFeedback.current
-    val timer = remember(controller.elapsedSeconds) { formatCallDuration(controller.elapsedSeconds) }
-    val muted = controller.status == RealtimeCallStatus.MUTED
-    val label = when {
-        controller.status == RealtimeCallStatus.CONNECTING -> stringResource(R.string.voicechat_connecting)
-        muted -> stringResource(R.string.voicechat_muted_status, timer)
-        controller.userSpeaking -> stringResource(R.string.voicechat_listening_status, timer)
-        controller.assistantSpeaking -> stringResource(R.string.voicechat_speaking_status, timer)
-        else -> stringResource(R.string.voicechat_connected_status, timer)
-    }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .crayonPressable(
-                shape = SketchShapes.Pill,
-                background = colors.card,
-                borderColor = MaterialTheme.colorScheme.primary,
-                borderWidth = 1.8.dp,
-                onClick = onOpenCall,
-            )
-            .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = AppIcons.Phone,
-            contentDescription = null,
-            tint = if (muted) colors.danger else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        CallButton(
-            icon = if (muted) AppIcons.MicOff else AppIcons.Mic,
-            label = stringResource(if (muted) R.string.voicechat_unmute else R.string.voicechat_mute),
-            size = 34.dp,
-            iconSize = 16.dp,
-            background = colors.fieldBackground,
-            tint = if (muted) colors.danger else MaterialTheme.colorScheme.onSurface,
-            onClick = {
-                haptic.performToggle(on = muted)
-                controller.toggleMute()
-            },
-        )
-        CallButton(
-            icon = AppIcons.Phone,
-            label = stringResource(R.string.voicechat_hang_up),
-            size = 34.dp,
-            iconSize = 16.dp,
-            background = HangUpRed,
-            tint = Color.White,
-            iconRotation = 135f,
-            onClick = {
-                haptic.performToggle(on = false)
-                session.hangUp()
-            },
-        )
     }
 }

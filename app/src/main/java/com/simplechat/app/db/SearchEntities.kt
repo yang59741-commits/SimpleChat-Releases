@@ -141,6 +141,7 @@ interface SearchDao {
         SELECT id, conversationId, role, status, excluded, substr(content, 1, 200000) AS content, createdAt,
             CASE WHEN instr(coalesce(attachments, ''), '"kind":"TEXT"') > 0 THEN 1 ELSE 0 END AS hasTextAttachments
         FROM messages WHERE id = :id
+            AND EXISTS (SELECT 1 FROM conversations WHERE id = messages.conversationId AND tavernChat = 0)
     """)
     suspend fun sourceMessage(id: String): SearchSourceMessage?
 
@@ -150,10 +151,11 @@ interface SearchDao {
             WHEN length(attachments) <= 262144 THEN attachments
             ELSE substr(attachments, max(1, instr(attachments, '"kind":"TEXT"') - 256), 131072)
         END FROM messages WHERE id = :id
+            AND EXISTS (SELECT 1 FROM conversations WHERE id = messages.conversationId AND tavernChat = 0)
     """)
     suspend fun sourceTextAttachmentChunk(id: String): String?
 
-    @Query("SELECT title FROM conversations WHERE id = :id")
+    @Query("SELECT title FROM conversations WHERE id = :id AND tavernChat = 0")
     suspend fun title(id: String): String?
 
     @Query("""
@@ -182,13 +184,18 @@ interface SearchDao {
     @Query("""
         INSERT OR IGNORE INTO search_dirty(dirtyKey)
         SELECT 'm:' || id FROM messages WHERE role IN ('user', 'assistant') AND status IN ('DONE', 'STOPPED') AND excluded = 0
+            AND EXISTS (SELECT 1 FROM conversations WHERE id = messages.conversationId AND tavernChat = 0)
     """)
     suspend fun seedMessages()
 
-    @Query("INSERT OR IGNORE INTO search_dirty(dirtyKey) SELECT 't:' || id FROM conversations")
+    @Query("INSERT OR IGNORE INTO search_dirty(dirtyKey) SELECT 't:' || id FROM conversations WHERE tavernChat = 0")
     suspend fun seedTitles()
 
-    @Query("INSERT OR IGNORE INTO search_dirty(dirtyKey) SELECT 's:' || conversationId FROM conversation_summaries")
+    @Query("""
+        INSERT OR IGNORE INTO search_dirty(dirtyKey)
+        SELECT 's:' || s.conversationId FROM conversation_summaries s
+        JOIN conversations c ON c.id = s.conversationId WHERE c.tavernChat = 0
+    """)
     suspend fun seedSummaries()
 
     @Query("""
@@ -196,6 +203,7 @@ interface SearchDao {
             CASE WHEN instr(coalesce(attachments, ''), '"kind":"TEXT"') > 0 THEN 1 ELSE 0 END AS hasTextAttachments
         FROM messages
         WHERE role = 'user' AND active = 1 AND excluded = 0 AND status IN ('DONE', 'STOPPED')
+            AND EXISTS (SELECT 1 FROM conversations WHERE id = messages.conversationId AND tavernChat = 0)
         ORDER BY createdAt DESC
         LIMIT :limit
     """)
@@ -212,13 +220,19 @@ data class SummaryCandidateRow(
 @Dao
 interface SummaryDao {
 
-    @Query("SELECT * FROM conversation_summaries WHERE conversationId = :conversationId")
+    @Query("""
+        SELECT s.* FROM conversation_summaries s JOIN conversations c ON c.id = s.conversationId
+        WHERE s.conversationId = :conversationId AND c.tavernChat = 0
+    """)
     suspend fun find(conversationId: String): ConversationSummaryEntity?
 
-    @Query("SELECT * FROM conversation_summaries WHERE conversationId IN (:ids)")
+    @Query("""
+        SELECT s.* FROM conversation_summaries s JOIN conversations c ON c.id = s.conversationId
+        WHERE s.conversationId IN (:ids) AND c.tavernChat = 0
+    """)
     suspend fun findAll(ids: List<String>): List<ConversationSummaryEntity>
 
-    @Query("SELECT * FROM conversation_summaries")
+    @Query("SELECT s.* FROM conversation_summaries s JOIN conversations c ON c.id = s.conversationId WHERE c.tavernChat = 0")
     suspend fun getAll(): List<ConversationSummaryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -228,7 +242,7 @@ interface SummaryDao {
     @Query("""
         SELECT c.id, c.title, c.updatedAt FROM conversations c
         LEFT JOIN conversation_summaries s ON s.conversationId = c.id
-        WHERE c.id != :exceptId AND (s.conversationId IS NULL OR s.updatedAt < c.updatedAt)
+        WHERE c.id != :exceptId AND c.tavernChat = 0 AND (s.conversationId IS NULL OR s.updatedAt < c.updatedAt)
         ORDER BY c.updatedAt DESC LIMIT :limit
     """)
     suspend fun stale(exceptId: String, limit: Int): List<SummaryCandidateRow>

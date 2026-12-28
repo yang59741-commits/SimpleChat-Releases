@@ -55,6 +55,12 @@ internal fun orderedOutgoingMessages(
     return when {
         firstUser < 0 -> emptyList()
         firstUser == 0 -> filtered
+        // Legacy partial checkpoints may stop between a question and its reply. Re-send the pair
+        // on the next user turn rather than stripping a reply the old summary never saw.
+        coveredIndex >= 0 && path[coveredIndex].role == MessageRole.USER &&
+            path[coveredIndex].status == MessageStatus.DONE &&
+            (path[coveredIndex].content.isNotBlank() || path[coveredIndex].attachments.isNotEmpty()) ->
+            listOf(path[coveredIndex]) + filtered
         else -> filtered.drop(firstUser)
     }
 }

@@ -31,6 +31,8 @@
 pwsh -NoProfile -File ./scripts/release-public.ps1
 ```
 
+如果已用候选 APK 完成覆盖验收，可为脚本传入 `-ExpectedApkSha256` 和验收包的 SHA-256。正式归档与验收包不一致时，脚本会在打标签和推送前停止。
+
 脚本核对上一个公开标签、远端稳定分支、默认分支工作流和当前个人版 Latest。运行站点检查、CNB 模拟测试、单测、lint 与签名构建。它通过 `apksigner` 比对历史证书指纹，使用 `aapt2` 核对包名和版本，检查两种 ARM ABI 及 `zipalign -c -P 16 4`。本地 Java 签名器用相同密钥对 UTF-8 JSON 原始字节执行 `SHA256withRSA`，清单只包含 Base64 编码的 `payload` 和 `signature`。Android 使用当前安装包的证书公钥，网站和工作流使用历史公开证书的同一公钥。
 
 归档在 `releases/X.Y.Z-public/local/`，包含 `Fu-chat-X.Y.Z-public-非本人专属.apk`、`latest-public.json` 和 `source.commit`。本机校验通过后，脚本原子推送稳定分支和标签，创建草稿，核对两项资产的 GitHub SHA-256，再用一次 PATCH 公开。创建和发布时均显式传 `make_latest="false"`。公开版只传 **一个** `Fu-chat-X.Y.Z-public.apk`，不要把本地带中文标记的副本再传上去。

@@ -9,7 +9,7 @@ import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.db.AttachmentRefEntity
 import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.embedding.SemanticIndexer
-import com.simplechat.app.ui.chat.MessageStatus
+import com.simplechat.app.chat.MessageStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

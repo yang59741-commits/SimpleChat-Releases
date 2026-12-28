@@ -26,14 +26,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class RealtimeCallStatus {
-    IDLE,
-    CONNECTING,
-    ACTIVE,
-    MUTED,
-    ERROR,
-}
-
 /**
  * 豆包端到端实时语音通话会话控制器。
  *
@@ -45,7 +37,7 @@ internal class DoubaoVoiceCallController(
     private val loadConfig: suspend () -> MediaConfig,
     private val buildInstructions: suspend () -> String,
     private val buildHistory: () -> List<RealtimeDialogTurn>,
-    private val onTurnCommitted: (
+    onTurnCommitted: (
         role: MessageRole,
         providerId: String,
         text: String,
@@ -62,8 +54,8 @@ internal class DoubaoVoiceCallController(
     private val generation = AtomicInteger(0)
 
     private var reducer = DoubaoRealtimeReducer()
-    private val pendingTurns = mutableListOf<RealtimeAction.CompletedTurn>()
-    private var sessionTurnIds = LinkedHashMap<Pair<MessageRole, String>, String>()
+    private val turns = RealtimeCallTranscript(protocolLock, onTurnCommitted)
+    private val vision = RealtimeCallVision()
     private var readyTimeoutJob: Job? = null
     private var timerJob: Job? = null
     private var callStartedAtElapsed = 0L
@@ -72,12 +64,7 @@ internal class DoubaoVoiceCallController(
     private var audioEngine: RealtimeAudioEngine? = null
     private var foreground = true
     @Volatile var keepAliveInBackground: Boolean = false
-    private var visualItemId: String? = null
-    private var visualEventIds: Set<String> = emptySet()
-    private var visualSentAt = 0L
-    private var visualDeliveryNotice: String? = null
     private var pickerMuteOnForeground: Boolean? = null
-    private var transcriptEpoch = 0
 
     private var streamAudioActive = false
     private var playerAudioActive = false
@@ -88,14 +75,10 @@ internal class DoubaoVoiceCallController(
         private set
     var statusNotice by mutableStateOf<String?>(null)
         private set
-    var visionBusy by mutableStateOf(false)
-        private set
-    var visionNotice by mutableStateOf<String?>(null)
-        private set
-    var visionError by mutableStateOf(false)
-        private set
-    var lastSharedImage by mutableStateOf<Attachment?>(null)
-        private set
+    val visionBusy get() = vision.visionBusy
+    val visionNotice get() = vision.visionNotice
+    val visionError get() = vision.visionError
+    val lastSharedImage get() = vision.lastSharedImage
     var elapsedSeconds by mutableIntStateOf(0)
         private set
     /** 供系统通知 / 超级岛原生 Chronometer 使用的通话起算时间戳。 */
@@ -109,15 +92,11 @@ internal class DoubaoVoiceCallController(
         private set
     var externalRouteName by mutableStateOf<String?>(null)
         private set
-    val transcript = androidx.compose.runtime.mutableStateListOf<CallTranscriptLine>()
-    var userLiveText by mutableStateOf("")
-        private set
-    var assistantLiveText by mutableStateOf("")
-        private set
-    var lastUserText by mutableStateOf("")
-        private set
-    var lastAssistantText by mutableStateOf("")
-        private set
+    val transcript get() = turns.transcript
+    val userLiveText get() = turns.userLiveText
+    val assistantLiveText get() = turns.assistantLiveText
+    val lastUserText get() = turns.lastUserText
+    val lastAssistantText get() = turns.lastAssistantText
 
     private fun createAudioEngine(myGen: Int, preferSpeaker: Boolean) = RealtimeAudioEngine(
         context = appContext,
@@ -161,26 +140,20 @@ internal class DoubaoVoiceCallController(
         if (status == RealtimeCallStatus.CONNECTING || isConnected) return
         val myGen = generation.incrementAndGet()
         teardownRuntime(graceful = false)
-        // 服务端的轮次 ID 只属于当前连接；已排队的写库任务仍持有旧映射。
-        sessionTurnIds = LinkedHashMap()
-        transcript.clear()
+        turns.startCall()
         pickerMuteOnForeground = null
         externalRouteName = null
-        lastUserText = ""
-        lastAssistantText = ""
+        turns.resetLastText()
         elapsedSeconds = 0
         connectedAtEpochMs = 0L
-        userLiveText = ""
-        assistantLiveText = ""
+        turns.clearLiveText()
         userSpeaking = false
         streamAudioActive = false
         playerAudioActive = false
         assistantSpeaking = false
         errorMessage = null
         statusNotice = null
-        clearVisionPreview()
-        visualItemId = null
-        visualEventIds = emptySet()
+        vision.startCall()
         status = RealtimeCallStatus.CONNECTING
         onStateChanged()
 
@@ -208,11 +181,11 @@ internal class DoubaoVoiceCallController(
                 )
                 if (myGen != generation.get()) return@launch
 
-                transcriptEpoch++
+                turns.beginConnection()
                 synchronized(protocolLock) {
                     reducer = DoubaoRealtimeReducer().also { fresh ->
                         if (startMuted) fresh.onLocalMute()
-                        visualItemId?.let { fresh.onLocalImage(it, "") }
+                        vision.visualItemId?.let { fresh.onLocalImage(it, "") }
                     }
                 }
                 val audio = createAudioEngine(myGen, restoreSpeaker ?: true)
@@ -300,7 +273,7 @@ internal class DoubaoVoiceCallController(
 
     fun pause(@StringRes noticeRes: Int? = null) {
         if (!isConnected || synchronized(protocolLock) { reducer.isPaused }) return
-        val actions = synchronized(protocolLock) { collectTurns(reducer.onLocalPause()) }
+        val actions = synchronized(protocolLock) { turns.collectTurns(reducer.onLocalPause()) }
         pauseCapture()
         transport.sendControl(RealtimeControl.PAUSE)
         transport.sendControl(RealtimeControl.INTERRUPT)
@@ -336,7 +309,7 @@ internal class DoubaoVoiceCallController(
 
     fun interrupt() {
         if (status != RealtimeCallStatus.ACTIVE) return
-        val actions = synchronized(protocolLock) { collectTurns(reducer.onLocalInterrupt()) }
+        val actions = synchronized(protocolLock) { turns.collectTurns(reducer.onLocalInterrupt()) }
         transport.sendControl(RealtimeControl.INTERRUPT)
         dispatchActions(generation.get(), audioEngine, actions)
     }
@@ -355,45 +328,21 @@ internal class DoubaoVoiceCallController(
         }
     }
 
-    fun setVisionPending(image: Attachment?, notice: String) {
-        visualDeliveryNotice = null
-        lastSharedImage = image
-        visionBusy = true
-        visionError = false
-        visionNotice = notice
-    }
+    fun setVisionPending(image: Attachment?, notice: String) = vision.setVisionPending(image, notice)
 
-    fun setVisionResult(notice: String, isError: Boolean) {
-        visionBusy = false
-        visionError = isError
-        visionNotice = notice
-    }
+    fun setVisionResult(notice: String, isError: Boolean) = vision.setVisionResult(notice, isError)
 
-    fun clearVisionPreview() {
-        visualDeliveryNotice = null
-        visionBusy = false
-        lastSharedImage = null
-        visionNotice = null
-        visionError = false
-    }
+    fun clearVisionPreview() = vision.clearVisionPreview()
 
     /** The provider item id also identifies the persisted photo when a reply arrives. */
     fun injectVisualObservation(description: String, messageId: String, deliveryNotice: String): Boolean {
         if (!isConnected) return false
         val itemId = messageId.replace("-", "")
         val prompt = DoubaoRealtimeProtocol.formatVoiceVisionPrompt(description)
-        val actions = synchronized(protocolLock) { collectTurns(reducer.onLocalImage(itemId, prompt)) }
+        val actions = synchronized(protocolLock) { turns.collectTurns(reducer.onLocalImage(itemId, prompt)) }
         dispatchActions(generation.get(), audioEngine, actions)
-        sessionTurnIds[MessageRole.USER to itemId] = messageId
-        visualItemId = itemId
-        visualDeliveryNotice = deliveryNotice
-        val itemEvent = java.util.UUID.randomUUID().toString()
-        val responseEvent = java.util.UUID.randomUUID().toString()
-        visualEventIds = setOf(itemEvent, responseEvent)
-        visualSentAt = SystemClock.elapsedRealtime()
-        if (transport.sendRawJson(DoubaoRealtimeProtocol.buildUserTextItemJson(prompt, itemId, itemEvent)) &&
-            transport.sendRawJson(DoubaoRealtimeProtocol.buildResponseCreateJson(responseEvent))
-        ) return true
+        turns.recordPhoto(itemId, messageId)
+        if (vision.send(transport, itemId, prompt, deliveryNotice)) return true
 
         reconnectPreservingCall()
         return false
@@ -401,25 +350,18 @@ internal class DoubaoVoiceCallController(
 
     private fun reconnectPreservingCall() {
         val startMuted = status == RealtimeCallStatus.MUTED || (!foreground && !keepAliveInBackground)
-        val itemId = visualItemId ?: return
-        val messageId = sessionTurnIds[MessageRole.USER to itemId] ?: return
+        val itemId = vision.visualItemId ?: return
+        val messageId = turns.photoMessageId(itemId) ?: return
         val restoreSpeaker = audioEngine?.preferredSpeakerphone
         val myGen = generation.incrementAndGet()
-        visualEventIds = emptySet()
+        vision.clearEvents()
         teardownRuntime(graceful = false)
-        sessionTurnIds = linkedMapOf((MessageRole.USER to itemId) to messageId)
+        turns.retainPhoto(itemId, messageId)
         statusNotice = Res.get(R.string.voicechat_vision_syncing)
         status = RealtimeCallStatus.CONNECTING
         onStateChanged()
-        visualDeliveryNotice = Res.get(R.string.call_vision_synced)
+        vision.markSyncing()
         connect(myGen, startMuted, restoreSpeaker = restoreSpeaker)
-    }
-
-    private fun confirmPhotoDelivery(itemId: String?) {
-        if (itemId != null && itemId == visualItemId) {
-            visualDeliveryNotice?.let { setVisionResult(it, isError = false) }
-            visualDeliveryNotice = null
-        }
     }
 
     fun onForegrounded() {
@@ -493,7 +435,7 @@ internal class DoubaoVoiceCallController(
     private fun handleServerMessage(myGen: Int, audio: RealtimeAudioEngine, raw: String) {
         val actions = synchronized(protocolLock) {
             if (myGen != generation.get()) return
-            collectTurns(reducer.onServerMessage(raw))
+            turns.collectTurns(reducer.onServerMessage(raw))
         }
         dispatchActions(myGen, audio, actions)
     }
@@ -514,14 +456,14 @@ internal class DoubaoVoiceCallController(
 
     private fun applyActions(myGen: Int, actions: List<RealtimeAction>) {
         if (myGen != generation.get()) return
-        persistPendingTurns()
+        turns.persistPendingTurns()
         for (action in actions) {
             when (action) {
                 RealtimeAction.SessionReady -> {
                     readyTimeoutJob?.cancel()
                     readyTimeoutJob = null
                     if (status == RealtimeCallStatus.CONNECTING) {
-                        confirmPhotoDelivery(visualItemId)
+                        vision.confirmPhotoDelivery(vision.visualItemId)
                         statusNotice = null
                         if (connectedAtEpochMs == 0L) {
                             connectedAtEpochMs = System.currentTimeMillis()
@@ -541,23 +483,13 @@ internal class DoubaoVoiceCallController(
                     userSpeaking = action.speaking
                     if (action.speaking) statusNotice = null
                 }
-                is RealtimeAction.UserPartial -> {
-                    userLiveText = action.text
-                }
-                is RealtimeAction.UserTurnDone -> {
-                    lastUserText = action.text
-                    lastAssistantText = ""
-                    userLiveText = ""
-                }
-                is RealtimeAction.ImageAccepted -> confirmPhotoDelivery(action.itemId)
-                is RealtimeAction.AssistantPartial -> {
-                    assistantLiveText = action.text
-                }
+                is RealtimeAction.UserPartial,
+                is RealtimeAction.UserTurnDone,
+                is RealtimeAction.AssistantPartial -> turns.updateText(action)
+                is RealtimeAction.ImageAccepted -> vision.confirmPhotoDelivery(action.itemId)
                 is RealtimeAction.AssistantTurnDone -> {
-                    confirmPhotoDelivery(action.questionId)
-                    if (action.questionId != null && action.questionId == visualItemId) visualEventIds = emptySet()
-                    lastAssistantText = action.text
-                    assistantLiveText = ""
+                    vision.onAssistantTurnDone(action.questionId)
+                    turns.updateText(action)
                 }
                 is RealtimeAction.ClearAudio -> {
                     streamAudioActive = false
@@ -569,12 +501,7 @@ internal class DoubaoVoiceCallController(
                     assistantSpeaking = streamAudioActive || playerAudioActive
                 }
                 is RealtimeAction.ProtocolError -> {
-                    // Some gateways return a bare server error for an unsupported event.
-                    val anonymousRejection = action.sourceEventId == null && action.messageRes == R.string.voicechat_err_server &&
-                        (action.namesVisualEvent || SystemClock.elapsedRealtime() - visualSentAt <= 4_000L)
-                    if (visualEventIds.isNotEmpty() &&
-                        (action.sourceEventId in visualEventIds || anonymousRejection)
-                    ) {
+                    if (vision.isRejected(action)) {
                         reconnectPreservingCall()
                         return
                     }
@@ -585,34 +512,6 @@ internal class DoubaoVoiceCallController(
             }
         }
         onStateChanged()
-    }
-
-    // 在协议锁内登记已完成轮次，挂断也会交付已解析但尚未轮到主线程处理的消息。
-    private fun collectTurns(actions: List<RealtimeAction>): List<RealtimeAction> {
-        actions.filterIsInstanceTo(pendingTurns)
-        return actions
-    }
-
-    private fun persistPendingTurns() {
-        val turns = synchronized(protocolLock) {
-            if (pendingTurns.isEmpty()) return
-            pendingTurns.toList().also { pendingTurns.clear() }
-        }
-        for (turn in turns) {
-            val role = if (turn is RealtimeAction.UserTurnDone) MessageRole.USER else MessageRole.ASSISTANT
-            val line = when (turn) {
-                is RealtimeAction.UserTurnDone -> CallTranscriptLine(role, "$transcriptEpoch/${turn.providerId}", turn.text)
-                is RealtimeAction.AssistantTurnDone -> CallTranscriptLine(role, "$transcriptEpoch/${turn.providerId}", turn.text)
-            }
-            val index = transcript.indexOfFirst { it.role == role && it.providerId == line.providerId }
-            if (index < 0) transcript.add(line) else transcript[index] = line
-            when (turn) {
-                is RealtimeAction.UserTurnDone ->
-                    onTurnCommitted(MessageRole.USER, turn.providerId, turn.text, false, null, sessionTurnIds)
-                is RealtimeAction.AssistantTurnDone ->
-                    onTurnCommitted(MessageRole.ASSISTANT, turn.providerId, turn.text, turn.interrupted, turn.questionId, sessionTurnIds)
-            }
-        }
     }
 
     private fun startTimer(myGen: Int) {
@@ -665,11 +564,11 @@ internal class DoubaoVoiceCallController(
         audioEngine = null
         audio?.stopCapture()
         val finalEpoch = synchronized(protocolLock) {
-            if (graceful) collectTurns(reducer.onLocalInterrupt())
+            if (graceful) turns.collectTurns(reducer.onLocalInterrupt())
             reducer.onLocalEnd()
             reducer.audioEpoch
         }
-        persistPendingTurns()
+        turns.persistPendingTurns()
         audio?.let {
             it.clearPlayback(finalEpoch)
             audioCleanup.launch { it.release() }
@@ -683,8 +582,7 @@ internal class DoubaoVoiceCallController(
         streamAudioActive = false
         playerAudioActive = false
         assistantSpeaking = false
-        userLiveText = ""
-        assistantLiveText = ""
+        turns.clearLiveText()
     }
 
     companion object {
@@ -694,5 +592,3 @@ internal class DoubaoVoiceCallController(
         private val audioCleanup = CoroutineScope(SupervisorJob() + audioDispatcher)
     }
 }
-
-internal data class CallTranscriptLine(val role: MessageRole, val providerId: String, val text: String)

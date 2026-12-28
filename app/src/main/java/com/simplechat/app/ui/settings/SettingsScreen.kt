@@ -1,10 +1,7 @@
 package com.simplechat.app.ui.settings
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Box
@@ -12,28 +9,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -42,29 +31,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
-import com.simplechat.app.ui.guide.PageGuide
-import com.simplechat.app.ui.guide.TourReplayButton
 import com.simplechat.app.balance.DeepSeekCurrencyMode
 import com.simplechat.app.balance.deepSeekBalanceOptions
-import com.simplechat.app.data.auxiliaryConnection
-import com.simplechat.app.data.auxiliaryModel
-import com.simplechat.app.net.requestPlainText
 import com.simplechat.app.data.AppLanguage
-import com.simplechat.app.data.ImportFailure
-import com.simplechat.app.data.ImportMode
-import com.simplechat.app.data.archive.ArchiveEncryption
-import com.simplechat.app.data.Res
-import com.simplechat.app.data.labelRes
-import com.simplechat.app.data.userMessage
 import com.simplechat.app.media.ServicesPage
 import com.simplechat.app.net.NetworkPage
 import com.simplechat.app.net.NetworkPreferences
 import com.simplechat.app.net.NetworkRouting
-import com.simplechat.app.net.headersFor
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.settings.catalog.AppSettingRoute
 import com.simplechat.app.settings.catalog.SettingsAssistantContext
@@ -73,110 +49,16 @@ import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.SpeechVoice
 import com.simplechat.app.ui.chat.loadSpeechVoices
 import com.simplechat.app.ui.chat.rememberSpeechOutput
-import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.CrayonSheet
-import com.simplechat.app.ui.common.SheetButton
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.screenTransform
+import com.simplechat.app.ui.guide.PageGuide
+import com.simplechat.app.ui.guide.TourReplayButton
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.ThemeMode
-import java.io.File
-import java.io.IOException
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.time.LocalDate
-import java.util.UUID
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-
-/**
- * 设置页内的一级 / 二级页面。
- *
- * [depth] 只用来判断转场方向：二级页从右侧进来，返回时原路退回。
- */
-internal enum class SettingsPage(val depth: Int) {
-    ROOT(0),
-    CONTEXT(1),
-    DATA(1),
-    API(1),
-    API_KEYS(2),
-    API_MODELS(2),
-    BALANCE(1),
-    /** 模型与密钥：主聊天 + 图像 / 语音 / 识图各项服务的统一配置。 */
-    SERVICES(1),
-    /** 网络连接：每项服务走直连还是跟随系统。 */
-    NETWORK(1),
-    /** Remote MCP（Streamable HTTP）工具服务。 */
-    MCP(1),
-    PRESETS(1),
-    /** Bundle compatibility for restored state. The root tab owns this page. */
-    MEMORY(1),
-    FONT(1),
-    BIRTHDAY(1),
-    CHARACTER_STUDIO(1),
-    /** 朗读音色（系统 TTS）。 */
-    VOICE(1),
-    ABOUT(1),
-}
-
-private val SettingsPageSaver = Saver<SettingsPage, Any>(
-    save = { it.name },
-    restore = { saved ->
-        val name = if (saved is SettingsPage) saved.name else saved
-        SettingsPage.entries.firstOrNull { it.name == name && it != SettingsPage.MEMORY }
-            ?: SettingsPage.ROOT
-    },
-)
-
-internal sealed interface SettingsDialog {
-    data object Provider : SettingsDialog
-    data object BaseUrl : SettingsDialog
-    data object Model : SettingsDialog
-    data object ApiKey : SettingsDialog
-    data object DeleteAll : SettingsDialog
-    data object ImportFailures : SettingsDialog
-    data object ImportMode : SettingsDialog
-    data class CheckImport(val mode: com.simplechat.app.data.ImportMode) : SettingsDialog
-    data object ArchiveOptions : SettingsDialog
-    data object ArchivePassword : SettingsDialog
-    /** 协议通道（自动 / OpenAI 兼容 / Anthropic 兼容）。 */
-    data object ApiStyle : SettingsDialog
-    /** 地区（时间地点提醒里的地点那一项）。 */
-    data object Location : SettingsDialog
-    data object DefaultPreferences : SettingsDialog
-    /** 编辑预设；[preset] 为 null 表示新建。 */
-    data class PresetEditor(val preset: Preset?) : SettingsDialog
-    data class DeletePreset(val preset: Preset) : SettingsDialog
-}
-
-/**
- * 协议通道的**可选档位**（持久化的是枚举名）。
- *
- * 与 `net.ApiStyle` 刻意分开：那个是"实际走哪条"，只有两档；
- * 这里的 `AUTO` 是用户意图（"你看着办"），落库后由 `ApiStyle.resolve` 按端点解析。
- * 把 `AUTO` 塞进 `ApiStyle` 会让"实际通道"变成可选值，到处都是 null 判断。
- */
-internal enum class ApiStylePreference(val labelRes: Int) {
-    AUTO(R.string.api_style_auto),
-    OPENAI(R.string.api_style_openai),
-    ANTHROPIC(R.string.api_style_anthropic),
-    ;
-
-    companion object {
-        fun fromId(id: String?): ApiStylePreference =
-            entries.firstOrNull { it.name == id } ?: AUTO
-    }
-}
 
 /**
  * 更多标签内的设置与二级页。
@@ -234,15 +116,9 @@ fun SettingsScreen(
     var apiOpenedFromBalance by rememberSaveable { mutableStateOf(false) }
     var servicesOpenedFromStudio by rememberSaveable { mutableStateOf(false) }
     var importServiceConfig by rememberSaveable { mutableStateOf(false) }
-    var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
-    // 切换连接、协议或任一密钥后，取消旧测试并隔离它的结果。
-    val testCredentials = stored.activeCredentials()
-    val testScope = key(stored.activeProfileId, stored.providerId, stored.baseUrl, stored.apiStyleId, testCredentials) {
-        rememberCoroutineScope()
-    }
-    var testing by remember(testScope) { mutableStateOf(false) }
-    var testResult by remember(testScope) { mutableStateOf<String?>(null) }
-    var lastFetchedModelCount by remember(testScope) { mutableStateOf<Int?>(null) }
+    val dialogState = remember { mutableStateOf<SettingsDialog?>(null) }
+    var dialog by dialogState
+    val connection = rememberSettingsConnection(container, stored, scope)
 
     var highlight by remember { mutableStateOf<String?>(null) }
     val activeHealth by container.gatewayKeyPool.healthFlow.collectAsState()
@@ -286,50 +162,8 @@ fun SettingsScreen(
         kotlinx.coroutines.delay(2400)
         highlight = null
     }
-    var summaryBackfillBusy by SummaryBackfillWork.busy
-    var summaryBackfillStatus by SummaryBackfillWork.status
-    var importFailures by remember { mutableStateOf(emptyList<ImportFailure>()) }
-    var dataMessage by remember { mutableStateOf<String?>(null) }
-    var pendingImport by remember { mutableStateOf<File?>(null) }
-    var dataError by remember { mutableStateOf(false) }
-    var exportBusy by remember { mutableStateOf(false) }
-    var archivePassword by remember { mutableStateOf<CharArray?>(null) }
-    var protectedExport by rememberSaveable { mutableStateOf(false) }
-    var includeUsage by rememberSaveable { mutableStateOf(false) }
-    val backupPrefs = remember(context) { context.getSharedPreferences("backup_transfer", android.content.Context.MODE_PRIVATE) }
-    var lastBackup by remember { mutableLongStateOf(backupPrefs.getLong("lastFullBackup", 0L)) }
-    DisposableEffect(Unit) {
-        onDispose {
-            archivePassword?.fill('\u0000')
-            pendingImport?.delete()
-        }
-    }
-    fun discardPendingImport() {
-        val file = pendingImport
-        pendingImport = null
-        archivePassword?.fill('\u0000')
-        archivePassword = null
-        dialog = null
-        file?.delete()
-    }
-    // 导入进度：null = 没在导入；0..1 = 解析进度（拷贝阶段是 indeterminate）
-    val importProgress = remember { MutableStateFlow<Float?>(null) }
-    val importPercent by importProgress.collectAsState()
-    // 读文件 / 开包阶段：没有可用进度，界面给循环进度条 + 「读取中」
-    var importReading by remember { mutableStateOf(false) }
+    val transfer = rememberSettingsTransfer(dialogState, scope)
     var presets by remember { mutableStateOf<List<Preset>>(emptyList()) }
-
-    fun editConnection(action: suspend () -> Unit) {
-        scope.launch {
-            try {
-                action()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                testResult = error.userMessage()
-            }
-        }
-    }
 
     /*
      * 朗读音色。
@@ -394,249 +228,6 @@ fun SettingsScreen(
 
     val accentColor = AccentColor.fromId(stored.accentColorId)
 
-    // ── 文件读写：导出 / 导入 ─────────────────────────────
-
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            exportBusy = true
-            val outcome = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        repository.exportBackup(out) { p -> importProgress.value = p }
-                    } ?: error(Res.get(R.string.error_write_failed))
-                }
-            }
-            importProgress.value = null
-            exportBusy = false
-            dataError = outcome.isFailure
-            dataMessage = outcome.fold(
-                onSuccess = { Res.get(R.string.export_done) },
-                onFailure = { Res.get(R.string.export_failed, it.userMessage()) },
-            )
-        }
-    }
-
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            /*
-             * **流式**落到缓存文件，不再整包读进内存。
-             *
-             * 实测一份 228MB 的 DeepSeek 导出包：`readBytes()` 会直接 OOM，
-             * 或者卡到用户以为"点了没反应"。这里改成按块拷贝 —— 内存占用是常量，
-             * 之后 `ZipFile` 直接按中央目录读这个文件。
-             */
-            importReading = true
-            importFailures = emptyList()
-            dataMessage = null
-            var staged: File? = null
-            try {
-                val file = withContext(Dispatchers.IO) {
-                    val target = File.createTempFile("import-", ".bak", context.cacheDir)
-                    staged = target
-                    val job = currentCoroutineContext()
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                job.ensureActive()
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                output.write(buffer, 0, n)
-                            }
-                        }
-                    } ?: error(Res.get(R.string.import_read_failed))
-                    if (target.length() == 0L) error(Res.get(R.string.import_read_failed))
-                    target
-                }
-                val encrypted = withContext(Dispatchers.IO) { ArchiveEncryption.isEncrypted(file) }
-                importProgress.value = null
-                pendingImport = file
-                staged = null
-                dialog = if (encrypted) SettingsDialog.ArchivePassword else SettingsDialog.ImportMode
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                dataError = true
-                dataMessage = Res.get(R.string.error_import_failed, e.userMessage())
-            } finally {
-                importReading = false
-                withContext(NonCancellable + Dispatchers.IO) { staged?.delete() }
-            }
-        }
-    }
-
-    fun startExport() {
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-        dataMessage = null
-        exportLauncher.launch("Fu chat-$stamp.json")
-    }
-
-    /*
-     * ZIP 归档：同一份备份 + 每个会话一份 Markdown 文稿。
-     *
-     * 与 JSON 导出并列而不是替换：JSON 好读好 diff，ZIP 好传好归档
-     * （一个大文件里既有可导入的数据，也有能直接看的文稿）。
-     */
-    val archiveLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
-    ) { uri: Uri? ->
-        val password = archivePassword
-        archivePassword = null
-        if (uri == null) password?.fill('\u0000')
-        if (uri == null) return@rememberLauncherForActivityResult
-        if (protectedExport && password == null) {
-            dataError = true
-            dataMessage = Res.get(R.string.backup_password_required)
-            return@rememberLauncherForActivityResult
-        }
-        scope.launch {
-            exportBusy = true
-            try {
-                withContext(Dispatchers.IO) {
-                    val out = context.contentResolver.openOutputStream(uri, "wt")
-                        ?: error(Res.get(R.string.error_write_failed))
-                    out.use { repository.exportArchive(it, password, includeUsage) { p -> importProgress.value = p } }
-                }
-                lastBackup = System.currentTimeMillis()
-                backupPrefs.edit().putLong("lastFullBackup", lastBackup).apply()
-                dataError = false
-                dataMessage = Res.get(R.string.export_done)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                dataError = true
-                dataMessage = Res.get(R.string.export_failed, e.userMessage())
-            } finally {
-                password?.fill('\u0000')
-                exportBusy = false
-                importProgress.value = null
-            }
-        }
-    }
-
-    fun startArchiveExport(password: CharArray?, usage: Boolean) {
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-        dataMessage = null
-        archivePassword = password
-        protectedExport = password != null
-        includeUsage = usage
-        archiveLauncher.launch("Fu chat-$stamp." + if (protectedExport) "scbackup" else "zip")
-    }
-
-    fun startSummaryBackfill() {
-        if (summaryBackfillBusy) return
-        val connection = stored.auxiliaryConnection()
-        if (connection == null) {
-            summaryBackfillStatus = Res.get(R.string.auxiliary_unavailable)
-            return
-        }
-        summaryBackfillBusy = true
-        summaryBackfillStatus = null
-        SummaryBackfillWork.scope.launch {
-            try {
-                val model = connection.auxiliaryModel()
-                val candidates = repository.staleSummaryCandidates("", 50)
-                val eligible = candidates.mapNotNull { id ->
-                    val material = repository.summaryMaterial(id) ?: return@mapNotNull null
-                    val existing = repository.conversationSummary(id)
-                    if (com.simplechat.app.data.ConversationSummaries.needsSummary(material.second, existing, minNew = 2)) {
-                        Triple(id, material, existing)
-                    } else null
-                }
-                if (eligible.isEmpty()) {
-                    summaryBackfillStatus = Res.get(R.string.settings_summaries_backfill_none)
-                    return@launch
-                }
-                var updated = 0
-                eligible.forEachIndexed { index, (id, material, existing) ->
-                    summaryBackfillStatus = Res.get(R.string.settings_summaries_backfill_running, index + 1, eligible.size)
-                    val prompt = com.simplechat.app.data.ConversationSummaries.material(material.first, existing?.summary, material.second)
-                    val summary = container.chatApi.requestPlainText(
-                        stored = connection,
-                        model = model,
-                        systemPrompt = com.simplechat.app.data.ConversationSummaries.SYSTEM_PROMPT,
-                        userPrompt = prompt,
-                        maxTokens = 400,
-                        temperature = 0.2,
-                        openCodeSessionId = container.openCodeSessionId,
-                    )
-                    val parsed = summary?.let { com.simplechat.app.data.ConversationSummaries.parse(it) }
-                    if (parsed != null) {
-                        repository.saveConversationSummary(
-                            com.simplechat.app.db.ConversationSummaryEntity(
-                                conversationId = id,
-                                summary = parsed.summary,
-                                keywords = parsed.keywords.joinToString("、"),
-                                messageCount = material.second.size,
-                                throughMessageId = material.second.last().id,
-                                updatedAt = System.currentTimeMillis(),
-                            ),
-                        )
-                        updated++
-                    }
-                }
-                summaryBackfillStatus = Res.get(R.string.sw_summary_result, model.displayName, updated, eligible.size - updated)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                summaryBackfillStatus = Res.get(R.string.memory_op_failed)
-            } finally {
-                summaryBackfillBusy = false
-            }
-        }
-    }
-
-    fun fetchActiveProfileModels() {
-        if (testing) return
-        testing = true
-        testResult = null
-        lastFetchedModelCount = null
-        val profileId = stored.activeProfileId
-        val baseUrl = stored.baseUrl.ifBlank { provider.defaultBaseUrl }
-        val style = stored.resolvedApiStyle
-        testScope.launch {
-            try {
-                val result = container.chatApi.fetchModelMetadata(
-                    baseUrl = baseUrl,
-                    credentials = testCredentials,
-                    style = style,
-                )
-                val current = store.currentOrDefault()
-                if (current.activeProfileId == profileId && current.activeCredentials() == testCredentials &&
-                    current.resolvedApiStyle == style && current.baseUrl.ifBlank { provider.defaultBaseUrl } == baseUrl
-                ) {
-                    result.onSuccess { remoteModels ->
-                        val ids = remoteModels.map { it.id }
-                        val fetchedWindows = remoteModels.mapNotNull { info ->
-                            info.contextWindow?.takeIf { it > 0 }?.let { info.id to it }
-                        }.toMap()
-                        val fetchedMaxOutputs = remoteModels.mapNotNull { info ->
-                            info.maxOutputTokens?.takeIf { it > 0 }?.let { info.id to it }
-                        }.toMap()
-                        store.setProfileModels(profileId, ids, fetchedWindows, fetchedMaxOutputs)
-                        lastFetchedModelCount = remoteModels.size
-                    }
-                    testResult = result.fold(
-                        onSuccess = { Res.get(R.string.quick_setup_count, it.size) },
-                        onFailure = { Res.get(R.string.api_test_failed, modelDirectoryFailure(it)) },
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                testResult = Res.get(R.string.api_directory_save_failed)
-            } finally {
-                testing = false
-            }
-        }
-    }
-
     // ── 页面 ──────────────────────────────────────────────
 
     val slide = updateTransition(targetState = page, label = "settingsPage")
@@ -692,67 +283,7 @@ fun SettingsScreen(
         ) { target ->
             pageStates.SaveableStateProvider(target.name) {
                 if (target == SettingsPage.API_MODELS) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                        ApiModelsPage(
-                            stored = stored,
-                            provider = provider,
-                            fetching = testing,
-                            fetchMessage = testResult,
-                            fetchFailed = testResult != null && lastFetchedModelCount == null,
-                            onFetchModels = ::fetchActiveProfileModels,
-                            onSetVisibilityMode = { mode, hiddenIds, visibleIds ->
-                                editConnection {
-                                    store.setProfileModelVisibility(
-                                        stored.activeProfileId,
-                                        mode,
-                                        hiddenIds,
-                                        visibleIds,
-                                    )
-                                }
-                            },
-                            onToggleVisible = { modelId, visible ->
-                                editConnection {
-                                    store.toggleModelVisibility(stored.activeProfileId, modelId, visible)
-                                }
-                            },
-                            onBatchSetVisible = { modelIds, visible ->
-                                editConnection {
-                                    store.batchSetModelsVisible(stored.activeProfileId, modelIds, visible)
-                                }
-                            },
-                            onTogglePinned = { modelId ->
-                                editConnection {
-                                    store.toggleModelPinned(stored.activeProfileId, modelId)
-                                }
-                            },
-                            onAddCustomModel = { modelId ->
-                                editConnection {
-                                    store.addCustomModel(stored.activeProfileId, modelId)
-                                }
-                            },
-                            onRemoveCustomModel = { modelId ->
-                                editConnection {
-                                    store.removeCustomModel(stored.activeProfileId, modelId)
-                                }
-                            },
-                            onSetModelThinking = { modelId, enabled ->
-                                editConnection {
-                                    store.setModelThinking(stored.activeProfileId, modelId, enabled)
-                                }
-                            },
-                            onSetDefault = { modelId -> editConnection { store.setModel(modelId) } },
-                            onSetMaxOutput = { modelId, limit -> editConnection { store.setModelMaxOutput(stored.activeProfileId, modelId, limit) } },
-                            onSetModelWindow = { modelId, window ->
-                                editConnection {
-                                    store.setModelContextWindow(stored.activeProfileId, modelId, window)
-                                }
-                            },
-                            modifier = Modifier
-                                .widthIn(max = Space.ContentMaxWidth)
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp),
-                        )
-                    }
+                    connection.ModelsPanel(stored, provider)
                 } else {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     Column(
@@ -791,9 +322,9 @@ fun SettingsScreen(
                                 onToggleSummaries = {
                                     scope.launch { store.setConversationSummaries(it) }
                                 },
-                                summaryBackfillStatus = summaryBackfillStatus,
-                                summaryBackfillBusy = summaryBackfillBusy,
-                                onBackfillSummaries = ::startSummaryBackfill,
+                                summaryBackfillStatus = SummaryBackfillWork.status.value,
+                                summaryBackfillBusy = SummaryBackfillWork.busy.value,
+                                onBackfillSummaries = { SummaryBackfillWork.start(container, stored) },
                                 onToggleRecentDirectory = {
                                     scope.launch { store.setRecentDirectory(it) }
                                 },
@@ -859,24 +390,7 @@ fun SettingsScreen(
                                 },
                             )
 
-                            SettingsPage.DATA -> DataPage(
-                                message = dataMessage,
-                                messageIsError = dataError,
-                                exporting = exportBusy,
-                                lastBackup = lastBackup,
-                                hasFailures = importFailures.isNotEmpty(),
-                                onShowFailures = { dialog = SettingsDialog.ImportFailures },
-                                progress = importPercent,
-                                reading = importReading,
-                                onExport = { startExport() },
-                                onExportArchive = { dialog = SettingsDialog.ArchiveOptions },
-                                onImport = {
-                                    // 全放行：Chatbox 的备份是 .zip，有的设备报的 MIME 还很不标准。
-                                    // 真正的判定放在解析那一步，认不出来会给出明确原因。
-                                    importLauncher.launch(arrayOf("*/*"))
-                                },
-                                onDeleteAll = { dialog = SettingsDialog.DeleteAll },
-                            )
+                            SettingsPage.DATA -> transfer.renderPage()
 
                             SettingsPage.BALANCE -> BalancePage(
                                 controller = container.balanceController,
@@ -892,7 +406,7 @@ fun SettingsScreen(
                                 tokenLedgerStore = container.tokenLedgerStore,
                                 deepSeekBalanceOptions = remember(stored) { stored.deepSeekBalanceOptions() },
                                 onDeepSeekBalanceShared = { currentId, otherId, shared ->
-                                    editConnection { store.setDeepSeekBalanceShared(currentId, otherId, shared) }
+                                    connection.editConnection { store.setDeepSeekBalanceShared(currentId, otherId, shared) }
                                 },
                             )
 
@@ -900,16 +414,16 @@ fun SettingsScreen(
                                 stored = stored,
                                 provider = provider,
                                 gatewayKeyPool = container.gatewayKeyPool,
-                                testing = testing,
-                                testResult = testResult,
-                                testFailed = testResult != null && lastFetchedModelCount == null,
-                                lastFetchedModelCount = lastFetchedModelCount,
-                                onSelectProfile = { id -> editConnection { store.selectProfile(id) } },
-                                onAddProfile = { name, kind -> editConnection { store.addProfile(name, kind) } },
-                                onRenameProfile = { id, name -> editConnection { store.renameProfile(id, name) } },
-                                onRemoveProfile = { id -> editConnection { store.removeProfile(id) } },
+                                testing = connection.testing,
+                                testResult = connection.testResult,
+                                testFailed = connection.testResult != null && connection.lastFetchedModelCount == null,
+                                lastFetchedModelCount = connection.lastFetchedModelCount,
+                                onSelectProfile = { id -> connection.editConnection { store.selectProfile(id) } },
+                                onAddProfile = { name, kind -> connection.editConnection { store.addProfile(name, kind) } },
+                                onRenameProfile = { id, name -> connection.editConnection { store.renameProfile(id, name) } },
+                                onRemoveProfile = { id -> connection.editConnection { store.removeProfile(id) } },
                                 onShowInPickerChange = { show ->
-                                    editConnection { store.setProfileShowInPicker(stored.activeProfileId, show) }
+                                    connection.editConnection { store.setProfileShowInPicker(stored.activeProfileId, show) }
                                 },
                                 onOpenKeys = { page = SettingsPage.API_KEYS },
                                 onOpenModels = { page = SettingsPage.API_MODELS },
@@ -918,9 +432,9 @@ fun SettingsScreen(
                                     scope.launch { store.setWebSearch(enabled) }
                                 },
                                 onOffThinkingAsLow = { enabled ->
-                                    editConnection { store.setProfileOffThinkingAsLow(stored.activeProfileId, enabled) }
+                                    connection.editConnection { store.setProfileOffThinkingAsLow(stored.activeProfileId, enabled) }
                                 },
-                                onTest = ::fetchActiveProfileModels,
+                                onTest = { connection.fetchActiveProfileModels(stored, provider) },
                             )
 
                             SettingsPage.API_KEYS -> ApiKeysPage(
@@ -929,10 +443,10 @@ fun SettingsScreen(
                                 chatApi = container.chatApi,
                                 gatewayKeyPool = container.gatewayKeyPool,
                                 onUpdateKeys = { profileId, keys, strategy ->
-                                    editConnection { store.updateProfileKeys(profileId, keys, strategy) }
+                                    connection.editConnection { store.updateProfileKeys(profileId, keys, strategy) }
                                 },
                                 onStrategyChange = { profileId, strategy ->
-                                    editConnection { store.setProfileKeyStrategy(profileId, strategy) }
+                                    connection.editConnection { store.setProfileKeyStrategy(profileId, strategy) }
                                 },
                             )
 
@@ -1019,7 +533,7 @@ fun SettingsScreen(
             requestedPageName == null && pendingHighlightKey == null && highlight == null &&
             dialog == null && birthdayPreview == null && !previewCharacter && !importServiceConfig &&
             (page != SettingsPage.SERVICES || !servicesOpenedFromStudio || replayPageTour) &&
-            importPercent == null && !importReading && !exportBusy,
+            !transfer.busy,
         replay = replayPageTour,
     ) { link ->
         replayPageTour = false
@@ -1029,269 +543,7 @@ fun SettingsScreen(
         }
     }
 
-    // ── 弹窗 ──────────────────────────────────────────────
-
-    // 先收进局部变量：dialog 是委托属性，直接 when(dialog) 无法智能转换
-    val activeDialog = dialog
-    when (activeDialog) {
-        SettingsDialog.Provider -> ChoiceDialog(
-            title = stringResource(R.string.label_provider),
-            options = ProviderKind.entries.map { it to it.displayName },
-            selected = provider,
-            onDismiss = { dialog = null },
-            onSelect = { picked ->
-                dialog = null
-                editConnection {
-                    store.setProvider(
-                        providerId = picked.name,
-                        baseUrl = picked.defaultBaseUrl,
-                        modelId = picked.defaultModel.ifBlank { stored.modelId },
-                    )
-                }
-            },
-        )
-
-        SettingsDialog.BaseUrl -> TextInputDialog(
-            title = "Base URL",
-            initial = stored.baseUrl.ifBlank { provider.defaultBaseUrl },
-            placeholder = "https://api.deepseek.com",
-            validate = { raw -> if (raw.isNotBlank() && runCatching { com.simplechat.app.media.MediaApi.secureUrl(raw) }.isFailure) resources.getString(R.string.media_err_https) else null },
-            onDismiss = { dialog = null },
-            onConfirm = { value ->
-                dialog = null
-                editConnection { store.setBaseUrl(value) }
-            },
-        )
-
-        SettingsDialog.Model -> ChoiceDialog(
-            searchable = true,
-            title = stringResource(R.string.label_model),
-            options = profileModels(stored, provider).map { it to it.displayName },
-            selected = profileModels(stored, provider).firstOrNull { it.id == stored.modelId },
-            onDismiss = { dialog = null },
-            onSelect = { picked ->
-                dialog = null
-                editConnection { store.setModel(picked.id) }
-            },
-        )
-
-        SettingsDialog.ApiKey -> TextInputDialog(
-            title = "API Key",
-            initial = stored.apiKey,
-            placeholder = "sk-…",
-            validate = { raw -> if (raw.trim().any { it.code !in 33..126 }) resources.getString(R.string.media_err_key_format) else null },
-            secret = true,
-            onDismiss = { dialog = null },
-            onConfirm = { value ->
-                dialog = null
-                editConnection { store.setApiKey(value) }
-            },
-        )
-
-        SettingsDialog.ApiStyle -> ChoiceDialog(
-            title = stringResource(R.string.settings_api_style),
-            options = ApiStylePreference.entries.map { it to stringResource(it.labelRes) },
-            selected = ApiStylePreference.fromId(stored.apiStyleId),
-            onDismiss = { dialog = null },
-            onSelect = { picked ->
-                dialog = null
-                editConnection { store.setApiStyle(picked.name) }
-            },
-        )
-
-        SettingsDialog.Location -> TextInputDialog(
-            title = stringResource(R.string.settings_location),
-            initial = stored.locationRegion,
-            // 占位符要给出**可照抄的例子**，而不是复述"这是干什么用的"
-            placeholder = stringResource(R.string.settings_location_placeholder),
-            onDismiss = { dialog = null },
-            onConfirm = { value ->
-                dialog = null
-                scope.launch { store.setLocationRegion(value) }
-            },
-        )
-
-        SettingsDialog.DefaultPreferences -> {
-            var saving by remember { mutableStateOf(false) }
-            var saveFailed by remember { mutableStateOf(false) }
-            TextInputDialog(
-                title = stringResource(R.string.settings_default_preferences),
-                initial = stored.defaultPreferences,
-                placeholder = stringResource(R.string.settings_default_preferences_placeholder),
-                description = stringResource(R.string.settings_default_preferences_description),
-                multiline = true,
-                saving = saving,
-                error = if (saveFailed) stringResource(R.string.settings_default_preferences_save_failed) else null,
-                onDismiss = { dialog = null },
-                onConfirm = { value ->
-                    if (!saving) {
-                        saving = true
-                        saveFailed = false
-                        scope.launch {
-                            try {
-                                store.setDefaultPreferences(value)
-                                dialog = null
-                            } catch (_: IOException) {
-                                saveFailed = true
-                            } finally {
-                                saving = false
-                            }
-                        }
-                    }
-                },
-            )
-        }
-
-        SettingsDialog.DeleteAll -> AppConfirmDialog(
-            title = stringResource(R.string.settings_delete_all_title),
-            message = stringResource(R.string.settings_delete_all_body),
-            confirmText = stringResource(R.string.settings_delete_all_confirm),
-            destructive = true,
-            onDismiss = { dialog = null },
-            onConfirm = {
-                dialog = null
-                scope.launch {
-                    val outcome = runCatching { repository.deleteAllConversations() }
-                    dataMessage = outcome.fold(
-                        onSuccess = { Res.get(R.string.settings_delete_all_done) },
-                        onFailure = { Res.get(R.string.error_delete_failed, it.userMessage()) },
-                    )
-                }
-            },
-        )
-
-        SettingsDialog.ImportFailures -> CrayonSheet(onDismiss = { dialog = null }) {
-            Text(
-                text = stringResource(R.string.import_failure_details),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-            )
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 360.dp)) {
-                items(importFailures) { failure ->
-                    Column(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
-                        Text(
-                            text = failure.title?.takeIf(String::isNotBlank) ?: failure.reference
-                                ?: stringResource(R.string.import_failure_unknown),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            text = stringResource(failure.reason.labelRes()),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            SheetButton(
-                text = stringResource(R.string.action_close),
-                onClick = { dialog = null },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        SettingsDialog.ArchiveOptions -> ArchiveOptionsDialog(false, { dialog = null }) { password, usage ->
-            dialog = null
-            startArchiveExport(password, usage)
-        }
-        SettingsDialog.ArchivePassword -> ArchiveOptionsDialog(true, ::discardPendingImport) { password, _ ->
-            archivePassword = password
-            dialog = SettingsDialog.ImportMode
-        }
-        SettingsDialog.ImportMode -> ChoiceDialog(
-            title = stringResource(R.string.import_mode_title),
-            options = listOf(
-                ImportMode.MERGE to stringResource(R.string.import_mode_merge),
-                ImportMode.REPLACE_SAME to stringResource(R.string.import_mode_replace_same),
-                ImportMode.RENAME to stringResource(R.string.import_mode_rename),
-            ),
-            selected = null,
-            onDismiss = ::discardPendingImport,
-            onSelect = { mode -> dialog = SettingsDialog.CheckImport(mode) },
-        )
-        is SettingsDialog.CheckImport -> ImportPreviewDialog(
-            mode = activeDialog.mode,
-            load = { progress ->
-                val file = pendingImport ?: error(Res.get(R.string.import_read_failed))
-                repository.previewImport(file, context.cacheDir, activeDialog.mode, archivePassword, progress)
-            },
-            onChangeMode = { dialog = SettingsDialog.ImportMode },
-            onDismiss = ::discardPendingImport,
-            onError = { error ->
-                discardPendingImport()
-                dataError = true
-                dataMessage = Res.get(R.string.error_import_failed, error.userMessage())
-            },
-            onConfirm = {
-                if (dialog != activeDialog) return@ImportPreviewDialog
-                val file = pendingImport ?: return@ImportPreviewDialog
-                dialog = null
-                scope.launch {
-                    pendingImport = null
-                    val password = archivePassword
-                    archivePassword = null
-                    dataMessage = Res.get(R.string.import_working)
-                    dataError = false
-                    importReading = true
-                    try {
-                        val (report, summary) = repository.importExternal(file, context.cacheDir, activeDialog.mode, password) { p ->
-                            if (p > 0f) importProgress.value = p.coerceIn(0f, 1f)
-                        }
-                        importFailures = report.failures
-                        dataError = report.hasLoss
-                        dataMessage = summary
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        dataError = true
-                        dataMessage = Res.get(R.string.error_import_failed, error.userMessage())
-                    } finally {
-                        password?.fill('\u0000')
-                        importProgress.value = null
-                        importReading = false
-                        withContext(NonCancellable + Dispatchers.IO) { file.delete() }
-                    }
-                }
-            },
-        )
-
-        is SettingsDialog.PresetEditor -> PresetEditorDialog(
-            initial = activeDialog.preset,
-            onDismiss = { dialog = null },
-            onConfirm = { name, content ->
-                val target = activeDialog.preset
-                dialog = null
-                scope.launch {
-                    repository.upsertPreset(
-                        preset = Preset(
-                            id = target?.id ?: UUID.randomUUID().toString(),
-                            name = name,
-                            content = content,
-                        ),
-                        // 新建排在末尾；编辑保持原有位置
-                        order = target?.let { presets.indexOfFirst { p -> p.id == it.id } }
-                            ?.takeIf { it >= 0 }
-                            ?: presets.size,
-                    )
-                }
-            },
-        )
-
-        is SettingsDialog.DeletePreset -> AppConfirmDialog(
-            title = stringResource(R.string.preset_delete_title, activeDialog.preset.name),
-            message = stringResource(R.string.preset_delete_body),
-            confirmText = stringResource(R.string.action_delete),
-            destructive = true,
-            onDismiss = { dialog = null },
-            onConfirm = {
-                val id = activeDialog.preset.id
-                dialog = null
-                scope.launch { repository.deletePreset(id) }
-            },
-        )
-
-        null -> Unit
-    }
+    SettingsEditorDialogs(dialogState, stored, provider, presets, scope, connection::editConnection, transfer)
 }
 
 /**
@@ -1301,10 +553,3 @@ fun SettingsScreen(
  * 不设上限的话，音色页会永远停在「正在读取…」—— 用户既看不到音色、也不知道该怎么办。
  */
 private const val TtsVoiceLoadTimeoutMs = 4_000L
-
-
-private object SummaryBackfillWork {
-    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
-    val busy = mutableStateOf(false)
-    val status = mutableStateOf<String?>(null)
-}

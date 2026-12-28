@@ -22,10 +22,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.viewinterop.AndroidView
 import com.simplechat.app.R
@@ -81,14 +82,20 @@ fun SplashIntroOverlay(
             loadGreeting(resources, splashDay(date, birthday), appearance ?: poses.firstOrNull(), appearance ?: poses.lastOrNull())
         }
         while (!loading.isCompleted && skipAt == null && SystemClock.uptimeMillis() < deadline) {
-            withFrameNanos { }
+            withFrameMillis { }
         }
         if (loading.isCompleted && skipAt == null) greeting = loading.await() else loading.cancel()
         if (greeting != null) {
-            val start = SystemClock.uptimeMillis()
+            // 以首个绘制帧为起点，创建字母视图的时间不计入角色和翻页动画。
+            val start = withFrameMillis { it }
             do {
-                withFrameNanos {
-                    elapsed = SystemClock.uptimeMillis() - start
+                withFrameMillis { frame ->
+                    val time = frame - start
+                    // 字母 WebP 自行播放。角色露面前只有光晕变化，跳过时立即恢复逐帧绘制。
+                    if (skipAt == null && time < SplashIntroSpec.PeekMs &&
+                        (time < SplashIntroSpec.GlowMs || time - elapsed < 1000L / 60)
+                    ) return@withFrameMillis
+                    elapsed = time
                     turn = SplashIntroSpec.turnProgress(elapsed, skipAt?.minus(start))
                 }
             } while (turn < 1f)
@@ -99,6 +106,7 @@ fun SplashIntroOverlay(
     Box(
         modifier
             .fillMaxSize()
+            .graphicsLayer()
             .splashSkipInput(requestSkip)
             .splashPaper(dark) { turn },
     ) {
@@ -156,11 +164,17 @@ private fun loadGreeting(
         } else {
             resources.getDrawable(R.drawable.splash_greeting, null)
         }
+        val entrance = customEntrance ?: image(look.entrance) ?: return null
+        val character = customCharacter ?: image(look.character) ?: return null
+        val overlay = image(look.layer) ?: return null
+        entrance.prepareToDraw()
+        if (character !== entrance) character.prepareToDraw()
+        overlay.prepareToDraw()
         SplashArtwork(
             letters,
-            customEntrance ?: image(look.entrance) ?: return null,
-            customCharacter ?: image(look.character) ?: return null,
-            image(look.layer) ?: return null,
+            entrance,
+            character,
+            overlay,
             look,
             if (day.occasion == SplashOccasion.BIRTHDAY) SplashBirthdayWish(resources) else null,
         )

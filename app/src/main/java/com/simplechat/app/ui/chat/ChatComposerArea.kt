@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -78,6 +79,7 @@ internal fun ChatComposerArea(
     onOpenVoiceChat: () -> Unit,
     onMediaPanelOpenChange: (Boolean) -> Unit,
     onOpenZineIssue: (String) -> Unit,
+    onOpenAdventure: (() -> Unit)?,
     imageToolNotice: String?,
     onDismissImageToolNotice: () -> Unit,
     zineStore: com.simplechat.app.zine.ZineStore,
@@ -142,8 +144,19 @@ internal fun ChatComposerArea(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (vm.adventure.readOnly) {
+        AdventureArchiveBar(
+            modifier = modifier,
+            onReview = if (vm.adventure.isAdventure && onOpenAdventure != null) ({
+                vm.adventure.openEndingPage()
+                onOpenAdventure()
+            }) else null,
+        )
+        return
+    }
     val context = LocalContext.current
     val resources = LocalResources.current
+    val editorFocusRequester = remember(composer) { FocusRequester() }
     val zineState by zineStore.flow.collectAsStateWithLifecycle()
     Column(modifier = modifier) {
         Column(
@@ -270,6 +283,7 @@ internal fun ChatComposerArea(
                             )
                             sticker != null -> StickerConfirmationBar(
                                 proposal = sticker,
+                                editorFocusRequester = editorFocusRequester,
                                 submitting = vm.isSubmittingImage,
                                 onAdjust = { vm.adjustSticker(sticker, it) },
                                 onConfirm = vm::confirmSticker,
@@ -374,7 +388,7 @@ internal fun ChatComposerArea(
                         recent = recentStickers,
                         onCreate = onCreateSticker,
                         canPick = composer.loaded,
-                        hasDraft = vm.isStreaming || typed.isNotBlank() ||
+                        attachToDraft = vm.isStreaming || typed.isNotBlank() ||
                             selectedSticker != null ||
                             composer.pending.value.isNotEmpty() ||
                             composer.editing.value != null,
@@ -477,6 +491,7 @@ internal fun ChatComposerArea(
             compact = compact,
             vm = vm,
             composer = composer,
+            editorFocusRequester = editorFocusRequester,
             panel = panel,
             onPanelChange = onPanelChange,
             onOpenPanel = onOpenPanel,

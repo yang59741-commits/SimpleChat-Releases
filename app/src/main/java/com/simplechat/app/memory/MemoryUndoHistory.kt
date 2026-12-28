@@ -94,10 +94,13 @@ internal fun MemoryState.availableUndoHistory(
         step.kind != MemoryUndoSnapshot.KIND_ARCHIVE || step.changesAfter.keys.all { id ->
             val item = available[id]
             item != null && item.archivedAt == step.createdAt && item.canRestoreAt(nowMs) &&
-                item.entry.contentIdentity() == step.entriesBefore.find { it.id == id }?.contentIdentity()
+                item.entry.contentIdentity() == step.entriesBefore.find { it.id == id }?.archiveIdentity()
         }
     }
 }
+
+private fun MemoryEntry.archiveIdentity(): MemoryEntry =
+    (if (isAdventureMemory) asAdventureMemory(archived = true) else this).contentIdentity()
 
 /** 从最近一步倒推到目标步骤。先在内存中检查所有冲突，避免只撤回一半。 */
 internal fun MemoryState.planHistoryUndo(
@@ -127,7 +130,7 @@ internal fun MemoryState.planHistoryUndo(
             if (current?.contentIdentity() != step.changesAfter[id]?.contentIdentity()) return null
             if (step.kind == MemoryUndoSnapshot.KIND_ARCHIVE) {
                 // 仓库中被编辑或删除过的记录不能再用旧版本覆盖或复活。
-                if (cold[id]?.contentIdentity() != before.contentIdentity()) return null
+                if (cold[id]?.contentIdentity() != before.archiveIdentity()) return null
                 unarchive += id
             } else if (id in cold && id !in unarchive && current == null) {
                 return null
@@ -146,10 +149,10 @@ internal fun MemoryState.planHistoryUndo(
             restored += id
         }
     }
-    if (active.size > MemoryRules.MAX_ENTRIES) return null
+    if (MemoryRules.exceedsCapacity(active.values)) return null
     val occupied = (active.values.filterNot { it.id in restored } + cold.values.filterNot { it.id in unarchive })
-        .mapTo(HashSet()) { MemoryRules.key(it.content) }
-    if (restored.any { !occupied.add(MemoryRules.key(active.getValue(it).content)) }) return null
+        .mapTo(HashSet(), MemoryRules::entryKey)
+    if (restored.any { !occupied.add(MemoryRules.entryKey(active.getValue(it))) }) return null
     val ordered = target.mapNotNull { active[it.id] } + entries.filterNot { it.id in targetIds }
     val next = copy(
         entries = ordered,

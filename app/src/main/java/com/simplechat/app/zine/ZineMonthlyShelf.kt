@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -198,14 +197,13 @@ internal fun MonthlyZineShowcase(
                     modifier = Modifier
                         .background(colors.card, ZinePillShape)
                         .border(1.dp, colors.outline, ZinePillShape)
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
+                            .size(48.dp)
                             .clickable(enabled = canGoPrev, role = Role.Button, onClick = onPrevMonth),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -225,12 +223,11 @@ internal fun MonthlyZineShowcase(
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        modifier = Modifier.weight(1f, fill = false).padding(horizontal = 2.dp),
                     )
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
+                            .size(48.dp)
                             .clickable(enabled = canGoNext, role = Role.Button, onClick = onNextMonth),
                         contentAlignment = Alignment.Center,
                     ) {

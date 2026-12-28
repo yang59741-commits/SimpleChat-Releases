@@ -50,6 +50,29 @@ class ArtifactSandboxTest {
     }
 
     @Test
+    fun injectsOnlyAfterTheRealHeadIncludingQuotedAttributes() {
+        val shell = """<!DOCTYPE html><!-- <head> --><html lang="en" data-example="<head>">""" +
+            """<!-- <head title="demo"> --><HEAD data-a='a>b' data-b="c>d">"""
+        val html = ArtifactSandbox.wrapDocument("$shell<title>Title</title></head></html>", "html", false)
+        assertTrue(html.startsWith(shell + "\n<meta http-equiv=\"Content-Security-Policy\""))
+        assertTrue(html.indexOf(ArtifactSandbox.STRICT_CSP) < html.indexOf("<title>"))
+    }
+
+    @Test
+    fun policyPrecedesAuthorContentEvenWithMisleadingTagsOrUnfinishedMarkup() {
+        for ((source, firstContent) in listOf(
+            """<!-- <html><head> --> <div data-markup="<head>">hello</div>""" to "<!--",
+            """<html><script>const sample = '<head>'</script></html>""" to "<script>const",
+            """<!doctype html><html><head title="broken><head>""" to "<head title=",
+            """<html><!---><style>body{color:blue}</style><!-- <head> -->""" to "<!--->",
+        )) {
+            val html = ArtifactSandbox.wrapDocument(source, "html", false)
+            val policy = html.indexOf(ArtifactSandbox.STRICT_CSP)
+            assertTrue(policy in 0 until html.indexOf(firstContent))
+        }
+    }
+
+    @Test
     fun `blocks external and file urls inside sandbox`() {
         assertTrue(ArtifactSandbox.isAllowedSandboxUrl("about:blank"))
         assertTrue(ArtifactSandbox.isAllowedSandboxUrl("data:image/png;base64,AAA"))

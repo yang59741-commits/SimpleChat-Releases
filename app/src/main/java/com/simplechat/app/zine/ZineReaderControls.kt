@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -98,14 +98,14 @@ internal fun ZinePageCornerFold(
 ) {
     val colors = LocalChatColors.current
     val currentPage = pagerState.currentPage
-    if (currentPage >= 4) return
+    if (currentPage >= pagerState.pageCount - 1) return
     Box(
         modifier = modifier
-            .size(34.dp)
-            .clickable { onNextPage((currentPage + 1).coerceAtMost(4)) },
+            .size(48.dp)
+            .clickable(role = Role.Button) { onNextPage(currentPage + 1) },
         contentAlignment = Alignment.BottomEnd,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.size(34.dp)) {
             val fold = Path().apply {
                 moveTo(size.width, 0f)
                 lineTo(size.width, size.height)
@@ -166,7 +166,7 @@ internal fun ZineBottomPagerBar(
 
         // 页码点指示器
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            repeat(5) { idx ->
+            repeat(pagerState.pageCount) { idx ->
                 val active = idx == currentPage
                 Box(
                     modifier = Modifier
@@ -178,13 +178,13 @@ internal fun ZineBottomPagerBar(
             }
         }
 
-        if (currentPage < 4) {
+        if (currentPage < pagerState.pageCount - 1) {
             Box(
                 modifier = Modifier
                     .zinePressable(
                         shape = ZinePillShape,
                         background = MaterialTheme.colorScheme.primary,
-                        onClick = { onScrollToPage((currentPage + 1).coerceAtMost(4)) },
+                        onClick = { onScrollToPage(currentPage + 1) },
                         borderWidth = 0.dp,
                     )
                     .padding(horizontal = 14.dp, vertical = 7.dp),

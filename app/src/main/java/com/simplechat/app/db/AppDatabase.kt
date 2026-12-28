@@ -24,7 +24,7 @@ import com.simplechat.app.data.Attachments
         ConversationSummaryEntity::class,
         MessageDigestEntity::class,
     ],
-    // v2：messages 从「槽位」改成「树」（slotIndex → parentId）
+    // 导出的 v1、v2 都已使用 parentId 消息树，表与索引相同。
     // v3：messages 增加 attachments（图片 / 纯文本附件）
     // v4：messages 增加 model（记下这条是哪个模型写的）
     // v5：新增 drafts（未发送的输入草稿）
@@ -38,12 +38,16 @@ import com.simplechat.app.data.Attachments
     // v13：压缩摘要按分支生效。
     // v14：未发送的附件与草稿一起恢复。
     // v15：持久化消息级口语/语义压缩摘要（message_digests）。
-    version = 15,
+    // v16 为旧 Alpha 的虚构会话标记，v17 增加奇遇进度和结束时间。
+    // v18 只索引有来源的角色互动，旧聊天不猜测归属。
+    // v19 分段摘要只补充新压缩的来源。旧摘要仍可直接读取、编辑和清空。
+    version = 19,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun conversationDao(): ConversationDao
+    internal abstract fun adventureDao(): AdventureDao
 
     abstract fun messageDao(): MessageDao
 
@@ -64,6 +68,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDigestDao(): MessageDigestDao
 
     companion object {
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) = Unit
+        }
 
         /**
          * v2 → v3：只加一列，纯增量。
@@ -379,6 +387,7 @@ abstract class AppDatabase : RoomDatabase() {
                 name,
             )
                 .addMigrations(
+                    MIGRATION_1_2,
                     MIGRATION_2_3,
                     MIGRATION_3_4,
                     MIGRATION_4_5,
@@ -410,6 +419,28 @@ abstract class AppDatabase : RoomDatabase() {
                         }
                     },
                     MIGRATION_14_15,
+                    object : Migration(15, 16) {
+                        override fun migrate(db: SupportSQLiteDatabase) {
+                            db.execSQL("ALTER TABLE conversations ADD COLUMN tavernChat INTEGER NOT NULL DEFAULT 0")
+                        }
+                    },
+                    object : Migration(16, 17) {
+                        override fun migrate(db: SupportSQLiteDatabase) {
+                            db.execSQL("ALTER TABLE conversations ADD COLUMN adventureState TEXT")
+                            db.execSQL("ALTER TABLE conversations ADD COLUMN adventureEndedAt INTEGER")
+                        }
+                    },
+                    object : Migration(17, 18) {
+                        override fun migrate(db: SupportSQLiteDatabase) {
+                            db.execSQL("ALTER TABLE messages ADD COLUMN companionScope TEXT")
+                            db.execSQL("CREATE INDEX index_messages_companionScope_createdAt ON messages(companionScope, createdAt)")
+                        }
+                    },
+                    object : Migration(18, 19) {
+                        override fun migrate(db: SupportSQLiteDatabase) {
+                            db.execSQL("ALTER TABLE compactions ADD COLUMN segments TEXT NOT NULL DEFAULT '[]'")
+                        }
+                    },
                 )
                 .addCallback(SEARCH_CALLBACK)
                 .build()

@@ -33,19 +33,24 @@ internal fun textChunks(text: String, maxChars: Int = TEXT_CHUNK_MAX_CHARS): Lis
     val out = mutableListOf<String>()
     var start = 0
     while (start < text.length) {
-        var end = minOf(start + maxChars, text.length)
-        if (end < text.length) {
-            // 尽量在换行处断开：往回找最近的一个 '\n'（找不到就硬切）
-            val newline = text.lastIndexOf('\n', end - 1)
-            if (newline > start) end = newline + 1
-            if (text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) {
-                end += if (end - start == 1) 1 else -1
-            }
-        }
+        val boundary = textChunkEnd(text, start, maxChars)
+        // Rendering may exceed a one-char limit for a single surrogate pair.
+        val end = if (boundary == start) start + 2 else boundary
         out += text.substring(start, end)
         start = end
     }
     return out
+}
+
+/** A hard budget may leave no room for the next code point. Search only within this piece. */
+internal fun textChunkEnd(text: String, start: Int, maxChars: Int): Int {
+    if (maxChars <= 0) return start
+    if (text.length - start <= maxChars) return text.length
+    val end = start + maxChars
+    for (i in end - 1 downTo start + 1) {
+        if (text[i] == '\n') return i + 1
+    }
+    return if (text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end - 1 else end
 }
 
 /**

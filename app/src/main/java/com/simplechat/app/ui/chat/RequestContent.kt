@@ -124,7 +124,7 @@ fun attachmentTokenEstimate(
 }
 
 /** 官方 Vision 指南给出的单图 token 上限。 */
-const val ImageTokenUpperBound = 1024
+const val ImageTokenUpperBound = com.simplechat.app.chat.ImageTokenUpperBound
 
 /** Count the message blocks that the provider will receive, with image cost independent of Base64 size. */
 private fun JsonElement.inputTokens(family: TokenizerFamily): Int = when (this) {

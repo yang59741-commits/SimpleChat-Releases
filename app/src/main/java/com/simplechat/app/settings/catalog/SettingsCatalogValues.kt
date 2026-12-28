@@ -2,6 +2,8 @@ package com.simplechat.app.settings.catalog
 
 import android.content.Context
 import com.simplechat.app.BuildConfig
+import com.simplechat.app.R
+import com.simplechat.app.data.Res
 import com.simplechat.app.balance.BalanceController
 import com.simplechat.app.data.BranchLabelStore
 import com.simplechat.app.data.GatewayKeyStrategy
@@ -19,6 +21,7 @@ import com.simplechat.app.medication.MedicationState
 import com.simplechat.app.medication.RewardSettings
 import com.simplechat.app.memory.MemoryRules
 import com.simplechat.app.memory.MemoryState
+import com.simplechat.app.memory.isAdventureMemory
 import com.simplechat.app.notes.StickyNoteState
 import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.NetworkPreferences
@@ -344,188 +347,218 @@ internal class SettingsCatalogValues(
         ctx: SettingsAssistantContext,
         stickyNotes: StickyNoteState = StickyNoteState(),
     ): String {
+        val labels = SettingsSearchLabels(english = !Res.bool(R.bool.ui_is_cjk))
+        fun preview(value: String) = if (value.isBlank()) Res.get(R.string.setting_value_empty_preview) else previewText(value)
+
         val activeProfile = stored.activeProfile
         val convId = ctx.activeConversationId
         return when (desc.key) {
             Keys.API_ACTIVE_PROFILE -> activeProfile?.name ?: stored.providerId
             Keys.API_MODEL -> {
                 val lock = convId?.let { branchLabelStore.conversationModels.value[it] }
-                if (lock != null) "${lock.modelId}（会话锁定）" else stored.modelId
+                if (lock != null) Res.get(R.string.setting_value_locked, lock.modelId) else stored.modelId
             }
             Keys.API_CONVERSATION_MODEL_LOCK -> {
                 val locked = convId != null && branchLabelStore.conversationModels.value[convId] != null
-                SettingsCatalogLogic.formatBool(locked)
+                labels.bool(locked)
             }
-            Keys.API_STYLE -> "${SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, stored.apiStyleId)} → ${stored.resolvedApiStyle.name}"
-            Keys.API_OFF_THINKING_AS_LOW -> SettingsCatalogLogic.formatBool(stored.offThinkingAsLow)
+            Keys.API_STYLE -> "${labels.option(desc.valueSpec, stored.apiStyleId)} → ${stored.resolvedApiStyle.name}"
+            Keys.API_OFF_THINKING_AS_LOW -> labels.bool(stored.offThinkingAsLow)
             Keys.API_MODEL_THINKING_OVERRIDE -> {
                 when (activeProfile?.thinkingOverrides?.get(stored.modelId)) {
-                    true -> "强制支持"
-                    false -> "强制不支持"
-                    null -> "跟随能力表"
+                    true -> Res.get(R.string.setting_value_forced_on)
+                    false -> Res.get(R.string.setting_value_forced_off)
+                    null -> Res.get(R.string.setting_value_from_catalog)
                 }
             }
             Keys.API_MODEL_CONTEXT_WINDOW_OVERRIDE ->
-                activeProfile?.contextWindowOverrides?.get(stored.modelId)?.let(TokenEstimate::format) ?: "自动"
+                activeProfile?.contextWindowOverrides?.get(stored.modelId)?.let(TokenEstimate::format) ?: Res.get(R.string.input_param_max_tokens_auto)
             Keys.API_MODEL_MAX_OUTPUT_OVERRIDE ->
-                activeProfile?.maxOutputOverrides?.get(stored.modelId)?.let(TokenEstimate::format) ?: "自动"
-            Keys.API_SHOW_IN_MODEL_PICKER -> SettingsCatalogLogic.formatBool(activeProfile?.showInModelPicker ?: true)
-            Keys.API_KEY_STRATEGY -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, (activeProfile?.keyStrategy ?: GatewayKeyStrategy.PRIORITY_FAILOVER).name)
+                activeProfile?.maxOutputOverrides?.get(stored.modelId)?.let(TokenEstimate::format) ?: Res.get(R.string.input_param_max_tokens_auto)
+            Keys.API_SHOW_IN_MODEL_PICKER -> labels.bool(activeProfile?.showInModelPicker ?: true)
+            Keys.API_KEY_STRATEGY -> labels.option(desc.valueSpec, (activeProfile?.keyStrategy ?: GatewayKeyStrategy.PRIORITY_FAILOVER).name)
             Keys.API_DIAG_KEY_POOL -> {
                 val enabled = activeProfile?.activeKeys?.size ?: if (stored.hasKey) 1 else 0
                 val health = gatewayKeyPool.healthFlow.value[stored.activeProfileId].orEmpty()
                 val now = System.currentTimeMillis()
                 val cooling = health.values.count { it.isCoolingAt(now) }
-                if (enabled == 0) "未配置密钥" else if (cooling > 0) "$enabled 启用 · $cooling 冷却中" else "$enabled 把可用"
+                when {
+                    enabled == 0 -> Res.get(R.string.setting_value_no_key)
+                    cooling > 0 -> Res.get(R.string.setting_value_cooldown, enabled, cooling)
+                    else -> Res.get(R.string.setting_value_available, enabled)
+                }
             }
-            Keys.API_API_KEYS -> if (stored.hasKey) "已配置（${SettingsCatalogLogic.maskSecret(stored.apiKey)}）· 需手动编辑" else "未配置 · 需手动编辑"
-            Keys.API_BASE_URL -> SettingsCatalogLogic.sanitizeUrl(stored.baseUrl).ifBlank { "默认地址" } + " · 需手动编辑"
-            Keys.API_PROFILE_LIFECYCLE -> "共 ${stored.providerProfiles.size} 个连接 · 需手动管理"
-            Keys.API_AUXILIARY_MODEL -> stored.auxiliaryConnection()?.modelId ?: "请配置辅助模型连接"
-            Keys.API_MODEL_CURATION -> "需前往模型管理页"
+            Keys.API_API_KEYS -> if (stored.hasKey) {
+                Res.get(R.string.setting_value_masked, SettingsCatalogLogic.maskSecret(stored.apiKey))
+            } else Res.get(R.string.setting_value_key_unset)
+            Keys.API_BASE_URL -> Res.get(
+                R.string.setting_value_edit_manually,
+                SettingsCatalogLogic.sanitizeUrl(stored.baseUrl).ifBlank { Res.get(R.string.setting_value_default_url) },
+            )
+            Keys.API_PROFILE_LIFECYCLE -> Res.get(R.string.setting_value_profiles, stored.providerProfiles.size)
+            Keys.API_AUXILIARY_MODEL -> stored.auxiliaryConnection()?.modelId ?: Res.get(R.string.setting_value_helper)
+            Keys.API_MODEL_CURATION -> Res.get(R.string.setting_value_manage_models)
 
-            Keys.CHAT_REASONING_LEVEL -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, stored.reasoningLevelId)
+            Keys.CHAT_REASONING_LEVEL -> labels.option(desc.valueSpec, stored.reasoningLevelId)
             Keys.CHAT_TEMPERATURE -> SettingsCatalogLogic.formatFloatCompact(stored.temperature)
             Keys.CHAT_TOP_P -> SettingsCatalogLogic.formatFloatCompact(stored.topP)
-            Keys.CHAT_MAX_TOKENS -> SettingsCatalogLogic.formatMaxTokens(stored.maxTokens)
-            Keys.CHAT_WEB_SEARCH -> SettingsCatalogLogic.formatBool(stored.webSearch)
-            Keys.CHAT_LOCATION_REGION -> stored.locationRegion.ifBlank { "未设置" }
-            Keys.CHAT_AUTO_COLLAPSE_THINKING -> SettingsCatalogLogic.formatBool(stored.autoCollapseThinking)
+            Keys.CHAT_MAX_TOKENS -> labels.maxTokens(stored.maxTokens)
+            Keys.CHAT_WEB_SEARCH -> labels.bool(stored.webSearch)
+            Keys.CHAT_LOCATION_REGION -> stored.locationRegion.ifBlank { Res.get(R.string.setting_value_unset) }
+            Keys.CHAT_AUTO_COLLAPSE_THINKING -> labels.bool(stored.autoCollapseThinking)
             Keys.CHAT_CONTEXT_CAP -> {
                 val ov = convId?.let { branchLabelStore.conversationContextCaps.value[it] }
-                if (ov != null) "${SettingsCatalogLogic.formatContextCap(ov)}（本会话）"
-                else SettingsCatalogLogic.formatContextCap(stored.contextCapTokens)
+                if (ov != null) Res.get(R.string.setting_value_per_chat, labels.contextCap(ov))
+                else labels.contextCap(stored.contextCapTokens)
             }
-            Keys.CHAT_AUTO_COMPACT -> SettingsCatalogLogic.formatBool(stored.autoCompact)
-            Keys.CHAT_COMPACT_MODEL -> stored.compactModelId.ifBlank { "跟随辅助模型" }
+            Keys.CHAT_AUTO_COMPACT -> labels.bool(stored.autoCompact)
+            Keys.CHAT_COMPACT_MODEL -> stored.compactModelId.ifBlank { Res.get(R.string.settings_compact_model_follow) }
             Keys.CHAT_COMPACTION_MODE -> {
                 val ov = convId?.let { branchLabelStore.conversationCompactionModes.value[it] }
-                if (ov != null) "${SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, ov)}（本会话）"
-                else SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, stored.compactionModeId)
+                if (ov != null) Res.get(R.string.setting_value_per_chat, labels.option(desc.valueSpec, ov))
+                else labels.option(desc.valueSpec, stored.compactionModeId)
             }
-            Keys.CHAT_CONVERSATION_SUMMARIES -> SettingsCatalogLogic.formatBool(stored.conversationSummaries)
-            Keys.CHAT_RECENT_DIRECTORY -> SettingsCatalogLogic.formatBool(stored.recentDirectory)
-            Keys.CHAT_CONVERSATION_TITLE -> ctx.activeConversationTitle?.ifBlank { "未命名" } ?: "当前会话"
-            Keys.CHAT_DIAG_CONTEXT_BUDGET -> "窗口 ${SettingsCatalogLogic.formatContextCap(stored.contextCapTokens)}"
+            Keys.CHAT_CONVERSATION_SUMMARIES -> labels.bool(stored.conversationSummaries)
+            Keys.CHAT_RECENT_DIRECTORY -> labels.bool(stored.recentDirectory)
+            Keys.CHAT_CONVERSATION_TITLE -> ctx.activeConversationTitle?.ifBlank { Res.get(R.string.setting_value_untitled) }
+                ?: Res.get(R.string.setting_value_current_chat)
+            Keys.CHAT_DIAG_CONTEXT_BUDGET -> Res.get(R.string.setting_value_window, labels.contextCap(stored.contextCapTokens))
 
-            Keys.PROMPT_GLOBAL_SYSTEM -> previewText(stored.globalSystemPrompt)
-            Keys.PROMPT_IMMERSIVE_ROLEPLAY -> SettingsCatalogLogic.formatBool(
+            Keys.PROMPT_GLOBAL_SYSTEM -> preview(stored.globalSystemPrompt)
+            Keys.PROMPT_IMMERSIVE_ROLEPLAY -> labels.bool(
                 ctx.immersiveRoleplayEnabled(branchLabelStore::isImmersiveRoleplay),
             )
-            Keys.PROMPT_DEFAULT_PREFERENCES -> previewText(stored.defaultPreferences)
-            Keys.PROMPT_CONVERSATION_SYSTEM -> "会话级提示词"
-            Keys.PROMPT_CONVERSATION_PRESETS -> "会话挂载预设"
-            Keys.PROMPT_PRESETS_MANAGE -> "前往预设页管理"
+            Keys.PROMPT_DEFAULT_PREFERENCES -> preview(stored.defaultPreferences)
+            Keys.PROMPT_CONVERSATION_SYSTEM -> Res.get(R.string.setting_value_prompt)
+            Keys.PROMPT_CONVERSATION_PRESETS -> Res.get(R.string.setting_value_presets)
+            Keys.PROMPT_PRESETS_MANAGE -> Res.get(R.string.setting_value_manage_presets)
 
-            Keys.MEDIA_SEARCH_PROVIDER -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, media.searchProvider.name)
+            Keys.MEDIA_SEARCH_PROVIDER -> labels.option(desc.valueSpec, media.searchProvider.name)
             Keys.MEDIA_IMAGE_MODEL -> media.imageModel
-            Keys.MEDIA_IMAGE_ACTIVE_KEY_SLOT -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, media.imageActiveKeySlot.toString())
+            Keys.MEDIA_IMAGE_ACTIVE_KEY_SLOT -> labels.option(desc.valueSpec, media.imageActiveKeySlot.toString())
             Keys.MEDIA_IMAGE_STUDIO_WATERMARK ->
-                SettingsCatalogLogic.formatBool(SettingsCatalogExecutor.readStudioWatermark(appContext))
+                labels.bool(SettingsCatalogExecutor.readStudioWatermark(appContext))
             Keys.MEDIA_ASR_MODEL -> media.asrModel
             Keys.MEDIA_VISION_MODEL -> media.visionModel
-            Keys.MEDIA_TTS_MODEL -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, media.ttsModel)
-            Keys.MEDIA_TTS_SPEAKER_ID -> media.speakerId.ifBlank { "未设置" }
+            Keys.MEDIA_TTS_MODEL -> labels.option(desc.valueSpec, media.ttsModel)
+            Keys.MEDIA_TTS_SPEAKER_ID -> media.speakerId.ifBlank { Res.get(R.string.setting_value_unset) }
             Keys.MEDIA_TTS_SPEECH_RATE -> SettingsCatalogLogic.formatSignedRate(media.speechRate)
             Keys.MEDIA_TTS_LOUDNESS_RATE -> SettingsCatalogLogic.formatSignedRate(media.ttsLoudnessRate)
-            Keys.MEDIA_TTS_TONE_MODE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, media.ttsToneMode.name)
-            Keys.MEDIA_TTS_FILTER_STAGE_DIRECTIONS -> SettingsCatalogLogic.formatBool(media.ttsFilterStageDirections)
-            Keys.MEDIA_TTS_SILENT_CONDENSE -> SettingsCatalogLogic.formatBool(media.ttsSilentCondense)
-            Keys.VOICE_SYSTEM_TTS_RESET -> stored.ttsVoiceLabel.ifBlank { "跟随系统默认" }
-            Keys.VOICE_OFFLINE_ASR_ENABLED -> if (offlineState is OfflineAsrModelState.Ready) SettingsCatalogLogic.formatBool(offlinePrefs.enabled) else "未下载权重"
-            Keys.VOICE_OFFLINE_ASR_HOLD -> SettingsCatalogLogic.formatBool(offlinePrefs.holdToSpeak)
-            Keys.VOICE_OFFLINE_ASR_EMOTION_HINT -> SettingsCatalogLogic.formatBool(offlinePrefs.includeEmotionHint)
+            Keys.MEDIA_TTS_TONE_MODE -> labels.option(desc.valueSpec, media.ttsToneMode.name)
+            Keys.MEDIA_TTS_FILTER_STAGE_DIRECTIONS -> labels.bool(media.ttsFilterStageDirections)
+            Keys.MEDIA_TTS_SILENT_CONDENSE -> labels.bool(media.ttsSilentCondense)
+            Keys.VOICE_SYSTEM_TTS_RESET -> stored.ttsVoiceLabel.ifBlank { Res.get(R.string.setting_value_system_default) }
+            Keys.VOICE_OFFLINE_ASR_ENABLED -> if (offlineState is OfflineAsrModelState.Ready) {
+                labels.bool(offlinePrefs.enabled)
+            } else Res.get(R.string.setting_value_no_weights)
+            Keys.VOICE_OFFLINE_ASR_HOLD -> labels.bool(offlinePrefs.holdToSpeak)
+            Keys.VOICE_OFFLINE_ASR_EMOTION_HINT -> labels.bool(offlinePrefs.includeEmotionHint)
             Keys.MEDIA_DIAG_SERVICES -> {
                 val ready = listOf(media.hasImageApiKey, media.visionApiKey.isNotBlank(), media.hasSpeechOutput, media.hasEmbedding).count { it }
-                "$ready/4 项扩展服务就绪"
+                Res.get(R.string.setting_value_services_ready, ready)
             }
-            Keys.MEDIA_CREDENTIALS_AND_URLS -> "需前往服务页手动填写"
-            Keys.MEDIA_IMPORT_CONFIG_JSON -> "需手动选择 JSON 文件"
+            Keys.MEDIA_CREDENTIALS_AND_URLS -> Res.get(R.string.setting_value_service_edit)
+            Keys.MEDIA_IMPORT_CONFIG_JSON -> Res.get(R.string.setting_value_choose_json)
             Keys.VOICE_OFFLINE_ASR_DOWNLOAD -> when (offlineState) {
-                is OfflineAsrModelState.Ready -> "已下载（${offlineState.sizeBytes / (1024 * 1024)} MB）"
-                is OfflineAsrModelState.Downloading -> "下载中 ${(offlineState.progress * 100).toInt()}%"
-                is OfflineAsrModelState.Error -> "下载失败"
-                OfflineAsrModelState.NotDownloaded -> "未下载"
+                is OfflineAsrModelState.Ready -> Res.get(R.string.setting_value_downloaded, offlineState.sizeBytes / (1024 * 1024))
+                is OfflineAsrModelState.Downloading -> Res.get(R.string.setting_value_downloading, (offlineState.progress * 100).toInt())
+                is OfflineAsrModelState.Error -> Res.get(R.string.setting_value_failed)
+                OfflineAsrModelState.NotDownloaded -> Res.get(R.string.setting_value_not_downloaded)
             }
 
-            Keys.NETWORK_ROUTE_SEARCH -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, network.search)
-            Keys.NETWORK_ROUTE_CHAT -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, network.chat)
-            Keys.NETWORK_ROUTE_VISION -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, network.vision)
-            Keys.NETWORK_ROUTE_EMBEDDING -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, network.embedding)
-            Keys.NETWORK_ROUTE_IMAGE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, network.image)
-            Keys.NETWORK_ROUTE_ASR -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, network.asr)
-            Keys.NETWORK_ROUTE_TTS -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, network.tts)
+            Keys.NETWORK_ROUTE_SEARCH -> labels.option(desc.valueSpec, network.search)
+            Keys.NETWORK_ROUTE_CHAT -> labels.option(desc.valueSpec, network.chat)
+            Keys.NETWORK_ROUTE_VISION -> labels.option(desc.valueSpec, network.vision)
+            Keys.NETWORK_ROUTE_EMBEDDING -> labels.option(desc.valueSpec, network.embedding)
+            Keys.NETWORK_ROUTE_IMAGE -> labels.option(desc.valueSpec, network.image)
+            Keys.NETWORK_ROUTE_ASR -> labels.option(desc.valueSpec, network.asr)
+            Keys.NETWORK_ROUTE_TTS -> labels.option(desc.valueSpec, network.tts)
             Keys.MCP_SERVER_ENABLED, Keys.MCP_DIAG_STATUS -> {
                 val enabledCount = mcp.count { it.enabled }
                 val toolsCount = mcp.filter { it.enabled && !it.tokenUnavailable }.sumOf { it.tools.size }
-                "$enabledCount/${mcp.size} 启用 · $toolsCount 个工具"
+                Res.get(R.string.setting_value_mcp, enabledCount, mcp.size, toolsCount)
             }
-            Keys.MCP_SERVER_CREDENTIALS_AND_URL -> "需前往 MCP 页手动配置"
+            Keys.MCP_SERVER_CREDENTIALS_AND_URL -> Res.get(R.string.setting_value_configure_mcp)
 
-            Keys.MEMORY_AUTO_EXTRACT_SUGGESTIONS -> SettingsCatalogLogic.formatBool(memory.autoExtractSuggestions)
-            Keys.MEMORY_ENABLED -> SettingsCatalogLogic.formatBool(memory.enabled)
-            Keys.MEMORY_WRITE_MODE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, memory.writeMode)
-            Keys.MEMORY_REMINDERS_ENABLED -> SettingsCatalogLogic.formatBool(memory.remindersEnabled)
-            Keys.STICKY_NOTES_REMINDERS_ENABLED -> SettingsCatalogLogic.formatBool(stickyNotes.remindersEnabled)
-            Keys.MEMORY_BACKGROUND_REMINDER_CLOUD -> SettingsCatalogLogic.formatBool(memory.backgroundReminderCloud)
-            Keys.MEMORY_CONVERSATION_PAUSED -> SettingsCatalogLogic.formatBool(convId != null && convId in memory.pausedConversationIds)
-            Keys.EMBEDDING_ENABLED -> SettingsCatalogLogic.formatBool(media.embeddingEnabled)
+            Keys.MEMORY_AUTO_EXTRACT_SUGGESTIONS -> labels.bool(memory.autoExtractSuggestions)
+            Keys.MEMORY_ENABLED -> labels.bool(memory.enabled)
+            Keys.MEMORY_WRITE_MODE -> labels.option(desc.valueSpec, memory.writeMode)
+            Keys.MEMORY_REMINDERS_ENABLED -> labels.bool(memory.remindersEnabled)
+            Keys.STICKY_NOTES_REMINDERS_ENABLED -> labels.bool(stickyNotes.remindersEnabled)
+            Keys.MEMORY_BACKGROUND_REMINDER_CLOUD -> labels.bool(memory.backgroundReminderCloud)
+            Keys.MEMORY_CONVERSATION_PAUSED -> labels.bool(convId != null && convId in memory.pausedConversationIds)
+            Keys.EMBEDDING_ENABLED -> labels.bool(media.embeddingEnabled)
             Keys.EMBEDDING_MODEL -> media.embeddingModel
-            Keys.EMBEDDING_DIMENSIONS -> "${media.embeddingDimensions} 维"
-            Keys.MEMORY_DIAG_STATUS -> "${memory.entries.size}/${MemoryRules.MAX_ENTRIES} 条 · 向量 ${semanticIndexer.cachedCount.value}"
-            Keys.MEMORY_CLEAR_ALL -> "需前往记忆页手动确认"
+            Keys.EMBEDDING_DIMENSIONS -> Res.get(R.string.setting_value_dimensions, media.embeddingDimensions)
+            Keys.MEMORY_DIAG_STATUS -> {
+                val adventures = memory.entries.count { it.isAdventureMemory }
+                Res.get(
+                    R.string.setting_value_memories,
+                    memory.entries.size - adventures, MemoryRules.MAX_ENTRIES,
+                    adventures, MemoryRules.MAX_ADVENTURE_ENTRIES, semanticIndexer.cachedCount.value,
+                )
+            }
+            Keys.MEMORY_CLEAR_ALL -> Res.get(R.string.setting_value_clear_memories)
 
-            Keys.APPEARANCE_THEME_MODE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, stored.themeModeId)
-            Keys.APPEARANCE_ACCENT_COLOR -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, stored.accentColorId)
-            Keys.APPEARANCE_LANGUAGE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, stored.languageId)
-            Keys.APPEARANCE_COLD_START_ANIMATION -> SettingsCatalogLogic.formatBool(stored.coldStartAnimation)
-            Keys.APPEARANCE_FOLLOW_SYSTEM_FONT -> SettingsCatalogLogic.formatBool(stored.followSystemFont)
-            Keys.APPEARANCE_FONT_SCALE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, SettingsCatalogLogic.formatFloatCompact(stored.fontScale))
-            Keys.APPEARANCE_ASSISTANT_NAME -> stored.assistantName.ifBlank { "阿烈（默认）" }
-            Keys.APPEARANCE_ASSISTANT_STICKERS_ENABLED -> SettingsCatalogLogic.formatBool(stored.assistantStickersEnabled)
-            Keys.APPEARANCE_ASSISTANT_AVATAR -> if (stored.assistantAvatarVersion > 0L) "已自定义 · 需手动更换" else "内置默认 · 需手动更换"
+            Keys.APPEARANCE_THEME_MODE -> labels.option(desc.valueSpec, stored.themeModeId)
+            Keys.APPEARANCE_ACCENT_COLOR -> labels.option(desc.valueSpec, stored.accentColorId)
+            Keys.APPEARANCE_LANGUAGE -> labels.option(desc.valueSpec, stored.languageId)
+            Keys.APPEARANCE_COLD_START_ANIMATION -> labels.bool(stored.coldStartAnimation)
+            Keys.APPEARANCE_FOLLOW_SYSTEM_FONT -> labels.bool(stored.followSystemFont)
+            Keys.APPEARANCE_FONT_SCALE -> labels.option(desc.valueSpec, SettingsCatalogLogic.formatFloatCompact(stored.fontScale))
+            Keys.APPEARANCE_ASSISTANT_NAME -> stored.assistantName.ifBlank { Res.get(R.string.setting_value_default_name) }
+            Keys.APPEARANCE_ASSISTANT_STICKERS_ENABLED -> labels.bool(stored.assistantStickersEnabled)
+            Keys.APPEARANCE_ASSISTANT_AVATAR -> Res.get(
+                if (stored.assistantAvatarVersion > 0L) R.string.setting_value_avatar_custom else R.string.setting_value_avatar_default,
+            )
 
-            Keys.MEDICATION_ENABLED -> SettingsCatalogLogic.formatBool(medication.enabled)
+            Keys.MEDICATION_ENABLED -> labels.bool(medication.enabled)
             Keys.MEDICATION_REMINDER_TIME -> medication.reminderTime.format(DateTimeFormatter.ofPattern("HH:mm"))
-            Keys.MEDICATION_GATE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, medication.gate.name)
-            Keys.MEDICATION_GRACE_HOURS -> "${medication.graceHours} 小时"
-            Keys.REWARD_ENABLED -> SettingsCatalogLogic.formatBool(reward.enabled)
-            Keys.REWARD_CHARACTER_NOTE -> previewText(reward.characterNote)
-            Keys.REWARD_WATERMARK -> SettingsCatalogLogic.formatBool(reward.watermark)
+            Keys.MEDICATION_GATE -> labels.option(desc.valueSpec, medication.gate.name)
+            Keys.MEDICATION_GRACE_HOURS -> Res.get(R.string.setting_value_hours, medication.graceHours)
+            Keys.REWARD_ENABLED -> labels.bool(reward.enabled)
+            Keys.REWARD_CHARACTER_NOTE -> preview(reward.characterNote)
+            Keys.REWARD_WATERMARK -> labels.bool(reward.watermark)
             Keys.MEDICATION_DIAG_STATUS -> {
                 val st = MedicationNudge.status(medication, ZonedDateTime.now())
-                if (!medication.enabled) "未开启提醒" else "连胜 ${st.streak} 天 · ${if (st.overdue) "待打卡" else "正常"}"
+                if (!medication.enabled) Res.get(R.string.setting_value_reminders_off) else Res.get(
+                    R.string.setting_value_streak,
+                    st.streak,
+                    Res.get(if (st.overdue) R.string.setting_value_pending else R.string.setting_value_ok),
+                )
             }
-            Keys.REWARD_VISUAL_REFS_AND_PLACE -> "需前往奖励图设置页"
+            Keys.REWARD_VISUAL_REFS_AND_PLACE -> Res.get(R.string.setting_value_rewards)
 
-            Keys.ZINE_AUTO_BIND -> SettingsCatalogLogic.formatBool(zine.settings.autoBind)
-            Keys.ZINE_WAIT_FOR_MEDICATION -> SettingsCatalogLogic.formatBool(zine.settings.waitForMedication)
-            Keys.ZINE_DELIVERY_TIME -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, zine.settings.deliveryTime)
-            Keys.ZINE_ALLOW_BACKGROUND_CLOUD -> SettingsCatalogLogic.formatBool(zine.settings.allowBackgroundCloud)
-            Keys.ZINE_AUTO_COVER -> SettingsCatalogLogic.formatBool(zine.settings.autoCover)
+            Keys.ZINE_AUTO_BIND -> labels.bool(zine.settings.autoBind)
+            Keys.ZINE_WAIT_FOR_MEDICATION -> labels.bool(zine.settings.waitForMedication)
+            Keys.ZINE_DELIVERY_TIME -> labels.option(desc.valueSpec, zine.settings.deliveryTime)
+            Keys.ZINE_ALLOW_BACKGROUND_CLOUD -> labels.bool(zine.settings.allowBackgroundCloud)
+            Keys.ZINE_AUTO_COVER -> labels.bool(zine.settings.autoCover)
             Keys.ZINE_COVER_MODEL -> listOfNotNull(
                 media.monetwlCover?.model,
                 if (media.seedreamCoverEnabled) {
-                    if (media.seedreamCoverAvailable) "豆包 Seedream 5.5" else "豆包 Seedream 5.5（待配置）"
+                    if (media.seedreamCoverAvailable) Res.get(R.string.setting_value_seedream) else Res.get(R.string.setting_value_seedream_pending)
                 } else null,
-            ).joinToString(" → ").ifEmpty { "未启用" }
-            Keys.ZINE_PRIVACY_DEFAULT -> SettingsCatalogLogic.formatBool(zine.settings.privacyDefault)
-            Keys.ZINE_STAMP_MODE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, zine.settings.stampMode.name)
-            Keys.ZINE_STAMP_TONE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, zine.settings.stampTone.name)
-            Keys.ZINE_SEASON_OVERRIDE -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, zine.settings.seasonOverride?.id ?: "AUTO")
-            Keys.ZINE_MODEL_ID -> zine.settings.modelId.ifBlank { "跟随辅助模型" }
-            Keys.ZINE_DIAG_STATUS -> "已装订 ${zine.issues.size} 期"
-            Keys.ZINE_CUSTOM_PAW_AND_DELETE -> "需前往周刊设置页"
+            ).joinToString(" → ").ifEmpty { Res.get(R.string.zine_cover_model_original) }
+            Keys.ZINE_PRIVACY_DEFAULT -> labels.bool(zine.settings.privacyDefault)
+            Keys.ZINE_STAMP_MODE -> labels.option(desc.valueSpec, zine.settings.stampMode.name)
+            Keys.ZINE_STAMP_TONE -> labels.option(desc.valueSpec, zine.settings.stampTone.name)
+            Keys.ZINE_SEASON_OVERRIDE -> labels.option(desc.valueSpec, zine.settings.seasonOverride?.id ?: "AUTO")
+            Keys.ZINE_MODEL_ID -> zine.settings.modelId.ifBlank { Res.get(R.string.settings_compact_model_follow) }
+            Keys.ZINE_DIAG_STATUS -> Res.get(R.string.setting_value_issues, zine.issues.size)
+            Keys.ZINE_CUSTOM_PAW_AND_DELETE -> Res.get(R.string.setting_value_zine)
 
-            Keys.BALANCE_DEEPSEEK_CURRENCY -> SettingsCatalogLogic.formatOptionLabel(desc.valueSpec, stored.deepSeekCurrencyId)
-            Keys.BALANCE_AUTO_REFRESH -> SettingsCatalogLogic.formatBool(balanceController.state.value.autoRefresh)
-            Keys.SYSTEM_LIVE_UPDATES -> SettingsCatalogLogic.formatBool(stored.liveUpdatesEnabled)
-            Keys.SYSTEM_BACKGROUND_VOICE_CALL -> SettingsCatalogLogic.formatBool(stored.backgroundVoiceCallEnabled)
+            Keys.BALANCE_DEEPSEEK_CURRENCY -> labels.option(desc.valueSpec, stored.deepSeekCurrencyId)
+            Keys.BALANCE_AUTO_REFRESH -> labels.bool(balanceController.state.value.autoRefresh)
+            Keys.SYSTEM_LIVE_UPDATES -> labels.bool(stored.liveUpdatesEnabled)
+            Keys.SYSTEM_BACKGROUND_VOICE_CALL -> labels.bool(stored.backgroundVoiceCallEnabled)
             Keys.BALANCE_DIAG_STATUS -> "v${BuildConfig.VERSION_NAME}"
-            Keys.BALANCE_MONETWL_TOKEN -> if (balanceController.state.value.configured) "已配置 · 需手动编辑" else "未配置"
-            Keys.SYSTEM_PERMISSIONS -> "需系统授权"
-            Keys.DATA_BACKUP_EXPORT_IMPORT -> "需手动选择文件"
-            Keys.DATA_DELETE_ALL -> "高危禁写 · 需手动确认"
+            Keys.BALANCE_MONETWL_TOKEN -> Res.get(
+                if (balanceController.state.value.configured) R.string.setting_value_configured else R.string.api_key_unset,
+            )
+            Keys.SYSTEM_PERMISSIONS -> Res.get(R.string.setting_value_permission)
+            Keys.DATA_BACKUP_EXPORT_IMPORT -> Res.get(R.string.setting_value_select_file)
+            Keys.DATA_DELETE_ALL -> Res.get(R.string.setting_value_danger)
 
             else -> ""
         }

@@ -54,7 +54,7 @@ internal suspend fun ImportSource.preview(
                 if (!attachment.isBinary) continue
                 val path = attachment.path
                 if (streamingImages && path != null) {
-                    val limit = if (attachment.isOriginal) OriginalFileImport.MAX_BYTES.toLong() else Long.MAX_VALUE
+                    val limit = if (attachment.isOriginal) OriginalFileImport.MAX_BYTES.toLong() else ImportLimits.IMAGE.toLong()
                     if (!StreamingChatArchive.isAttachmentEntry(attachment, path) || !hasFile(path, limit)) {
                         missing++
                         missingEntry = true
@@ -93,7 +93,7 @@ internal suspend fun ImportSource.preview(
     )
 }
 
-private fun ImportSource.hasFile(path: String, limit: Long = Long.MAX_VALUE): Boolean =
+private fun ImportSource.hasFile(path: String, limit: Long = ImportLimits.IMAGE.toLong()): Boolean =
     zip?.getEntry(path)?.let { !it.isDirectory && it.size in 1L..limit } == true
 
 private fun ImportSource.missingPersonalFiles(file: BackupFile): Int {

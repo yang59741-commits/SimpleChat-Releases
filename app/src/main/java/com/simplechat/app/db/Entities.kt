@@ -44,6 +44,10 @@ data class ConversationEntity(
     /** 首条用户消息是否从生图面板发出。旧记录缺少来源时按普通聊天展示。 */
     val imageChat: Boolean? = null,
     @ColumnInfo(defaultValue = "0") val unseenReply: Boolean = false,
+    // 复用早期 Alpha 的物理列，旧虚构对话保留原文和隔离语义，不转换成新奇遇。
+    @ColumnInfo(name = "tavernChat", defaultValue = "0") val fictionalChat: Boolean = false,
+    val adventureState: String? = null,
+    val adventureEndedAt: Long? = null,
 )
 
 /**
@@ -125,6 +129,7 @@ class DraftAttachmentEntity(
     indices = [
         Index(value = ["conversationId", "parentId", "variantIndex"], unique = true),
         Index(value = ["conversationId", "parentId"]),
+        Index(value = ["companionScope", "createdAt"]),
     ],
 )
 data class MessageEntity(
@@ -180,6 +185,8 @@ data class MessageEntity(
     /** 结束原因（`end_turn` / `max_tokens` / `tool_use` / `refusal`），仅 Anthropic 通道写入。 */
     val stopReason: String? = null,
     val createdAt: Long,
+    /** 仅在本轮允许记忆且包含可回看的互动时记下角色归属。旧消息无归属。 */
+    val companionScope: String? = null,
 ) {
     companion object {
         /** 根消息的 parentId 哨兵。 */
@@ -265,6 +272,10 @@ data class CompactionEntity(
     val updatedAt: Long,
     /** 摘要或清除标记仅对经过此消息的分支生效。旧记录按覆盖锚点匹配。 */
     val scopeMessageId: String? = null,
+    /** Independent source-linked notes. The plain summary remains readable on its own. */
+    @field:androidx.room.TypeConverters(RecapSegments::class)
+    @ColumnInfo(defaultValue = "'[]'")
+    val segments: List<RecapSegment> = emptyList(),
 )
 /**
  * 落盘图片的**引用登记**。

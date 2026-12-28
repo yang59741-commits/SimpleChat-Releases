@@ -45,4 +45,10 @@
     <string name="settings_proposal_undo">Undo changes</string>
     <string name="settings_proposal_rejected_title">Blocked high-risk or invalid items (manual edit only)</string>
     <string name="settings_nav_go_prefix">Open: %1$s</string>
+
+    <string name="settings_assistant_tool_categories">Reading the settings catalog…</string>
+    <string name="settings_assistant_tool_search">Finding related settings…</string>
+    <string name="settings_assistant_tool_state">Checking your configuration…</string>
+    <string name="settings_assistant_tool_proposal">Validating the proposed changes…</string>
+    <string name="settings_assistant_tool_navigate">Preparing a shortcut to settings…</string>
 </resources>

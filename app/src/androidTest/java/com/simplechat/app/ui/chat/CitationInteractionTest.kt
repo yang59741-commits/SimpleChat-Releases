@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.localReferences
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Rect

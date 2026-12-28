@@ -1,5 +1,9 @@
 package com.simplechat.app.memory
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -68,5 +72,53 @@ class VoiceMemoryExtractorTest {
         assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("超过半年左右"))
         assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("便签板"))
         assertTrue(VoiceMemoryExtractor.SYSTEM_PROMPT.contains("并非硬性界限"))
+    }
+
+    @Test
+    fun `VoiceMemoryExtractor excludes visual role from signal and labels visual turns distinctly`() {
+        val visualOnly = listOf(
+            VoiceMemoryExtractor.Turn("visual", "画面里有一张写着收件人张三和长段说明文字的快递单照片"),
+            VoiceMemoryExtractor.Turn("visual", "第二张照片里显示了一份完整的项目进度表"),
+            VoiceMemoryExtractor.Turn("assistant", "我看到了这张快递单"),
+        )
+        assertFalse(VoiceMemoryExtractor.hasEnoughSignal(visualOnly))
+
+        // Short user turn + long visual turns still below 24-char user threshold -> visual chars are ignored.
+        val shortUserWithVisual = visualOnly + VoiceMemoryExtractor.Turn("user", "我平时习惯早起跑步")
+        assertFalse(VoiceMemoryExtractor.hasEnoughSignal(shortUserWithVisual))
+
+        val mixed = visualOnly + VoiceMemoryExtractor.Turn("user", "我平时习惯每天早上七点起床去公园跑步半小时，雷打不动")
+        assertTrue(VoiceMemoryExtractor.hasEnoughSignal(mixed))
+
+        val prompt = VoiceMemoryExtractor.buildPrompt(mixed, emptyList())
+        val transcript = Json.parseToJsonElement(prompt).jsonObject["transcript"]!!.jsonPrimitive.content
+        assertTrue(transcript.contains("画面描述（非用户原话）：画面里有一张"))
+        assertTrue(transcript.contains("用户：我平时习惯每天早上七点起床去公园跑步半小时"))
+        assertFalse(transcript.contains("用户：画面里有一张"))
+    }
+
+    @Test
+    fun `VoiceMemoryExtractor head-plus-tail truncation keeps final correction and includes over 60 existing entries`() {
+        val turns = buildList {
+            add(VoiceMemoryExtractor.Turn("user", "开头背景：我今年刚开始学习 Rust 和 Android 底层开发"))
+            repeat(80) { i ->
+                add(VoiceMemoryExtractor.Turn("user", "中间第 $i 轮闲聊内容：" + "聊".repeat(45)))
+                add(VoiceMemoryExtractor.Turn("assistant", "助手第 $i 轮回应：" + "回".repeat(45)))
+            }
+            add(VoiceMemoryExtractor.Turn("user", "最后更正：刚才说错了，我下个月确定搬去成都而不是上海"))
+        }
+        val existing = (1..75).map { i ->
+            MemoryEntry(id = "e-$i", topic = "话题$i", content = "记忆内容 $i", category = "profile")
+        }
+
+        val promptJson = Json.parseToJsonElement(VoiceMemoryExtractor.buildPrompt(turns, existing)).jsonObject
+        val existingArr = promptJson["existing_memories"]!!.jsonArray
+        assertEquals(75, existingArr.size)
+        assertEquals("e-75", existingArr.last().jsonObject["id"]!!.jsonPrimitive.content)
+
+        val transcript = promptJson["transcript"]!!.jsonPrimitive.content
+        assertTrue(transcript.contains("开头背景：我今年刚开始学习 Rust"))
+        assertTrue(transcript.contains("…（中间略）…"))
+        assertTrue(transcript.contains("最后更正：刚才说错了，我下个月确定搬去成都而不是上海"))
     }
 }

@@ -1,0 +1,10 @@
+<resources>
+    <string name="zine_tab_notes">便签</string>
+    <string name="zine_tab_adventure">故事</string>
+    <string name="zine_adventure_heading">本周故事</string>
+    <string name="zine_adventure_stub">双人票根  ·  共同虚构的奇遇</string>
+    <string name="zine_adventure_me">我</string>
+    <string name="zine_adventure_companion">同行的你</string>
+    <string name="zine_adventure_fragment">故事片段</string>
+    <string name="zine_adventure_footer">把这张票根夹在这里，翻到这一页，就又听见了汽笛声。</string>
+</resources>

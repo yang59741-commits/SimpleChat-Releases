@@ -50,7 +50,7 @@ internal object MemoryWarehouseIntake {
             val current = warehouse.read()
             if (!ready(current, nowMs())) return@withLockedState emptyList()
             current.pending.asSequence().filter {
-                it.entry.sourceConversationId !in state.pausedConversationIds &&
+                !it.entry.isAdventureMemory && it.entry.sourceConversationId !in state.pausedConversationIds &&
                     !MemoryRules.containsCredential(it.entry.content) && !MemoryRules.containsCredential(it.entry.topic)
             }.take(BATCH_SIZE).toList()
         }
@@ -108,9 +108,11 @@ internal object MemoryWarehouseIntake {
         val byId = rows.filterIsInstance<JsonObject>().groupBy { it.text("id") }
         return batch.mapNotNull { item ->
             val entry = item.entry
+            if (entry.isAdventureMemory) return@mapNotNull null
             val row = byId[entry.id]?.singleOrNull() ?: return@mapNotNull null
             val brief = row.text("brief")
-            if (brief.isBlank() || brief.length > MAX_BRIEF_LENGTH || MemoryRules.containsCredential(brief) ||
+            if (brief.isBlank() || brief.startsWith(ADVENTURE_MEMORY_TAG) ||
+                brief.length > MAX_BRIEF_LENGTH || MemoryRules.containsCredential(brief) ||
                 (entry.content.length > 40 && brief.length >= entry.content.length) ||
                 MemoryRules.key(brief) == MemoryRules.key(entry.content)
             ) return@mapNotNull null

@@ -42,6 +42,7 @@ internal object MemoryWarehouseCompression {
     fun sources(state: MemoryWarehouseState): List<Source> = buildList {
         state.entries.forEach { item ->
             val e = item.entry
+            if (e.isAdventureMemory) return@forEach
             add(Source(e.id, e.topic, e.content, e.category, item.keywords, item.archivedAt, e.referenceCount))
         }
         state.clusters.forEach { c ->
@@ -151,8 +152,9 @@ internal object MemoryWarehouseSearch {
 
     private fun scoreEntry(entry: MemoryEntry, query: String, queryTerms: Set<String>): Int {
         var score = 0
-        if (entry.topic.isNotBlank() && entry.topic.contains(query, ignoreCase = true)) score += 12
-        if (entry.content.contains(query, ignoreCase = true)) score += 8
+        if (entry.isAdventureMemory && query == "奇遇") return 12
+        if (entry.recallTopic.contains(query, ignoreCase = true)) score += 12
+        if (entry.recallBody.contains(query, ignoreCase = true)) score += 8
         if (queryTerms.isNotEmpty()) {
             score += MemorySelection.relevance(entry, queryTerms)
         }

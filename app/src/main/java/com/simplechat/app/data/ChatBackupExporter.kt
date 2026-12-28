@@ -20,6 +20,7 @@ internal class ChatBackupExporter(
     private val personal: PersonalBackup?,
     private val branchLabelStore: BranchLabelStore?,
     private val branches: ChatBranches,
+    private val adventureStore: com.simplechat.app.adventure.AdventureStore?,
 ) {
     private val conversations = db.conversationDao()
     private val messages = db.messageDao()
@@ -45,6 +46,7 @@ internal class ChatBackupExporter(
                 presets = presets.getAll().map { it.toBackup() },
                 memory = personal?.memorySnapshot(),
                 stickyNotes = personal?.stickyNotesSnapshot(),
+                adventureShelf = adventureStore?.backupShelf().orEmpty(),
             ),
             count = rows.size,
             out = out,
@@ -86,6 +88,7 @@ internal class ChatBackupExporter(
             visualVault = visualVault,
             customStickers = customStickers,
             personalAssets = personal?.assetsSnapshot(includeUsage),
+            adventureShelf = adventureStore?.backupShelf().orEmpty(),
         )
         val extras = personal?.avatarArchiveFiles(backup.personalAssets).orEmpty() + (medication?.let(personal::archiveFiles).orEmpty()) +
             (zine?.let(personal::zineArchiveFiles).orEmpty()) +
@@ -116,13 +119,24 @@ internal class ChatBackupExporter(
         presetIds: List<String>,
         compactions: List<CompactionEntity>,
         digests: List<com.simplechat.app.db.MessageDigestEntity> = emptyList(),
-    ): BackupConversation = toBackup(
-        body, presetIds, compactions, branchLabelStore?.contextCapFor(id), branchLabelStore?.compactionModeFor(id), digests,
-        immersiveRoleplaySince = branchLabelStore?.immersiveRoleplaySince(id),
-    ).copy(
-        modelLock = branchLabelStore?.modelLockFor(id),
-        branchLabels = body.mapNotNull { m -> branchLabelStore?.labelFor(m.id)?.let { m.id to it } }.toMap(),
-    )
+    ): BackupConversation {
+        val blueprint = if (fictionalChat && adventureState in setOf("active", "ended", "returned")) {
+            adventureStore?.backupBlueprint(id)
+        } else null
+        val ending = if (blueprint != null && adventureState != "active") {
+            adventureStore?.endingIdForConversation(id)?.takeIf { key -> blueprint.endingNodes().any { it.id == key } }
+        } else null
+        return toBackup(
+            body, presetIds, compactions, branchLabelStore?.contextCapFor(id), branchLabelStore?.compactionModeFor(id), digests,
+            immersiveRoleplaySince = branchLabelStore?.immersiveRoleplaySince(id),
+        ).copy(
+            adventureBlueprint = blueprint,
+            adventureEndingId = ending,
+            adventureArchived = blueprint != null && adventureStore?.isArchivedRun(id) == true,
+            modelLock = branchLabelStore?.modelLockFor(id),
+            branchLabels = body.mapNotNull { m -> branchLabelStore?.labelFor(m.id)?.let { m.id to it } }.toMap(),
+        )
+    }
 
     private suspend fun ConversationEntity.loadFullConversationBackup() = fullConversationBackup(
         messages.getAllFor(id),
@@ -153,7 +167,7 @@ internal class ChatBackupExporter(
         // 单会话导出剥除本地记忆/跨会话回执与记忆变动记录，避免夹带整库隐私记忆与 previousEntry/evidence。
         val sanitized = exported.copy(
             messages = exported.messages.map { message ->
-                message.copy(timeline = stripPrivateMemoryReceipts(message.timeline))
+                message.copy(timeline = stripPrivateMemoryReceipts(message.timeline), companionScope = null)
             },
         )
         val file = BackupFile(

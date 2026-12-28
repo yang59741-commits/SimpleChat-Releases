@@ -56,4 +56,23 @@ class AccentColorTest {
             }
         }
     }
+
+    @Test
+    fun `日间次要文字和状态文字在浅色背景上满足普通正文对比度`() {
+        for (accent in AccentColor.entries) {
+            val colors = chatColors(false, accent)
+            val surfaces = listOf(
+                colors.card, colors.pageBackground, colors.settingsBackground,
+                colors.fieldBackground, colors.aiBubble, colors.userBubble,
+            )
+            val inks = listOf(
+                colors.processText, colors.placeholder, colors.actionText, colors.inactiveTab,
+                colors.warningText, colors.dangerText, colors.sayText,
+            )
+            for (surface in surfaces) for (ink in inks) {
+                val contrast = (surface.luminance() + 0.05f) / (ink.luminance() + 0.05f)
+                assertTrue("$accent $ink on $surface contrast=$contrast", contrast >= 4.5f)
+            }
+        }
+    }
 }

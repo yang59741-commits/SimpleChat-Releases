@@ -184,7 +184,7 @@ internal fun ImageGenerationCard(
                 modifier = Modifier.size(196.dp),
             )
         }
-        if (!failedTile && record.error.isNotBlank()) Text(record.error, style = MaterialTheme.typography.bodySmall, color = colors.danger)
+        if (!failedTile && record.error.isNotBlank()) Text(record.error, style = MaterialTheme.typography.bodySmall, color = colors.dangerText)
         if (record.status == ImageGenerationStatus.RUNNING) {
             CapsuleButton(text = stringResource(R.string.input_stop), onClick = onStop)
         } else {

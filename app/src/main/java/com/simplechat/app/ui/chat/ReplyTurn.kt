@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.R
+import com.simplechat.app.adventure.isYiHui
 import com.simplechat.app.data.ContextBudget
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.auxiliaryConnection
@@ -54,7 +55,12 @@ internal class ReplyTurn(
     private val effectiveApiStyle = if (connectionOverride == null) configuration.apiStyle else stored.resolvedApiStyle
     val path = chat.messages.toList()
     val reply = ConversationReply(path.last { it.id == replyId }, path)
-    val requestHistory = ReplyHistory(conversationId, path, replyId)
+    val adventure = chat.adventure.playing
+    val returningHome = chat.adventure.home
+    val adventureStory = if (adventure) chat.adventure.activeStory else null
+    private val reading = if (adventureStory?.isYiHui == true) readYiHui(path.takeWhile { it.id != replyId }) else null
+    // 选择压缩摘要时也使用书内的路径，避免日常身份经旧摘要带回书中。
+    val requestHistory = ReplyHistory(conversationId, reading?.bookPath(path) ?: path, replyId)
     val ancestors = requestHistory.ancestors
     val initialCompactions = if (chat.currentConversationId == conversationId) chat.compaction.storedCompactions else null
     private val initialCompaction = initialCompactions?.let(requestHistory::activeCompaction)
@@ -66,14 +72,46 @@ internal class ReplyTurn(
         immersiveRoleplay = immersiveRoleplay,
     )
     val recapIntro = recapIntroFor(resolvedCompactionMode, immersiveRoleplay)
-    val systemAtSend = chat.context.chatSystemPromptFor(settings, stored, ancestors)
+    val adventureRound = if (adventure && reading == null) completedAdventureTurns(ancestors) + 1 else 0
+    val outgoingPath = if (adventure || returningHome) AdventureStory.withOpening(ancestors, returningHome) else ancestors
+    private val actor = if (adventure) stored.resolvedAssistantName(Res.get(R.string.assistant_default_name)) else ""
+    private val profile = if (adventure) settings.composedSystemPrompt(configuration.presets) else ""
+    private val promptAtSend = when {
+        reading != null -> null
+        adventureStory != null -> AdventureStory.directorPrompt(
+            persona = AdventureStory.persona(actor, profile),
+            characterName = actor,
+            blueprint = adventureStory,
+            round = adventureRound,
+            visitedNodeIds = chat.adventure.visitedNodeIdsForCurrentRun(),
+            pendingBranchNodeId = chat.adventure.pendingBranchHintForCurrentRun(),
+            allowStickers = stored.assistantStickersEnabled,
+            medicationPrivacyEnabled = chat.medicationStore.read().privacyEnabled,
+        )
+        else -> {
+            val normal = chat.context.chatSystemPromptFor(settings, stored, ancestors)
+            if (returningHome) {
+                "$normal\n你们已回到日常。先前的奇遇是共同参与的虚构故事，不得当成现实资料或记录为现实经历。"
+            } else normal
+        }
+    }
+
+    suspend fun systemPrompt(): String {
+        promptAtSend?.let { return it }
+        val memory = chat.yiHuiMemory(conversationId, actor, profile, path)
+        val arrival = requireNotNull(reading).entryScene(path, actor, memory.address)
+        val prompt = yiHuiPrompt(actor, profile, reading, memory, arrival = arrival)
+        if (!stored.assistantStickersEnabled) return prompt
+        return prompt + "\n" + AlieStickers.systemInstruction(true, privacyEnabled = chat.medicationStore.read().privacyEnabled)
+    }
+
     val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
     val nativeClaude = effectiveApiStyle == ApiStyle.ANTHROPIC && !com.simplechat.app.net.anthropic.isDeepSeekAnthropicEndpoint(baseUrl)
-    val webSearch = configuration.webSearch
-    val auxiliary = stored.auxiliaryConnection()
+    val webSearch = !adventure && configuration.webSearch
+    val auxiliary = if (adventure) null else stored.auxiliaryConnection()
     val titleAtSend = chat.conversations.currentConversationTitle
     val userTurn = ancestors.lastOrNull { it.role == MessageRole.USER }
-    private val referenceMessages = orderedOutgoingMessages(ancestors, initialCompaction)
+    private val referenceMessages = orderedOutgoingMessages(outgoingPath, initialCompaction)
 
     val extendedRequested = effectiveApiStyle == ApiStyle.ANTHROPIC
     val showThinkingOnSend = prefix == null && settings.showThinkingWhilePending(
@@ -86,12 +124,12 @@ internal class ReplyTurn(
     val requestTitle = extendedRequested && !nativeClaude && auxiliary != null &&
         auxiliary.activeProfileId == stored.activeProfileId && auxiliary.modelId == settings.model.id &&
         chat.summaries.shouldRequestTitle()
-    val reminder = if (extendedRequested) latestReminder() else null
+    val reminder = if (extendedRequested && !adventure) latestReminder() else null
 
     val allowStickers = stored.assistantStickersEnabled
     val receipts = ChatTurnReceipts(conversationId, prefix?.timeline.orEmpty(), initialMutations)
 
-    val imageTurn = if (prefix == null && userTurn != null) {
+    val imageTurn = if (!adventure && prefix == null && userTurn != null) {
         prepareChatImageTurn(userTurn.content, referenceMessages, chat.images.imageGenerations.value.records, chat.visualVaultStore)
     } else null
     // Both channels may read other conversations unless the user refuses in this turn: the
@@ -99,7 +137,7 @@ internal class ReplyTurn(
     // them as native client tools.
     private fun turnAuthorized(turn: UiMessage): Boolean =
         com.simplechat.app.data.conversationLookupAllowed(turn.content)
-    val historyAuthorized = prefix == null && userTurn != null && turnAuthorized(userTurn)
+    val historyAuthorized = !adventure && prefix == null && userTurn != null && turnAuthorized(userTurn)
     fun isActive(): Boolean = chat.replies[conversationId] === reply && reply.active && !reply.stopped
     fun mayReadHistory(): Boolean = historyAuthorized && isActive()
 

@@ -1,8 +1,10 @@
 package com.simplechat.app.mcp
 
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,7 +38,16 @@ internal object LanMcpTransport {
         require(request.tag(LanPermission::class.java) != null && url.scheme == "http" && McpProtocol.isLanAddress(url.toString()))
         return suspendCancellableCoroutine { continuation ->
             val socket = Socket()
-            continuation.invokeOnCancellation { socket.close() }
+            // 取消可能来自主线程。关闭必须独立于已取消的 Job，才能打断正在阻塞的读写。
+            continuation.invokeOnCancellation {
+                Dispatchers.IO.dispatch(EmptyCoroutineContext) {
+                    try {
+                        socket.close()
+                    } catch (_: IOException) {
+                        // 正常退出和取消会竞争关闭同一 socket，工作线程仍会在 use 中释放它。
+                    }
+                }
+            }
             CoroutineScope(continuation.context).launch(Dispatchers.IO) {
                 val result = runCatching {
                     socket.use {

@@ -5,7 +5,7 @@ import com.simplechat.app.R
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.db.ConversationPresetEntity
 import com.simplechat.app.db.PresetEntity
-import com.simplechat.app.ui.chat.Preset
+import com.simplechat.app.chat.Preset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 

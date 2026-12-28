@@ -47,6 +47,8 @@ class ChatProfile {
                 sendAndAwait("TEXT_COMPLETE")
                 stagePrompt(CodePrompt)
                 sendAndAwait("CODE_COMPLETE")
+                stagePrompt(MixedPrompt)
+                sendAndAwait("MIXED_COMPLETE")
                 visitTabsAndReturn(includeZineSubTab = true)
             }
         }

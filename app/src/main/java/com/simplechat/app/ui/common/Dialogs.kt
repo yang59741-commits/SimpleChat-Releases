@@ -157,7 +157,7 @@ fun AppTextInputDialog(
             )
             if (value.text.isNotEmpty()) {
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button) {
+                    Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
                         value = TextFieldValue("")
                         focusRequester.requestFocus()
                     },
@@ -203,7 +203,7 @@ fun AppConfirmDialog(
 }
 
 /**
- * 轻量圆圈问号「?」说明按钮：视觉保持克制（18dp 圆圈），点击热区 40dp，
+ * 轻量圆圈问号「?」说明按钮：视觉保持克制（18dp 圆圈），点击热区 48dp，
  * 点击后弹出手账风说明弹窗，避免大段说明文字直接堆在页面上造成认知负担。
  */
 @Composable
@@ -218,7 +218,7 @@ fun HelpInfoButton(
 
     Box(
         modifier = modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .semantics { contentDescription = desc }
             .clickable(role = Role.Button) { open = true },
@@ -262,7 +262,7 @@ fun HelpInfoButton(
                             fontWeight = FontWeight.Bold,
                             platformStyle = PlatformTextStyle(includeFontPadding = false),
                         ),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = colors.sayText,
                     )
                 }
                 Text(

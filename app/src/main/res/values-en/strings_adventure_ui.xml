@@ -1,0 +1,20 @@
+<resources>
+    <string name="adventure_stamp_keepsake">MEMENTO</string>
+    <string name="adventure_ui_label">Adventure</string>
+    <string name="adventure_ui_progress">Trip · %1$d ›</string>
+    <string name="adventure_ui_review">Revisit ›</string>
+    <string name="adventure_ui_archive">Adventure ended · View journey ›</string>
+    <string name="adventure_ui_legacy">This earlier story is read-only.</string>
+    <string name="adventure_ui_story">The Last Train to Cloud Castle</string>
+    <string name="adventure_ui_guide">Trip guide</string>
+    <string name="adventure_ui_finish">End trip</string>
+    <string name="adventure_ui_complete">Adventure complete</string>
+    <string name="adventure_ui_turns">You and %1$s shared %2$d turns.</string>
+    <string name="adventure_ui_no_memory">Your memory settings prevent saving. You can still return to everyday chat.</string>
+    <string name="adventure_ui_home">Return home and talk about the trip</string>
+    <string name="adventure_ui_returned">You’ve already returned home. You can reread this story anytime.</string>
+    <string name="adventure_ui_wait">Wait for this reply to finish first.</string>
+    <string name="adventure_ui_departing">Writing the opening scene…</string>
+    <string name="adventure_ui_finishing">Bringing the story to a close…</string>
+    <string name="adventure_ui_returning">Getting the first words ready for your return…</string>
+</resources>

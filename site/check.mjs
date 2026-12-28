@@ -23,8 +23,13 @@ for (const [, path] of html.matchAll(/(?:src|href)="((?:assets|js)\/[^"]+|style\
   if (!existsSync(new URL(`public/${path}`, here))) problems.push(`missing ${path}`);
 }
 const latest = page.FU_RELEASES[0].v;
+assert.ok(page.FU_RELEASES.every((r) => /^\d+\.\d+\.\d+$/.test(r.v)));
+assert.ok(html.includes(`id="get-label">下载正式版 ${latest}</span>`));
+assert.doesNotMatch(html, /href="[^"]*-beta\.\d+[^"]*\.apk"/);
 const defaultUrl = `https://dl.287471.xyz/v${latest}-public/Fu-chat-${latest}-public.apk`;
 if (!html.includes(`id="get" href="${defaultUrl}"`)) problems.push(`index.html does not link to ${latest} via dl`);
+const latestSize = (page.FU_RELEASES[0].bytes / 1048576).toFixed(1);
+if (!html.includes(`id="get-size">${latestSize} MB</span>`)) problems.push(`index.html has the wrong APK size for ${latest}`);
 for (const r of page.FU_RELEASES) if (!/^[0-9a-f]{64}$/.test(r.sha)) problems.push(`bad sha for ${r.v}`);
 
 // 离线运行页面，用验签结果和 HTTP 响应替身覆盖线路选择及失败回退。
@@ -92,8 +97,11 @@ async function downloads(cnbVersion, verified, releases, { manifestError = false
   });
   await new Promise(setImmediate);
   assert.deepEqual(requests, (verified && !manifestError ? ["/latest-public.json"] : ["/latest-public.json", api]).map((u) => [u, "no-store"]));
+  const stable = ids.get.href;
+  assert.match(ids["get-label"].textContent, /^下载正式版 /);
   ids.lang.onclick();
-  assert.match(ids["get-label"].textContent, /^Download /);
+  assert.match(ids["get-label"].textContent, /^Download stable /);
+  assert.equal(ids.get.href, stable);
   const buttons = ids.list.children.map((row) => row.children.find((n) => n.href));
   assert.equal(buttons[0].href, ids.get.href);
   assert.match(buttons.at(-1).href, /^https:\/\/github\.com\/.+\/DSH-po-1\.0\.0-public\.apk$/);
@@ -110,11 +118,14 @@ assert.deepEqual(await downloads("", true), { links: [dl, github], routeTagHidde
 // 3. 清单失败/超时，回退到 GitHub API 且 CNB 标记匹配该版本 -> 仍保持 CNB 主链
 assert.deepEqual(await downloads(versionName, false, [
   { tag_name: "v11.0.0-personal" },
+  { tag_name: "v11.0.0-beta.1", prerelease: true, assets: [{ name: "Fu-chat-11.0.0-beta.1.apk", state: "uploaded" }] },
+  { tag_name: "v11.0.0-public", prerelease: true, assets: [{ name: "Fu-chat-11.0.0-public.apk", state: "uploaded" }] },
   { tag_name: `v${versionName}`, published_at: manifest.publishedAt, assets: [{ name: fileName, state: "uploaded", size: manifest.size }] },
 ]), { links: [cnb, dl, github], routeTagHidden: false });
 // 4. 清单超时且 GitHub API 也不可达，但部署标记匹配静态最新版 -> 仍直接走 CNB 主链
 const latestCnb = `https://cnb.cool/fuchat-app/releases/-/releases/download/v${latest}-public/Fu-chat-${latest}-public.apk`;
 const latestGithub = `https://github.com/${page.FU_REPO}/releases/download/v${latest}-public/Fu-chat-${latest}-public.apk`;
+assert.ok(html.includes(`id="mirrors"><a href="${latestGithub}"`));
 assert.deepEqual(await downloads(`${latest}-public`, true, null, { manifestError: true }), {
   links: [latestCnb, defaultUrl, latestGithub],
   routeTagHidden: false,

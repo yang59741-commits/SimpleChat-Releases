@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,6 +43,7 @@ internal fun ChatInputBarSection(
     compact: Boolean,
     vm: ChatViewModel,
     composer: ChatComposer,
+    editorFocusRequester: FocusRequester,
     panel: InputPanelState,
     onPanelChange: (InputPanelState) -> Unit,
     onOpenPanel: (InputPanelState) -> Unit,
@@ -179,6 +181,7 @@ internal fun ChatInputBarSection(
 
     InputBar(
         modifier = Modifier.guideAnchor(GuideTarget.Composer),
+        focusRequester = editorFocusRequester,
         compact = compact,
         hideDefaultCapsules = suggestState.capsulesCollapsed,
         text = typedDraft,

@@ -118,12 +118,12 @@ internal class MemoryWarehouseTransfers(
             ?: return PromoteResult("not_found")
         if (!found.canRestoreAt(now)) return PromoteResult("expired")
         val rawEntry = found.entry.let { if (it.category == "daily") it.copy(category = "") else it }
-        val sameContent = state.entries.firstOrNull { MemoryRules.key(it.content) == MemoryRules.key(rawEntry.content) }
+        val sameContent = state.entries.firstOrNull { MemoryRules.entryKey(it) == MemoryRules.entryKey(rawEntry) }
         if (sameContent != null) {
             return PromoteResult("duplicate", entry = sameContent)
         }
-        val victim = if (state.entries.size >= MemoryRules.MAX_ENTRIES) {
-            MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter)
+        val victim = if (MemoryRules.atCapacity(state.entries, rawEntry.isAdventureMemory)) {
+            MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter, adventure = rawEntry.isAdventureMemory)
                 ?: return PromoteResult("full")
         } else {
             null

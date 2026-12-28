@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.localReferences
 import com.simplechat.app.net.Citation
 import com.simplechat.app.net.LocalReference
 import com.simplechat.app.net.ReplyBlock

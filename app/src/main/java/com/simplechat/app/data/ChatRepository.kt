@@ -14,13 +14,12 @@ import com.simplechat.app.media.SpeechCondenseCache
 import com.simplechat.app.media.SpeechTableSummaryCache
 import com.simplechat.app.net.ChatUploads
 import com.simplechat.app.net.ReplyBlock
-import com.simplechat.app.ui.chat.ConversationMode
-import com.simplechat.app.ui.chat.MessageRole
-import com.simplechat.app.ui.chat.MessageStatus
-import com.simplechat.app.ui.chat.Preset
-import com.simplechat.app.ui.chat.UiMessage
+import com.simplechat.app.chat.ConversationMode
+import com.simplechat.app.chat.MessageRole
+import com.simplechat.app.chat.MessageStatus
+import com.simplechat.app.chat.Preset
+import com.simplechat.app.chat.ChatMessage
 import java.io.File
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -49,6 +48,7 @@ class ChatRepository(
     },
     speechCondenser: SilentSpeechCondenser? = null,
     stickyNoteStore: com.simplechat.app.notes.StickyNoteStore? = null,
+    adventureStore: com.simplechat.app.adventure.AdventureStore? = null,
 ) {
 
     private val conversations = db.conversationDao()
@@ -61,8 +61,12 @@ class ChatRepository(
     /** 全文索引维护；触发器记账、它在后台切词。 */
     val searchIndexer = SearchIndexer(db)
     private val conversationSearch = ConversationSearch(db, searchIndexer, semanticIndexer)
+    private val activeSummaries = ActiveConversationSummaries(db)
+    private val directory = ConversationDirectoryLookup(db)
+    internal val companionHistory = CompanionHistory(db)
 
     private val presetStore = ChatPresetStore(db)
+    private val conversationWriter = ChatConversationWriter(db, presetStore)
     private val assets = ChatMessageAssets(db, context, tableSummaryCache, condenseCache, speechCondenser)
     private val deletion = ChatConversationDeletion(
         db, context, assets, personal, semanticIndexer, stickyNoteStore, branchLabelStore,
@@ -70,9 +74,9 @@ class ChatRepository(
     private val branches = ChatBranches(db, personal, branchLabelStore, presetStore)
     private val writer = ChatMessageWriter(db, context, assets, branches, searchIndexer, semanticIndexer, stickyNoteStore)
     private val imageSync = ChatImageSync(db, context, searchIndexer, semanticIndexer)
-    private val exporter = ChatBackupExporter(db, context, personal, branchLabelStore, branches)
+    private val exporter = ChatBackupExporter(db, context, personal, branchLabelStore, branches, adventureStore)
     private val importer = ChatBackupImporter(
-        db, context, personal, branchLabelStore, semanticIndexer, assets, presetStore, deletion,
+        db, context, personal, branchLabelStore, semanticIndexer, assets, presetStore, deletion, adventureStore,
     )
 
     // ── 会话列表 ──────────────────────────────────────────
@@ -131,15 +135,12 @@ class ChatRepository(
         query: String,
         since: Long? = null,
         until: Long? = null,
-    ): String = conversationSearch.search(currentConversationId, query, since, until)
+        immersive: Boolean = false,
+    ): String = conversationSearch.search(currentConversationId, query, since, until, immersive)
 
-    /** 最近的其他会话（标题 + 日期 + 摘要与关键词）。调用方必须先确认本轮允许读取其他会话。 */
-    suspend fun recentConversationDirectory(currentConversationId: String): String = withContext(Dispatchers.IO) {
-        val rows = conversations.linkedRecentConversations(currentConversationId, ConversationDirectory.LIMIT)
-        if (rows.isEmpty()) return@withContext ""
-        val summaries = db.summaryDao().findAll(rows.map { it.id }).associateBy { it.conversationId }
-        ConversationDirectory.block(rows, summaries)
-    }
+    /** 近期与相关会话的目录。调用方必须先确认本轮允许读取其他会话。 */
+    suspend fun recentConversationDirectory(currentConversationId: String, query: String = ""): String =
+        withContext(Dispatchers.IO) { directory.block(currentConversationId, query) }
 
     suspend fun readLinkedConversation(
         currentConversationId: String,
@@ -183,14 +184,13 @@ class ChatRepository(
     // ── 会话摘要 ──────────────────────────────────────────
 
     suspend fun conversationSummary(conversationId: String): com.simplechat.app.db.ConversationSummaryEntity? =
-        withContext(Dispatchers.IO) { db.summaryDao().find(conversationId) }
+        withContext(Dispatchers.IO) { activeSummaries.find(conversationId) }
 
-    suspend fun saveConversationSummary(summary: com.simplechat.app.db.ConversationSummaryEntity) = withContext(Dispatchers.IO) {
-        // The conversation may have been deleted while the summary was being written.
-        if (conversations.findExistingId(summary.conversationId) == null) return@withContext
-        db.summaryDao().upsert(summary)
+    suspend fun saveConversationSummary(summary: com.simplechat.app.db.ConversationSummaryEntity): Boolean = withContext(Dispatchers.IO) {
+        if (!activeSummaries.save(summary)) return@withContext false
         searchIndexer.request()
         semanticIndexer?.request()
+        true
     }
 
     /** 自上次摘要以来更新过的其他会话（最近的在前），供顺手补摘要。 */
@@ -212,25 +212,9 @@ class ChatRepository(
         enabledPresetIds: List<String> = emptyList(),
         title: String = Res.get(R.string.conversation_default_title),
         pauseMemory: (suspend (String) -> Unit)? = null,
-    ): String = db.withTransaction {
-        val now = System.currentTimeMillis()
-        val id = UUID.randomUUID().toString()
-        conversations.upsert(
-            ConversationEntity(
-                id = id,
-                title = title.trim().ifBlank { Res.get(R.string.conversation_default_title) },
-                mode = mode.toStorage(),
-                provider = provider,
-                model = model,
-                systemPrompt = systemPrompt?.trim()?.takeIf { it.isNotBlank() },
-                createdAt = now,
-                updatedAt = now,
-            ),
-        )
-        presetStore.writePresetLinks(id, enabledPresetIds)
-        pauseMemory?.invoke(id)
-        id
-    }
+    ): String = conversationWriter.createConversation(
+        mode, provider, model, systemPrompt, enabledPresetIds, title, pauseMemory,
+    )
 
     /**
      * 写入会话级设置：补充提示词 + 挂载的预设。
@@ -243,40 +227,82 @@ class ChatRepository(
         conversationId: String,
         systemPrompt: String,
         enabledPresetIds: List<String>,
-    ) = db.withTransaction {
-        conversations.setSystemPrompt(
-            conversationId,
-            systemPrompt.trim().takeIf { it.isNotBlank() },
-        )
-        presetStore.writePresetLinks(conversationId, enabledPresetIds)
-    }
+    ) = conversationWriter.setConversationSettings(conversationId, systemPrompt, enabledPresetIds)
 
     suspend fun findConversation(id: String): ConversationEntity? = conversations.findById(id)
+
+    internal data class AdventureCreatedChat(
+        val conversationId: String,
+        val openingMessageId: String,
+    )
+
+    /** 首条消息由角色主动发出。回程标记、新会话和首条消息一起提交，失败或重复点击不会留下空对话。 */
+    internal suspend fun createAdventureChat(
+        provider: String,
+        model: String,
+        title: String,
+        opening: String,
+        returningFrom: String? = null,
+        systemPrompt: String? = null,
+        enabledPresetIds: List<String> = emptyList(),
+    ): String = createAdventureChatWithOpening(
+        provider = provider,
+        model = model,
+        title = title,
+        opening = opening,
+        returningFrom = returningFrom,
+        systemPrompt = systemPrompt,
+        enabledPresetIds = enabledPresetIds,
+    ).conversationId
+
+    internal suspend fun createAdventureChatWithOpening(
+        provider: String,
+        model: String,
+        title: String,
+        opening: String,
+        returningFrom: String? = null,
+        systemPrompt: String? = null,
+        enabledPresetIds: List<String> = emptyList(),
+        prepareConversation: suspend (String, String) -> Unit = { _, _ -> },
+    ): AdventureCreatedChat = conversationWriter.createAdventureChatWithOpening(
+        provider, model, title, opening, returningFrom, systemPrompt, enabledPresetIds, prepareConversation,
+    )
+
+    internal suspend fun isActiveAdventureReply(id: String, replyId: String): Boolean =
+        conversations.findById(id)?.adventureState == "active" && branches.tailId(id) == replyId
+
+    internal suspend fun appendAdventureChoice(
+        conversationId: String,
+        anchorId: String,
+        choice: String,
+        scene: String,
+    ): Pair<ChatMessage, ChatMessage>? = writer.appendAdventureChoice(conversationId, anchorId, choice, scene)
+
+    internal suspend fun finishAdventure(
+        id: String, replyId: String? = null, endedAt: Long = System.currentTimeMillis(),
+    ): Boolean = db.withTransaction {
+        if (replyId != null && branches.tailId(id) != replyId) return@withTransaction false
+        db.adventureDao().finish(id, endedAt) == 1
+    }
+
+    internal suspend fun forkAdventureBranch(
+        sourceConversationId: String,
+        fromMessageId: String,
+        settledReplies: Map<String, ChatMessage> = emptyMap(),
+        title: String = "",
+    ): ChatBranches.AdventureForkResult? =
+        branches.forkAdventureBranch(sourceConversationId, fromMessageId, settledReplies, title)
 
     internal suspend fun hasAllMessages(conversationId: String, ids: List<String>): Boolean =
         ids.isNotEmpty() && ids.distinct().chunked(900).all { batch ->
             messages.countExistingMessages(conversationId, batch) == batch.size
         }
 
-    suspend fun renameConversation(id: String, title: String) =
-        conversations.rename(
-            id,
-            title.trim().ifBlank { Res.get(R.string.conversation_default_title) },
-            System.currentTimeMillis(),
-        )
+    suspend fun renameConversation(id: String, title: String) = conversationWriter.renameConversation(id, title)
 
-    suspend fun setPinned(id: String, pinned: Boolean) =
-        conversations.setPinned(id, pinned, if (pinned) System.currentTimeMillis() else null)
+    suspend fun setPinned(id: String, pinned: Boolean) = conversationWriter.setPinned(id, pinned)
 
-    suspend fun setPinned(ids: List<String>, pinned: Boolean) {
-        if (ids.isEmpty()) return
-        val pinnedAt = if (pinned) System.currentTimeMillis() else null
-        db.withTransaction {
-            ids.chunked(900).forEach { batch ->
-                conversations.setPinnedAll(batch, pinned, pinnedAt)
-            }
-        }
-    }
+    suspend fun setPinned(ids: List<String>, pinned: Boolean) = conversationWriter.setPinned(ids, pinned)
 
     suspend fun deleteConversations(ids: List<String>) = deletion.deleteConversations(ids)
 
@@ -290,10 +316,10 @@ class ChatRepository(
 
     suspend fun forkConversation(
         fromMessageId: String,
-        settledReplies: Map<String, UiMessage> = emptyMap(),
+        settledReplies: Map<String, ChatMessage> = emptyMap(),
     ): String? = branches.forkConversation(fromMessageId, settledReplies)
 
-    suspend fun loadActivePath(conversationId: String): List<UiMessage> =
+    suspend fun loadActivePath(conversationId: String): List<ChatMessage> =
         branches.loadActivePath(conversationId)
 
     suspend fun tailId(conversationId: String): String = branches.tailId(conversationId)
@@ -316,7 +342,7 @@ class ChatRepository(
         variantIndex: Int,
     ): String? = branches.messageIdAt(conversationId, parentId, variantIndex)
 
-    suspend fun activeMessageAt(conversationId: String, parentId: String): UiMessage? =
+    suspend fun activeMessageAt(conversationId: String, parentId: String): ChatMessage? =
         branches.activeMessageAt(conversationId, parentId)
 
     // ── 消息写入 ─────────────────────────────────────────
@@ -326,7 +352,7 @@ class ChatRepository(
         content: String,
         attachments: List<Attachment> = emptyList(),
         fromImagePanel: Boolean = false,
-    ): UiMessage = writer.appendUserMessage(conversationId, content, attachments, fromImagePanel)
+    ): ChatMessage = writer.appendUserMessage(conversationId, content, attachments, fromImagePanel)
 
     suspend fun beginAssistantMessage(
         conversationId: String,
@@ -343,7 +369,7 @@ class ChatRepository(
 
     suspend fun resetForRetry(id: String, model: String?) = writer.resetForRetry(id, model)
 
-    suspend fun resumeStreaming(prefix: UiMessage) = writer.resumeStreaming(prefix)
+    suspend fun resumeStreaming(prefix: ChatMessage) = writer.resumeStreaming(prefix)
 
     suspend fun finishMessage(
         id: String,
@@ -360,10 +386,11 @@ class ChatRepository(
         tokensOut: Int? = null,
         conversationId: String,
         unseen: Boolean,
+        companionScope: String? = null,
     ) =
         writer.finishMessage(
             id, content, reasoning, status, errorMessage, ttftMs, tps,
-            thinkingMs, timeline, stopReason, tokensIn, tokensOut, conversationId, unseen,
+            thinkingMs, timeline, stopReason, tokensIn, tokensOut, conversationId, unseen, companionScope,
         )
 
     suspend fun resolveDanglingStreams(conversationId: String, activeReplyIds: List<String> = emptyList()) =
@@ -385,7 +412,7 @@ class ChatRepository(
         tps: Float? = null,
         thinkingMs: Long? = null,
         timeline: List<ReplyBlock> = emptyList(),
-    ): UiMessage =
+    ): ChatMessage =
         writer.addActiveVariant(
             conversationId, parentId, role, content, attachments, reasoning, status,
             ttftMs, tps, thinkingMs, timeline,
@@ -397,14 +424,14 @@ class ChatRepository(
         content: String,
         status: MessageStatus,
         model: String,
-    ): UiMessage = writer.appendRealtimeAssistantMessage(conversationId, parentId, content, status, model)
+    ): ChatMessage = writer.appendRealtimeAssistantMessage(conversationId, parentId, content, status, model)
 
     suspend fun updateRealtimeMessage(
         conversationId: String,
         messageId: String,
         content: String,
         status: MessageStatus,
-    ): UiMessage? = writer.updateRealtimeMessage(conversationId, messageId, content, status)
+    ): ChatMessage? = writer.updateRealtimeMessage(conversationId, messageId, content, status)
 
     // ── 生图与识图 ───────────────────────────────────────
 
@@ -473,6 +500,13 @@ class ChatRepository(
         compactionDao.getFor(conversationId)
 
     suspend fun saveCompaction(compaction: CompactionEntity) = compactionDao.upsert(compaction)
+
+    internal suspend fun commitCompaction(
+        record: CompactionEntity, expected: CompactionEntity?, path: List<String>,
+    ): Boolean = db.commitCompactionOnBranch(record, expected, path)
+
+    internal suspend fun isReadableCompaction(record: CompactionEntity, count: Int): Boolean =
+        db.isReadableCompaction(record, count)
 
     suspend fun deleteCompaction(id: String) = compactionDao.delete(id)
 
@@ -559,4 +593,4 @@ class ChatRepository(
 }
 
 /** 供 DAO 之外使用：把实体列表转成 UI 模型。 */
-fun List<MessageEntity>.toUiMessages(): List<UiMessage> = map { it.toUi() }
+fun List<MessageEntity>.toUiMessages(): List<ChatMessage> = map { it.toUi() }

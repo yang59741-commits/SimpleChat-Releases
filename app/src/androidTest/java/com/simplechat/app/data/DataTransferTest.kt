@@ -13,7 +13,7 @@ import com.simplechat.app.ui.chat.MessageRole
 import com.simplechat.app.ui.chat.MessageStatus
 import com.simplechat.app.ui.chat.UiMessage
 import com.simplechat.app.ui.chat.buildTimelineView
-import com.simplechat.app.ui.chat.localReferences
+import com.simplechat.app.chat.localReferences
 import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry

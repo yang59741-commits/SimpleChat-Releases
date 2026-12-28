@@ -44,6 +44,7 @@ class ChatViewModel(
     stickyNoteStore: StickyNoteStore? = null,
     stickerLoader: (suspend (String, Boolean) -> Attachment)? = null,
     characterLoader: (suspend () -> Attachment?)? = null,
+    adventureStore: com.simplechat.app.adventure.AdventureStore? = null,
 ) : ViewModel() {
     private val session = ChatSession(
         scope = viewModelScope,
@@ -68,9 +69,11 @@ class ChatViewModel(
         stickyNoteStore = stickyNoteStore,
         stickerLoader = stickerLoader,
         characterLoader = characterLoader,
+        adventureStore = adventureStore,
     )
 
     val messages get() = session.messages
+    internal val adventure get() = session.adventure
     val isStreaming get() = session.isStreaming
     val banner get() = session.banner
     val bannerIsTransient get() = session.bannerIsTransient
@@ -170,6 +173,8 @@ class ChatViewModel(
         attachments: List<Attachment> = emptyList(),
         onStored: () -> Unit = {},
     ) = session.generation.send(prompt, attachments, onStored)
+    internal fun sendAdventure(prompt: String, onStored: () -> Unit, onFailure: () -> Unit) =
+        session.generation.sendAdventure(prompt, onStored, onFailure)
     internal fun sendFromShare(
         prompt: String,
         attachments: List<Attachment>,
@@ -345,6 +350,7 @@ class ChatViewModel(
             stickyNoteStore: StickyNoteStore? = null,
             stickerLoader: (suspend (String, Boolean) -> Attachment)? = null,
             characterLoader: (suspend () -> Attachment?)? = null,
+            adventureStore: com.simplechat.app.adventure.AdventureStore? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ChatViewModel(
@@ -369,6 +375,7 @@ class ChatViewModel(
                     stickyNoteStore = stickyNoteStore,
                     stickerLoader = stickerLoader,
                     characterLoader = characterLoader,
+                    adventureStore = adventureStore,
                 )
             }
         }

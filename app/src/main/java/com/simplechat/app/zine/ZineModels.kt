@@ -241,6 +241,7 @@ data class ZineIssue(
     val coverIsArtwork: Boolean = false,
     val stickyBoard: ZineStickyBoard = ZineStickyBoard(),
     val weeklyCost: ZineWeeklyCost? = null,
+    val adventure: ZineAdventure? = null,
 ) {
     internal val finalizedAt: Long get() = (firstBoundAt ?: createdAt) + 24L * 60 * 60 * 1000
 

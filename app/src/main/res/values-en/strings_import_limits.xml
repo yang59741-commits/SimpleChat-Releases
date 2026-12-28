@@ -3,4 +3,5 @@
     <string name="note_pdf_mixed_pages">%1$d PDF pages contained little text. Images are attached for %2$d of them.</string>
     <string name="err_document_archive_limit">The document exceeds the extraction limit. Split it into smaller documents and try again.</string>
     <string name="err_webpage_proxy_destination">This page uses a proxy, so its destination cannot be verified.</string>
+    <string name="import_size_exceeded">Import size limit exceeded. Split the content and try again.</string>
 </resources>

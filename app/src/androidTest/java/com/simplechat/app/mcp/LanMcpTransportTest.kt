@@ -3,15 +3,46 @@ package com.simplechat.app.mcp
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import org.junit.Assert.*
 import org.junit.Test
 
 class LanMcpTransportTest {
+    @Test fun cancellingFromMainInterruptsABlockedLanRead() = runBlocking {
+        val ip = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+            .first { it is Inet4Address && LanMcpTransport.privateAddress(it) }
+        ServerSocket(0, 1, ip).use { listener ->
+            listener.soTimeout = 10_000
+            val started = CompletableDeferred<Unit>()
+            val server = async(Dispatchers.IO) {
+                listener.accept().use { socket ->
+                    socket.soTimeout = 10_000
+                    val input = socket.getInputStream()
+                    check(input.read() >= 0)
+                    started.complete(Unit)
+                    // Never send a response. The client must close the connection on cancellation.
+                    input.copyTo(java.io.ByteArrayOutputStream())
+                }
+            }
+            val config = McpServerConfig("cancel", "fixture", "http://${ip.hostAddress}:${listener.localPort}/mcp", allowLanHttp = true)
+            val request = async { McpClient(OkHttpClient()).syncTools(config) }
+            withTimeout(10_000L) { started.await() }
+            withTimeout(5_000L) {
+                withContext(Dispatchers.Main) { request.cancelAndJoin() }
+                server.await()
+            }
+            assertTrue(request.isCancelled)
+        }
+    }
+
     @Test fun optedInPrivateEndpointNegotiatesVersionAndEnforcesToolSwitch() = runBlocking {
         val ip = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .first { it is Inet4Address && LanMcpTransport.privateAddress(it) }

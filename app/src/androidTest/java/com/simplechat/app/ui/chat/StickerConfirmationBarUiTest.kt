@@ -22,10 +22,54 @@ import org.junit.Assert.assertTrue
 internal class StickerConfirmationBarUiTest {
     private val device = InstrumentationRegistry.getInstrumentation()
 
+    private fun launchActivity() = device.startActivitySync(
+        Intent(device.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    ) as MainActivity
+
+    private fun showChat(activity: MainActivity, vm: ChatViewModel) {
+        device.runOnMainSync {
+            activity.setContent {
+                SimpleChatTheme {
+                    ChatScreen(vm, conversations = emptyList(), onOpenDrawer = {}, onNewConversation = {})
+                }
+            }
+        }
+        await("chat composer") { activity.hasWindowFocus() && editor()?.isEnabled == true }
+    }
+
+    fun exerciseWithKeyboardHidden(vm: ChatViewModel) {
+        val activity = launchActivity()
+        try {
+            showChat(activity, vm)
+            fun keyboardHidden(): Boolean {
+                var hidden = false
+                device.runOnMainSync {
+                    val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                    hidden = activity.hasWindowFocus() && insets?.isVisible(WindowInsetsCompat.Type.ime()) == false
+                }
+                return hidden && editor()?.isFocused == false
+            }
+            await("initially hidden chat keyboard", ::keyboardHidden)
+            device.runOnMainSync { vm.send("要是有张笑着挥挥手的就好了") }
+            val tune = activity.getString(R.string.sticker_tune)
+            val apply = activity.getString(R.string.sticker_tune_apply)
+            for (exit in listOf(activity.getString(R.string.action_cancel), apply)) {
+                await("tuning action") { action(tune) != null }
+                click(tune)
+                await("tuning dialog") { action(apply) != null }
+                click(exit)
+                await("chat after tuning") { activity.hasWindowFocus() && action(tune) != null }
+                device.uiAutomation.waitForIdle(350, 5_000)
+                assertTrue("Tuning unexpectedly focused the composer or opened the keyboard", keyboardHidden())
+            }
+            click(activity.getString(R.string.chat_sticker_cancel))
+        } finally {
+            device.runOnMainSync { activity.finish() }
+        }
+    }
+
     fun exercise(vm: ChatViewModel, conversation: String) {
-        val activity = device.startActivitySync(
-            Intent(device.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        ) as MainActivity
+        val activity = launchActivity()
         val cancel = activity.getString(R.string.chat_sticker_cancel)
         val confirm = activity.getString(R.string.chat_sticker_confirm)
         val title = activity.getString(R.string.chat_sticker_confirm_title, "挥手")
@@ -38,14 +82,7 @@ internal class StickerConfirmationBarUiTest {
             return ready && editor()?.isFocused == true
         }
         try {
-            device.runOnMainSync {
-                activity.setContent {
-                    SimpleChatTheme {
-                        ChatScreen(vm, conversations = emptyList(), onOpenDrawer = {}, onNewConversation = {})
-                    }
-                }
-            }
-            await("chat composer") { activity.hasWindowFocus() && editor()?.isEnabled == true }
+            showChat(activity, vm)
             assertTrue(checkNotNull(editor()).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("software keyboard before proposal", ::keyboardReady)
             for (button in listOf(cancel, confirm)) {
@@ -88,7 +125,12 @@ internal class StickerConfirmationBarUiTest {
                         await("updated offer") {
                             text(activity.getString(R.string.sticker_tune_changed)) != null && action(confirm) != null
                         }
+                        await("chat keyboard restored after applying tuning", ::keyboardReady)
                     }
+                    click(tune)
+                    await("tuning dialog") { action(apply) != null }
+                    click(activity.getString(R.string.action_cancel))
+                    await("chat keyboard restored after cancelling tuning", ::keyboardReady)
                     click(tune)
                     await("tuning dialog") { action(apply) != null }
                     awaitInDialog("pose field") { editor() != null }

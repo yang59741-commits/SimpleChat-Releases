@@ -131,7 +131,7 @@ internal fun TokenLedgerSection(
             val entries = ledgerStore.readSince(since)
             val imgEntries = ledgerStore.readImagesSince(since)
             val dbRows = runCatching { database.messageDao().tokenUsageRowsSince(since) }.getOrDefault(emptyList())
-            val titles = runCatching { database.conversationDao().allLinkedHeaders() }
+            val titles = runCatching { database.conversationDao().importCandidates() }
                 .getOrDefault(emptyList())
                 .associate { it.id to it.title }
             TokenLedger.aggregate(

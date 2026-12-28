@@ -4,7 +4,6 @@ import com.simplechat.app.ui.common.LocalMotionEnabled
 import com.simplechat.app.ui.common.ProcessMotion
 
 import com.simplechat.app.ui.markdown.ProvideFormulaRendering
-import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
@@ -23,36 +22,15 @@ import androidx.compose.ui.unit.Density
 import com.simplechat.app.R
 import com.simplechat.app.data.Res
 
-/** 主题模式，对应设置页的「外观」三项。 */
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+typealias ThemeMode = com.simplechat.app.settings.ThemeMode
+typealias AccentColor = com.simplechat.app.settings.AccentColor
 
-/**
- * 主题色。设置页「个性化 → 主题色」—— 几支蜡笔。
- *
- * 主色用于按钮和图标，同色系的墨色与浅底用于强调文字、荧光笔和选中态。
- * 纸面、正文、蜡笔线条、用户气泡（固定团扇蓝）、功能色（危险 / 警告）都不动 ——
- * 换主题色不该把"有错误"这类语义色也换掉。
- *
- * 取值存的是 `name`，读的时候一律走 [fromId]。V3 之前的旧值（BLUE / GREEN / RED …）
- * 名字刻意一个都不复用，于是全部认不出来、回落到默认的柿子橙 —— 这就是"旧设置迁移到默认"。
- */
-enum class AccentColor(@StringRes private val labelRes: Int) {
-    PERSIMMON(R.string.theme_color_persimmon),
-    SKY(R.string.theme_color_sky),
-    MOSS(R.string.theme_color_moss),
-    GRAPE(R.string.theme_color_grape),
-    ;
-
-    /** 颜色名，随界面语言取（`theme_color_*`）。 */
-    val label: String get() = Res.get(labelRes)
-
-    companion object {
-        val Default = PERSIMMON
-
-        /** 存储值 → 主题色；空、旧版本的值、被改坏的值都回落到 [Default]。 */
-        fun fromId(id: String?): AccentColor = entries.firstOrNull { it.name == id } ?: Default
-    }
-}
+val AccentColor.label: String get() = Res.get(when (this) {
+    AccentColor.PERSIMMON -> R.string.theme_color_persimmon
+    AccentColor.SKY -> R.string.theme_color_sky
+    AccentColor.MOSS -> R.string.theme_color_moss
+    AccentColor.GRAPE -> R.string.theme_color_grape
+})
 
 /** 该主题色在指定明暗下的**主色**。 */
 fun AccentColor.primary(dark: Boolean): Color = when (this) {

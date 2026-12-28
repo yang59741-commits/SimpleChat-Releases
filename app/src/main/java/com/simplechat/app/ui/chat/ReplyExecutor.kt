@@ -1,6 +1,9 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.localReferences
+import com.simplechat.app.chat.thinkingSeconds
 import com.simplechat.app.R
+import com.simplechat.app.adventure.AdventureBubbleParser
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.auxiliaryModel
 import com.simplechat.app.data.userMessage
@@ -114,7 +117,9 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
         tools: ReplyToolSession,
     ) {
         val finishedAt = System.currentTimeMillis()
-        val failure = stream.failure
+        val failure = stream.failure ?: if (turn.adventure && !reply.stopped &&
+            !AdventureBubbleParser.hasVisibleContent(finalReply.content)
+        ) Res.get(R.string.adventure_retry) else null
         // 保留服务端已发内容与原始 stopReason，不能因终止原因丢掉正文。
         val status = when {
             reply.stopped -> MessageStatus.STOPPED
@@ -161,12 +166,14 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
                     thinkingMs = thinkingMs,
                     tokensIn = usage.promptTokens,
                     tokensOut = usage.completionTokens,
+                    companionScope = tools.companionScopeFor(settled),
                 )
                 // 输入区只为已保存的最新回复提供确认，取消或已被下一轮替代的回复不再弹出。
                 if (replySaved && status == MessageStatus.DONE && replies[conversationId] === reply) {
                     tools.turnSticker?.let { chat.images.offerImage(replyId, it) }
                 }
-                replies.release(claim)
+                // 奇遇须等 afterSave 写完节点、结局再由外层 finally 释放，期间仍可编辑下一条草稿。
+                if (!turn.adventure) replies.release(claim)
             }
         }
         val hadTurnMutations = turn.receipts.hasMutations
@@ -248,6 +255,22 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
             stopped = reply.stopped,
         )
         if (!replySaved) return
+        if (turn.adventure) {
+            try {
+                chat.adventure.onReplySettled(
+                    conversationId = conversationId,
+                    reply = settled,
+                    round = turn.adventureRound,
+                    story = requireNotNull(turn.adventureStory),
+                    pathAtSend = turn.path,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (currentConversationId == conversationId) chat.banner = failure.userMessage()
+            }
+            return
+        }
         if (!title.isNullOrEmpty()) {
             withContext(NonCancellable) {
                 runCatching {
@@ -258,6 +281,7 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
             }
         }
         if (status != MessageStatus.DONE) return
+        tools.commitCompanion(settled)
         if (title.isNullOrEmpty() && auxiliary != null) {
             chat.summaries.maybeGenerateTitle(
                 conversationId, turn.path, finalReply, titleAtSend, auxiliary.auxiliaryModel(), auxiliary,
@@ -299,7 +323,7 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
                 previousUserText = tools.previousUserTextForPostTurn,
                 previousAssistantText = tools.previousAssistantTextForPostTurn,
                 contextCapTokens = chat.context.effectiveContextCapTokensFor(conversationId),
-                immersiveRoleplay = turn.immersiveRoleplay,
+                immersiveRoleplay = turn.immersiveRoleplay || turn.returningHome,
                 canCommit = { chat.notes.canProposeFor(conversationId, sources) },
             )
         }
@@ -357,7 +381,7 @@ internal class ReplyExecutor(private val chat: ChatSession, private val turn: Re
                     previousUserText = tools.previousUserTextForPostTurn,
                     connection = auxiliary,
                     model = auxiliary.auxiliaryModel(),
-                    immersiveRoleplay = turn.immersiveRoleplay,
+                    immersiveRoleplay = turn.immersiveRoleplay || turn.returningHome,
                 )
             }
         }

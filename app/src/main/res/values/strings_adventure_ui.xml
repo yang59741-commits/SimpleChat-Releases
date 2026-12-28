@@ -1,0 +1,20 @@
+<resources>
+    <string name="adventure_stamp_keepsake">留念</string>
+    <string name="adventure_ui_label">奇遇</string>
+    <string name="adventure_ui_progress">奇遇 · %1$d 轮 ›</string>
+    <string name="adventure_ui_review">奇遇回顾 ›</string>
+    <string name="adventure_ui_archive">奇遇已结束 · 查看旅程 ›</string>
+    <string name="adventure_ui_legacy">这段旧版故事仅供回顾</string>
+    <string name="adventure_ui_story">云端城堡的最后一班列车</string>
+    <string name="adventure_ui_guide">奇遇指南</string>
+    <string name="adventure_ui_finish">结束奇遇</string>
+    <string name="adventure_ui_complete">本次奇遇已结束</string>
+    <string name="adventure_ui_turns">你和%1$s一起聊了 %2$d 轮。</string>
+    <string name="adventure_ui_no_memory">当前记忆设置不允许写入。仍可回到日常聊天。</string>
+    <string name="adventure_ui_home">回到日常，聊聊这趟旅行</string>
+    <string name="adventure_ui_returned">你们已经回到日常了。随时可以翻看这段故事。</string>
+    <string name="adventure_ui_wait">请等这条回复完成后再操作。</string>
+    <string name="adventure_ui_departing">正在写下旅途的第一幕…</string>
+    <string name="adventure_ui_finishing">正在为故事收尾…</string>
+    <string name="adventure_ui_returning">正在准备回到日常的第一句话…</string>
+</resources>

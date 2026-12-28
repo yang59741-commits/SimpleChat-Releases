@@ -42,6 +42,11 @@ class ChatFrameBenchmark {
         stagePrompt(CodePrompt)
     }) { sendAndAwait("CODE_COMPLETE") }
 
+    @Test fun streamMixed() = measure(setup = {
+        openConversation()
+        stagePrompt(MixedPrompt)
+    }) { sendAndAwait("MIXED_COMPLETE") }
+
     @Test fun imeToggle() = measure(setup = {
         openConversation()
     }) { toggleIme(cycles = 2, typeSample = false) }

@@ -1,15 +1,8 @@
 package com.simplechat.app.ui.common
 
 import android.graphics.BitmapFactory
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -18,28 +11,22 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,189 +34,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
 import com.simplechat.app.ui.chat.CustomStickerRecord
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ReferencePhotoSection(
-    kitStore: CharacterKitStore,
-    hasReference: Boolean,
-    referenceVersion: Long,
-    enabled: Boolean,
-    onPick: () -> Unit,
-    onClear: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    var refExpanded by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(hasReference) { if (!hasReference) refExpanded = false }
-
-    val title = stringResource(R.string.fu_studio_ref_title)
-    val helpMessage = stringResource(R.string.fu_studio_ref_hint)
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .then(if (hasReference) Modifier.clickable(role = Role.Button) { refExpanded = !refExpanded } else Modifier)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Icon(AppIcons.Image, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(21.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                StudioTitleWithHelp(title = title, message = helpMessage, bold = false)
-                if (!hasReference) {
-                    Text(
-                        text = stringResource(R.string.fu_studio_ref_required_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (hasReference) {
-                Text(stringResource(R.string.fu_studio_ref_ready), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-                StudioChevron(expanded = refExpanded)
-            } else {
-                CapsuleButton(stringResource(R.string.fu_studio_ref_pick_short), selected = true, enabled = enabled, onClick = onPick)
-            }
-        }
-
-        StudioFoldSection(visible = hasReference && refExpanded) {
-            val previewSize = 72.dp
-            val previewPx = with(LocalDensity.current) { previewSize.roundToPx().coerceAtLeast(128) }
-            val refBitmap by key(referenceVersion) {
-                produceState<ImageBitmap?>(initialValue = null, key1 = previewPx) { value = kitStore.loadReferenceBitmap(previewPx) }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 51.dp, end = 16.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(previewSize)
-                        .clip(SketchShapes.CardNeat)
-                        .background(colors.fieldBackground, SketchShapes.CardNeat)
-                        .crayonBorder(SketchShapes.CardNeat, width = 1.5.dp, seed = 31)
-                        .clickable(enabled = enabled, role = Role.Button, onClick = onPick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val bmp = refBitmap
-                    if (bmp != null) {
-                        Image(bitmap = bmp, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Icon(AppIcons.Image, contentDescription = null, tint = colors.processText, modifier = Modifier.size(24.dp))
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CapsuleButton(stringResource(R.string.fu_studio_ref_change_short), leadingIcon = AppIcons.Upload, enabled = enabled, onClick = onPick)
-                    CapsuleButton(stringResource(R.string.fu_studio_ref_clear_short), leadingIcon = AppIcons.Trash, enabled = enabled, onClick = onClear)
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun StyleGuideRow(
-    effectivePrompt: String,
-    isCustom: Boolean,
-    onCopy: () -> Unit,
-    onEdit: () -> Unit,
-    onReset: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    var styleExpanded by rememberSaveable { mutableStateOf(false) }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button) { styleExpanded = !styleExpanded }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Icon(AppIcons.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(21.dp))
-            Text(
-                text = stringResource(R.string.fu_studio_style_section),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = stringResource(if (isCustom) R.string.fu_studio_style_badge_custom else R.string.fu_studio_style_badge_default_short),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-            StudioChevron(expanded = styleExpanded)
-        }
-
-        StudioFoldSection(visible = styleExpanded) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.fieldBackground, SketchShapes.Small)
-                        .crayonBorder(SketchShapes.Small, color = colors.outline, width = 1.1.dp, seed = 19)
-                        .padding(12.dp),
-                ) {
-                    Text(
-                        text = effectivePrompt,
-                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    CapsuleButton(stringResource(R.string.fu_studio_style_copy_short), leadingIcon = AppIcons.Copy, onClick = onCopy)
-                    CapsuleButton(stringResource(R.string.fu_studio_style_edit_short), leadingIcon = AppIcons.Edit, onClick = onEdit)
-                    if (isCustom) {
-                        JournalDialogAction(stringResource(R.string.fu_studio_style_reset_short), onClick = onReset)
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 internal fun CategorySegmentedSelector(
@@ -496,7 +317,7 @@ private fun WorkshopItemRow(
 }
 
 @Composable
-private fun StudioTitleWithHelp(title: String, message: String, bold: Boolean, modifier: Modifier = Modifier) {
+internal fun StudioTitleWithHelp(title: String, message: String, bold: Boolean, modifier: Modifier = Modifier) {
     val baseStyle = MaterialTheme.typography.titleSmall
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -532,78 +353,6 @@ private fun StudioMoreMenuButton(menuContent: @Composable ColumnScope.(dismiss: 
     }
 }
 
-@Composable
-private fun StudioChevron(expanded: Boolean) {
-    Icon(
-        imageVector = if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-        contentDescription = stringResource(if (expanded) R.string.process_collapse else R.string.process_expand),
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(16.dp),
-    )
-}
-
-@Composable
-private fun StudioFoldSection(visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = expandVertically(tween(FoldAnimMs, easing = MotionEasing)) + fadeIn(tween(FoldAnimMs)),
-        exit = shrinkVertically(tween(FoldAnimMs, easing = MotionEasing)) + fadeOut(tween(FoldAnimMs)),
-    ) { Column(content = content) }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun StylePromptEditorDialog(
-    initial: String,
-    defaultPrompt: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-) {
-    val colors = LocalChatColors.current
-    var draft by rememberSaveable { mutableStateOf(initial) }
-    val titleText = stringResource(R.string.fu_studio_style_edit_title)
-
-    JournalDialog(onDismissRequest = onDismiss, properties = DialogProperties(decorFitsSystemWindows = false)) {
-        Column(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-            Text(titleText, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.fu_studio_style_edit_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.fieldBackground, SketchShapes.Small)
-                    .crayonBorder(SketchShapes.Small, color = colors.outline, width = 1.2.dp, seed = 13)
-                    .padding(12.dp),
-            ) {
-                BasicTextField(
-                    value = draft,
-                    onValueChange = { draft = it.take(1600) },
-                    minLines = 5,
-                    maxLines = 10,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 20.sp),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = titleText },
-                    decorationBox = { inner ->
-                        Box {
-                            if (draft.isEmpty()) {
-                                Text(defaultPrompt, style = MaterialTheme.typography.bodySmall, color = colors.placeholder, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                            }
-                            inner()
-                        }
-                    },
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                JournalDialogAction(stringResource(R.string.fu_studio_style_reset), onClick = { draft = defaultPrompt })
-                JournalDialogAction(stringResource(R.string.action_cancel), onClick = onDismiss)
-                JournalDialogAction(stringResource(R.string.action_save), primary = true, onClick = { onSave(draft) })
-            }
-        }
-    }
-}
-
 private fun slotPlaceholderIcon(slot: CharacterAssetSlot): ImageVector = when (slot) {
     CharacterAssetSlot.AVATAR_DAY -> AppIcons.Sun
     CharacterAssetSlot.AVATAR_NIGHT -> AppIcons.Moon
@@ -619,4 +368,53 @@ private fun slotPlaceholderIcon(slot: CharacterAssetSlot): ImageVector = when (s
     CharacterAssetSlot.DRAWER_4 -> AppIcons.Sun
     CharacterAssetSlot.DRAWER_5 -> AppIcons.Moon
     CharacterAssetSlot.DRAWER_6 -> AppIcons.NotePen
+}
+
+@Immutable
+internal data class StudioGenerationProgress(val currentLabel: String, val currentIndex: Int = 1, val totalCount: Int = 1)
+
+@Immutable
+internal data class StudioBatchSummary(val succeeded: Int, val total: Int, val errors: List<String>)
+
+@Composable
+internal fun GenerationProgressBanner(progress: StudioGenerationProgress, onCancel: () -> Unit) {
+    val colors = LocalChatColors.current
+    val statusText = if (progress.totalCount > 1) {
+        stringResource(R.string.fu_studio_progress_batch, progress.currentIndex, progress.totalCount, progress.currentLabel)
+    } else {
+        stringResource(R.string.fu_studio_progress_single, progress.currentLabel)
+    }
+    SettingsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(colors.capsuleSelected).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.2.dp, color = MaterialTheme.colorScheme.primary)
+            Text(statusText, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            CapsuleButton(stringResource(R.string.action_cancel), leadingIcon = AppIcons.Close, onClick = onCancel)
+        }
+    }
+}
+
+@Composable
+internal fun BatchSummaryBanner(summary: StudioBatchSummary, onDismiss: () -> Unit) {
+    val colors = LocalChatColors.current
+    val hasErrors = summary.errors.isNotEmpty()
+    val header = if (!hasErrors) {
+        stringResource(R.string.fu_studio_batch_done, summary.succeeded, summary.total)
+    } else {
+        stringResource(R.string.fu_studio_batch_partial, summary.succeeded, summary.total, summary.errors.size)
+    }
+    SettingsCard {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(header, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = if (hasErrors) colors.dangerText else MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                IconCircleButton(AppIcons.Close, stringResource(R.string.action_close), onClick = onDismiss, size = 30.dp, iconSize = 16.dp)
+            }
+            summary.errors.take(4).forEach { err ->
+                Text(text = "• $err", style = MaterialTheme.typography.labelSmall, color = colors.dangerText)
+            }
+        }
+    }
 }

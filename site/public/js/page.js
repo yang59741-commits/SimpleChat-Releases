@@ -55,7 +55,7 @@
     const links = downloadLinks(latest);
     $("get").href = links.primary;
     $("mirrors").replaceChildren(...alternatives(links));
-    $("get-label").textContent = t([`下载 ${latest.v}`, `Download ${latest.v}`]);
+    $("get-label").textContent = t([`下载正式版 ${latest.v}`, `Download stable ${latest.v}`]);
     $("get-size").textContent = size(latest);
     const routeTag = $("route-tag");
     if (routeTag) {

@@ -1,5 +1,6 @@
 package com.simplechat.app.memory
 
+import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -61,5 +62,55 @@ class MemoryConsolidationTest {
         for (changed in listOf(entries + e3, listOf(e1), listOf(e1.copy(pinned = false), e2))) {
             assertNull(plan.applyTo(MemoryState(entries = changed)))
         }
+    }
+
+    @Test
+    fun `MemoryConsolidation extractJsonObject ignores prose braces and merge preserves source links and earliest createdAt`() {
+        val proseWithFenced = """
+            好的，注意不要把 {example} 这种占位符当成结果，下面是严格整理方案：
+            ```json
+            {"ops":[{"op":"merge","keep_id":"m1","drop_ids":["m2"],"topic":"饮品偏好","category":"preference","content":"喜欢喝冰美式 {无糖}","reason":"合并同义"}]}
+            ```
+            如有需要可参考 {footer}。
+        """.trimIndent()
+        val extractedFenced = MemoryConsolidation.extractJsonObject(proseWithFenced)
+        assertNotNull(extractedFenced)
+        assertTrue("ops" in extractedFenced!!)
+
+        val proseWithUnfencedBalanced = """
+            前文说明 {placeholder} 与 {"note":"unrelated"} 都不含 ops，真实方案如下：
+            {"ops":[{"op":"drop","id":"m2","reason":"包含 {花括号} 的理由"}]} 尾部说明 {end}
+        """.trimIndent()
+        val extractedBalanced = MemoryConsolidation.extractJsonObject(proseWithUnfencedBalanced)
+        assertNotNull(extractedBalanced)
+        assertEquals(1, extractedBalanced!!["ops"]!!.jsonArray.size)
+
+        val keepWithoutSource = MemoryEntry(
+            id = "m1",
+            topic = "饮品偏好",
+            content = "喜欢喝美式",
+            category = "preference",
+            sourceConversationId = "",
+            sourceMessageId = "",
+            createdAt = 2_000L,
+            updatedAt = 3_000L,
+        )
+        val dropWithEarlierSource = MemoryEntry(
+            id = "m2",
+            topic = "咖啡",
+            content = "不加糖",
+            category = "preference",
+            sourceConversationId = "conv-origin",
+            sourceMessageId = "msg-origin",
+            createdAt = 1_000L,
+            updatedAt = 2_500L,
+        )
+        val plan = MemoryConsolidation.parseAndPlan(proseWithFenced, listOf(keepWithoutSource, dropWithEarlierSource))!!
+        val merged = plan.resultingEntries.single()
+        assertEquals("m1", merged.id)
+        assertEquals("conv-origin", merged.sourceConversationId)
+        assertEquals("msg-origin", merged.sourceMessageId)
+        assertEquals(1_000L, merged.createdAt)
+        assertEquals("喜欢喝冰美式 {无糖}", merged.content)
     }
 }

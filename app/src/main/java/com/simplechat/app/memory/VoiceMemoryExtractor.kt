@@ -120,9 +120,10 @@ object VoiceMemoryExtractor {
         if (userTurns.isEmpty()) return emptyList()
         val obj = MemoryConsolidation.extractJsonObject(raw) ?: return emptyList()
         val arr = obj["candidates"] as? JsonArray ?: return emptyList()
-        val existingContentKeys = existing.map { MemoryRules.key(it.content) }.toSet()
-        val existingById = existing.associateBy { it.id }
-        val existingByTopic = existing.filter { it.topic.isNotBlank() }.associateBy { MemoryRules.key(it.topic) }
+        val ordinary = existing.filterNot { it.isAdventureMemory }
+        val existingContentKeys = ordinary.map { MemoryRules.key(it.content) }.toSet()
+        val existingById = ordinary.associateBy { it.id }
+        val existingByTopic = ordinary.filter { it.topic.isNotBlank() }.associateBy { MemoryRules.key(it.topic) }
         val seenKeys = mutableSetOf<String>()
 
         return arr.mapNotNull { item ->
@@ -167,6 +168,7 @@ object VoiceMemoryExtractor {
 
 internal fun existingMemoriesForExtraction(entries: List<MemoryEntry>): JsonArray = buildJsonArray {
     entries.asSequence()
+        .filterNot { it.isAdventureMemory }
         .filterNot { MemoryRules.containsCredential(it.content) || MemoryRules.containsCredential(it.topic) }
         .take(MemoryRules.MAX_ENTRIES)
         .forEach { entry ->
@@ -193,10 +195,11 @@ internal fun fitMemoryExtractionPrompt(
     val available = budget.inputCeiling - TokenEstimate.of(system, family)
     fun fits(prompt: String) = TokenEstimate.of(prompt, family) <= available
 
-    val full = build(entries)
+    val ordinary = entries.filterNot { it.isAdventureMemory }
+    val full = build(ordinary)
     if (fits(full)) return full
     // Keep the user's words intact. Reduce only the existing entries provided for duplicate detection.
-    val relevant = MemorySelection.selectedEntries(entries, query)
+    val relevant = MemorySelection.selectedEntries(ordinary, query)
     for (count in relevant.size downTo 0) {
         val reduced = build(relevant.take(count))
         if (fits(reduced)) return reduced

@@ -30,12 +30,15 @@ class AvatarMenuTest {
 
     @Test fun eachButtonWorksOnFirstClickWithMotionDisabled() = exerciseMenu(motion = false)
 
-    private fun exerciseMenu(motion: Boolean) {
+    @Test fun immersiveMenuOpensAdventureOnFirstClick() = exerciseMenu(motion = false, adventure = true)
+
+    private fun exerciseMenu(motion: Boolean, adventure: Boolean = false) {
         val activity = device.startActivitySync(
             Intent(device.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         ) as MainActivity
         val profile = AssistantProfile("Test avatar", null, bundledAvatar = true)
-        val actions = listOf(R.string.journal_profile, R.string.journal_button, R.string.journal_draw)
+        val actions = if (adventure) listOf(R.string.adventure_ui_label)
+            else listOf(R.string.journal_profile, R.string.journal_button, R.string.journal_draw)
         val calls = CopyOnWriteArrayList<Int>()
         val height = AtomicInteger()
         try {
@@ -51,6 +54,7 @@ class AvatarMenuTest {
                                     onOpenCard = { calls.add(R.string.journal_profile) },
                                     onOpenJournal = { calls.add(R.string.journal_button) },
                                     onGenerateImage = { calls.add(R.string.journal_draw) },
+                                    onOpenAdventure = if (adventure) ({ calls.add(R.string.adventure_ui_label) }) else null,
                                 )
                             }
                         }

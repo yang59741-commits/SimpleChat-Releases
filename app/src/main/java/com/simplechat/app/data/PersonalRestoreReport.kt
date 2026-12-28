@@ -11,6 +11,7 @@ internal fun BackupFile.personalSections(): List<Int> = buildList {
             add(R.string.backup_section_warehouse)
         }
     }
+    if (adventureShelf.isNotEmpty()) add(R.string.adventure_shelf_title)
     if (stickyNotes != null) add(R.string.backup_section_notes)
     if (medication != null) add(R.string.backup_section_checkins)
     if (zine != null) {
@@ -33,7 +34,7 @@ internal fun BackupFile.personalSections(): List<Int> = buildList {
 
 /** 和 addedRecords 按相同单位计数，设置、附件及可选用量单独报告。 */
 internal fun BackupFile.personalRecordCount(): Int {
-    var count = stickyNotes?.notes.orEmpty().size
+    var count = stickyNotes?.notes.orEmpty().size + adventureShelf.size
     memory?.let { count += it.entries.size + it.warehouseEntries.size + it.pendingWarehouseEntries.size + it.compressedClusters.size }
     medication?.let { count += it.checkIns.size + it.reward.images.size }
     zine?.let {
@@ -77,13 +78,15 @@ data class PersonalRestoreReport(
     val zineSettingsRestored: Boolean = false,
     val zineFailed: Boolean = false,
     val missingArchive: Boolean = false,
+    val adventureStoriesAdded: Int = 0,
+    val adventureStoriesInvalid: Boolean = false,
 ) {
     val addedRecords: Int
         get() = memoriesAdded + warehouseMemoriesAdded + stickyNotesAdded + checkIns + rewardImages +
-            imageRecords + vaultCards + customStickers + issues + polaroids + excerpts + pendingCovers
+            imageRecords + vaultCards + customStickers + issues + polaroids + excerpts + pendingCovers + adventureStoriesAdded
 
     val hasLoss: Boolean
-        get() = memoryFailed || stickyNotesFailed || zineFailed || missingArchive ||
+        get() = memoryFailed || stickyNotesFailed || zineFailed || missingArchive || adventureStoriesInvalid ||
             memoriesOverLimit > 0 || stickyNotesOverLimit > 0 || missingFiles > 0 || missingMediaFiles > 0
 
     val isEmpty: Boolean
@@ -96,6 +99,7 @@ data class PersonalRestoreReport(
         if (expectedRecords > 0) {
             append(Res.get(R.string.backup_personal_counts, expectedRecords, addedRecords, expectedRecords - addedRecords))
         }
+        if (adventureStoriesInvalid) append(" " + Res.get(R.string.adventure_import_failed))
         if (missingArchive) append(Res.get(R.string.backup_needs_zip))
         if (excerpts > 0) append(Res.get(R.string.backup_excerpts_count, excerpts))
         if (pendingCovers > 0) append(Res.get(R.string.backup_covers_count, pendingCovers))

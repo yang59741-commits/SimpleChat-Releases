@@ -1,8 +1,8 @@
 package com.simplechat.app.memory
 
+import com.simplechat.app.data.MemoryArchive
 import com.simplechat.app.net.MemoryMutation
 import com.simplechat.app.data.BackupMemory
-import com.simplechat.app.data.PersonalArchive
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -46,7 +46,7 @@ class MemoryMutationUndoTest {
         val (deletedAgain, _) = MemoryRules.deleteFromTool(restored, removable.id, restored.entries)
         assertNull(MemoryRules.undoMutation(deletedAgain, receipt))
         val backup = BackupMemory(entries = listOf(removable.copy(content = "新版本")))
-        val merged = PersonalArchive.mergeMemory(deleted, backup).state
+        val merged = MemoryArchive.mergeMemory(deleted, backup).state
         val imported = MemoryRules.invalidateChangedReceipts(deleted, merged)
         assertNull(MemoryRules.undoMutation(imported, receipt))
         assertFalse(imported.undoOperations.containsKey(removable.id))

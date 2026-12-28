@@ -53,7 +53,7 @@ import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.solidEdge
-import com.simplechat.app.ui.markdown.SharedGfmFlavour
+import com.simplechat.app.markdown.SharedGfmFlavour
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.Dispatchers

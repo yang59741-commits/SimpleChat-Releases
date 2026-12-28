@@ -165,7 +165,10 @@ class McpClient(private val httpClient: OkHttpClient) {
         if (server.allowLanHttp && server.url.startsWith("http://", ignoreCase = true) && McpProtocol.isLanAddress(server.url)) {
             builder.tag(LanPermission::class.java, LanPermission)
         }
-        server.headers.forEach { (key, value) -> builder.header(key, value) }
+        server.headers.forEach { (key, value) ->
+            require(McpProtocol.validCustomHeader(key, value)) { "Invalid custom MCP header" }
+            builder.header(key, value)
+        }
         if (version != null) builder.header("MCP-Protocol-Version", version)
         if (server.apiToken.isNotBlank()) {
             builder.header("Authorization", "Bearer ${server.apiToken}")

@@ -9,6 +9,18 @@ import java.util.UUID
 
 internal object MemoryRules {
     const val MAX_ENTRIES = 160
+    const val MAX_ADVENTURE_ENTRIES = 120
+
+    fun capacity(adventure: Boolean) = if (adventure) MAX_ADVENTURE_ENTRIES else MAX_ENTRIES
+
+    fun atCapacity(entries: List<MemoryEntry>, adventure: Boolean): Boolean =
+        entries.count { it.isAdventureMemory == adventure } >= capacity(adventure)
+
+    fun exceedsCapacity(entries: Collection<MemoryEntry>): Boolean {
+        val adventures = entries.count { it.isAdventureMemory }
+        return adventures > MAX_ADVENTURE_ENTRIES || entries.size - adventures > MAX_ENTRIES
+    }
+
     const val MAX_UNDO_HISTORY = 3
     const val MAX_LENGTH = 500
     const val MAX_TOPIC_LENGTH = 80
@@ -49,6 +61,22 @@ internal object MemoryRules {
             .replace(whitespace, " ")
         val withoutTrailingPunct = collapsed.replace(trailingSentencePunctuation, "").trimEnd().ifEmpty { collapsed }
         return withoutTrailingPunct.uppercase(Locale.ROOT).lowercase(Locale.ROOT)
+    }
+
+    /** 同一周目仅留一次回忆。两个不同周目即使短句相同，来源、选择和结局也可能不同。 */
+    fun entryKey(entry: MemoryEntry): String =
+        if (entry.isAdventureMemory && entry.sourceConversationId.isNotBlank()) "story:" + entry.sourceConversationId
+        else textKey(entry.content)
+
+    fun textKey(content: String): String = "text:" + key(content)
+
+    fun duplicateForEdit(entries: List<MemoryEntry>, original: MemoryEntry?, content: String): Boolean {
+        val draftKey = when {
+            original == null -> textKey(content)
+            original.isAdventureMemory -> entryKey(original.copy(content = content).asAdventureMemory(archived = false))
+            else -> textKey(content)
+        }
+        return entries.any { it.id != original?.id && entryKey(it) == draftKey }
     }
 
     fun clean(value: String): String {
@@ -258,6 +286,8 @@ internal object MemoryRules {
         fun unchanged(status: String, entry: MemoryEntry? = null) = state to MemorySaveResult(status, entry)
         if (!state.enabled) return unchanged("disabled")
         val content = clean(request.content)
+        // 日常写入工具不能伪造一次回程，也不能把虚构记忆改写成现实资料。
+        if (content.startsWith(ADVENTURE_MEMORY_TAG) || request.origin == MemoryOrigin.ADVENTURE) return unchanged("conflict")
         val topic = request.topic.trim().replace(whitespace, " ")
         if (topic.isBlank() || topic.length > MAX_TOPIC_LENGTH) return unchanged("invalid_topic")
         val previous = request.memoryId?.let { id -> snapshot.firstOrNull { it.id == id } }
@@ -267,6 +297,7 @@ internal object MemoryRules {
             if (livePrevious == null || livePrevious.contentIdentity() != previous.contentIdentity()) {
                 return unchanged("conflict")
             }
+            if (livePrevious.isAdventureMemory) return unchanged("conflict")
         } else if (state.entries.map { it.contentIdentity() } != snapshot.map { it.contentIdentity() }) {
             // A new topic was chosen against the full list. Re-read if that list changed.
             return unchanged("conflict")
@@ -293,13 +324,13 @@ internal object MemoryRules {
             }
         }
         val sameTopic = state.entries.firstOrNull {
-            it.id != request.memoryId && it.topic.isNotBlank() && key(it.topic) == key(topic)
+            !it.isAdventureMemory && it.id != request.memoryId && it.topic.isNotBlank() && key(it.topic) == key(topic)
         }
         if (sameTopic != null) {
             val keepingOwnTopic = livePrevious != null && livePrevious.topic.isNotBlank() && key(livePrevious.topic) == key(topic)
             if (!keepingOwnTopic) return unchanged("update_required", sameTopic)
         }
-        val victim = if (livePrevious == null && state.entries.size >= MAX_ENTRIES) {
+        val victim = if (livePrevious == null && atCapacity(state.entries, adventure = false)) {
             MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter) ?: return unchanged("full")
         } else {
             null
@@ -461,7 +492,7 @@ internal object MemoryRules {
         val id = mutation.memoryId
         if (!mutation.canUndo || state.undoOperations[id] != mutation.operationId) return null to null
         val old = mutation.previousEntry
-        if (old != null && state.entries.any { it.id != id && key(it.content) == key(old.content) }) return null to null
+        if (old != null && state.entries.any { it.id != id && entryKey(it) == entryKey(old) }) return null to null
         val current = state.entries.firstOrNull { it.id == id }
         var evicted: MemoryEntry? = null
         val entries = when (mutation.action) {
@@ -471,8 +502,8 @@ internal object MemoryRules {
             } else return null to null
             "deleted" -> {
                 if (current != null || old == null) return null to null
-                if (state.entries.size >= MAX_ENTRIES) {
-                    val victim = MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter)
+                if (atCapacity(state.entries, old.isAdventureMemory)) {
+                    val victim = MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter, adventure = old.isAdventureMemory)
                         ?: return null to null
                     evicted = victim
                     state.entries.filterNot { it.id == victim.id } + old

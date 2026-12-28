@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
-import com.simplechat.app.data.LocaleHelper
 import com.simplechat.app.data.SecretBox
 import com.simplechat.app.net.MemoryMutation
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +38,7 @@ class MemoryStore internal constructor(
 
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     private val transfers = MemoryWarehouseTransfers(nowMs, ::writeLocked)
+    private val entryWriter = MemoryEntryWriter(warehouseStore, nowMs, appContext, ::writeLocked)
 
     // 初始界面无需等待读写锁，只读已确认密文对应的快照。
     @Volatile
@@ -163,124 +163,41 @@ class MemoryStore internal constructor(
         return warehouseStore?.restore(::commit) ?: commit(MemoryWarehouseState()).second
     }
 
-    suspend fun upsert(entry: MemoryEntry, original: MemoryEntry? = null) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val state = readActiveLocked()
-            val content = MemoryRules.clean(entry.content)
-            val topic = MemoryRules.cleanTopic(entry.topic)
-            val category = entry.category.takeIf { it in MemoryRules.CATEGORIES }.orEmpty()
-            if (entry.id.isBlank()) throw AppTextException(R.string.err_memory_id_empty)
-            val duplicate = state.entries.firstOrNull { it.id != entry.id && MemoryRules.key(it.content) == MemoryRules.key(content) }
-            if (duplicate != null) throw AppTextException(R.string.err_memory_duplicate)
-            val current = state.entries.firstOrNull { it.id == entry.id }
-            val now = nowMs()
-            val victim = if (current == null && state.entries.size >= MemoryRules.MAX_ENTRIES) {
-                MemoryTiering.selectEvictionVictim(state.entries, state.globalTurnCounter)
-                    ?: throw AppTextException(R.string.err_memory_full)
-            } else {
-                null
-            }
-            val preserveReminder = original != null && current != null && entry.remindAt == original.remindAt
-            val createdAt = current?.createdAt?.takeIf { it > 0L }
-                ?: entry.createdAt.takeIf { it > 0L }
-                ?: now
-            val origin = entry.origin.ifBlank {
-                current?.origin?.ifBlank { MemoryOrigin.MANUAL } ?: MemoryOrigin.MANUAL
-            }
-            val next = entry.copy(
-                content = content,
-                topic = topic,
-                category = category,
-                updatedAt = now,
-                remindAt = if (preserveReminder) current.remindAt else entry.remindAt,
-                remindedAt = if (preserveReminder) current.remindedAt else entry.remindedAt,
-                createdAt = createdAt,
-                origin = origin,
-                referenceCount = current?.referenceCount ?: entry.referenceCount,
-                lastReferencedTurn = current?.lastReferencedTurn ?: state.globalTurnCounter,
-                lastReferencedAt = current?.lastReferencedAt ?: now,
-                decayScore = current?.decayScore ?: MemoryTiering.INITIAL_DECAY_SCORE,
-                promotedAtTurn = current?.promotedAtTurn ?: entry.promotedAtTurn,
-                promotedAt = current?.promotedAt ?: entry.promotedAt,
-                createdAtTurn = if (current == null) state.globalTurnCounter else current.createdAtTurn,
-            )
-            if (victim != null && warehouseStore != null) {
-                warehouseStore.enqueue(
-                    listOf(
-                        WarehouseEntry(
-                            entry = victim,
-                            archivedAt = now,
-                            archivedAtTurn = state.globalTurnCounter,
-                            reason = WarehouseReason.CAPACITY_EVICTED,
-                        ),
-                    ),
-                )
-            }
-            val nextEntries = if (current != null) {
-                state.entries.map { if (it.id == entry.id) next else it }
-            } else {
-                (if (victim != null) state.entries.filterNot { it.id == victim.id } else state.entries) + next
-            }
-            val nextState = state.copy(entries = nextEntries, lastError = "")
-            if (nextState != state) {
-                writeLocked(state, MemoryRules.invalidateChangedReceipts(state, nextState))
-            }
-        }
+    suspend fun upsert(entry: MemoryEntry, original: MemoryEntry? = null) {
+        upsertEntry(entry, original, adventure = false)
     }
+
+    /** 结束卡明确选择记住后才调用。日常记忆留空分类，不另建记忆类别或检索通道。 */
+    internal suspend fun saveAdventureMemory(
+        conversationId: String,
+        sourceMessageId: String,
+        summary: String,
+        storyTitle: String = "",
+        endingTitle: String? = null,
+    ): Boolean {
+        val body = adventureBrief(summary) ?: return false
+        val title = MemoryRules.cleanTopic(storyTitle).take(42).dropLastWhile { it.isHighSurrogate() }
+        val ending = endingTitle?.let(MemoryRules::cleanTopic).orEmpty().take(30).dropLastWhile { it.isHighSurrogate() }
+        val topic = listOf("奇遇", title, ending).filter(String::isNotBlank).joinToString("·")
+        if (conversationId.isBlank() || sourceMessageId.isBlank() || MemoryRules.containsCredential(topic)) return false
+        val entry = MemoryEntry(
+            content = ADVENTURE_MEMORY_TAG + body,
+            topic = topic,
+            sourceConversationId = conversationId,
+            sourceMessageId = sourceMessageId,
+            origin = MemoryOrigin.ADVENTURE,
+        )
+        return upsertEntry(entry, null, adventure = true)
+    }
+
+    private suspend fun upsertEntry(input: MemoryEntry, original: MemoryEntry?, adventure: Boolean) =
+        withLockedState { state -> entryWriter.upsertLocked(state, input, original, adventure) }
 
     internal suspend fun saveSuggestions(
         candidates: List<VoiceMemoryExtractor.Candidate>,
         origin: String,
-    ): MemoryBatchSaveResult = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val initialState = readActiveLocked()
-            var state = initialState
-            var savedCount = 0
-            var firstError: String? = null
-            val processed = mutableListOf<VoiceMemoryExtractor.Candidate>()
-            val evicted = mutableListOf<MemoryEntry>()
-            val now = nowMs()
-            for (item in candidates) {
-                val (next, result) = try {
-                    MemoryRules.confirmSuggestion(state, item, origin, now)
-                } catch (error: AppTextException) {
-                    if (firstError == null) firstError = resolveError(error)
-                    continue
-                }
-                if (next != state) {
-                    state = next
-                    savedCount++
-                    processed += item
-                    result.evictedEntry?.let(evicted::add)
-                } else if (result.status == "existing") {
-                    processed += item
-                } else if (firstError == null) {
-                    val error = when (result.status) {
-                        "update_required" -> R.string.err_memory_duplicate
-                        "full" -> R.string.err_memory_full
-                        "conflict", "not_found" -> R.string.memory_consolidate_conflict
-                        else -> R.string.memory_op_failed
-                    }
-                    firstError = resolveError(AppTextException(error))
-                }
-            }
-            if (state != initialState) {
-                if (evicted.isNotEmpty() && warehouseStore != null) {
-                    warehouseStore.enqueue(
-                        evicted.map { entry ->
-                            WarehouseEntry(
-                                entry = entry,
-                                archivedAt = now,
-                                archivedAtTurn = state.globalTurnCounter,
-                                reason = WarehouseReason.CAPACITY_EVICTED,
-                            )
-                        },
-                    )
-                }
-                writeLocked(initialState, MemoryRules.invalidateChangedReceipts(initialState, state))
-            }
-            MemoryBatchSaveResult(savedCount, firstError, processed)
-        }
+    ): MemoryBatchSaveResult = withLockedState { state ->
+        entryWriter.saveSuggestionsLocked(state, candidates, origin)
     }
 
     suspend fun setPinned(id: String, pinned: Boolean) = update { state ->
@@ -394,7 +311,9 @@ class MemoryStore internal constructor(
         require(category in MemoryRules.CATEGORIES)
         val now = System.currentTimeMillis()
         state.copy(entries = state.entries.map { entry ->
-            if (entry.id in ids && entry.category != category) entry.copy(category = category, updatedAt = now) else entry
+            if (entry.id in ids && !entry.isAdventureMemory && entry.category != category) {
+                entry.copy(category = category, updatedAt = now)
+            } else entry
         })
     }
 
@@ -536,7 +455,7 @@ class MemoryStore internal constructor(
         restore { state -> transform(state) to Unit }
 
     /**
-     * 备份恢复：在同一把锁里读本机、算合并结果、写回去（见 `PersonalArchive.mergeMemory`）。
+     * 备份恢复：在同一把锁里读本机、算合并结果、写回去（见 `MemoryArchive.mergeMemory`）。
      * 本机读不出来时抛 [AppTextException] —— 绝不能拿空状态去覆盖一份只是暂时解不开的记忆。
      */
     internal suspend fun <T> restore(plan: suspend (MemoryState) -> Pair<MemoryState, T>): T = withContext(Dispatchers.IO) {
@@ -548,17 +467,24 @@ class MemoryStore internal constructor(
         }
     }
 
-    private suspend fun readActiveLocked(): MemoryState =
-        transfers.migrateLegacyArchivedGoalsLocked(readLocked(), warehouseStore)
-
-    private fun resolveError(error: AppTextException): String = appContext?.let { context ->
-        runCatching {
-            val localized = LocaleHelper.localizedContext(context)
-            val args = error.text.args.toTypedArray()
-            if (args.isEmpty()) localized.getString(error.text.resId)
-            else localized.getString(error.text.resId, *args)
-        }.getOrNull()
-    } ?: error.message ?: "Memory error"
+    private suspend fun readActiveLocked(): MemoryState {
+        val state = transfers.migrateLegacyArchivedGoalsLocked(readLocked(), warehouseStore)
+        val ws = warehouseStore ?: return state
+        // 早期 Alpha 最多能把 160 个名额都写成奇遇。先安全归档超出的旧记录，绝不截断整份列表。
+        if (state.entries.size <= MemoryRules.MAX_ADVENTURE_ENTRIES) return state
+        val adventures = state.entries.filter { it.isAdventureMemory }
+        val excess = adventures.size - MemoryRules.MAX_ADVENTURE_ENTRIES
+        if (excess <= 0) return state
+        val overflow = adventures.filterNot(MemoryTiering::isHardProtected)
+            .sortedWith(MemoryTiering.evictionComparator(state.globalTurnCounter)).take(excess)
+        if (overflow.isEmpty()) return state
+        val now = nowMs()
+        ws.enqueue(overflow.map { WarehouseEntry(it, now, state.globalTurnCounter, WarehouseReason.CAPACITY_EVICTED) })
+        val ids = overflow.mapTo(hashSetOf()) { it.id }
+        val next = state.copy(entries = state.entries.filterNot { it.id in ids }, undoOperations = state.undoOperations - ids)
+        writeLocked(state, next)
+        return next
+    }
 
     private fun writeLocked(previous: MemoryState, state: MemoryState) {
         val persisted = MemoryRules.invalidateConsolidationUndo(previous, state)
@@ -586,8 +512,14 @@ class MemoryStore internal constructor(
         if (encrypted == null) return MemoryState()
         val plain = decrypt(encrypted)
         if (plain.isEmpty()) throw AppTextException(R.string.err_memory_decrypt_failed)
-        val state = try { json.decodeFromString<MemoryState>(plain) }
+        val decoded = try { json.decodeFromString<MemoryState>(plain) }
         catch (_: Exception) { throw AppTextException(R.string.err_memory_read_failed) }
+        // 旧版批量分类可能把奇遇误标成现实资料。只在解码时修复，下一次正常写入会持久化。
+        val state = decoded.copy(entries = decoded.entries.map { entry ->
+            if (entry.isAdventureMemory && (entry.category.isNotEmpty() || !entry.content.startsWith(ADVENTURE_MEMORY_TAG))) {
+                entry.asAdventureMemory(archived = false)
+            } else entry
+        })
         cachedState = encrypted to state
         return state
     }

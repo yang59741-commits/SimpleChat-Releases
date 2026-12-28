@@ -53,7 +53,7 @@ internal fun SentContextButton(context: SentContext?) {
 private fun SentContextSheet(context: SentContext, onDismiss: () -> Unit) {
     val colors = LocalChatColors.current
     val type = MaterialTheme.typography
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = colors.sayText
     CrayonSheet(onDismiss = onDismiss) {
         Text(stringResource(R.string.sent_context_title), style = type.titleMedium)
         LazyColumn(
@@ -73,7 +73,7 @@ private fun SentContextSheet(context: SentContext, onDismiss: () -> Unit) {
                     )
                     if (context.trimmed > 0) Text(
                         stringResource(R.string.sent_context_trimmed, context.trimmed),
-                        style = type.bodySmall, color = colors.warning,
+                        style = type.bodySmall, color = colors.warningText,
                     )
                     Text(stringResource(R.string.sent_context_hint), style = type.bodySmall, color = colors.processText)
                 }
@@ -92,7 +92,7 @@ private fun SentContextSheet(context: SentContext, onDismiss: () -> Unit) {
                             onTextLayout = { if (!expanded) expandable = it.hasVisualOverflow },
                         )
                         if (expandable) TextButton(onClick = { expanded = !expanded }) {
-                            Text(stringResource(if (expanded) R.string.process_collapse else R.string.process_expand))
+                            Text(stringResource(if (expanded) R.string.process_collapse else R.string.process_expand), color = primary)
                         }
                     }
                 }

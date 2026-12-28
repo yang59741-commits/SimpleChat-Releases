@@ -65,6 +65,8 @@ data class MemoryWarehouseState(
     val lastBatchEndId: String? = null,
 ) {
     val textLength: Int get() = entries.sumOf { it.entry.content.length } + clusters.sumOf { it.summary.length }
+    internal val compressibleLength: Int get() =
+        entries.sumOf { if (it.entry.isAdventureMemory) 0 else it.entry.content.length } + clusters.sumOf { it.summary.length }
 }
 
 val MemoryWarehouseState.totalEntryCount: Int

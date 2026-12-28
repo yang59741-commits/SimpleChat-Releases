@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.stickers.StickerGroupNameLimit
+import com.simplechat.app.stickers.reservedStickerGroup
 import com.simplechat.app.zine.journalLine
 import java.io.File
 import java.io.IOException

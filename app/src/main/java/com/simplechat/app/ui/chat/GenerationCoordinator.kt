@@ -1,5 +1,10 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.localReferences
+import com.simplechat.app.chat.memoryMutations
+import com.simplechat.app.chat.referencedLocalSources
+import com.simplechat.app.chat.withoutAssistantCitations
+import com.simplechat.app.chat.withoutLocalReceipts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -124,6 +129,16 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
                 chat.conversations.switchJob?.join()
                 chat.compaction.compactionEditJob?.join()
                 if (startNewChat) chat.conversations.startNewConversation()
+                if (chat.adventure.isAdventure) {
+                    // 上一条可能刚停止流式展示，此时尚未写完终稿和剧情，等待后重新检查是否已经结束。
+                    replies[currentConversationId]?.takeUnless { it.active }?.let {
+                        replies.awaitFinalization(it.message.id)
+                    }
+                }
+                if (chat.adventure.busy) throw AppTextException(R.string.share_send_busy)
+                if (chat.adventure.readOnly) {
+                    throw AppTextException(R.string.adventure_read_only)
+                }
                 val lock = currentConversationId?.let { branchLabelStore?.modelLockFor(it) }
                 if (requiresKey && lock != null && globalSettings.providerProfiles.none { it.id == lock.profileId }) {
                     throw AppTextException(R.string.chat_reply_connection_missing)
@@ -136,6 +151,7 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
                 }
                 // 本会话有正在进行的压缩：先等它落库，所有发送/重试/重生成/编辑/续写都能直接带上最新摘要
                 if (!startNewChat) chat.compaction.awaitCurrentJob()
+                if (chat.adventure.currentChoice() != null) throw AppTextException(R.string.adventure_choice_required)
                 chat.banner = null
                 scope.block()
             } catch (cancelled: CancellationException) {
@@ -186,6 +202,16 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
         attachments: List<Attachment> = emptyList(),
         onStored: () -> Unit = {},
     ) = sendMessage(prompt, attachments, onStored)
+
+    fun sendAdventure(prompt: String, onStored: () -> Unit, onFailure: () -> Unit) {
+        if (!chat.adventure.playing || chat.conversations.switching) return onFailure()
+        if (chat.adventure.submitPage(prompt, onStored, onFailure)) return
+        var stored = false
+        sendMessage(prompt, emptyList(), onStored = {
+            stored = true
+            onStored()
+        }, onFailure = { if (!stored) onFailure() })
+    }
 
     private fun sendMessage(
         prompt: String,
@@ -272,6 +298,7 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
         submitMessage(requiresKey = profileId == null) {
             val latestTarget = messages.firstOrNull { it.id == target.id } ?: return@submitMessage
             if (conversationId != currentConversationId) return@submitMessage
+            if (chat.adventure.isAdventure && messages.lastOrNull()?.id != latestTarget.id) return@submitMessage
             val carriedMutations = memoryMutations(latestTarget.timeline)
             val connection = replyConnection(latestTarget, profileId)
             val claim = reopenReply(conversationId, latestTarget.id) {
@@ -301,6 +328,7 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
      */
     fun regenerate(target: UiMessage) {
         if (isStreaming || selectingModel || target.role != MessageRole.ASSISTANT) return
+        if (target.parentId.isEmpty() && (chat.adventure.isAdventure || chat.adventure.home)) return
         val conversationId = currentConversationId ?: return
         val index = messages.indexOfFirst { it.id == target.id }
         if (index < 0) return
@@ -325,6 +353,7 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
      */
     fun regenerateWithModel(target: UiMessage, profileId: String, model: ModelInfo) {
         if (isStreaming || selectingModel || target.role != MessageRole.ASSISTANT) return
+        if (target.parentId.isEmpty() && (chat.adventure.isAdventure || chat.adventure.home)) return
         val conversationId = currentConversationId ?: return
         if (messages.none { it.id == target.id }) return
         val profile = stored.providerProfiles.firstOrNull { it.id == profileId } ?: return
@@ -486,6 +515,7 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
         thinkingMs: Long? = message.reasoningSeconds?.times(1000),
         tokensIn: Int? = null,
         tokensOut: Int? = null,
+        companionScope: String? = null,
     ): Boolean {
         return try {
             repository.finishMessage(
@@ -503,6 +533,7 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
                 stopReason = message.stopReason,
                 tokensIn = tokensIn,
                 tokensOut = tokensOut,
+                companionScope = companionScope,
             )
             true
         } catch (cancelled: CancellationException) {

@@ -2,7 +2,6 @@ package com.simplechat.app.media
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import androidx.annotation.StringRes
 import com.simplechat.app.R
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.ApiImage
@@ -17,13 +16,10 @@ import java.io.IOException
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import okhttp3.Call
 import okhttp3.Callback
@@ -324,7 +320,7 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
                 put("role", "user")
                 put("content", buildJsonArray {
                     add(buildJsonObject { put("type", "text"); put("text", prompt) })
-                    add(buildJsonObject { put("type", "image_url"); putJsonObject("image_url") { put("url", imageDataUri(image)) } })
+                    add(buildJsonObject { put("type", "image_url"); putJsonObject("image_url") { put("url", MediaImagePayloads.imageDataUri(image)) } })
                 })
             }) })
         }
@@ -453,14 +449,10 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
         internal const val MAX_AUDIO = 20 * 1024 * 1024
         internal const val MAX_IMAGE = 20 * 1024 * 1024
         internal const val MAX_TOTAL_REFERENCE_BYTES = 16 * 1024 * 1024
-        private const val REFERENCE_MAX_EDGE = 1536
-        private const val REFERENCE_COMPRESS_THRESHOLD_BYTES = 700 * 1024
         private const val MAX_RESPONSE = 32 * 1024 * 1024
         private const val MAX_MODELS_RESPONSE = 4 * 1024 * 1024
         private const val MAX_IMAGE_REDIRECTS = 5
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
-        private val DATA_URI_BASE64_PREFIX =
-            Regex("""^data:[A-Za-z0-9.+/-]+(?:;[A-Za-z0-9.=+-]+)*;base64,""", RegexOption.IGNORE_CASE)
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
         internal fun shouldFallbackImageKey(error: AppTextException): Boolean = when (error.text) {
@@ -473,32 +465,8 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             else -> false
         }
 
-        /** 只带白名单错误类型或状态码，不带服务端原文 —— 原文里可能回显密钥。 */
-        internal fun httpErrorMessage(status: Int, payload: String): AppText {
-            val code = runCatching {
-                val root = Json.parseToJsonElement(payload) as? JsonObject
-                val errorObj = root?.get("error") as? JsonObject
-                (errorObj?.get("code") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                    ?: (errorObj?.get("type") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                    ?: (root?.get("code") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-            }.getOrNull().orEmpty()
-            val lower = code.lowercase()
-            return when {
-                "modelnotopen" in lower || "model_not_open" in lower || "invalidendpointormodel" in lower ->
-                    AppText.of(R.string.media_err_model_not_open)
-                "sensitive" in lower || "safety" in lower || "content_policy" in lower || "moderation" in lower ->
-                    AppText.of(R.string.media_err_safety)
-                "overdue" in lower || "insufficient" in lower || "quota" in lower || "balance" in lower ||
-                    "setlimitexceeded" in lower || "set_limit_exceeded" in lower || "exhausted" in lower ->
-                    AppText.of(R.string.media_err_quota)
-                status == 413 -> AppText.of(R.string.media_err_payload_too_big)
-                status == 429 || "ratelimit" in lower || "rate_limit" in lower || "toomanyrequests" in lower ->
-                    AppText.of(R.string.media_err_rate_limit)
-                "invalidparameter" in lower || "invalid_parameter" in lower ->
-                    AppText.of(R.string.media_err_bad_request)
-                else -> AppText.of(R.string.media_err_http, status)
-            }
-        }
+        internal fun httpErrorMessage(status: Int, payload: String): AppText =
+            MediaResponseCodec.httpErrorMessage(status, payload)
 
         internal fun secureUrl(value: String, allowQuery: Boolean = false): String {
             val url = value.trim().toHttpUrlOrNull()
@@ -526,398 +494,42 @@ class MediaApi internal constructor(clientBuilder: OkHttpClient.Builder) {
             mediaRequire(key.all { it.code in 32..126 }, R.string.media_err_key_format)
         }
 
-        private fun imageDataUri(image: Attachment): String {
-            mediaRequire(image.isImage && !image.isStored && image.data.isNotBlank(), R.string.media_err_image_unloaded)
-            decodeAudioOrImage(image.data, MAX_IMAGE)
-            return image.toDataUrl()
-        }
+        internal fun compressReferenceForUpload(image: Attachment, preserveAlpha: Boolean = false): Attachment =
+            MediaImagePayloads.compressReferenceForUpload(image, preserveAlpha)
 
-        /**
-         * 上传参考图前做端侧缩放与体积保护：
-         * - 不透明大图缩到长边 ≤1536px 压 JPEG，降低移动网超时与流量开销；
-         * - 含真实透明通道的 PNG/WebP 保留 PNG Alpha（服务透明贴纸与局部编辑）；
-         * - 在纯 JVM 单测环境或小图上自动原样跳过，不破坏合成字节测试。
-         */
-        internal fun compressReferenceForUpload(image: Attachment, preserveAlpha: Boolean = false): Attachment {
-            if (!image.isImage || image.isStored || image.data.isBlank()) return image
-            val raw = runCatching { Base64.getDecoder().decode(image.data) }.getOrNull() ?: return image
-            val needsResize = max(image.width, image.height) > REFERENCE_MAX_EDGE || raw.size > REFERENCE_COMPRESS_THRESHOLD_BYTES
-            if (!needsResize) return image
-            return runCatching {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
-                val longestEdge = max(bounds.outWidth, bounds.outHeight)
-                val options = BitmapFactory.Options()
-                var sample = 1
-                while (longestEdge / sample / 2 >= REFERENCE_MAX_EDGE) sample *= 2
-                options.inSampleSize = sample
-                val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size, options) ?: return image
-                try {
-                    val longest = max(decoded.width, decoded.height)
-                    val scaled = if (longest > REFERENCE_MAX_EDGE) {
-                        val ratio = REFERENCE_MAX_EDGE.toFloat() / longest
-                        Bitmap.createScaledBitmap(
-                            decoded,
-                            (decoded.width * ratio).roundToInt().coerceAtLeast(1),
-                            (decoded.height * ratio).roundToInt().coerceAtLeast(1),
-                            true,
-                        )
-                    } else {
-                        decoded
-                    }
-                    try {
-                        val keepAlpha = (preserveAlpha && scaled.hasAlpha()) || hasTransparentPixels(scaled)
-                        val out = ByteArrayOutputStream()
-                        val mime = if (keepAlpha) {
-                            scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
-                            "image/png"
-                        } else {
-                            scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
-                            "image/jpeg"
-                        }
-                        val bytes = out.toByteArray()
-                        if (bytes.isEmpty() || (bytes.size >= raw.size && longestEdge <= REFERENCE_MAX_EDGE)) {
-                            image
-                        } else {
-                            image.copy(
-                                mime = mime,
-                                data = Base64.getEncoder().encodeToString(bytes),
-                                width = scaled.width,
-                                height = scaled.height,
-                            )
-                        }
-                    } finally {
-                        if (scaled !== decoded) scaled.recycle()
-                    }
-                } finally {
-                    decoded.recycle()
-                }
-            }.getOrDefault(image)
-        }
+        internal fun hasTransparentPixels(bitmap: Bitmap): Boolean = MediaImagePayloads.hasTransparentPixels(bitmap)
 
-        internal fun hasTransparentPixels(bitmap: Bitmap): Boolean {
-            if (!bitmap.hasAlpha()) return false
-            val w = bitmap.width
-            val h = bitmap.height
-            if (w <= 0 || h <= 0) return false
-            val row = IntArray(w)
-            for (y in 0 until h) {
-                bitmap.getPixels(row, 0, w, 0, y, w, 1)
-                if (row.any { (it ushr 24) < 255 }) return true
-            }
-            return false
-        }
+        internal fun supportsTransparentOutput(model: String): Boolean = MediaImagePayloads.supportsTransparentOutput(model)
 
-        internal fun supportsTransparentOutput(model: String): Boolean =
-            model.substringBeforeLastVersion() !in setOf("doubao-seedream-5-0-lite", "doubao-seedream-4-5", "doubao-seedream-4-0")
-
-        internal fun supportsTransparentOutput(config: MediaConfig): Boolean = when (config.imageProtocol) {
-            ImageProtocol.SILICONFLOW, ImageProtocol.QWEN -> false
-            ImageProtocol.SEEDREAM -> supportsTransparentOutput(config.imageModel)
-            ImageProtocol.OPENAI -> true
-        }
+        internal fun supportsTransparentOutput(config: MediaConfig): Boolean = MediaImagePayloads.supportsTransparentOutput(config)
 
         internal fun requiresSingleTransparentReference(model: String): Boolean =
-            model.substringBeforeLastVersion() in setOf("doubao-seedream-5-0-pro", "doubao-seedream-5-0-flash")
+            MediaImagePayloads.requiresSingleTransparentReference(model)
 
-        internal fun validateTransparentInput(config: MediaConfig, options: ImageOptions, references: List<Attachment>): Boolean {
-            if (!options.transparent) return false
-            return when {
-                // The single-PNG requirement only applies on the official Ark service.
-                config.isArkImageEndpoint && requiresSingleTransparentReference(config.imageModel) -> {
-                    mediaRequire(references.singleOrNull()?.mime.equals("image/png", ignoreCase = true),
-                        R.string.media_err_transparent_reference)
-                    true
-                }
-                !supportsTransparentOutput(config) -> mediaError(R.string.media_err_transparent_model)
-                else -> false
-            }
-        }
+        internal fun validateTransparentInput(config: MediaConfig, options: ImageOptions, references: List<Attachment>): Boolean =
+            MediaImagePayloads.validateTransparentInput(config, options, references)
 
         internal fun imageBody(config: MediaConfig, prompt: String, reference: Attachment?): JsonObject =
             imageBody(config, prompt, listOfNotNull(reference), ImageOptions())
 
-        /**
-         * 一张参考图发字符串（与旧请求逐字节一致），多张发数组。
-         *
-         * 严格遵循 Seedream 5.5 兼容约束：仅透传支持的字段（`background="transparent"` 按需下发），
-         * 绝不向 `doubao-seedream-5-5*` 附加 `stream` / `sequential_image_generation` / `web_search`。
-         */
         internal fun imageBody(
             config: MediaConfig,
             prompt: String,
             references: List<Attachment>,
             options: ImageOptions,
-        ): JsonObject {
-            mediaRequire(references.size <= MAX_REFERENCES, R.string.media_err_too_many_references)
-            var totalRefBytes = 0L
-            val uris = references.map { ref ->
-                val uri = imageDataUri(ref)
-                totalRefBytes += (ref.data.length.toLong() * 3L) / 4L
-                mediaRequire(totalRefBytes <= MAX_TOTAL_REFERENCE_BYTES, R.string.media_err_payload_too_big)
-                uri
-            }
-            return imageGenerationBody(config.imageProtocol, config.imageModel, prompt, uris, options)
-        }
+        ): JsonObject = MediaImagePayloads.imageBody(config, prompt, references, options)
 
         /** Seedream 多图输入的上限。 */
         internal const val MAX_REFERENCES = 10
 
-        internal fun asrBody(config: MediaConfig, wav: ByteArray): JsonObject = buildJsonObject {
-            put("model", config.asrModel)
-            val messages = buildJsonArray { add(buildJsonObject {
-                put("role", "user")
-                put("content", buildJsonArray { add(buildJsonObject {
-                    put("type", "input_audio")
-                    putJsonObject("input_audio") { put("data", "data:audio/wav;base64," + Base64.getEncoder().encodeToString(wav)) }
-                }) })
-            }) }
-            if (config.asrModel.startsWith("qwen3-asr", ignoreCase = true)) {
-                put("messages", messages); put("stream", false)
-            } else {
-                putJsonObject("input") { put("messages", messages) }
-                putJsonObject("parameters") { put("format", "wav"); put("sample_rate", "16000") }
-            }
-        }
+        internal fun asrBody(config: MediaConfig, wav: ByteArray): JsonObject = MediaSpeechPayloads.asrBody(config, wav)
 
-        private fun ttsAdditionsJson(config: MediaConfig): String? {
-            val prompt = config.effectiveTtsTone?.contextText ?: return null
-            return buildJsonObject {
-                putJsonArray("context_texts") { add(JsonPrimitive(prompt)) }
-            }.toString()
-        }
+        internal fun ttsBody(config: MediaConfig, text: String): JsonObject = MediaSpeechPayloads.ttsBody(config, text)
 
-        internal fun ttsBody(
-            config: MediaConfig,
-            text: String,
-        ): JsonObject = buildJsonObject {
-            putJsonObject("user") { put("uid", "simplechat") }
-            putJsonObject("req_params") {
-                put("text", text)
-                put("speaker", config.speakerId)
-                put("model", config.ttsModel)
-                putJsonObject("audio_params") {
-                    put("format", "mp3")
-                    put("sample_rate", 24000)
-                    put("speech_rate", config.speechRate)
-                    val loudness = config.ttsLoudnessRate.coerceIn(-50, 100)
-                    if (loudness != 0) put("loudness_rate", loudness)
-                }
-                ttsAdditionsJson(config)?.let { put("additions", it) }
-            }
-        }
+        internal fun parseText(root: JsonObject): String = MediaResponseCodec.parseText(root)
 
-        internal fun parseText(root: JsonObject): String {
-            try {
-                fun JsonObject.textAt(vararg path: String): String? {
-                    var current: JsonElement = this
-                    path.forEach { key -> current = (current as? JsonObject)?.get(key) ?: return null }
-                    return (current as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                }
-                root.textAt("sentence", "text")?.let { return it }
-                root.textAt("output", "sentence", "text")?.let { return it }
-                root.textAt("output", "text")?.let { return it }
-                root.textAt("output", "output", "sentence", "text")?.let { return it }
-                val choices = root["choices"] ?: root["output"]?.jsonObject?.get("choices")
-                val content = choices?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject?.get("content")
-                val text = when (content) {
-                    is JsonPrimitive -> content.contentOrNull.orEmpty()
-                    is JsonArray -> content.joinToString("") { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }
-                    else -> ""
-                }
-                require(text.isNotBlank())
-                return text
-            } catch (_: Exception) { mediaError(R.string.media_err_no_text) }
-        }
+        internal fun decodeAudioOrImage(value: String, limit: Int): ByteArray = MediaResponseCodec.decodeAudioOrImage(value, limit)
 
-        internal fun decodeAudioOrImage(value: String, limit: Int): ByteArray {
-            val maxEncoded = (limit.toLong() + 2) / 3 * 4
-            mediaRequire(value.length <= maxEncoded + maxEncoded / 32 + 256, R.string.media_err_media_size)
-            val trimmed = value.trim()
-            val stripped = DATA_URI_BASE64_PREFIX.find(trimmed)?.let { trimmed.substring(it.range.last + 1) } ?: trimmed
-            val compact = if (stripped.any { it == '\n' || it == '\r' || it == ' ' || it == '\t' }) {
-                buildString(stripped.length) {
-                    for (ch in stripped) {
-                        if (ch != '\n' && ch != '\r' && ch != ' ' && ch != '\t') append(ch)
-                    }
-                }
-            } else {
-                stripped
-            }
-            mediaRequire(compact.isNotEmpty(), R.string.media_err_bad_media)
-            mediaRequire(compact.length <= maxEncoded, R.string.media_err_media_size)
-            val bytes = try { Base64.getDecoder().decode(compact) } catch (_: IllegalArgumentException) { mediaError(R.string.media_err_bad_media) }
-            mediaRequire(bytes.size <= limit, R.string.media_err_media_size)
-            return bytes
-        }
-
-        internal fun parseSpeech(raw: String): ByteArray {
-            mediaRequire(raw.length <= MAX_RESPONSE, R.string.media_err_speech_size)
-            val audio = ByteArrayOutputStream()
-            var depth = 0; var quoted = false; var escaped = false; var start = -1; var terminal = false
-            raw.forEachIndexed { index, ch ->
-                if (depth == 0) {
-                    if (ch.isWhitespace()) return@forEachIndexed
-                    mediaRequire(ch == '{' && !terminal, R.string.media_err_speech_stream)
-                    start = index
-                }
-                if (quoted) {
-                    if (escaped) escaped = false else if (ch == '\\') escaped = true else if (ch == '"') quoted = false
-                } else when (ch) {
-                    '"' -> quoted = true
-                    '{' -> depth++
-                    '}' -> depth--
-                }
-                if (depth == 0) {
-                    val event = try { Json.parseToJsonElement(raw.substring(start, index + 1)).jsonObject }
-                    catch (_: Exception) { mediaError(R.string.media_err_speech_stream) }
-                    when ((event["code"] as? JsonPrimitive)?.intOrNull) {
-                        0, 20000000 -> {
-                            (event["data"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
-                                val chunk = decodeAudioOrImage(it, MAX_AUDIO - audio.size())
-                                audio.write(chunk)
-                            }
-                            if ((event["code"] as? JsonPrimitive)?.intOrNull == 20000000) terminal = true
-                        }
-                        else -> mediaError(R.string.media_err_tts_failed)
-                    }
-                }
-            }
-            mediaRequire(depth == 0 && terminal && audio.size() > 0, R.string.media_err_speech_incomplete)
-            return audio.toByteArray()
-        }
+        internal fun parseSpeech(raw: String): ByteArray = MediaResponseCodec.parseSpeech(raw, MAX_RESPONSE)
     }
 }
-
-/**
- * Seedream 5.5 兼容的安全 2K 画幅预设（像素总数均 ≥ 3,686,400 且为 64 倍数）。
- */
-@Serializable
-enum class ImageAspectPreset(
-    val apiLabel: String,
-    val seedreamSize: String,
-    val ratio: Float,
-) {
-    AUTO("auto", "2K", 1f),
-    SQUARE_1_1("1:1", "2048x2048", 1f),
-    PORTRAIT_3_4("3:4", "1728x2304", 3f / 4f),
-    WALLPAPER_9_16("9:16", "1440x2560", 9f / 16f),
-    LANDSCAPE_4_3("4:3", "2304x1728", 4f / 3f),
-    LANDSCAPE_16_9("16:9", "2560x1440", 16f / 9f),
-    ;
-
-    companion object {
-        fun fromLabel(raw: String?): ImageAspectPreset {
-            val normalized = raw?.trim()?.lowercase().orEmpty()
-            return entries.firstOrNull { it.apiLabel == normalized } ?: AUTO
-        }
-    }
-}
-
-/**
- * 生图请求的可选项。默认值与既有行为一致：2K、带 AI 水印、普通底色。
- *
- * @property size `2K` 这类档位，或 `宽x高` 的像素值（如竖屏壁纸 `1440x2560`）。
- * @property watermark 是否保留 AI 生成水印。
- * @property transparent 为 true 时请求原生透明底 RGBA PNG（Seedream 5.5 `background: "transparent"`）。
- * @property aspectRatio 语义画幅标签（`""` / `"1:1"` / `"3:4"` / `"9:16"` / `"4:3"` / `"16:9"`）。
- */
-@Serializable
-data class ImageOptions(
-    val size: String = "2K",
-    val watermark: Boolean = true,
-    val transparent: Boolean = false,
-    val aspectRatio: String = "",
-) {
-    val preset: ImageAspectPreset
-        get() = if (aspectRatio.isNotBlank()) ImageAspectPreset.fromLabel(aspectRatio)
-        else ImageAspectPreset.entries.firstOrNull { it != ImageAspectPreset.AUTO && it.seedreamSize.equals(size, ignoreCase = true) }
-            ?: ImageAspectPreset.AUTO
-
-    val effectiveSize: String
-        get() = if (size.isNotBlank() && size != "2K") size
-        else if (aspectRatio.isNotBlank()) ImageAspectPreset.fromLabel(aspectRatio).seedreamSize
-        else "2K"
-
-    val placeholderAspectRatio: Float
-        get() {
-            val parts = effectiveSize.lowercase().split('x')
-            if (parts.size == 2) {
-                val w = parts[0].toFloatOrNull()
-                val h = parts[1].toFloatOrNull()
-                if (w != null && h != null && h > 0f) return (w / h).coerceIn(0.45f, 2.2f)
-            }
-            return preset.ratio
-        }
-
-    companion object {
-        fun fromPreset(
-            preset: ImageAspectPreset,
-            watermark: Boolean = true,
-            transparent: Boolean = false,
-        ): ImageOptions = ImageOptions(
-            size = preset.seedreamSize,
-            watermark = watermark,
-            transparent = transparent,
-            aspectRatio = if (preset == ImageAspectPreset.AUTO) "" else preset.apiLabel,
-        )
-
-        /** Only the official Ark endpoint is covered by its public price list. */
-        fun pricingModel(config: MediaConfig): String = if (config.isArkImageEndpoint) config.imageModel else ""
-
-        /** Estimated single-image price in fen, or -1 when the model has no known rate. */
-        fun estimatedCostFen(referenceCount: Int, options: ImageOptions = ImageOptions(),
-            model: String = "doubao-seedream-5-5", output: Attachment? = null): Int {
-            val refs = referenceCount.coerceIn(0, MediaApi.MAX_REFERENCES)
-            val size = options.effectiveSize.lowercase()
-            val pixels = if (output != null && output.width > 0 && output.height > 0) {
-                output.width.toLong() * output.height
-            } else when (size) {
-                "1k" -> 1024L * 1024
-                "1.5k" -> 1536L * 1536
-                "2k" -> 2048L * 2048
-                else -> {
-                    val width = size.substringBefore('x', "").toIntOrNull() ?: return -1
-                    val height = size.substringAfter('x', "").toIntOrNull() ?: return -1
-                    if (width <= 0 || height <= 0) return -1
-                    width.toLong() * height
-                }
-            }
-            return when (model.substringBeforeLastVersion()) {
-                "doubao-seedream-5-5" -> when {
-                    pixels <= 2_610_000 -> 13
-                    pixels <= 4_630_000 -> 23
-                    pixels <= 8_300_000 -> 52
-                    else -> return -1
-                } + refs * 5
-                "doubao-seedream-5-0-pro" -> (if (pixels <= 2_610_000) 30 else 60) + (refs - 1).coerceAtLeast(0) * 2
-                "doubao-seedream-5-0-flash" -> 12
-                "doubao-seedream-5-0-lite" -> 22
-                "doubao-seedream-4-5" -> 25
-                "doubao-seedream-4-0" -> 20
-                else -> -1
-            }
-        }
-    }
-}
-
-/**
- * 多媒体的报错一律带**资源 ID** 抛出，由界面层按当前语言落成文字（`userMessage()` / `text.resolve()`）。
- *
- * 不在这里直接 `Res.get`：MediaApi 的解析函数有纯 JVM 单测，那里没有 Android 资源。
- * [AppTextException] 是 IllegalArgumentException，原先按「校验类错误」分支处理的调用方不用改判断。
- */
-internal fun mediaError(@StringRes id: Int, vararg args: Any): Nothing = throw AppTextException(id, *args)
-
-/** `require` 的带翻译版：条件不成立就抛 [mediaError]。 */
-internal fun mediaRequire(condition: Boolean, @StringRes id: Int) {
-    if (!condition) mediaError(id)
-}
-
-private val MediaConfig.isArkImageEndpoint: Boolean
-    get() {
-        val url = imageBaseUrl.toHttpUrlOrNull() ?: return false
-        return url.isHttps && url.port == 443 && url.host == "ark.cn-beijing.volces.com"
-    }
-
-private fun String.substringBeforeLastVersion(): String = trim().replace(Regex("-[0-9]{6}$"), "")

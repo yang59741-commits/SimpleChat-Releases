@@ -1,5 +1,8 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.stickers.StickerGroupNameLimit
+import com.simplechat.app.stickers.reservedStickerGroup
+import com.simplechat.app.stickers.validStickerGroup
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing

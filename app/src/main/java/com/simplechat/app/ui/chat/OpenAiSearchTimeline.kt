@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.isReceiptCarrierBlock
 import com.simplechat.app.net.ReplyBlock
 
 /**

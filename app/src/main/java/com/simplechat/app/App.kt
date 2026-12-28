@@ -96,7 +96,7 @@ class App : Application() {
             // 跨会话检索的全文索引与语义向量索引：升级后的首次回填与上次没追平的积压，都在后台慢慢做。
             container.chatRepository.searchIndexer.request()
             container.semanticIndexer.request()
-            container.appUpdates.startDailyChecks()
+            if (!BuildConfig.DEBUG) container.appUpdates.startDailyChecks()
             container.chatRepository.draftStore.cleanOrphanOriginals()
             runThrottledDailyCleanup()
         }
@@ -141,6 +141,11 @@ class App : Application() {
         container.speechTableSummaryCache.prune()
         container.speechCondenseCache.prune()
         runCatching { container.stickyNoteStore.pruneExpiredRecycleBin() }
+        runCatching {
+            val candidates = container.adventureStore.read().storyIdByConversation.keys
+            val liveIds = container.database.conversationDao().allIds().toSet()
+            container.adventureStore.pruneOrphans(liveIds, candidates)
+        }
         prefs.edit().putLong(KEY_LAST_CLEANUP_AT, now).apply()
     }
 
@@ -314,6 +319,7 @@ class AppContainer(private val app: Application) {
         )
     }
     val stickyNoteStore by lazy { com.simplechat.app.notes.StickyNoteStore(app) }
+    val adventureStore by lazy { com.simplechat.app.adventure.AdventureStore(app) }
     val medicationStore by lazy { com.simplechat.app.medication.MedicationStore(app) }
 
     val database: AppDatabase by lazy { AppDatabase.build(app) }
@@ -333,7 +339,9 @@ class AppContainer(private val app: Application) {
 
     val imageHistoryStore by lazy { com.simplechat.app.media.ImageHistoryStore(app.filesDir) }
 
-    val customStickerStore by lazy { com.simplechat.app.ui.chat.CustomStickerStore(app) }
+    val customStickerStore by lazy {
+        com.simplechat.app.stickers.CustomStickerStore(app.filesDir) { com.simplechat.app.ui.chat.clearStickerBitmapCache() }
+    }
     internal val stickerTemplates by lazy { com.simplechat.app.media.StickerTemplateStore(app.filesDir) }
 
     val visualVaultStore by lazy {
@@ -379,8 +387,7 @@ class AppContainer(private val app: Application) {
             scope = imageTaskScope,
             mediaApi = mediaApi,
             stickyNoteStore = stickyNoteStore,
-            balanceSnapshots = balanceSnapshots,
-            tokenLedgerStore = tokenLedgerStore,
+            adventureStore = adventureStore,
             onImageGenerated = { model, refCount, costFen ->
                 tokenLedgerStore.appendImage(
                     com.simplechat.app.balance.ImageUsageEntry(
@@ -407,6 +414,7 @@ class AppContainer(private val app: Application) {
             condenseCache = speechCondenseCache,
             speechCondenser = speechCondenser,
             stickyNoteStore = stickyNoteStore,
+            adventureStore = adventureStore,
         )
     }
 

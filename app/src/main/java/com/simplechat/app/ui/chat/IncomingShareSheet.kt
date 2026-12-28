@@ -138,7 +138,7 @@ internal fun IncomingShareSheet(
             Text(
                 text = share.notes.joinToString("\n"),
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.danger,
+                color = colors.dangerText,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
@@ -147,7 +147,7 @@ internal fun IncomingShareSheet(
             Text(
                 text = submitError,
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.danger,
+                color = colors.dangerText,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }

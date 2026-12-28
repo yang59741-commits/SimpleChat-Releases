@@ -150,8 +150,8 @@ internal object ArtifactSandbox {
         }
 
         val trimmed = rawSource.trim()
-        val hasDocShell = DOC_SHELL_REGEX.containsMatchIn(trimmed)
-        if (!hasDocShell) {
+        val prefix = documentPrefix(trimmed)
+        if (prefix == null) {
             return """
                 <!DOCTYPE html>
                 <html>
@@ -167,26 +167,37 @@ internal object ArtifactSandbox {
             """.trimIndent()
         }
 
-        val headMatch = HEAD_OPEN_REGEX.find(trimmed)
-        if (headMatch != null) {
-            val insertAt = headMatch.range.last + 1
-            return buildString {
-                append(trimmed, 0, insertAt)
-                append('\n').append(head)
-                append(trimmed, insertAt, trimmed.length)
+        val (offset, hasHead) = prefix
+        val injection = if (hasHead) "\n$head" else """<head><meta charset="utf-8">$head</head>"""
+        return trimmed.substring(0, offset) + injection + trimmed.substring(offset)
+    }
+
+    // 只接受开头的文档声明、普通注释与结构标签，永不在正文、脚本或属性中搜索。
+    // 无法确定安全插入点时，在受信任的文档外壳里把整个输入作为片段处理。
+    private fun documentPrefix(html: String): Pair<Int, Boolean>? {
+        var pos = 0
+        fun skipTrivia() {
+            while (true) {
+                while (pos < html.length && html[pos] in " \t\r\n\u000c") pos++
+                if (!html.startsWith("<!--", pos)) break
+                val end = html.indexOf("--", pos + 4)
+                if (end < 0 || !html.startsWith("-->", end) ||
+                    html.startsWith(">", pos + 4) || html.startsWith("->", pos + 4)) break
+                pos = end + 3
             }
         }
-        val htmlMatch = HTML_OPEN_REGEX.find(trimmed)
-        if (htmlMatch != null) {
-            val insertAt = htmlMatch.range.last + 1
-            return buildString {
-                append(trimmed, 0, insertAt)
-                append("\n<head><meta charset=\"utf-8\">").append(head).append("</head>")
-                append(trimmed, insertAt, trimmed.length)
-            }
+        fun consume(pattern: Regex): Boolean {
+            val tag = pattern.matchAt(html, pos) ?: return false
+            pos = tag.range.last + 1
+            return true
         }
-        val doctypeEnd = trimmed.indexOf('>') + 1
-        return trimmed.substring(0, doctypeEnd) + "<head>$head</head>" + trimmed.substring(doctypeEnd)
+        skipTrivia()
+        val doctype = consume(DOCTYPE)
+        skipTrivia()
+        val root = consume(HTML_OPEN)
+        skipTrivia()
+        val hasHead = consume(HEAD_OPEN)
+        return if (doctype || root || hasHead) pos to hasHead else null
     }
 
     /** 允许离线页面内联资源，阻断一切外部网络或本地协议请求。 */
@@ -196,9 +207,10 @@ internal object ArtifactSandbox {
         return lower == "about:blank" || lower.startsWith("data:") || lower.startsWith("blob:")
     }
 
-    private val DOC_SHELL_REGEX = Regex("""<!doctype\s+html|<html\b""", RegexOption.IGNORE_CASE)
-    private val HEAD_OPEN_REGEX = Regex("""<head\b[^>]*>""", RegexOption.IGNORE_CASE)
-    private val HTML_OPEN_REGEX = Regex("""<html\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val DOCTYPE = Regex("""<!doctype\s+html\s*>""", RegexOption.IGNORE_CASE)
+    private const val ATTRIBUTES = """(?:\s++[a-zA-Z_:][\w:.-]*+(?:\s*=\s*(?:"[^"]*+"|'[^']*+'|[^\s"'=<>`]++))?)*+\s*>"""
+    private val HTML_OPEN = Regex("<html$ATTRIBUTES", RegexOption.IGNORE_CASE)
+    private val HEAD_OPEN = Regex("<head$ATTRIBUTES", RegexOption.IGNORE_CASE)
 }
 
 /** 代码块标题栏里的「预览画板」小胶囊。 */

@@ -44,6 +44,26 @@ class McpClientTest {
     private val initialized = """{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}"""
 
     @Test
+    fun customHeadersAreValidatedEvenWhenConfigBypassesTheSettingsEditor() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = client { req, rpc ->
+            requests += req
+            when ((rpc.getValue("method") as JsonPrimitive).content) {
+                "initialize" -> response(req, rpc, initialized)
+                "tools/list" -> response(req, rpc, """{"tools":[]}""")
+                else -> response(req, rpc, code = 202)
+            }
+        }
+        for (name in listOf("Host", "CONNECTION", "mcp-Session-ID", "Authorization", "Cookie", "Transfer-Encoding", "Accept")) {
+            val error = client.syncTools(server.copy(headers = mapOf(name to "invalid"))).exceptionOrNull()
+            assertTrue(name, error is IllegalArgumentException)
+        }
+        assertTrue(requests.isEmpty())
+        client.syncTools(server.copy(headers = mapOf("X-Workspace" to "test"))).getOrThrow()
+        assertEquals(listOf("test", "test", "test"), requests.map { it.header("X-Workspace") })
+    }
+
+    @Test
     fun `sync follows an opaque pagination cursor and switches from a stateful to stateless endpoint`() = runBlocking {
         val sent = mutableListOf<Pair<String, String?>>()
         val client = client { req, rpc ->

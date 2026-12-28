@@ -19,6 +19,7 @@ data class RootEdgeSwipeContext(
     val searchMode: Boolean = false,
     val zineOpen: Boolean = false,
     val stickyNotesManageOpen: Boolean = false,
+    val adventureOpen: Boolean = false,
     val settingsAssistantOpen: Boolean = false,
     val rootDialogOpen: Boolean = false,
 )
@@ -66,6 +67,7 @@ object ChatEdgeSwipePolicy {
             !root.searchMode &&
             !root.zineOpen &&
             !root.stickyNotesManageOpen &&
+            !root.adventureOpen &&
             !root.settingsAssistantOpen &&
             !root.rootDialogOpen
 

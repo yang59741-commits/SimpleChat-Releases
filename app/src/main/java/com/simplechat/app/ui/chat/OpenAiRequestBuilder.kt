@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.chat.withoutAssistantCitations
 import com.simplechat.app.net.MessageContent
 import com.simplechat.app.net.OutMessageDto
 import kotlinx.serialization.json.JsonArray

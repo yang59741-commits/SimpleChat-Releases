@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ── Adventure Bookshelf & Covers ───────────────────── -->
+    <string name="adventure_shelf_title">Adventure Shelf</string>
+    <string name="adventure_shelf_subtitle">Pick a book to step in with %1$s</string>
+    <string name="adventure_shelf_create">Write</string>
+    <string name="adventure_shelf_import">Import</string>
+    <string name="adventure_shelf_random">Surprise Me</string>
+    <string name="adventure_shelf_unfinished">In progress · Tap to continue</string>
+    <string name="adventure_shelf_bookmark_at">Bookmarked at “%1$s”</string>
+    <string name="adventure_book_unplayed">Unplayed</string>
+    <string name="adventure_book_stamp_clear">CLEAR</string>
+    <string name="adventure_book_stamp_all">100%</string>
+    <string name="adventure_book_bookmark">Continue</string>
+    <string name="adventure_book_open_new">Open and depart with %1$s</string>
+    <string name="adventure_book_replay">Try Another Path</string>
+    <string name="adventure_book_restart">Start Over</string>
+    <string name="adventure_book_view_endings">Ending</string>
+    <string name="adventure_book_export">Export Script</string>
+    <string name="adventure_book_cover_pick">Cover</string>
+    <string name="adventure_book_delete_confirm">Remove “%1$s” from your Adventure bookshelf?</string>
+    <string name="adventure_book_delete">Delete</string>
+    <string name="adventure_book_meta_genre">Genre</string>
+    <string name="adventure_book_meta_length">Length</string>
+    <string name="adventure_book_meta_turns_short">~%1$d turns</string>
+    <string name="adventure_book_meta_endings">Endings</string>
+    <string name="adventure_book_meta_cast">Cast</string>
+    <string name="adventure_import_success">Added “%1$s” to the shelf</string>
+    <string name="adventure_import_multi_success">Imported %1$d adventure scripts</string>
+    <string name="adventure_import_failed">Could not parse script; use JSON or structured template</string>
+    <string name="adventure_export_success">Exported script JSON</string>
+    <string name="adventure_export_failed">Could not export the script. Check available storage or try a different location.</string>
+
+    <!-- ── Custom / AI Story Editor ───────────────────────── -->
+    <string name="adventure_editor_title">New Adventure</string>
+    <string name="adventure_editor_ai_tab">1-Line AI Gen</string>
+    <string name="adventure_editor_manual_tab">Write Manually</string>
+    <string name="adventure_editor_idea_hint">Describe a premise, e.g. Every cat at school learned to hold class meetings…</string>
+    <string name="adventure_editor_generate">Generate Blueprint</string>
+    <string name="adventure_editor_generating">Crafting background, branches &amp; hidden ending…</string>
+    <string name="adventure_editor_title_hint">Story title</string>
+    <string name="adventure_editor_genre_hint">Genre tag (e.g. Sci-Fi / Comedy / Mystery)</string>
+    <string name="adventure_editor_hook_hint">One-sentence hook</string>
+    <string name="adventure_editor_bg_hint">Story background (100–300 chars)</string>
+    <string name="adventure_editor_npc_hint">NPCs (optional, one per line “Name: role”, up to 3)</string>
+    <string name="adventure_editor_scenes_hint">Key scenes (one per line, 2–5)</string>
+    <string name="adventure_editor_save">Add to Shelf</string>
+    <string name="adventure_editor_template">Export Template</string>
+
+    <!-- ── Standalone Adventure Screen ────────────────────── -->
+    <string name="adventure_sign_round">Turn %1$d / %2$d</string>
+    <string name="adventure_sign_round_cd">Turn %1$d of %2$d. Expand background</string>
+    <string name="adventure_sign_collapse_cd">Collapse background signboard</string>
+    <string name="adventure_sign_goal">Goal</string>
+    <string name="adventure_branch_triggered">Path “%1$s”</string>
+    <string name="adventure_core_triggered">Core “%1$s”</string>
+    <string name="adventure_ending_triggered">Ending “%1$s”</string>
+    <string name="adventure_input_hint">Write your response or action…</string>
+    <string name="adventure_input_thought">Thought</string>
+    <string name="adventure_input_action">Action</string>
+    <string name="adventure_plus_context">Context</string>
+    <string name="adventure_plus_thinking">Thinking</string>
+    <string name="adventure_plus_sticker">Proactive Stickers</string>
+    <string name="adventure_think_off">Off</string>
+    <string name="adventure_think_low">Low</string>
+    <string name="adventure_think_medium">Med</string>
+    <string name="adventure_think_high">High</string>
+
+    <!-- ── Right-Side Story Node Tree ─────────────────────── -->
+    <string name="adventure_tree_title">Story Progress Tree</string>
+    <string name="adventure_end_short">End</string>
+    <string name="adventure_confirm_finish_title">End this adventure here?</string>
+    <string name="adventure_confirm_finish_hint">Ending makes this run read-only. To continue later, just go back to the shelf — your bookmark stays saved.</string>
+    <string name="adventure_tree_hint">Tap a visited spot or dashed circle to branch from there.</string>
+    <string name="adventure_tree_no_ending_yet">No endings unlocked yet (%1$d total)</string>
+    <string name="adventure_tree_here">You are here</string>
+    <string name="adventure_tree_current">Current</string>
+    <string name="adventure_tree_hidden_locked">Hidden Ending</string>
+    <string name="adventure_tree_switched">Back to “%1$s” to try another path</string>
+    <string name="adventure_tree_branch_target">Branched from “%1$s” toward “%2$s”</string>
+
+    <!-- ── Ending Showcase Page ───────────────────────────── -->
+    <string name="adventure_ending_stamp_hidden">HIDDEN\nENDING</string>
+    <string name="adventure_ending_unreached">Not reached</string>
+    <string name="adventure_ending_progress">%1$d / %2$d endings unlocked</string>
+    <string name="adventure_ending_keep_title">Remember this adventure</string>
+    <string name="adventure_ending_keep_sub">Saved to daily memory as a fictional story</string>
+    <string name="adventure_ending_explore_tree">Other branches</string>
+    <string name="adventure_ending_back_shelf">Bookshelf</string>
+    <string name="adventure_ending_stay_short">Keep reading</string>
+    <string name="adventure_ending_view_btn">View Ending</string>
+</resources>

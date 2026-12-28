@@ -2,6 +2,19 @@
 window.FU_REPO = "yang59741-commits/SimpleChat-Releases";
 window.FU_RELEASES = [
   {
+    v: "1.8.2", date: "2026-12-29", bytes: 65823460,
+    sha: "d34b196c982b75700c6b8ec81fbc88e8ac00fa54c73cd0e5c3579c9931c51330",
+    title: ["奇遇书架、跨会话记忆与分段摘要", "Adventure Shelf, memories across chats and section summaries"],
+    notes: [
+      ["在沉浸模式下点助手头像，打开「奇遇」。和角色一起探索《回忆》的不同结局，也可以自己写剧本或导入剧本。", "In immersive roleplay, tap the assistant avatar and open Adventure. Explore the endings of Memories together, write your own story or import a script."],
+      ["开启长期记忆、「闲聊后自动提炼建议」和「最近会话目录」后，同一个角色更容易接上之前聊过的偏好和约定。改期或取消时，会优先参考后来的说法。", "With long-term memory, “Suggest memories after a chat” and “Recent chat directory” on, the same character can pick up on preferences and plans from previous chats. Later changes and cancellations take priority."],
+      ["沉浸模式下，闲聊时角色偶尔会提起一起经历的开心事。普通模式不会随机提起往事。", "During casual chats in immersive roleplay, your companion may bring up a happy moment you shared. Regular chats skip these spontaneous recollections."],
+      ["长对话按完整问答分段压缩，聊天原文仍保留在本机。生成多段摘要后，点输入框旁的百分比，在「上下文压缩」里逐段查看。", "Long chats are summarized in sections that keep each exchange together. The original messages stay on your device. Once you have multiple summaries, tap the percentage beside the input box to browse them."],
+      ["修复带新预设的备份可能导入失败、更新预设后会话关联丢失的问题。导出剧本失败时会显示提示。", "Restoring a backup with a new preset now imports its chats. Updating a preset keeps existing chats linked. Failed script exports now show an error."],
+      ["调完表情后，原先打开的键盘会重新弹出。日间模式下的浅色文字更清晰，部分按钮更容易点按。", "The keyboard reopens after a sticker adjustment if it was already open. Light text is easier to read in day mode, and several buttons are easier to tap."],
+    ],
+  },
+  {
     v: "1.8.1", date: "2026-12-26", bytes: 65155284,
     sha: "4cf83510028be15de644b06d0377ecc9850424beb85da2896b93443fde591e58",
     title: ["沉浸式角色扮演、便签提醒与表情分组", "Immersive roleplay, note reminders and sticker groups"],

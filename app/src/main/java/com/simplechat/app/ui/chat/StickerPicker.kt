@@ -99,7 +99,7 @@ internal fun StickerPicker(
     recent: List<String>,
     onCreate: () -> Unit,
     canPick: Boolean,
-    hasDraft: Boolean,
+    attachToDraft: Boolean,
     onPick: (AlieSticker) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -202,9 +202,9 @@ internal fun StickerPicker(
     Text(
         stringResource(
             when {
-                isCustomTab && hasDraft -> R.string.sticker_custom_hint_draft
+                isCustomTab && attachToDraft -> R.string.sticker_custom_hint_draft
                 isCustomTab -> R.string.sticker_custom_hint_pick
-                hasDraft -> R.string.sticker_hint_draft
+                attachToDraft -> R.string.sticker_hint_draft
                 else -> R.string.sticker_hint_pick
             },
         ),
@@ -238,6 +238,7 @@ internal fun StickerPicker(
                 sticker = sticker,
                 onDismiss = { preview = null },
                 onSend = if (canPick) ({ onPick(sticker) }) else null,
+                attachToDraft = attachToDraft,
                 onDelete = if (sticker.isCustom) ({
                     scope.launch {
                         try {

@@ -6,13 +6,11 @@ import android.os.Looper
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -44,8 +42,7 @@ class BranchLabelStore(context: Context) {
     @Volatile
     private var loaded = false
 
-    @Volatile
-    private var pendingWriteJob: Job? = null
+    private val writeLock = Any()
 
     private val replyProfilesCache = ConcurrentHashMap<String, String>()
 
@@ -87,7 +84,7 @@ class BranchLabelStore(context: Context) {
     }
 
     fun setLabel(messageId: String, label: String?) {
-        val next = synchronized(loadLock) {
+        synchronized(loadLock) {
             ensureLoaded()
             val clean = label?.trim()?.take(MAX_LABEL_LENGTH).orEmpty()
             val updated = LinkedHashMap(_labels.value)
@@ -97,21 +94,19 @@ class BranchLabelStore(context: Context) {
                 updated[messageId] = clean
             }
             _labels.value = updated
-            updated
         }
-        persistValue(KEY_LABELS) { json.encodeToString(next) }
+        persistValue(KEY_LABELS) { json.encodeToString(_labels.value) }
     }
 
     fun replyProfile(messageId: String): String? {
-        replyProfilesCache[messageId]?.let { return it.takeUnless { v -> v == MISSING_SENTINEL } }
-        val stored = prefs.getString("rewrite_profile:$messageId", null)
-        replyProfilesCache[messageId] = stored ?: MISSING_SENTINEL
-        return stored
+        return replyProfilesCache.computeIfAbsent(messageId) {
+            prefs.getString("rewrite_profile:$it", null) ?: MISSING_SENTINEL
+        }.takeUnless { it == MISSING_SENTINEL }
     }
 
     fun setReplyProfile(messageId: String, profileId: String) {
         replyProfilesCache[messageId] = profileId
-        persistValue("rewrite_profile:$messageId") { profileId }
+        persistValue("rewrite_profile:$messageId") { replyProfilesCache[messageId]?.takeUnless { it == MISSING_SENTINEL } }
     }
 
     fun modelLockFor(conversationId: String): ConversationModelLock? {
@@ -150,26 +145,24 @@ class BranchLabelStore(context: Context) {
 
     fun setConversationModelLock(conversationId: String, profileId: String, modelId: String) {
         if (conversationId.isBlank() || profileId.isBlank() || modelId.isBlank()) return
-        val next = synchronized(loadLock) {
+        synchronized(loadLock) {
             ensureLoaded()
             val updated = LinkedHashMap(_conversationModels.value)
             updated[conversationId] = ConversationModelLock(profileId = profileId, modelId = modelId)
             _conversationModels.value = updated
-            updated
         }
-        persistValue(KEY_MODEL_LOCKS) { json.encodeToString(next) }
+        persistValue(KEY_MODEL_LOCKS) { json.encodeToString(_conversationModels.value) }
     }
 
     fun clearConversationModelLock(conversationId: String) {
-        val next = synchronized(loadLock) {
+        synchronized(loadLock) {
             ensureLoaded()
             if (conversationId !in _conversationModels.value) return
             val updated = LinkedHashMap(_conversationModels.value)
             updated.remove(conversationId)
             _conversationModels.value = updated
-            updated
         }
-        persistValue(KEY_MODEL_LOCKS) { json.encodeToString(next) }
+        persistValue(KEY_MODEL_LOCKS) { json.encodeToString(_conversationModels.value) }
     }
 
     /** 单会话上下文档位覆写；`null` 表示跟随全局设置。 */
@@ -181,7 +174,7 @@ class BranchLabelStore(context: Context) {
     /** 设置单会话上下文档位覆写；`cap == null` 表示恢复跟随全局。 */
     fun setConversationContextCap(conversationId: String, cap: Int?) {
         if (conversationId.isBlank()) return
-        val next = synchronized(loadLock) {
+        synchronized(loadLock) {
             ensureLoaded()
             val updated = LinkedHashMap(_conversationContextCaps.value)
             if (cap == null) {
@@ -190,9 +183,8 @@ class BranchLabelStore(context: Context) {
                 updated[conversationId] = ContextBudget.snapCap(cap)
             }
             _conversationContextCaps.value = updated
-            updated
         }
-        persistValue(KEY_CONTEXT_CAPS) { json.encodeToString(next) }
+        persistValue(KEY_CONTEXT_CAPS) { json.encodeToString(_conversationContextCaps.value) }
     }
 
     /** 单会话压缩风格覆写；`null` 表示跟随全局设置。 */
@@ -204,7 +196,7 @@ class BranchLabelStore(context: Context) {
     /** 设置单会话压缩风格覆写；`modeId == null` 或空白表示恢复跟随全局。 */
     fun setConversationCompactionMode(conversationId: String, modeId: String?) {
         if (conversationId.isBlank()) return
-        val next = synchronized(loadLock) {
+        synchronized(loadLock) {
             ensureLoaded()
             val updated = LinkedHashMap(_conversationCompactionModes.value)
             val clean = modeId?.trim()?.uppercase().orEmpty()
@@ -216,9 +208,8 @@ class BranchLabelStore(context: Context) {
                 return
             }
             _conversationCompactionModes.value = updated
-            updated
         }
-        persistValue(KEY_COMPACTION_MODES) { json.encodeToString(next) }
+        persistValue(KEY_COMPACTION_MODES) { json.encodeToString(_conversationCompactionModes.value) }
     }
 
     internal suspend fun pruneOrphans(
@@ -237,8 +228,10 @@ class BranchLabelStore(context: Context) {
             if (hasMessage(id)) continue
             if (id in _labels.value) setLabel(id, null)
             if (id in replyIds) {
-                replyProfilesCache.remove(id)
-                prefs.edit().remove(profilePrefix + id).apply()
+                synchronized(writeLock) {
+                    replyProfilesCache.remove(id)
+                    prefs.edit().remove(profilePrefix + id).apply()
+                }
             }
         }
         val orphans = mutableListOf<String>()
@@ -252,18 +245,13 @@ class BranchLabelStore(context: Context) {
         if (orphans.isNotEmpty()) removeDeletedConversations(orphans)
     }
 
-    private fun persistValue(key: String, encode: () -> String) {
-        if (isMainThread()) {
-            pendingWriteJob = persistScope.launch {
-                prefs.edit().putString(key, encode()).apply()
-            }
-        } else {
-            val previous = pendingWriteJob
-            if (previous?.isActive == true) {
-                runBlocking { previous.join() }
-            }
-            prefs.edit().putString(key, encode()).apply()
+    // 在同一写锁内读取最新快照并提交。即使较早的调用晚到，也不会将旧 Map 写回。
+    // 写锁与内存更新分离，主线程不等待 JSON 编码，后台导入返回时偏好已可读取。
+    private fun persistValue(key: String, encodeLatest: () -> String?) {
+        fun write() = synchronized(writeLock) {
+            prefs.edit().putString(key, encodeLatest()).apply()
         }
+        if (isMainThread()) persistScope.launch { write() } else write()
     }
 
     private fun isMainThread(): Boolean = try {

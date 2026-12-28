@@ -242,7 +242,7 @@ fun NetworkPage() {
     if (failed) {
         SettingsFootnote(
             text = stringResource(R.string.network_save_failed),
-            color = colors.danger,
+            color = colors.dangerText,
         )
     }
 
