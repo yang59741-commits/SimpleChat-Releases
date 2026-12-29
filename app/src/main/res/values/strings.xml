@@ -85,6 +85,10 @@
     <string name="settings_font_size">字体大小</string>
     <string name="settings_about">关于</string>
     <string name="settings_group_personal">个性化</string>
+    <string name="settings_user_description">关于我</string>
+    <string name="settings_user_description_set">已填写</string>
+    <string name="settings_user_description_placeholder">比如，我叫小林，住在杭州，喜欢骑车。</string>
+    <string name="settings_user_description_hint">这段介绍会发给聊天、通话和提取记忆建议所用的模型。已写过的内容不会重复建议存入记忆。留空保存即可清除。</string>
     <string name="settings_group_backup">备份</string>
     <string name="settings_group_reset">重置</string>
     <string name="settings_group_service">服务</string>
@@ -373,12 +377,6 @@
     <!-- 面板一：思考档位 + 模型列表 -->
     <string name="input_model_unsupported">该模型不支持</string>
     <string name="input_thinking_chip_unsupported">该模型不支持</string>
-    <string name="input_thinking_hint">档位越高，模型在回答前的思维链越长、耗时与成本越高。</string>
-    <string name="input_thinking_hint_off_low">当前服务商关闭思考时统一发 reasoning_effort = low；档位越高，思维链越长、耗时与成本越高。</string>
-    <string name="input_thinking_unsupported">当前模型不支持思考模式，切换模型后可用；若确认它支持，可打开下方「手动启用思考」。</string>
-    <string name="input_thinking_unsupported_off_low">当前模型默认未开启高档思考，关闭思考时统一发 reasoning_effort = low；若需切换 high / max，可打开下方「手动启用思考」。</string>
-    <string name="input_thinking_manual">手动启用思考</string>
-    <string name="input_thinking_manual_hint">未被识别的模型默认不支持；打开后会发送 thinking 与 reasoning_effort，需服务端兼容。</string>
     <string name="models_refresh">拉取列表</string>
     <string name="models_refreshing">拉取中…</string>
     <string name="models_empty">暂无模型列表，点右上角拉取。</string>

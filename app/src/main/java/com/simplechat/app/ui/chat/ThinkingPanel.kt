@@ -3,21 +3,20 @@ package com.simplechat.app.ui.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,42 +27,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
+import com.simplechat.app.data.ConversationModelLock
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.AppSwitch
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.ModelVendorBadge
-import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.crayonPressable
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import com.simplechat.app.ui.common.performToggle
 import com.simplechat.app.ui.theme.LocalChatColors
 
 // ══════════════════════════════════════════════════════════
 //  面板一：思考档位 + 模型列表
 // ══════════════════════════════════════════════════════════
 
-/**
- * 思考档位与强度**合并为一个滑块**（3 档）：
- *
- * ```
- * 关闭  ────  high  ────  max
- * ```
- *
- * 滑到最左即关闭。这比「开关 + 强度」两个控件更省一次操作，
- * 也与服务端语义一致 —— `thinking.type` 与 `reasoning_effort` 本就是一件事。
- */
 @Composable
 fun ThinkingPanelContent(
     settings: ConversationSettings,
@@ -72,30 +60,18 @@ fun ThinkingPanelContent(
     onRefreshModels: () -> Unit,
     refreshing: Boolean = false,
     hint: String? = null,
-    /** 当前通道是否支持智能搜索；不支持时不显示这一项。 */
-    showWebSearch: Boolean = false,
-    webSearchEnabled: Boolean = false,
-    onToggleWebSearch: () -> Unit = {},
     modelGroups: List<ProviderModelGroup> = emptyList(),
     activeProfileId: String = "",
     onSelectModel: (String, ModelInfo) -> Unit = { _, model -> onSettingsChange(settings.copy(model = model)) },
     modelSelectionEnabled: Boolean = true,
-    /** 手动声明当前模型支持 / 不支持思考；能力表不认识的模型靠它解锁滑块。 */
-    onToggleModelThinking: (Boolean) -> Unit = {},
-    /** 当前服务商关闭思考时是否统一发 `reasoning_effort = "low"`。 */
-    offThinkingAsLow: Boolean = false,
-    /** 当前会话是否启用「记住本会话模型」锁定。 */
-    conversationModelLocked: Boolean = false,
+    conversationModelLock: ConversationModelLock? = null,
     canLockConversationModel: Boolean = false,
-    onToggleConversationModelLock: () -> Unit = {},
+    onToggleConversationModelLock: (String, ModelInfo) -> Unit = { _, _ -> },
     /** 跳转到设置里的「模型管理」页精简/置顶模型。 */
     onManageModels: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
-    val haptic = LocalHapticFeedback.current
-    val levels = ReasoningLevel.sliderOrder
-    val supportsThinking = settings.model.supportsThinking
 
     val totalVisibleModels = remember(modelGroups, models) {
         if (modelGroups.isNotEmpty()) modelGroups.sumOf { it.models.size } else models.size
@@ -161,161 +137,40 @@ fun ThinkingPanelContent(
     LazyColumn(modifier = modifier.fillMaxWidth()) {
         item(key = "controls") {
             Column {
-                /*
-                 * ── 智能搜索 ──────────────────────────────────────
-                 *
-                 * 放在**最前面**：它是这一轮"要不要联网"的开关，与下面的思考档位同属
-                 * "这一条消息怎么生成"。原先它在输入栏上是个独立图标，和思考入口并排时
-                 * 两个都是"打开面板"的形状，功能却不同类 —— 收进同一个面板后语义就清楚了。
-                 */
-                if (showWebSearch) {
-                    PanelSectionTitle(text = stringResource(R.string.web_search))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            // 整行就是一个开关（同设置页的开关行）：点哪都能拨，读屏只念一次「开关，已开启」。
-                            // 原先是整行 clickable + 开关自己也能点：读屏念两遍，点行和点开关的手感也不一样
-                            .toggleable(
-                                value = webSearchEnabled,
-                                role = Role.Switch,
-                                onValueChange = { on ->
-                                    haptic.performToggle(on)
-                                    onToggleWebSearch()
-                                },
-                            )
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.web_search),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        // 全应用同一个 AppSwitch —— 别在这里用 M3 的 Switch（52dp，比行标题还大）
-                        AppSwitch(checked = webSearchEnabled, onCheckedChange = null)
-                    }
-                    Spacer(Modifier.size(12.dp))
-                }
-
-                // ── 思考档位 ──────────────────────────────────────
-                val offLabel = if (offThinkingAsLow) stringResource(R.string.reasoning_low) else ReasoningLevel.OFF.label
-                PanelSectionTitle(
-                    text = stringResource(R.string.input_thinking),
-                    modifier = Modifier.guideAnchor(GuideTarget.Reasoning),
-                    trailing = {
-                        Text(
-                            text = when {
-                                supportsThinking && settings.reasoningLevel.enabled -> settings.reasoningLevel.label
-                                supportsThinking && offThinkingAsLow -> stringResource(R.string.reasoning_off_low)
-                                supportsThinking -> settings.reasoningLevel.label
-                                offThinkingAsLow -> stringResource(R.string.reasoning_low)
-                                else -> stringResource(R.string.input_model_unsupported)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (supportsThinking || offThinkingAsLow) MaterialTheme.colorScheme.primary else colors.placeholder,
-                        )
-                    },
+                ThinkingLevelSelector(
+                    level = settings.reasoningLevel,
+                    onSelect = { level -> onSettingsChange(settings.copy(reasoningLevel = level)) },
                 )
-
-                Spacer(Modifier.size(4.dp))
-
-                // demo `.opts .seg`：思考档位是一排分段小纸片（关闭 / high / max），点哪档就是哪档
-                SegmentedSwitch(
-                    options = levels,
-                    selected = settings.reasoningLevel.takeIf { it in levels } ?: levels.first(),
-                    onSelect = { level ->
-                        if (level != settings.reasoningLevel) {
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onSettingsChange(settings.copy(reasoningLevel = level))
-                        }
-                    },
-                    label = { if (it == ReasoningLevel.OFF) offLabel else it.label },
-                    enabled = supportsThinking,
-                    height = 36.dp,
-                )
-
                 Spacer(Modifier.size(8.dp))
-
-                Text(
-                    text = when {
-                        supportsThinking && offThinkingAsLow -> stringResource(R.string.input_thinking_hint_off_low)
-                        supportsThinking -> stringResource(R.string.input_thinking_hint)
-                        offThinkingAsLow -> stringResource(R.string.input_thinking_unsupported_off_low)
-                        else -> stringResource(R.string.input_thinking_unsupported)
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.placeholder,
-                )
-
-                Spacer(Modifier.size(8.dp))
-
-                // 手动开关：能力表只认识少数模型，其余默认不支持；用户知道自己的模型能思考时在这里解锁
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(
-                            value = supportsThinking,
-                            enabled = modelSelectionEnabled,
-                            role = Role.Switch,
-                            onValueChange = { on ->
-                                haptic.performToggle(on)
-                                onToggleModelThinking(on)
-                            },
-                        )
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.input_thinking_manual),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.input_thinking_manual_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.placeholder,
-                        )
-                    }
-                    AppSwitch(checked = supportsThinking, onCheckedChange = null)
-                }
-
-                Spacer(Modifier.size(16.dp))
                 PanelDivider()
-                Spacer(Modifier.size(16.dp))
+                Spacer(Modifier.size(8.dp))
 
                 // ── 模型列表 ──────────────────────────────────────
                 PanelSectionTitle(
                     text = stringResource(R.string.label_model),
                     modifier = Modifier.guideAnchor(GuideTarget.ModelPicker),
                     trailing = {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (canLockConversationModel) {
-                                CapsuleButton(
-                                    text = stringResource(
-                                        if (conversationModelLocked) R.string.model_lock_on else R.string.model_lock_off,
-                                    ),
-                                    leadingIcon = if (conversationModelLocked) AppIcons.Check else AppIcons.Pin,
-                                    onClick = onToggleConversationModelLock,
+                        if (refreshing) {
+                            val label = stringResource(R.string.models_refreshing)
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp).semantics { contentDescription = label },
+                                    strokeWidth = 2.dp,
                                 )
                             }
-                            CapsuleButton(
-                                text = if (refreshing) stringResource(R.string.models_refreshing) else stringResource(R.string.models_refresh),
-                                leadingIcon = AppIcons.Refresh,
-                                enabled = !refreshing,
+                        } else {
+                            IconCircleButton(
+                                icon = AppIcons.Refresh,
+                                contentDescription = stringResource(R.string.models_refresh),
                                 onClick = onRefreshModels,
                             )
-                            if (onManageModels != null) {
-                                CapsuleButton(
-                                    text = stringResource(R.string.models_manage),
-                                    leadingIcon = AppIcons.Sliders,
-                                    onClick = onManageModels,
-                                )
-                            }
+                        }
+                        if (onManageModels != null) {
+                            IconCircleButton(
+                                icon = AppIcons.Sliders,
+                                contentDescription = stringResource(R.string.models_manage),
+                                onClick = onManageModels,
+                            )
                         }
                     },
                 )
@@ -401,6 +256,9 @@ fun ThinkingPanelContent(
                 activeProfileId = activeProfileId,
                 selectedModelId = settings.model.id,
                 enabled = modelSelectionEnabled,
+                conversationModelLock = conversationModelLock,
+                canLockConversationModel = canLockConversationModel,
+                onToggleConversationModelLock = onToggleConversationModelLock,
                 onSelectGrouped = onSelectModel,
                 onSelectFlat = { onSettingsChange(settings.copy(model = it)) },
             )
@@ -446,6 +304,9 @@ private fun ThinkingModelItemView(
     activeProfileId: String,
     selectedModelId: String,
     enabled: Boolean,
+    conversationModelLock: ConversationModelLock?,
+    canLockConversationModel: Boolean,
+    onToggleConversationModelLock: (String, ModelInfo) -> Unit,
     onSelectGrouped: (String, ModelInfo) -> Unit,
     onSelectFlat: (ModelInfo) -> Unit,
 ) {
@@ -458,21 +319,41 @@ private fun ThinkingModelItemView(
             color = colors.placeholder,
         )
         is ThinkingModelListItem.GroupSpacer -> Spacer(Modifier.size(8.dp))
-        is ThinkingModelListItem.ModelEntry -> ModelRow(
-            model = item.model,
-            imageTagRes = item.imageTagRes,
-            selected = if (item.fromGroup) {
-                item.profileId == activeProfileId && item.model.id == selectedModelId
-            } else {
-                item.model.id == selectedModelId
-            },
-            pinned = item.pinned,
-            enabled = enabled,
-            onClick = {
-                if (item.fromGroup) onSelectGrouped(item.profileId, item.model)
-                else onSelectFlat(item.model)
-            },
-        )
+        is ThinkingModelListItem.ModelEntry -> {
+            val profileId = if (item.fromGroup) item.profileId else activeProfileId
+            val current = profileId == activeProfileId && item.model.id == selectedModelId
+            val locked = conversationModelLock?.profileId == profileId && conversationModelLock.modelId == item.model.id
+            val lockEnabled = enabled && canLockConversationModel
+            val label = stringResource(if (locked) R.string.model_lock_on else R.string.model_lock_off)
+            // 点锁只切换会话内的绑定，不能先触发模型行的全局选择。
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    ModelRow(
+                        model = item.model,
+                        imageTagRes = item.imageTagRes,
+                        selected = current,
+                        pinned = item.pinned,
+                        enabled = enabled,
+                        onClick = {
+                            if (item.fromGroup) onSelectGrouped(profileId, item.model)
+                            else onSelectFlat(item.model)
+                        },
+                    )
+                }
+                IconCircleButton(
+                    icon = if (locked) AppIcons.Lock else AppIcons.Unlock,
+                    contentDescription = "$label: ${item.model.displayName}",
+                    modifier = Modifier.semantics { selected = locked },
+                    enabled = lockEnabled,
+                    tint = when {
+                        locked -> MaterialTheme.colorScheme.primary
+                        lockEnabled -> colors.processText
+                        else -> colors.placeholder.copy(alpha = 0.5f)
+                    },
+                    onClick = { onToggleConversationModelLock(profileId, item.model) },
+                )
+            }
+        }
     }
 }
 

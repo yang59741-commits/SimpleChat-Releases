@@ -23,7 +23,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -304,7 +303,6 @@ fun ChatScreen(
                         .onGloballyPositioned { coords ->
                             insets.bounds.hostOriginHolder.origin = coords.boundsInRoot().topLeft
                             insets.bounds.hostHeightPxHolder[0] = coords.size.height
-                            insets.bounds.hostWidthPx = coords.size.width
                         }
                         .messageIndexDrag(
                             state = messageIndex,
@@ -339,9 +337,6 @@ fun ChatScreen(
                             onOpenAdventureBookshelf = onOpenAdventureBookshelf,
                         ),
                     )
-                    val onStatsChipPositioned = remember(insets) {
-                        { rect: Rect -> insets.bounds.statsChipRectInRoot = rect }
-                    }
                     val readingBookmark = if (conversationId != null && !viewport.replacingMessages && messageCount > 0) {
                         key(listState) {
                             rememberReadingBookmark(
@@ -354,8 +349,8 @@ fun ChatScreen(
                                 focusReading = focusReading,
                                 speechNoteIds = speech.noteIds,
                                 speakingId = speech.speaker.speakingId,
-                                obstructed = insets.compactComposer.value || panels.panel != InputPanelState.NONE || draft.editId != null,
-                                insets = insets,
+                                obstructed = insets.compactComposer.value || panels.panel != InputPanelState.NONE ||
+                                    panels.pendingPanel != null || draft.editId != null,
                                 onDetachChange = { scroll.detached = it },
                             )
                         }
@@ -368,9 +363,7 @@ fun ChatScreen(
                     ChatComposerDock(
                         controls = controls,
                         insets = insets,
-                        behindComposer = {
-                            if (readingBookmark != null) ReadingPositionBookmarkHost(readingBookmark, insets.bounds)
-                        },
+                        readingBookmark = readingBookmark,
                     ) { composerModifier ->
                         ChatComposerArea(
                             compact = insets.compactComposer.value,
@@ -478,8 +471,7 @@ fun ChatScreen(
                             onSlashSettingActiveChange = { active ->
                                 if (panels.slashSettingActive != active) panels.slashSettingActive = active
                             },
-                            onStatsChipPositioned = onStatsChipPositioned,
-                            onResumeReading = readingBookmark?.inlineAction,
+                            miniBookmark = readingBookmark?.takeIf { it.mode == ReadingBookmarkMode.MINI },
                             onSend = send.onSendPressed,
                             modifier = composerModifier.onFocusChanged { focusState ->
                                 if (composerFocused.value != focusState.hasFocus) {

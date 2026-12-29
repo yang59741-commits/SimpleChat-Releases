@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="thinking_art_off" translatable="false">Eyes closed, sipping coffee.</string>
+    <string name="thinking_art_low" translatable="false">One paw under his chin.</string>
+    <string name="thinking_art_medium" translatable="false">Paws on cheeks, brows knit.</string>
+    <string name="thinking_art_high" translatable="false">Glasses on, pencil in paw.</string>
+    <string name="thinking_art_max" translatable="false">Headband on, fully focused.</string>
+</resources>

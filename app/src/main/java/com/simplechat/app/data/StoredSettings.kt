@@ -59,13 +59,8 @@ data class StoredSettings(
      * `AUTO` 按端点解析 —— DeepSeek 官方走扩展通道，其余走 OpenAI 兼容（见 `ApiStyle`）。
      */
     val apiStyleId: String = "AUTO",
-    /**
-     * 智能搜索（联网搜索）开关。
-     *
-     * 默认**关**：搜索会让这一轮变慢、变贵，而长文创作绝大多数轮次用不上。
-     * 与官方 Chat Demo 的默认值一致。
-     */
-    val webSearch: Boolean = false,
+    /** 普通聊天默认按需搜索，沿用用户在 API 配置中保存的开关。 */
+    val webSearch: Boolean = true,
     /**
      * 地区（用于「时间地点提醒」里的地点那一项），自由文本，留空则不填。
      *
@@ -106,6 +101,7 @@ data class StoredSettings(
     val liveUpdatesEnabled: Boolean = true,
     /** 豆包实时语音通话在熄屏 / 切应用后保持后台通话。 */
     val backgroundVoiceCallEnabled: Boolean = true,
+    val userDescription: String = "",
 ) {
     val immersiveRoleplay: Boolean get() = immersiveRoleplaySince != null
     val activeProfile: ProviderProfile? get() = providerProfiles.firstOrNull { it.id == activeProfileId }

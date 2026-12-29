@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
@@ -60,7 +61,12 @@ class ReadingBookmarkNavigationTest {
 
     @Test fun bookmarkClearsBothVariantControls() = exercise(replies = 2)
 
-    private fun exercise(replies: Int, motion: Boolean = false, interrupt: Boolean = false) = runBlocking {
+    @Test fun stickerSuggestionsKeepTheBookmarkAccessibleUntilTheMeterReturns() =
+        exercise(replies = 1, suggestions = true)
+
+    private fun exercise(
+        replies: Int, motion: Boolean = false, interrupt: Boolean = false, suggestions: Boolean = false,
+    ) = runBlocking {
         val app = device.targetContext.applicationContext as App
         val name = "reading-${UUID.randomUUID()}"
         val db = AppDatabase.build(app, "$name.db")
@@ -84,7 +90,7 @@ class ReadingBookmarkNavigationTest {
                 val ready = CompletableDeferred<Unit>()
                 device.runOnMainSync { vm.openConversation(id, onOpened = { ready.complete(Unit) }) }
                 withTimeout(15_000) { ready.await() }
-                checkNavigation(vm, name, target.content, rows.last().content, replies > 1, motion, interrupt)
+                checkNavigation(vm, name, target.content, rows.last().content, replies > 1, motion, interrupt, suggestions)
             } finally {
                 vm.viewModelScope.coroutineContext.job.cancelAndJoin()
             }
@@ -97,7 +103,7 @@ class ReadingBookmarkNavigationTest {
 
     private fun checkNavigation(
         vm: ChatViewModel, prefs: String, target: String, tail: String, variants: Boolean, motion: Boolean,
-        interrupt: Boolean,
+        interrupt: Boolean, suggestions: Boolean,
     ) {
         val activity = device.startActivitySync(
             Intent(device.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -117,7 +123,7 @@ class ReadingBookmarkNavigationTest {
                 activity.setContent {
                     SimpleChatTheme {
                         CompositionLocalProvider(LocalContext provides context, LocalMotionEnabled provides motion) {
-                            if (interrupt) root = LocalView.current as RootForTest
+                            if (interrupt || suggestions) root = LocalView.current as RootForTest
                             ChatScreen(
                                 vm, conversations = emptyList(), onOpenDrawer = {}, onNewConversation = {},
                                 scrollToLatestRequested = requestLatest.value,
@@ -134,12 +140,43 @@ class ReadingBookmarkNavigationTest {
                 find(tail) != null && find(target) == null && find(resume) != null && find(bottom) == null
             }
             if (motion) {
-                // 两种入口共用无障碍文案。确认本次实际点击的是上方狼爪，而非同排的备用按钮。
                 val stats = activity.getString(R.string.stats_context_usage)
                 await("paw above context meter") {
                     val paw = find(resume) ?: return@await false
                     val meter = find(stats) ?: return@await false
                     paw.screenRect().centerY() < meter.screenRect().top
+                }
+            }
+            if (suggestions) {
+                val stats = activity.getString(R.string.stats_context_usage)
+                val strip = activity.getString(R.string.sticker_suggest_a11y)
+                val draft = "抱抱加油好开心"
+                await("editor with context meter") { editor() != null && find(stats) != null }
+                val input = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, draft)
+                }
+                assertTrue(checkNotNull(editor()).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input))
+                await("accessible mini bookmark and suggestion strip with hidden meter") {
+                    find(strip) != null && find(resume) != null && editor() != null && find(stats) == null
+                }
+                device.runOnMainSync {
+                    // 无障碍节点包含扩展热区，绘制位置按 Compose 的实际布局边界核对。
+                    fun SemanticsNode.walk(): List<SemanticsNode> = listOf(this) + children.flatMap { it.walk() }
+                    val nodes = root.semanticsOwner.unmergedRootSemanticsNode.walk()
+                    fun boundsOf(label: String) = nodes.first {
+                        it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+                    }.boundsInWindow
+                    val bar = boundsOf(strip)
+                    val paw = boundsOf(resume)
+                    val field = nodes.first { it.config.getOrNull(SemanticsActions.SetText) != null }.boundsInWindow
+                    assertTrue(!bar.isEmpty && !paw.isEmpty && !field.isEmpty)
+                    assertTrue("strip=$bar paw=$paw field=$field", bar.bottom <= paw.top && paw.bottom <= field.top)
+                }
+                await("bookmark persists after suggestions close") {
+                    find(strip) == null && find(resume) != null && find(stats) == null
+                }
+                await("restored meter and unchanged draft") {
+                    find(stats) != null && find(resume) != null && editor()?.text?.toString() == draft
                 }
             }
             if (variants) {
@@ -185,9 +222,13 @@ class ReadingBookmarkNavigationTest {
         return children.any { it.clickNamed(label) }
     }
 
-    private fun find(label: String): AccessibilityNodeInfo? {
+    private fun editor() = findVisible { it.isEditable }
+
+    private fun find(label: String) = findVisible { it.text?.toString() == label || it.contentDescription?.toString() == label }
+
+    private fun findVisible(matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         fun visit(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-            if (node.isVisibleToUser && (node.text?.toString() == label || node.contentDescription?.toString() == label)) return node
+            if (node.isVisibleToUser && matches(node)) return node
             return (0 until node.childCount).firstNotNullOfOrNull { node.getChild(it)?.let(::visit) }
         }
         return device.uiAutomation.rootInActiveWindow?.let(::visit)

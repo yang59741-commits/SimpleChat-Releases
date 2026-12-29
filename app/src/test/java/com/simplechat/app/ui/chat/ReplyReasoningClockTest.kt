@@ -22,7 +22,9 @@ class ReplyReasoningClockTest {
         assertTrue(enabled.copy(model = enabled.model.copy(id = "custom-alias")).showThinkingWhilePending("", direct))
         assertFalse(enabled.showThinkingWhilePending("", other))
         assertFalse(enabled.copy(reasoningLevel = ReasoningLevel.OFF).showThinkingWhilePending("猫猫站", relay))
-        assertFalse(enabled.copy(model = ModelInfo("basic")).showThinkingWhilePending("猫猫站", direct))
+        val basic = enabled.copy(model = ModelInfo("basic"))
+        assertTrue(basic.showThinkingWhilePending("猫猫站", direct))
+        assertFalse(basic.copy(reasoningLevel = ReasoningLevel.OFF).showThinkingWhilePending("猫猫站", direct))
     }
 
     @Test fun preambleAndRepeatedSearchEventsExcludeTheirWaitFromTheTotal() {

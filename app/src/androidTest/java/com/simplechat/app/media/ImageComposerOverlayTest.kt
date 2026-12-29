@@ -333,7 +333,8 @@ class ImageComposerOverlayTest {
                     fieldHeight = field.boundsInWindow.height
                     fieldHeight > previousHeight && value != null && max != null && value >= max &&
                         tail != null && rect != null && !rect.isEmpty && rect.height >= tail.size.height - 1 &&
-                        rect.bottom <= options.boundsInWindow.top && list.boundsInWindow.bottom >= field.boundsInWindow.bottom
+                        rect.bottom <= minOf(field.boundsInWindow.top, options.boundsInWindow.top) &&
+                        list.boundsInWindow.bottom >= maxOf(field.boundsInWindow.bottom, options.boundsInWindow.bottom)
                 }
                 return fieldHeight
             }

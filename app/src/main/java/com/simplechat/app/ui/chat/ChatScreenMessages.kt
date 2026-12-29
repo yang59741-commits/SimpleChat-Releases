@@ -227,7 +227,7 @@ internal fun ChatScreenMessages(
                     },
                 contentPadding = insets.padding(
                     PaddingValues(
-                        start = 16.dp, end = 16.dp,
+                        start = MessageSidePadding, end = MessageSidePadding,
                         top = (insets.topBarPadding - 10.dp).coerceAtLeast(12.dp),
                         bottom = 12.dp,
                     ),

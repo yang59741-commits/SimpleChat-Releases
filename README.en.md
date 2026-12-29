@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://app.287471.xyz/#versions) · [GitHub v1.8.2-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.8.2-public)
+[Download the public APK](https://app.287471.xyz/#versions) · [GitHub v1.8.3-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.8.3-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -49,7 +49,7 @@ Good for:
 - **Visual Vault & Red-Crayon Circle Editing**: Conversational and standalone image generation, multi-reference citations, character & style vault cards, red-crayon circle-to-edit markup directly on images, and one-tap sticker minting with white journal borders.
 - **Offline Speech-to-Text & Realtime Voice**: On-demand offline SenseVoice transcription via ONNX Runtime (with optional tone cues), system TTS read-aloud with voice preview, and user-configured realtime voice calls with camera/gallery vision bridging.
 - **Live Streaming, Native Math & Offline Mermaid**: Token-by-token SSE Markdown streaming, collapsible thinking timer, in-place continue generating, native Compose LaTeX math (`$…$` / `$$…$$` / `\[…\]`), and offline Mermaid diagrams with fullscreen zoom.
-- **Branches and context summaries.** Regenerate a reply without losing the original branch or fork a conversation from a message. Long chats are summarized in sections at complete turn boundaries. The original messages stay on your device. Tap the context percentage by the message box to see the overview. Once there are at least two sections, select **View summaries** to browse them.
+- **Branches and context summaries.** Regenerate a reply without losing the original branch or fork a conversation from a message. Long chats are summarized in sections at complete turn boundaries. The original messages stay on your device. Tap the ring to the left of the sticker button in the composer to see the overview. Once there are at least two sections, select **View summaries** to browse them.
 - **Full Backup & Reconciled Import**: JSON backup and full ZIP archive export (including attachments, per-chat Markdown, long-term memory, check-ins, zines, visual vault, and custom stickers); imports Fu chat / SimpleChat backups, Chatbox backups, and DeepSeek official exports (`deepseek_data-*.zip`) with item-by-item reconciliation.
 - **Bilingual UI & Verified In-App Updates**. The UI, prompts, and export templates support Simplified Chinese and English. From 1.8.0, the updater checks signed public releases through the website, CNB, and GitHub.
 
@@ -113,6 +113,17 @@ If the helper connection is unavailable, tasks run locally where possible or pau
 Choose a provider for image generation, vision, embeddings or compatible read-aloud. Saved connections supply the address only. Enter a key for that provider and select **Fetch models** to search the catalog. You can also enter a model ID manually. Recommendations compare prices in the same currency and unit when available. Lightweight labels do not indicate actual prices. Save the configuration to apply your choices.
 
 Manage magazine cover providers and keys separately below Image generation. Journal settings show the current choice and let you switch models on the linked provider.
+
+### Upgrading to 1.8.3-public
+
+[Release notes in Chinese](release-notes/1.8.3-public.md) · Version code 14
+
+Install over the stable public edition to keep your chats, memories and settings. We recommend choosing **Export full backup (ZIP)** in Settings → Data management first. Alpha and Beta data stay separate.
+
+- Chat and Image Studio now put text above the tools. Tap the paw bookmark to resume reading. When space is tight, a smaller paw appears at the top left of the composer. In Image Studio, scroll sideways through the aspect ratio, vault cards and previous image. The estimated cost stays next to Send.
+- Tap the illustration beside the plus button to choose Off, Low, Medium, High or Max. Every level except Off requests reasoning. Support varies by provider. In an existing chat, tap the lock beside a model to pin that provider and model to this chat only. Tap again to unlock.
+- Regular chats now allow web searches as needed by default. Your saved choice still applies. Searches may cost extra. To turn them off, go to **Settings → API → Smart search**.
+- Add your preferred name or interests under **More → Personal → About me**. The app shares this description with the models you use for chat, calls and memory suggestions. You won’t be asked to save the same details again. Leave it blank to keep the previous behavior, or clear the text and save to remove your description.
 
 ### Upgrading to 1.8.2-public
 

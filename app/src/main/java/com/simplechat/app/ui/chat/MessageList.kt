@@ -81,7 +81,7 @@ fun MessageList(
      * 底部要留给**浮在列表之上的输入栏** —— 输入栏不再占位、而是盖在消息区上面，
      * 不给这块留白的话最后一条消息会永远被压在输入栏底下，滚不出来。
      */
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = MessageSidePadding, vertical = 12.dp),
     @Suppress("UNUSED_PARAMETER")
     onCopy: (UiMessage) -> Unit = {},
     onRegenerate: (UiMessage) -> Unit = {},
@@ -468,3 +468,6 @@ private fun sameToolBlocks(a: List<ReplyBlock>, b: List<ReplyBlock>): Boolean {
 
 /** 消息与消息之间（demo `.row{margin-bottom:14px}`）。 */
 private val MessageRowGap = 14.dp
+
+internal val MessageSidePadding = 16.dp
+internal const val AssistantBubbleWidthFraction = 0.88f

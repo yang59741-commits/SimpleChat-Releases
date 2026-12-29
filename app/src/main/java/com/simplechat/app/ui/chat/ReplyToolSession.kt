@@ -245,6 +245,7 @@ internal class ReplyToolSession(
                 },
                 roleplay = turn.settings.mode == ConversationMode.ROLEPLAY,
                 immersive = turn.immersiveRoleplay,
+                userDescription = turn.stored.userDescription,
                 preseededSnapshot = preseededSnapshot,
                 aliasResolver = aliasResolver,
                 onStatus = { rawLabel ->

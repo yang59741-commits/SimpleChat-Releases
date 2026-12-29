@@ -9,6 +9,7 @@ import com.simplechat.app.balance.DeepSeekBalance
 import com.simplechat.app.balance.TokenLedgerStore
 import com.simplechat.app.balance.TokenLedgerWindow
 import com.simplechat.app.data.ContextBudget
+import com.simplechat.app.data.toReasoningLevel
 import com.simplechat.app.embedding.SemanticIndexer
 import com.simplechat.app.media.hasSpeechOutput
 import com.simplechat.app.medication.MedicationNudge
@@ -23,7 +24,6 @@ import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.anthropic.AnthropicRequest
 import com.simplechat.app.system.LiveUpdates
-import com.simplechat.app.ui.chat.ReasoningLevel
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
@@ -51,8 +51,7 @@ internal class SettingsCatalogDiagnostics(
         val nowMs = System.currentTimeMillis()
         val keyHealthMap = gatewayKeyPool.healthFlow.value[effectiveProfile?.id ?: stored.activeProfileId].orEmpty()
 
-        val activeThinking = effectiveModel.supportsThinking &&
-            runCatching { ReasoningLevel.valueOf(stored.reasoningLevelId) }.getOrDefault(ReasoningLevel.OFF).enabled
+        val activeThinking = stored.reasoningLevelId.toReasoningLevel().enabled
         val requiresOutputLimit = AnthropicRequest.requiresOutputLimit(
             stored.resolvedApiStyle,
             stored.baseUrl.ifBlank { activeKind.defaultBaseUrl },

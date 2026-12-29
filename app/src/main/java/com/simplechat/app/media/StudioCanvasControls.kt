@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -35,18 +36,20 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.ui.chat.ChipTextStyle
-import com.simplechat.app.ui.chat.ComposerChip
 import com.simplechat.app.ui.chat.InputPanel
 import com.simplechat.app.ui.chat.PanelSectionTitle
 import com.simplechat.app.ui.chat.rememberAttachmentImage
@@ -65,11 +68,54 @@ import com.simplechat.app.ui.settings.pulseSettingIntoView
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.TabularNumbers
 
-/**
- * 底部精简单行工具条（与主聊天 `InputBar` 顶部签行完全对齐）：
- * 左边是高频小签（可横滑兜底超大字体）：`[画幅/设置 ⌄]` · `[素材卡]` · *(可选)* `[上一张]`；
- * 右边固定钉住 `¥0.xx` 预估费用，再也不会被裁切到屏幕外。
- */
+/** 创作台尽量避开顶栏，键盘挤压时至少保留可用高度的一半。 */
+internal fun Modifier.studioControlsBelowHeader(headerHeight: Density.() -> Int): Modifier =
+    layout { measurable, constraints ->
+        val maxH = constraints.maxHeight
+        val cappedMaxH = if (maxH == Constraints.Infinity) {
+            maxH
+        } else {
+            val belowHeader = maxH - headerHeight()
+            maxOf(belowHeader, maxH / 2).coerceIn(constraints.minHeight, maxH)
+        }
+        val placeable = measurable.measure(constraints.copy(maxHeight = cappedMaxH))
+        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+
+@Composable
+private fun StudioToolbarButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    content: @Composable (Color) -> Unit,
+) {
+    val colors = LocalChatColors.current
+    val ink = when {
+        !enabled -> colors.placeholder
+        active -> colors.sayText
+        else -> MaterialTheme.colorScheme.onBackground
+    }
+    Row(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .crayonPressable(
+                shape = SketchShapes.Chip,
+                background = Color.Transparent,
+                onClick = onClick,
+                enabled = enabled,
+                shadow = false,
+                borderWidth = 0.dp,
+            )
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        content(ink)
+    }
+}
+
+/** 画幅、素材卡和上一张可横滑，预估费用固定在发送键旁。 */
 @Composable
 internal fun StudioComposerToolbar(
     aspectPreset: ImageAspectPreset,
@@ -96,9 +142,7 @@ internal fun StudioComposerToolbar(
     )
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 18.dp, end = 18.dp, bottom = 7.dp),
+        modifier = modifier.fillMaxWidth().padding(end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -109,11 +153,10 @@ internal fun StudioComposerToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ComposerChip(
-                on = canvasPanelOpen || hasCustomOptions,
+            StudioToolbarButton(
+                active = canvasPanelOpen || hasCustomOptions,
                 modifier = Modifier.guideAnchor(GuideTarget.StudioRatio),
                 onClick = onToggleCanvasPanel,
-                seed = 21,
                 enabled = enabled,
             ) { ink ->
                 AspectRatioMiniGlyph(
@@ -148,10 +191,9 @@ internal fun StudioComposerToolbar(
                 )
             }
 
-            ComposerChip(
-                on = vaultCount > 0,
+            StudioToolbarButton(
+                active = vaultCount > 0,
                 onClick = onOpenVault,
-                seed = 24,
                 enabled = enabled,
             ) { ink ->
                 Icon(AppIcons.Palette, contentDescription = null, tint = ink, modifier = Modifier.size(15.dp))
@@ -168,10 +210,8 @@ internal fun StudioComposerToolbar(
             }
 
             if (showLastReference) {
-                ComposerChip(
-                    on = false,
+                StudioToolbarButton(
                     onClick = onAttachLastReference,
-                    seed = 27,
                     enabled = enabled,
                 ) { ink ->
                     val thumb = lastReference?.let { rememberAttachmentImage(it, 96) }
@@ -281,7 +321,7 @@ internal fun StudioCanvasSettingsPanel(
         )
         CanvasToggleRow(
             modifier = Modifier.guideAnchor(GuideTarget.CanvasWatermark).then(if (watermarkHighlight > 0) {
-                // Let InputPanel finish its 200 ms expansion before aligning both nested scroll containers.
+                // Let InputPanel finish its 200 ms expansion before scrolling to the highlighted option.
                 Modifier.pulseSettingIntoView(watermarkHighlight, settleMillis = 240, onFinished = onHighlightFinished)
             } else Modifier),
             title = stringResource(R.string.imagegen_canvas_opt_no_watermark),

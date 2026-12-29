@@ -79,7 +79,7 @@ internal fun Modifier.drawReadingBookmarkPaw(
     gripProvider: () -> Float,
 ): Modifier = drawWithCache {
     val s = 1.dp.toPx()
-    val stripBottomDp = (drawnStripBottomFromCollarPx / s).coerceAtLeast(18f)
+    val stripBottomDp = drawnStripBottomFromCollarPx / s
     val openOutline = Path().also { writeMorphedWolfPawBookmarkPath(it, stripBottomDp, s, grip = 0f) }
     val openJitteredOutline = jitterContours(
         source = openOutline,

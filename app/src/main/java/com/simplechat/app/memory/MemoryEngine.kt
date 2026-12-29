@@ -76,6 +76,7 @@ class MemoryEngine(
         previousAssistantText: String? = null,
         onActiveMemoryEngaged: ((Set<String>) -> Unit)? = null,
         immersive: Boolean = false,
+        userDescription: String = "",
     ): MemoryTools? {
         val state = readStateForTools() ?: return null
         if (!state.enabled) return null
@@ -117,6 +118,7 @@ class MemoryEngine(
             aliasResolver = aliasResolver,
             onStatus = onStatus,
             onSuggestion = onSuggestion,
+            userDescription = userDescription,
             remindersEnabled = state.remindersEnabled,
             nowMs = nowMs,
             readOnly = readOnly,

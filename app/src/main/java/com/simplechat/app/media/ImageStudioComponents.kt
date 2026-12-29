@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -105,7 +106,13 @@ internal fun ImageStudioTopBar(
                 )
             }
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 18.dp),
+            .padding(horizontal = 16.dp)
+            .layout { measurable, constraints ->
+                // 横屏键盘升起后，底部渐隐留白只占剩余高度，避免先把画室名挤成半行。
+                val bar = measurable.measure(constraints)
+                val height = (bar.height + 18.dp.roundToPx()).coerceAtMost(constraints.maxHeight)
+                layout(bar.width, height) { bar.placeRelative(0, 0) }
+            },
     ) {
         TopBarCircleButton(
             icon = AppIcons.ChevronLeft,

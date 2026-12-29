@@ -8,7 +8,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -22,11 +21,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -51,7 +47,6 @@ internal data class ReadingPosition(val conversationId: String, val messageId: S
 private const val PositionsKey = "recent"
 internal const val MaxReadingPositions = 48
 private val ListBottomClearancePad = 12.dp
-private val ChipUnobstructedTolerance = 4.dp
 // 给收趾和向内包拢各留几帧，避免起手几十毫秒内就完成整个形变。
 private val ReadingBookmarkGrabEasing = CubicBezierEasing(0.28f, 0.12f, 0.38f, 1f)
 
@@ -82,22 +77,16 @@ internal suspend fun LazyListState.resumeReading(index: Int, target: ReadingPosi
     if (offset > 0) scrollToItem(index, offset)
 }
 
-/** 当前会话的「回到上次阅读」呈现快照：优先渲染狼爪书签，空间不足或被挡时平稳降级为输入栏内联小签。 */
+/** 竖签和输入栏内的迷你爪共用一次恢复和同一组握爪进度。 */
 internal class ReadingBookmarkState(
     val mode: ReadingBookmarkMode,
-    val statsChipRectInHost: Rect,
-    val hostWidthPx: Int,
     val animating: Boolean,
     val gripProvider: () -> Float,
     val retractProvider: () -> Float,
-    val onResumeOverlay: () -> Unit,
-    val inlineAction: (() -> Unit)?,
+    val onResume: () -> Unit,
+    val onSpaceChanged: (ReadingBookmarkMode) -> Unit,
 )
 
-/**
- * 负责阅读位置持久化、狼爪书签的动态避让裁决，以及「握爪牵手 → 还原位置 → 松手向下收回」完整编排。
- * 返回非空 [ReadingBookmarkState] 时，既驱动底层狼爪书签，也在退让场景提供 `inlineAction` 给输入栏内联小签。
- */
 @Composable
 internal fun rememberReadingBookmark(
     conversationId: String,
@@ -110,7 +99,6 @@ internal fun rememberReadingBookmark(
     speechNoteIds: Set<String>,
     speakingId: String?,
     obstructed: Boolean,
-    insets: ChatScreenInsets,
     onDetachChange: (Boolean) -> Unit,
 ): ReadingBookmarkState? {
     val context = LocalContext.current
@@ -142,8 +130,8 @@ internal fun rememberReadingBookmark(
     val initialCount = remember { messageCount }
     val scope = rememberCoroutineScope()
     val motionEnabled = rememberMotionEnabled()
-    var lockedMode by remember { mutableStateOf<ReadingBookmarkMode?>(null) }
-    var lockedChipRect by remember { mutableStateOf(Rect.Zero) }
+    var lockedMode by remember { mutableStateOf(ReadingBookmarkMode.HIDDEN) }
+    var space by remember { mutableStateOf(ReadingBookmarkMode.HIDDEN) }
     val gripAnim = remember { Animatable(0f) }
     val retractAnim = remember { Animatable(0f) }
 
@@ -178,13 +166,6 @@ internal fun rememberReadingBookmark(
     }
 
     val density = LocalDensity.current
-    val statsChipInRoot = insets.bounds.statsChipRectInRoot
-    val hostOrigin = insets.bounds.hostOriginHolder.origin
-    val chipRectInHost = if (statsChipInRoot.isEmpty) {
-        Rect.Zero
-    } else {
-        statsChipInRoot.translate(-hostOrigin.x, -hostOrigin.y)
-    }
 
     // 仅在待机停靠底部期间采样净空；点击进入握爪动画后停采并锁定形态，防止跳转落点改变导致书签骤隐
     var layoutSettled by remember(listState) { mutableStateOf(false) }
@@ -213,45 +194,25 @@ internal fun rememberReadingBookmark(
         }
     }
 
-    val hostWidthPx = insets.bounds.hostWidthPx.takeIf { it > 0 }
-        ?: LocalWindowInfo.current.containerSize.width
-    val tolerancePx = with(density) { ChipUnobstructedTolerance.toPx() }
-    val chipUnobstructed = !statsChipInRoot.isEmpty &&
-        isStatsChipUnobstructed(insets.bounds.composerTopInRoot, statsChipInRoot.top, tolerancePx)
-    val headerClearanceDp = if (!chipRectInHost.isEmpty && insets.bounds.topBarHeight > 0) {
-        (chipRectInHost.top - insets.bounds.topBarHeight) / density.density
-    } else null
-
     val lastMessage = vm.messages.lastOrNull()
     val hasTailSpeechNote = lastMessage != null && lastMessage.id in speechNoteIds && speakingId != lastMessage.id
     val hasVariants = (lastMessage?.variantCount ?: 0) > 1
     val streaming = vm.isStreaming || lastMessage?.streaming == true
 
-    val computedMode = if (!obstructed && chipUnobstructed && layoutSettled) {
-        resolveReadingBookmarkMode(
-            hostWidthDp = hostWidthPx / density.density,
+    val mode = when {
+        obstructed || !layoutSettled || space == ReadingBookmarkMode.HIDDEN -> ReadingBookmarkMode.HIDDEN
+        // 锁定发起恢复的形态，不能把正在收回的爪爪切换到另一个入口。
+        animating -> lockedMode.takeIf { it.fits(space) } ?: ReadingBookmarkMode.HIDDEN
+        else -> resolveReadingBookmarkMode(
+            space = space,
             focusReading = focusReading,
             hasTailSpeechNote = hasTailSpeechNote,
             lowestUserClearanceDp = lowestUserClearanceDp,
-            headerClearanceDp = headerClearanceDp,
             hasVariants = hasVariants,
             streaming = streaming,
         )
-    } else {
-        ReadingBookmarkMode.HIDDEN
     }
-    val overlayMode = if (animating) (lockedMode ?: ReadingBookmarkMode.FULL) else computedMode
-    val activeChipRect = if (animating && chipRectInHost.isEmpty) lockedChipRect else chipRectInHost
-
-    // 等待首帧排版与小签测量就绪后再决定是否退回内联小签，避免进会话首帧闪烁
-    val fallbackReady = !obstructed && layoutSettled && !statsChipInRoot.isEmpty
-    val inlineAction = if (!animating && fallbackReady && overlayMode == ReadingBookmarkMode.HIDDEN) {
-        ::resumeImmediately
-    } else {
-        null
-    }
-
-    if (fallbackReady) SideEffect { offered = true }
+    if (mode != ReadingBookmarkMode.HIDDEN) SideEffect { offered = true }
 
     // 新导航或切换会话会移除这个 effect，连同尚未执行的跳转一起取消。
     LaunchedEffect(animating) {
@@ -285,51 +246,23 @@ internal fun rememberReadingBookmark(
         }
     }
 
-    val onResumeOverlay = {
+    val onResume = {
         if (phase == ReadingBookmarkPhase.IDLE && !dismissed) {
             if (!motionEnabled) {
                 resumeImmediately()
             } else {
-                lockedMode = overlayMode
-                lockedChipRect = chipRectInHost
+                lockedMode = mode
                 phase = ReadingBookmarkPhase.GRABBING
             }
         }
     }
 
     return ReadingBookmarkState(
-        mode = overlayMode,
-        statsChipRectInHost = activeChipRect,
-        hostWidthPx = hostWidthPx,
+        mode = mode,
         animating = animating,
         gripProvider = { gripAnim.value },
         retractProvider = { retractAnim.value },
-        onResumeOverlay = onResumeOverlay,
-        inlineAction = inlineAction,
-    )
-}
-
-/** 挂载在 `ChatComposerDock` 的底层槽位（位于 `ComposerBottomFade` 之上、输入栏与 `24%` 小签之下）。 */
-@Composable
-internal fun BoxScope.ReadingPositionBookmarkHost(
-    state: ReadingBookmarkState,
-    bounds: ChatScreenBounds,
-) {
-    ReadingPositionBookmark(
-        mode = state.mode,
-        statsChipRectInHost = state.statsChipRectInHost,
-        hostWidthPx = state.hostWidthPx,
-        onResume = state.onResumeOverlay,
-        onHitBoundsPositioned = { coords ->
-            bounds.readingResumeCoords[0] = coords
-            bounds.readingResumeBoundsHolder.rectInRoot = coords.boundsInRoot()
-        },
-        onHitBoundsCleared = {
-            bounds.readingResumeCoords[0] = null
-            bounds.readingResumeBoundsHolder.rectInRoot = Rect.Zero
-        },
-        interactive = !state.animating,
-        gripProvider = state.gripProvider,
-        retractProvider = state.retractProvider,
+        onResume = onResume,
+        onSpaceChanged = { space = it },
     )
 }

@@ -235,7 +235,7 @@ fun AssistantBlock(
     if (hasBubble) Row(verticalAlignment = Alignment.Bottom) {
     Column(
         modifier = Modifier
-            .maxBubbleWidth(if (focused) 1f else 0.88f)
+            .maxBubbleWidth(if (focused) 1f else AssistantBubbleWidthFraction)
             .highlightRing(SketchShapes.AiBubble, LocalHighlightedMessageId.current == message.id)
             .then(
                 if (focused) Modifier.background(fill, RoundedCornerShape(14.dp))

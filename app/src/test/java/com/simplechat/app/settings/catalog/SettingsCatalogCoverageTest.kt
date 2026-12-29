@@ -68,6 +68,15 @@ class SettingsCatalogCoverageTest {
     }
 
     @Test
+    fun personalDescriptionCanBeLocatedButOnlyEditedByTheUser() {
+        val hit = SettingsCatalogRegistry.all.maxBy { SettingsCatalogLogic.scoreDescriptor(it, "个人描述") }
+        assertEquals(Keys.APPEARANCE_USER_DESCRIPTION, hit.key)
+        assertEquals(AppSettingRoute.SETTINGS_ROOT, hit.route)
+        assertEquals(SettingValueSpec.ActionOnly, hit.valueSpec)
+        assertFalse(hit.isWritable)
+    }
+
+    @Test
     fun allDescriptorsHaveUniqueNonBlankKeysAndCoverAllCategories() {
         val all = SettingsCatalogRegistry.all
         assertTrue("设置目录应覆盖公开版主要设置项", all.size >= 80)

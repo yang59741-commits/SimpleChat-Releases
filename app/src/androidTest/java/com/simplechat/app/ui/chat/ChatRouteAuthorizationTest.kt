@@ -106,6 +106,17 @@ class ChatRouteAuthorizationTest {
         vm.toggleConversationModelLock()
         assertFalse(vm.conversationModelLocked)
         assertEquals(defaultProfile, vm.activeProfileId)
+
+        // 同名模型也必须按行绑定到正确服务商，不能短暂切换全局连接。
+        val row = ModelCatalog.find(ProviderKind.CUSTOM, MODEL)
+        vm.toggleConversationModelLock(rewriteProfile, row)
+        assertEquals(rewriteProfile, vm.activeProfileId)
+        assertEquals(defaultProfile, settings.flow.first().activeProfileId)
+        vm.toggleConversationModelLock(defaultProfile, row)
+        assertTrue(vm.conversationModelLocked)
+        assertEquals(defaultProfile, vm.activeProfileId)
+        vm.toggleConversationModelLock(defaultProfile, row)
+        assertFalse(vm.conversationModelLocked)
     }
 
     @Test fun removedConversationLockDoesNotRouteSpeechToTheDefaultProfile() = withFixture {

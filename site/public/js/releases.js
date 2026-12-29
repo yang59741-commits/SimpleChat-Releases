@@ -2,6 +2,18 @@
 window.FU_REPO = "yang59741-commits/SimpleChat-Releases";
 window.FU_RELEASES = [
   {
+    v: "1.8.3", date: "2026-12-30", bytes: 66072500,
+    sha: "857ae26fe3d31755bf4c63f26a0c49ae002107e84ad4d5b6a9de57afa0dba770",
+    title: ["双排输入框、五档思考与「关于我」", "Two-row input, five thinking levels and About me"],
+    notes: [
+      ["爪爪书签会跟着输入框一起移动，键盘弹出或收起时不再错位。空间不足时，点左上角的迷你爪爪也能回到上次读到的地方。", "The paw bookmark stays with the input box as the keyboard opens and closes. When space is tight, tap the mini paw at the top left to pick up where you left off."],
+      ["聊天和画室的输入框都改成了双排，上排写字，下排放工具。聊天时点圆环查看上下文用量，画画时可以直接选画幅、看预估费用。", "Chat and Studio now put text on top and tools underneath. Tap the ring in chat to check context usage, or choose an aspect ratio and see the estimated cost in Studio."],
+      ["思考面板新增五档配图。选 Off 以外的档位就会向模型请求思考。点模型右侧的锁，可以只为当前会话固定模型。", "Each of the five thinking levels has its own illustration. Any level except Off asks the model to reason. Tap the lock beside a model to pin it to this chat only."],
+      ["智能搜索默认按需联网，已保存的开关设置不变。搜索可能单独计费，可在「更多 → API 配置」关闭。", "Smart search is on by default and respects your saved choice. Searches may cost extra. You can turn it off under More → API."],
+      ["在「更多 → 个性化 → 关于我」填写称呼或喜好。聊天、通话和提取记忆建议的模型会收到这段描述，已写明的内容不再重复建议存入记忆。留空时一切照旧。", "Add your preferred name or interests under More → Personal → About me. Your chat, call and memory suggestion models receive this description. You won’t be asked to save the same details again. Leave it blank to keep the previous behavior."],
+    ],
+  },
+  {
     v: "1.8.2", date: "2026-12-29", bytes: 65823460,
     sha: "d34b196c982b75700c6b8ec81fbc88e8ac00fa54c73cd0e5c3579c9931c51330",
     title: ["奇遇书架、跨会话记忆与分段摘要", "Adventure Shelf, memories across chats and section summaries"],

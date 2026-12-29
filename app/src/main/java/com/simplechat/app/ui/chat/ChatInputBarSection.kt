@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.R
@@ -62,8 +61,7 @@ internal fun ChatInputBarSection(
     offlineControl: @Composable () -> Unit,
     onOpenSettingsAssistant: (initialPrompt: String?) -> Unit = {},
     onSlashSettingActiveChange: (Boolean) -> Unit = {},
-    onStatsChipPositioned: ((Rect) -> Unit)? = null,
-    onResumeReading: (() -> Unit)? = null,
+    miniBookmark: ReadingBookmarkState? = null,
     onSend: () -> Unit,
 ) {
     val offlineAsrState by offlineAsrManager.state.collectAsStateWithLifecycle()
@@ -227,14 +225,8 @@ internal fun ChatInputBarSection(
         onVoiceHoldEnd = onVoiceHoldEnd,
         onVoiceHoldCancel = onVoiceHoldCancel,
         sendSignal = voiceSendSignal,
-        onStatsChipPositioned = onStatsChipPositioned,
-        onResumeReading = onResumeReading,
+        miniBookmark = miniBookmark,
         reasoningLevel = vm.settings.reasoningLevel,
-        supportsThinking = vm.settings.model.supportsThinking,
-        offThinkingAsLow = vm.offThinkingAsLow,
-        showWebSearch = vm.supportsWebSearch,
-        onToggleWebSearch = { vm.toggleWebSearch() },
-        webSearchEnabled = vm.supportsWebSearch && vm.webSearch,
         showMcpTools = vm.mcpAvailableToolCount > 0,
         mcpToolsEnabled = vm.mcpToolsEnabled,
         onToggleMcpTools = { vm.toggleMcpTools() },

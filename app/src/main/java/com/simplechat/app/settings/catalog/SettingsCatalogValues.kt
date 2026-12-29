@@ -4,6 +4,7 @@ import android.content.Context
 import com.simplechat.app.BuildConfig
 import com.simplechat.app.R
 import com.simplechat.app.data.Res
+import com.simplechat.app.data.toReasoningLevel
 import com.simplechat.app.balance.BalanceController
 import com.simplechat.app.data.BranchLabelStore
 import com.simplechat.app.data.GatewayKeyStrategy
@@ -26,7 +27,6 @@ import com.simplechat.app.notes.StickyNoteState
 import com.simplechat.app.net.GatewayKeyPool
 import com.simplechat.app.net.NetworkPreferences
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry.Keys
-import com.simplechat.app.ui.chat.ReasoningLevel
 import com.simplechat.app.zine.ZineState
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -286,14 +286,12 @@ internal class SettingsCatalogValues(
                 else Triple(null, null, "跟随全局")
             }
             Keys.CHAT_TEMPERATURE -> {
-                val thinkingOn = env.effectiveModel.supportsThinking &&
-                    runCatching { ReasoningLevel.valueOf(env.stored.reasoningLevelId) }.getOrDefault(ReasoningLevel.OFF).enabled
-                Triple(null, null, if (thinkingOn) "思考开启中，temperature 当前静默不生效" else "关闭思考时生效")
+                val thinkingOn = env.stored.reasoningLevelId.toReasoningLevel().enabled
+                Triple(null, null, if (thinkingOn) "思考已开启，聊天面板已禁用 temperature" else "当前为 Off，可调节 temperature")
             }
             Keys.CHAT_TOP_P -> {
-                val thinkingOn = env.effectiveModel.supportsThinking &&
-                    runCatching { ReasoningLevel.valueOf(env.stored.reasoningLevelId) }.getOrDefault(ReasoningLevel.OFF).enabled
-                Triple(null, null, if (thinkingOn) "思考开启中，top_p 生效" else "关闭思考时 top_p 不生效")
+                val thinkingOn = env.stored.reasoningLevelId.toReasoningLevel().enabled
+                Triple(null, null, if (thinkingOn) "思考已开启，可调节 top_p" else "当前为 Off，聊天面板已禁用 top_p")
             }
             Keys.APPEARANCE_FONT_SCALE -> {
                 Triple(null, null, if (env.stored.followSystemFont) "字号跟随系统已开启，手动倍率暂不生效" else "手动字号倍率生效中")

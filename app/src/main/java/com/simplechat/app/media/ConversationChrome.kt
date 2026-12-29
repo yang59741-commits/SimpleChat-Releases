@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -332,33 +334,40 @@ internal fun ConversationComposer(
     onFocused: (() -> Unit)? = null,
     header: (@Composable ColumnScope.() -> Unit)? = null,
     leading: @Composable () -> Unit,
+    toolbar: @Composable () -> Unit,
     trailing: @Composable () -> Unit,
 ) {
     val colors = LocalChatColors.current
     ChatComposerPill(modifier.padding(horizontal = 14.dp)) {
-        header?.invoke(this)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            leading()
+        // 选区跟随光标滚动时，参考图和文字可以移动，发送键始终留在最下排。
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
+            header?.invoke(this)
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp, max = 160.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp, max = 160.dp)
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                     .then(if (onFocused != null) Modifier.onFocusChanged { if (it.isFocused) onFocused() } else Modifier),
                 textStyle = composerTextStyle().copy(fontSize = 16.sp, lineHeight = 23.sp),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 maxLines = 6,
                 decorationBox = { inner ->
-                    Box(Modifier.padding(horizontal = 2.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 5.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
                         ComposerDecoration(value.text.isEmpty(), placeholder, placeholderColor ?: colors.placeholder, inner)
                     }
                 },
             )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading()
+            Box(Modifier.weight(1f)) { toolbar() }
             trailing()
         }
     }

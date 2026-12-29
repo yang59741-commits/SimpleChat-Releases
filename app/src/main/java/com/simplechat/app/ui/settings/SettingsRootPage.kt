@@ -26,6 +26,7 @@ import com.simplechat.app.data.ContextBudget
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.auxiliaryConnection
+import com.simplechat.app.data.toReasoningLevel
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.NetworkPreferences
 import com.simplechat.app.net.ProviderKind
@@ -33,7 +34,6 @@ import com.simplechat.app.net.anthropic.AnthropicRequest
 import com.simplechat.app.settings.catalog.AppSettingRoute
 import com.simplechat.app.settings.catalog.SettingCatalogSearchHit
 import com.simplechat.app.ui.chat.CompactionPromptMode
-import com.simplechat.app.ui.chat.ReasoningLevel
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
@@ -61,6 +61,7 @@ internal fun SettingsRootPage(
     onAccentChange: (AccentColor) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onEditDefaultPreferences: () -> Unit,
+    onEditUserDescription: () -> Unit,
     onToggleAutoCollapse: (Boolean) -> Unit,
     onToggleSummaries: (Boolean) -> Unit,
     summaryBackfillStatus: String? = null,
@@ -97,11 +98,7 @@ internal fun SettingsRootPage(
         val base = ModelCatalog.find(activeKind, stored.modelId)
         stored.activeProfile?.applyOverrides(base) ?: base
     }
-    val activeThinking = remember(activeModel, stored.reasoningLevelId) {
-        val level = runCatching { ReasoningLevel.valueOf(stored.reasoningLevelId) }
-            .getOrDefault(ReasoningLevel.OFF)
-        activeModel.supportsThinking && level.enabled
-    }
+    val activeThinking = stored.reasoningLevelId.toReasoningLevel().enabled
     val activeUserMaxTokens = stored.maxTokens.takeIf { it > 0 }
     val requiresOutputLimit = AnthropicRequest.requiresOutputLimit(
         stored.resolvedApiStyle, stored.baseUrl.ifBlank { activeKind.defaultBaseUrl }, activeModel.id,
@@ -420,6 +417,7 @@ internal fun SettingsRootPage(
 
     SettingsAppearanceSection(
         stored = stored,
+        onEditUserDescription = onEditUserDescription,
         themeMode = themeMode,
         accentColor = accentColor,
         language = language,

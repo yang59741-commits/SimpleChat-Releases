@@ -1,6 +1,8 @@
 package com.simplechat.app.settings.catalog
 
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry.Keys
+import com.simplechat.app.ui.chat.ReasoningLevel
+import com.simplechat.app.ui.chat.label
 
 internal fun chatSamplingDescriptors(): List<SettingDescriptor> = listOf(
     SettingDescriptor(
@@ -8,20 +10,16 @@ internal fun chatSamplingDescriptors(): List<SettingDescriptor> = listOf(
         category = SettingCategory.CHAT_SAMPLING,
         titleZh = "深度思考档位",
         titleEn = "Reasoning / Thinking Level",
-        summaryZh = "切换关闭思考（OFF）、高强度思考（HIGH）或最高强度（MAX），跨会话全局生效。",
-        summaryEn = "Set thinking level to OFF, HIGH, or MAX (global across chats).",
-        keywords = listOf("思考", "深度思考", "推理", "reasoning", "thinking", "high", "max", "关闭思考", "思考强度"),
+        summaryZh = "所有会话共用 Off、Low、Medium、High、Max 五档。选择 Off 关闭思考，其余档位会向所选模型请求思考。",
+        summaryEn = "Choose Off, Low, Medium, High, or Max across chats. Any level other than Off requests reasoning from the selected model.",
+        keywords = listOf("思考", "深度思考", "推理", "reasoning", "thinking", "off", "low", "medium", "high", "max", "关闭思考", "思考强度"),
         scope = SettingScope.GLOBAL,
         riskLevel = SettingRiskLevel.L1_SAFE,
         valueSpec = SettingValueSpec.EnumChoice(
-            listOf(
-                SettingOption("OFF", "关闭思考", "Off"),
-                SettingOption("HIGH", "高强度（high）", "High"),
-                SettingOption("MAX", "最高强度（max）", "Max"),
-            ),
+            ReasoningLevel.sliderOrder.map { SettingOption(it.name, it.label, it.label) },
         ),
         route = AppSettingRoute.CHAT_PANEL_THINKING,
-        couplingNotesZh = "仅当当前模型支持思考时生效；开启思考后 temperature 会静默失效、改为 top_p 生效，且会增加思考输出预留与延迟。",
+        couplingNotesZh = "聊天档位优先于模型的思考能力标记。选择 Off 以外的档位后，聊天面板改用 top_p，可能增加输出预留和等待时间。服务商可能忽略或拒绝不支持的参数。",
     ),
     SettingDescriptor(
         key = Keys.CHAT_TEMPERATURE,
@@ -35,7 +33,7 @@ internal fun chatSamplingDescriptors(): List<SettingDescriptor> = listOf(
         riskLevel = SettingRiskLevel.L1_SAFE,
         valueSpec = SettingValueSpec.FloatRange(min = 0.0f, max = 2.0f, step = 0.05f),
         route = AppSettingRoute.CHAT_PANEL_SETTINGS,
-        couplingNotesZh = "重要：仅在关闭思考（reasoningLevel = OFF）时生效；思考开启期间服务端会静默忽略 temperature。",
+        couplingNotesZh = "聊天面板仅在思考档位为 Off 时启用 temperature。",
     ),
     SettingDescriptor(
         key = Keys.CHAT_TOP_P,
@@ -49,7 +47,7 @@ internal fun chatSamplingDescriptors(): List<SettingDescriptor> = listOf(
         riskLevel = SettingRiskLevel.L1_SAFE,
         valueSpec = SettingValueSpec.FloatRange(min = 0.95f, max = 1.0f, step = 0.01f),
         route = AppSettingRoute.CHAT_PANEL_SETTINGS,
-        couplingNotesZh = "重要：仅在思考模式实际开启时生效；关闭思考时置灰不生效。",
+        couplingNotesZh = "聊天面板在思考档位为 Off 时禁用 top_p，其余档位启用。",
     ),
     SettingDescriptor(
         key = Keys.CHAT_MAX_TOKENS,
@@ -85,7 +83,7 @@ internal fun chatSamplingDescriptors(): List<SettingDescriptor> = listOf(
         scope = SettingScope.GLOBAL,
         riskLevel = SettingRiskLevel.L2_IMPACT,
         valueSpec = SettingValueSpec.Bool,
-        route = AppSettingRoute.CHAT_PANEL_THINKING,
+        route = AppSettingRoute.API,
         couplingNotesZh = "OpenAI 兼容和 DeepSeek 官方扩展通道与「测试自动搜索」使用相同的服务顺序。先用首选服务，没有可用密钥时再试另一家。只有两家都没有可用密钥时才尝试 DeepSeek 独立搜索。原生 Claude 使用服务端搜索。",
         impactNoteZh = "搜索可能增加响应时间和输入 Token 用量。应用可能将搜索词发给 Tavily、博查或 DeepSeek。独立的 DeepSeek Search API 只接收搜索词，单独按量计费。",
     ),

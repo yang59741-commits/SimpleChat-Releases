@@ -100,24 +100,26 @@ private fun ImageStudioEmptyPreview() {
                     .fillMaxWidth()
                     .padding(bottom = 14.dp),
             ) {
-                StudioComposerToolbar(
-                    aspectPreset = ImageAspectPreset.AUTO,
-                    watermark = true,
-                    transparent = false,
-                    canvasPanelOpen = false,
-                    vaultCount = 0,
-                    showLastReference = false,
-                    estimatedFen = 23,
-                    enabled = true,
-                    onToggleCanvasPanel = {},
-                    onOpenVault = {},
-                    onAttachLastReference = {},
-                )
                 ConversationComposer(
                     value = TextFieldValue(""),
                     onValueChange = {},
                     placeholder = "描述想要的画面",
                     leading = { ChatComposerAttachButton(expanded = false, onClick = {}) },
+                    toolbar = {
+                        StudioComposerToolbar(
+                            aspectPreset = ImageAspectPreset.AUTO,
+                            watermark = true,
+                            transparent = false,
+                            canvasPanelOpen = false,
+                            vaultCount = 0,
+                            showLastReference = false,
+                            estimatedFen = 23,
+                            enabled = true,
+                            onToggleCanvasPanel = {},
+                            onOpenVault = {},
+                            onAttachLastReference = {},
+                        )
+                    },
                     trailing = { ChatComposerSendButton(stopping = false, enabled = false, onClick = {}) },
                 )
             }
@@ -203,24 +205,26 @@ private fun ImageStudioActivePreview() {
                     .fillMaxWidth()
                     .padding(bottom = 14.dp),
             ) {
-                StudioComposerToolbar(
-                    aspectPreset = ImageAspectPreset.PORTRAIT_3_4,
-                    watermark = false,
-                    transparent = false,
-                    canvasPanelOpen = false,
-                    vaultCount = 1,
-                    showLastReference = true,
-                    estimatedFen = 28,
-                    enabled = true,
-                    onToggleCanvasPanel = {},
-                    onOpenVault = {},
-                    onAttachLastReference = {},
-                )
                 ConversationComposer(
                     value = TextFieldValue(""),
                     onValueChange = {},
                     placeholder = "描述想要的画面",
                     leading = { ChatComposerAttachButton(expanded = false, onClick = {}) },
+                    toolbar = {
+                        StudioComposerToolbar(
+                            aspectPreset = ImageAspectPreset.PORTRAIT_3_4,
+                            watermark = false,
+                            transparent = false,
+                            canvasPanelOpen = false,
+                            vaultCount = 1,
+                            showLastReference = true,
+                            estimatedFen = 28,
+                            enabled = true,
+                            onToggleCanvasPanel = {},
+                            onOpenVault = {},
+                            onAttachLastReference = {},
+                        )
+                    },
                     trailing = { ChatComposerSendButton(stopping = false, enabled = false, onClick = {}) },
                 )
             }
@@ -273,19 +277,6 @@ private fun ImageStudioControlsPreview() {
                     onTransparentChange = {},
                 )
                 Spacer(Modifier.height(6.dp))
-                StudioComposerToolbar(
-                    aspectPreset = ImageAspectPreset.PORTRAIT_3_4,
-                    watermark = false,
-                    transparent = true,
-                    canvasPanelOpen = true,
-                    vaultCount = 1,
-                    showLastReference = false,
-                    estimatedFen = 33,
-                    enabled = true,
-                    onToggleCanvasPanel = {},
-                    onOpenVault = {},
-                    onAttachLastReference = {},
-                )
                 ConversationComposer(
                     value = TextFieldValue("把图1的小狼画成 Q 版贴纸"),
                     onValueChange = {},
@@ -307,6 +298,21 @@ private fun ImageStudioControlsPreview() {
                         )
                     },
                     leading = { ChatComposerAttachButton(expanded = false, onClick = {}) },
+                    toolbar = {
+                        StudioComposerToolbar(
+                            aspectPreset = ImageAspectPreset.PORTRAIT_3_4,
+                            watermark = false,
+                            transparent = true,
+                            canvasPanelOpen = true,
+                            vaultCount = 1,
+                            showLastReference = false,
+                            estimatedFen = 33,
+                            enabled = true,
+                            onToggleCanvasPanel = {},
+                            onOpenVault = {},
+                            onAttachLastReference = {},
+                        )
+                    },
                     trailing = { ChatComposerSendButton(stopping = false, enabled = true, onClick = {}) },
                 )
             }

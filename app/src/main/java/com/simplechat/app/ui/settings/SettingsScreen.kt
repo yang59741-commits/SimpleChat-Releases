@@ -158,6 +158,7 @@ fun SettingsScreen(
             "api.base_url" -> if (page == SettingsPage.API) dialog = SettingsDialog.BaseUrl
             "api.model" -> if (page == SettingsPage.API) dialog = SettingsDialog.Model
             "prompt.default_preferences" -> if (page == SettingsPage.ROOT) dialog = SettingsDialog.DefaultPreferences
+            "appearance.user_description" -> if (page == SettingsPage.ROOT) dialog = SettingsDialog.UserDescription
         }
         kotlinx.coroutines.delay(2400)
         highlight = null
@@ -316,6 +317,7 @@ fun SettingsScreen(
                                 onAccentChange = { scope.launch { store.setAccentColor(it.name) } },
                                 onLanguageChange = { scope.launch { store.setLanguage(it.name) } },
                                 onEditDefaultPreferences = { dialog = SettingsDialog.DefaultPreferences },
+                                onEditUserDescription = { dialog = SettingsDialog.UserDescription },
                                 onToggleAutoCollapse = {
                                     scope.launch { store.setAutoCollapseThinking(it) }
                                 },

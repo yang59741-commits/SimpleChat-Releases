@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +80,7 @@ fun <T> SegmentedSwitch(
     icon: (T) -> ImageVector? = { null },
     height: Dp = 38.dp,
     enabled: Boolean = true,
+    labelAutoSize: TextAutoSize? = null,
 ) {
     require(options.isNotEmpty()) { "SegmentedSwitch 至少需要一个选项" }
 
@@ -261,6 +263,7 @@ fun <T> SegmentedSwitch(
                     }
                     Text(
                         text = label(option),
+                        autoSize = labelAutoSize,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = fontWeight,
                         color = textColor,

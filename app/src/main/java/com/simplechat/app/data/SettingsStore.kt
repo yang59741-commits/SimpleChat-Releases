@@ -493,6 +493,14 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
         storage.editPrefs { it[SettingsKeys.WEB_SEARCH] = enabled }
     }
 
+    suspend fun setUserDescription(value: String) {
+        val description = value.trim()
+        storage.editPrefs { prefs ->
+            if (description.isEmpty()) prefs.remove(SettingsKeys.USER_DESCRIPTION)
+            else prefs[SettingsKeys.USER_DESCRIPTION] = description
+        }
+    }
+
     /** 助手名字；空白即恢复默认名。 */
     suspend fun setAssistantName(name: String) {
         val trimmed = name.trim().take(24)

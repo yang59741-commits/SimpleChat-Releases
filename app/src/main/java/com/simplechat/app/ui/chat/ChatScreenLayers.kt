@@ -39,7 +39,6 @@ import com.simplechat.app.ui.guide.GuidePose
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.zine.rememberJournalEntry
 import java.time.LocalDate
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -262,7 +261,7 @@ internal fun BoxScope.ChatReadingControls(
 internal fun BoxScope.ChatComposerDock(
     controls: ChatInteractions,
     insets: ChatScreenInsets,
-    behindComposer: @Composable BoxScope.() -> Unit = {},
+    readingBookmark: ReadingBookmarkState?,
     content: @Composable (Modifier) -> Unit,
 ) {
     val composerColumn = if (insets.compactComposer.value) Modifier.padding(start = insets.compactHeaderWidth) else Modifier
@@ -314,14 +313,12 @@ internal fun BoxScope.ChatComposerDock(
         )
     }
 
-    // 位于底部渐隐遮罩之上、输入栏与 24% 小签之下（供暖银灰狼爪阅读书签自然穿出且保持全屏命中测试）。
-    behindComposer()
-
-    // 先让出统一的底部留白（底栏 / 导航栏 / 键盘最大值），再在内层只量输入区自身高度。
-    Box(
+    // 胶囊和书签同一帧消费底栏 / 导航栏 / 键盘留白。
+    ReadingBookmarkLayout(
+        bookmark = readingBookmark,
+        bounds = insets.bounds,
         modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
+            .matchParentSize()
             .then(composerColumn)
             .bottomInsetPadding {
                 effectiveBottomInsetPx(insets.bottomTabInset, insets.imeSuppressed, insets.navBarInsets, insets.imeInsets)
@@ -336,9 +333,6 @@ internal fun BoxScope.ChatComposerDock(
                     val maxHeight = if (insets.compactComposer.value) constraints.maxHeight else belowHeader
                     val child = measurable.measure(constraints.copy(minHeight = 0, maxHeight = maxHeight))
                     layout(child.width, child.height) { child.placeRelative(0, 0) }
-                }
-                .onGloballyPositioned { coords ->
-                    insets.bounds.composerTopInRoot = coords.boundsInRoot().top.roundToInt().toFloat()
                 }
                 .onSizeChanged { insets.bounds.composerInset.contentHeightPx = it.height },
         )

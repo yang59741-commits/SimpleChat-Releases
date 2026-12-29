@@ -110,9 +110,9 @@ internal class ReplyRequest(
         chat.chatApi.streamChat(
             baseUrl = prefixUrl ?: turn.baseUrl,
             apiKey = stored.apiKey,
-            model = settings.model,
+            model = settings.requestModel,
             messages = request,
-            thinkingEnabled = settings.reasoningLevel.enabled,
+            thinkingEnabled = settings.thinkingEnabled,
             reasoningEffort = settings.reasoningEffort,
             offReasoningEffort = stored.offReasoningEffort,
             maxTokens = budgetPlan.requestMaxTokens,

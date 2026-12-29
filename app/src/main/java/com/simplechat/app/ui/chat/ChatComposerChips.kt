@@ -21,12 +21,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,7 +34,6 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.data.Res
 import com.simplechat.app.ui.common.ProgressRing
 import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -89,61 +88,6 @@ internal fun ComposerChip(
 internal val ChipTextStyle: TextStyle
     @Composable get() = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp)
 
-/** 思考等级常驻摘要；不支持思考时仍可打开面板切换模型。 */
-@Composable
-internal fun ThinkingChip(
-    level: ReasoningLevel,
-    supportsThinking: Boolean,
-    offThinkingAsLow: Boolean,
-    expanded: Boolean,
-    onClick: () -> Unit,
-) {
-    val on = (supportsThinking && level.enabled) || expanded
-    val levelText = when {
-        supportsThinking && level.enabled -> level.label
-        offThinkingAsLow -> stringResource(R.string.reasoning_low)
-        supportsThinking -> level.label
-        else -> stringResource(R.string.thinking_unavailable_short)
-    }
-    val summary = stringResource(R.string.input_thinking_level, levelText)
-    val a11yLabel = "${stringResource(R.string.input_thinking)}: $levelText"
-    ComposerChip(
-        on = on,
-        onClick = onClick,
-        seed = 21,
-        modifier = Modifier.guideAnchor(GuideTarget.ThinkingEntry).semantics { contentDescription = a11yLabel },
-    ) { content ->
-        Icon(AppIcons.Brain, contentDescription = null, tint = content, modifier = Modifier.size(15.dp))
-        Text(text = summary, style = ChipTextStyle, color = content, maxLines = 1)
-        Icon(
-            imageVector = AppIcons.ChevronDown,
-            contentDescription = null,
-            tint = content,
-            // 展开时箭头翻转，给出明确的方向反馈
-            modifier = Modifier
-                .size(13.dp)
-                .rotate(if (expanded) 180f else 0f),
-        )
-    }
-}
-
-/** 联网搜索开关；开着时整枚签子变成浅柿色。 */
-@Composable
-internal fun WebSearchChip(enabled: Boolean, onClick: () -> Unit) {
-    val label = stringResource(R.string.web_search)
-    ComposerChip(
-        on = enabled,
-        onClick = onClick,
-        seed = 22,
-        modifier = Modifier.semantics {
-            stateDescription = if (enabled) Res.get(R.string.web_search_on) else Res.get(R.string.web_search_off)
-        },
-    ) { content ->
-        Icon(AppIcons.Globe, contentDescription = null, tint = content, modifier = Modifier.size(15.dp))
-        Text(text = label, style = ChipTextStyle, color = content, maxLines = 1)
-    }
-}
-
 /** Remote MCP 工具按需开关。 */
 @Composable
 internal fun McpToolsChip(enabled: Boolean, onClick: () -> Unit) {
@@ -174,18 +118,9 @@ internal fun rememberCompactingPulse(active: Boolean): State<Float>? =
         null
     }
 
-/**
- * 上下文占用入口：圆环 + 百分比。
- *
- * 颜色按占用分三档，让"该压缩了"在**不点开面板**的情况下也看得见：
- * 常规（<75%）/ 接近阈值（≥75%）/ 逼近上限（≥90%）。
- *
- * 压缩生效时百分比后面多一个品牌色的小点，提示"发出去的和本地看到的不一样"；
- * 后台正在压缩时即使尚无旧摘要也显示该状态点（并配合主题色描边与轻量呼吸），
- * 让用户静置时能一眼看出上下文正在后台整理。
- */
+/** 输入栏只显示占用环。中心点表示已有压缩记录，压缩中沿用呼吸动效。 */
 @Composable
-internal fun ContextMeterChip(
+internal fun ContextMeterRing(
     stats: ContextStats,
     compacting: Boolean,
     expanded: Boolean,
@@ -199,17 +134,28 @@ internal fun ContextMeterChip(
         stats.ratio >= 0.75f -> colors.warning
         else -> primaryColor
     }
-    val chipDescription = stringResource(
+    val meterDescription = stringResource(
         if (compacting) R.string.compact_running else R.string.stats_context_usage,
     )
     val compactPulse = rememberCompactingPulse(compacting)
-    ComposerChip(
-        on = expanded,
-        onClick = onClick,
-        seed = 23,
-        borderColor = if (compacting) primaryColor else colors.crayonLine,
-        modifier = modifier.guideAnchor(GuideTarget.StatsEntry).semantics { contentDescription = chipDescription },
-    ) { content ->
+    Box(
+        modifier = modifier
+            .size(30.dp)
+            .guideAnchor(GuideTarget.StatsEntry)
+            .semantics {
+                contentDescription = meterDescription
+                stateDescription = "${stats.percent}%"
+                selected = expanded
+            }
+            .crayonPressable(
+                shape = CircleShape,
+                background = Color.Transparent,
+                onClick = onClick,
+                shadow = false,
+                borderWidth = 0.dp,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
         ProgressRing(
             progress = stats.ratio,
             color = accent,
@@ -221,13 +167,6 @@ internal fun ContextMeterChip(
             } else {
                 Modifier
             },
-        )
-        Text(
-            text = "${stats.percent}%",
-            style = ChipTextStyle,
-            // 接近阈值 / 逼近上限：数字跟着变色。这个信号只留在环上太容易被忽略
-            color = if (!expanded && stats.ratio >= 0.75f) accent else content,
-            maxLines = 1,
         )
         if (stats.hasCompaction || compacting) {
             Box(

@@ -6,6 +6,7 @@ import com.simplechat.app.data.SearchTokens
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.deepSeekSearchKeys
+import com.simplechat.app.data.toReasoningLevel
 import com.simplechat.app.mcp.McpServerConfig
 import com.simplechat.app.media.MediaConfig
 import com.simplechat.app.media.TtsModelExpressive
@@ -19,7 +20,7 @@ import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.WebSearchProvider
 import com.simplechat.app.notes.StickyNoteState
 import com.simplechat.app.settings.catalog.SettingsCatalogRegistry.Keys
-import com.simplechat.app.ui.chat.ReasoningLevel
+import com.simplechat.app.ui.chat.label
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -276,8 +277,17 @@ internal object SettingsCatalogLogic {
             }
             is SettingValueSpec.EnumChoice -> {
                 val trimmed = rawValue.trim()
+                // 档位统一用英文显示，设置助手仍接受之前可用的中文选项名。
+                val normalized = if (descriptor.key == Keys.CHAT_REASONING_LEVEL) {
+                    when (trimmed.lowercase(Locale.ROOT)) {
+                        "关闭思考" -> "OFF"
+                        "高强度（high）" -> "HIGH"
+                        "最高强度（max）" -> "MAX"
+                        else -> trimmed
+                    }
+                } else trimmed
                 val matched = spec.options.firstOrNull { opt ->
-                    opt.value.equals(trimmed, ignoreCase = true) ||
+                    opt.value.equals(normalized, ignoreCase = true) ||
                         opt.labelZh.equals(trimmed, ignoreCase = true) ||
                         opt.labelEn.equals(trimmed, ignoreCase = true)
                 } ?: return ValueValidation.Invalid(
@@ -401,15 +411,13 @@ internal object SettingsCatalogLogic {
         val batchWarnings = mutableListOf<String>()
 
         // 推演本批变更应用后的关键联动状态
-        val nextReasoning = byKey[Keys.CHAT_REASONING_LEVEL]?.newValueRaw ?: stored.reasoningLevelId
+        val nextReasoning = (byKey[Keys.CHAT_REASONING_LEVEL]?.newValueRaw ?: stored.reasoningLevelId).toReasoningLevel()
         val nextThinkingOverride = byKey[Keys.API_MODEL_THINKING_OVERRIDE]?.newValueRaw
         val nextSupportsThinking = when (nextThinkingOverride) {
             "ON" -> true
             "OFF" -> false
             else -> activeModel.supportsThinking
         }
-        val nextThinkingEnabled = nextSupportsThinking &&
-            runCatching { ReasoningLevel.valueOf(nextReasoning) }.getOrDefault(ReasoningLevel.OFF).enabled
 
         val nextModelLocked = byKey[Keys.API_CONVERSATION_MODEL_LOCK]?.newValueRaw?.let(::parseBoolean)
             ?: conversationModelLocked
@@ -432,18 +440,18 @@ internal object SettingsCatalogLogic {
                     }
                 }
                 Keys.CHAT_TEMPERATURE -> {
-                    if (nextThinkingEnabled) {
-                        notes += "当前思考模式处于开启状态（$nextReasoning），temperature 在思考开启时会被服务端静默忽略；如需生效请同时关闭思考。"
+                    if (nextReasoning.enabled) {
+                        notes += "思考档位为 ${nextReasoning.label}，聊天面板已禁用 temperature，服务商可能忽略此值。要调节温度，请将思考档位设为 Off。"
                     }
                 }
                 Keys.CHAT_TOP_P -> {
-                    if (!nextThinkingEnabled) {
-                        notes += "当前未开启思考模式，top_p 仅在深度思考开启时生效。"
+                    if (!nextReasoning.enabled) {
+                        notes += "思考档位为 Off，聊天面板已禁用 top_p。选择其他档位后可调节。"
                     }
                 }
                 Keys.CHAT_REASONING_LEVEL -> {
-                    if (item.newValueRaw != "OFF" && !nextSupportsThinking) {
-                        notes += "当前模型「${activeModel.id}」在能力表中标记为不支持思考，开启档位可能不会生效，除非同时设置模型思考能力覆盖（api.model_thinking_override = ON）。"
+                    if (nextReasoning.enabled && !nextSupportsThinking) {
+                        notes += "当前模型「${activeModel.id}」未标注支持思考。聊天仍会按 ${nextReasoning.label} 档请求思考，服务商可能忽略或拒绝该参数。"
                     }
                 }
                 Keys.API_OFF_THINKING_AS_LOW -> {

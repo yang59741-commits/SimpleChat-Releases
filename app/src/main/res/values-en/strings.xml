@@ -83,6 +83,10 @@
     <string name="settings_font_size">Font size</string>
     <string name="settings_about">About</string>
     <string name="settings_group_personal">Personal</string>
+    <string name="settings_user_description">About me</string>
+    <string name="settings_user_description_set">Added</string>
+    <string name="settings_user_description_placeholder">For example, I’m Lin. I live in Hangzhou and enjoy cycling.</string>
+    <string name="settings_user_description_hint">This description is shared with the models you use for chats, calls and memory suggestions. You won’t be asked to save the same details again. Save an empty field to clear it.</string>
     <string name="settings_group_backup">Backup</string>
     <string name="settings_group_reset">Reset</string>
     <string name="settings_group_service">Service</string>
@@ -371,12 +375,6 @@
     <!-- Panel 1: thinking level + model list -->
     <string name="input_model_unsupported">Unsupported</string>
     <string name="input_thinking_chip_unsupported">N/A</string>
-    <string name="input_thinking_hint">The higher the level, the longer the model thinks before answering, and the more time and cost it takes.</string>
-    <string name="input_thinking_hint_off_low">This provider sends reasoning_effort = low when thinking is off. Higher levels think longer and cost more.</string>
-    <string name="input_thinking_unsupported">The current model is not known to support thinking. Switch models, or turn on \"Enable thinking manually\" below if you know it does.</string>
-    <string name="input_thinking_unsupported_off_low">Thinking levels default to off and send reasoning_effort = low for this provider. Turn on \"Enable thinking manually\" below to switch to high or max.</string>
-    <string name="input_thinking_manual">Enable thinking manually</string>
-    <string name="input_thinking_manual_hint">Unrecognized models default to unsupported. When on, thinking and reasoning_effort are sent, so the server must accept them.</string>
     <string name="models_refresh">Fetch the list</string>
     <string name="models_refreshing">Fetching…</string>
     <string name="models_empty">No model list yet. Tap the top right to fetch it.</string>

@@ -31,9 +31,9 @@
     <string name="tour_title_voice">用声音聊天</string>
     <string name="tour_text_voice">点右上角「…」找语音通话。首次使用要允许麦克风访问。遇到听不清或读不出来的情况，去「更多」检查语音识别和朗读服务。</string>
     <string name="tour_title_think_entry">切换模型和思考档位</string>
-    <string name="tour_text_think_entry">点输入栏里的思考入口，按任务挑模型和思考档位。有些选项只在模型支持时出现。</string>
+    <string name="tour_text_think_entry">点加号右边的小图或英文档位，可以换模型、调整思考强度。</string>
     <string name="tour_title_stats_entry">长聊之前看一眼用量</string>
-    <string name="tour_text_stats_entry">点输入栏的统计入口，查看这段对话还剩多少上下文空间。快满时可以整理摘要，让后面的对话接得上。</string>
+    <string name="tour_text_stats_entry">点表情按钮左边的圆环，查看这段对话还剩多少上下文空间。快满时可以整理摘要，让后面的对话接得上。</string>
     <string name="tour_title_setup_entry">这次聊天有自己的设置</string>
     <string name="tour_text_setup_entry">从「＋」打开会话设置，给这段对话改名、加预设，或暂时关闭长期记忆。临时要求写在这里就好。</string>
     <string name="tour_title_hold">长按气泡，抽出便签</string>
@@ -224,9 +224,9 @@
     <string name="tour_text_reset_portrait">使用自定义头像时，点「用回默认」，再点「保存」，就能恢复内置头像和配套的教学动作。</string>
     <string name="tour_chapter_thinking">模型与思考</string>
     <string name="tour_title_reason">先选需要的思考档位</string>
-    <string name="tour_text_reason">日常问答可以选较轻的档位，复杂任务再提高。可选范围跟模型有关，有些服务在关闭时仍会按低档处理。支持智能搜索时，联网开关也在这里。</string>
+    <string name="tour_text_reason">最左侧 Off 关闭思考。其他四档会直接向所选模型请求思考，模型能否执行取决于服务商。部分服务在 Off 时仍会使用最低档。</string>
     <string name="tour_title_model_choice">在当前连接里找模型</string>
-    <string name="tour_text_model_choice">用关键词搜模型，点名称切换。要是找不到刚添加的模型，去「API 配置」的模型管理检查它有没有设为可见。</string>
+    <string name="tour_text_model_choice">点模型名称切换。已有会话可点模型右侧的锁，只为这段聊天记住它，再点解锁。右上角的两个图标用来刷新和管理模型。</string>
     <string name="tour_title_model_rules">只让这段聊天记住它</string>
     <string name="tour_text_model_rules">在已有对话中启用「记住本会话模型」，就能给它保留自己的模型选择。想继续跟随默认模型时，再关闭这个选项。</string>
     <string name="tour_chapter_stats">上下文统计</string>

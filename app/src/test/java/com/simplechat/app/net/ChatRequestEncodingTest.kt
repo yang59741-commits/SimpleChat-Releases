@@ -1,5 +1,7 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.ui.chat.ConversationSettings
+import com.simplechat.app.ui.chat.ReasoningLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -169,7 +171,25 @@ class ChatRequestEncodingTest {
     }
 
     @Test
-    fun `关闭思考改发 low 时：未手动解锁思考的模型即使全局档位在 high 仍按关闭发 low`() {
+    fun chatLevelsOverrideMissingCapabilityOnlyForTheSelectedRequest() {
+        val model = ModelInfo(id = "custom-model", supportsThinking = false)
+        for (level in ReasoningLevel.entries) {
+            val chat = ConversationSettings(model = model, reasoningLevel = level)
+            val request = ChatApi.buildChatRequest(
+                model = chat.requestModel,
+                messages = listOf(OutMessageDto("user", MessageContent.text("hi"))),
+                thinkingEnabled = chat.thinkingEnabled,
+                reasoningEffort = chat.reasoningEffort,
+                offReasoningEffort = "low",
+            )
+            assertEquals(level.apiValue ?: "low", request.reasoningEffort)
+            assertEquals(level != ReasoningLevel.OFF, chat.requestModel.supportsThinking)
+            assertFalse(chat.model.supportsThinking)
+        }
+    }
+
+    @Test
+    fun unmodifiedCapabilityKeepsTheProviderFallbackForNonChatCalls() {
         val dto = ChatApi.buildChatRequest(
             model = ModelInfo(id = "glm-5.3-flash", supportsThinking = false),
             messages = listOf(OutMessageDto("user", MessageContent.text("hi"))),

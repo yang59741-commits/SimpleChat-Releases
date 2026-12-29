@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,7 @@ import com.simplechat.app.data.Res
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.userMessage
+import com.simplechat.app.memory.DescribedFacts
 import com.simplechat.app.memory.MEMORY_EXTRACTION_MAX_TOKENS
 import com.simplechat.app.memory.MemoryContext
 import com.simplechat.app.memory.MemoryOrigin
@@ -73,14 +75,23 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
     val currentConversationMemoryPaused: Boolean
         get() = currentConversationId?.let(::isMemoryPaused) ?: draftConversationMemoryPaused
 
+    private val describedFacts by derivedStateOf {
+        chat.configuration.stored.userDescription.takeIf { it.isNotBlank() }?.let(::DescribedFacts)
+    }
+
+    // 设置可以在建议入队后修改。展示时也按当前描述筛选，不改动用户已有的记忆。
+    private fun excludeDescribedFacts(candidates: List<VoiceMemoryExtractor.Candidate>): List<VoiceMemoryExtractor.Candidate> {
+        if (candidates.isEmpty()) return candidates
+        val facts = describedFacts ?: return candidates
+        return candidates.filterNot(facts::covers)
+    }
+
     private val chatSuggestions = mutableStateMapOf<String, List<VoiceMemoryExtractor.Candidate>>()
-    val pendingMemorySuggestions: List<VoiceMemoryExtractor.Candidate>
-        get() = chatSuggestions[currentConversationId].orEmpty()
+    val pendingMemorySuggestions by derivedStateOf { excludeDescribedFacts(chatSuggestions[currentConversationId].orEmpty()) }
 
     private val extractionJobs = mutableMapOf<Job, Pair<String, Boolean>>()
     private val voiceSuggestions = mutableStateMapOf<String, List<VoiceMemoryExtractor.Candidate>>()
-    val voiceMemorySuggestions: List<VoiceMemoryExtractor.Candidate>
-        get() = voiceSuggestions[currentConversationId].orEmpty()
+    val voiceMemorySuggestions by derivedStateOf { excludeDescribedFacts(voiceSuggestions[currentConversationId].orEmpty()) }
 
     var cachedMemoryEnabled by mutableStateOf(false)
         private set
@@ -337,7 +348,9 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
         val conversation = chat.repository.findConversation(conversationId) ?: return
         if (conversation.mode == ConversationMode.ROLEPLAY.name || suggestionState(conversationId, voice) == null) return
         if (!suggestionsAllowed(conversationId, voice)) return
-        memoryStore.updateSuggestionQueue(conversationId, voice) { mergeMemorySuggestions(it, incoming) }
+        val suggestions = excludeDescribedFacts(incoming)
+        if (suggestions.isEmpty()) return
+        memoryStore.updateSuggestionQueue(conversationId, voice) { mergeMemorySuggestions(it, suggestions) }
     }
 
     fun dismissPendingMemorySuggestion(candidate: VoiceMemoryExtractor.Candidate) {
@@ -440,6 +453,7 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
                 entries,
                 previousUserText,
                 immersiveRoleplay = immersiveRoleplay,
+                userDescription = connection.userDescription,
             )
         } ?: return
         val raw = requestMemoryExtraction(
@@ -479,7 +493,7 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
         val state = suggestionState(conversationId, voice = true) ?: return
         val prompt = fitMemoryExtractionPrompt(
             state.entries, turns.last().text, model, chat.context.effectiveContextCapTokensFor(conversationId), VoiceMemoryExtractor.SYSTEM_PROMPT,
-        ) { entries -> VoiceMemoryExtractor.buildPrompt(turns, entries) } ?: return
+        ) { entries -> VoiceMemoryExtractor.buildPrompt(turns, entries, connection.userDescription) } ?: return
         val result = requestMemoryExtraction(
             conversationId, voice = true, connection, model, VoiceMemoryExtractor.SYSTEM_PROMPT, prompt,
         ) ?: return

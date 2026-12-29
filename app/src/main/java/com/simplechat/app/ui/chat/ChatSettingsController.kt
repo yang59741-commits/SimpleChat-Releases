@@ -7,6 +7,7 @@ import com.simplechat.app.R
 import com.simplechat.app.data.AppText
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.ContextBudget
+import com.simplechat.app.data.ConversationModelLock
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.userMessage
@@ -37,9 +38,9 @@ internal class ChatSettingsController(private val chat: ChatSession) {
     private val settingsStore = chat.settingsStore
     private val branchLabelStore = chat.branchLabelStore
 
-    /** 当前会话是否启用「记住本会话模型」锁定。 */
-    var conversationModelLocked by mutableStateOf(false)
+    var conversationModelLock by mutableStateOf<ConversationModelLock?>(null)
         private set
+    val conversationModelLocked get() = conversationModelLock != null
 
     var presets by mutableStateOf<List<Preset>>(emptyList())
         private set
@@ -57,8 +58,6 @@ internal class ChatSettingsController(private val chat: ChatSession) {
     var modelGroups by mutableStateOf<List<ProviderModelGroup>>(emptyList())
         private set
     var activeProfileId by mutableStateOf("")
-        private set
-    var offThinkingAsLow by mutableStateOf(false)
         private set
     var selectingModel by mutableStateOf(false)
         private set
@@ -98,16 +97,8 @@ internal class ChatSettingsController(private val chat: ChatSession) {
         originalFileProblem(attachments, stored.baseUrl.ifBlank { providerKind.defaultBaseUrl })
             ?.let { Res.get(it) }
 
-    /**
-     * 当前通道能不能联网搜索 —— 它决定**要不要显示**那个开关。
-     *
-     * 具体搜索入口由 prepareReplyWebSearch 根据本轮指令、通道和专用密钥决定。
-     */
-    val supportsWebSearch: Boolean get() = true
-
-    /** 智能搜索开关：本轮启用当前通道对应的搜索服务。 */
-    var webSearch by mutableStateOf(false)
-        private set
+    val supportsWebSearch get() = stored.supportsWebSearch
+    val webSearch get() = stored.webSearch
 
     /**
      * 思考内容是否在**正文开始时自动收起**（全局显示设置）。
@@ -118,15 +109,6 @@ internal class ChatSettingsController(private val chat: ChatSession) {
      */
     var autoCollapseThinking by mutableStateOf(true)
         private set
-
-    /** 切换智能搜索（输入栏那个开关）。立即落库，下次启动保持。 */
-    fun toggleWebSearch() {
-        // 通道不支持时不该有入口；这里再挡一道，避免其它路径把它打开
-        if (!supportsWebSearch) return
-        val next = !webSearch
-        webSearch = next
-        chat.scope.launch { settingsStore.setWebSearch(next) }
-    }
 
     var refreshingModels by mutableStateOf(false)
         private set
@@ -216,7 +198,7 @@ internal class ChatSettingsController(private val chat: ChatSession) {
             chat.compaction.clearCooldowns()
         }
         val lock = currentConversationId?.let { branchLabelStore?.modelLockFor(it) }
-        conversationModelLocked = lock != null
+        conversationModelLock = lock
         val value = settingsForConversation(currentConversationId) ?: defaultsForConversation(currentConversationId)
         stored = value
         val kind = runCatching { ProviderKind.valueOf(value.providerId) }
@@ -225,7 +207,6 @@ internal class ChatSettingsController(private val chat: ChatSession) {
             modelHint = null
         }
         activeProfileId = value.activeProfileId
-        offThinkingAsLow = value.offThinkingAsLow
         modelGroups = pickerModelGroups(
             profiles = value.providerProfiles,
             activeProfileId = activeProfileId,
@@ -235,7 +216,6 @@ internal class ChatSettingsController(private val chat: ChatSession) {
         models = modelGroups.firstOrNull { it.profileId == activeProfileId }?.models
             ?: ModelCatalog.knownModels(kind)
         apiStyle = ApiStyle.resolve(kind, value.apiStyleId, value.baseUrl)
-        webSearch = value.webSearch
         assistantStickersEnabled = value.assistantStickersEnabled
         chat.memory.setRecentDirectory(value.recentDirectory)
         chat.context.applyLimits(value, global)
@@ -314,38 +294,18 @@ internal class ChatSettingsController(private val chat: ChatSession) {
         }
     }
 
-    /** 开关「记住本会话模型」：开启后下次重进本会话自动切回锁定的服务商与模型。 */
-    fun toggleConversationModelLock() {
+    /** 点行尾图标直接写当前会话，避免未锁定时先切换全局模型。 */
+    fun toggleConversationModelLock(profileId: String, modelId: String) {
         val convId = currentConversationId ?: return
         val store = branchLabelStore ?: return
-        if (conversationModelLocked) {
+        if (!canSelectModel || chat.conversations.switching || profileId.isBlank() || modelId.isBlank()) return
+        val lock = store.modelLockFor(convId)
+        if (lock?.profileId == profileId && lock.modelId == modelId) {
             store.clearConversationModelLock(convId)
-            applyStored(globalSettings)
         } else {
-            val profileId = activeProfileId.ifBlank { stored.activeProfileId }
-            val modelId = settings.model.id
-            if (profileId.isNotBlank() && modelId.isNotBlank()) {
-                store.setConversationModelLock(convId, profileId, modelId)
-                applyStored(globalSettings)
-            }
+            store.setConversationModelLock(convId, profileId, modelId)
         }
-    }
-
-    /** 手动声明当前模型是否支持思考（能力表不认识的模型默认不支持，滑块会置灰）。 */
-    fun setCurrentModelThinking(enabled: Boolean) {
-        val profileId = activeProfileId
-        val modelId = settings.model.id
-        if (profileId.isBlank() || modelId.isBlank()) return
-        chat.scope.launch {
-            try {
-                settingsStore.setModelThinking(profileId, modelId, enabled)
-                applyStored(settingsStore.flow.first())
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                chat.banner = error.userMessage()
-            }
-        }
+        applyStored(globalSettings)
     }
 
     /** 手动覆写当前模型的上下文窗口；`window == null` 清除覆写、恢复元数据或内置目录。 */

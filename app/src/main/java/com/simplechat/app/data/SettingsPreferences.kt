@@ -87,6 +87,7 @@ internal object SettingsKeys {
     val DEFAULT_MODE = stringPreferencesKey("default_mode")
     val DEFAULT_PREFERENCES = stringPreferencesKey("default_preferences")
     val ASSISTANT_NAME = stringPreferencesKey("assistant_name")
+    val USER_DESCRIPTION = stringPreferencesKey("user_description")
     val ASSISTANT_STICKERS = booleanPreferencesKey("assistant_stickers_enabled")
     val RECENT_STICKERS = stringPreferencesKey("recent_stickers")
     val GLOBAL_SYSTEM_PROMPT = stringPreferencesKey("global_system_prompt")
@@ -207,6 +208,7 @@ internal class SettingsPreferences(context: Context, private val preferences: Da
             ttsVoiceLabel = prefs[SettingsKeys.TTS_VOICE_LABEL] ?: DefaultSettings.ttsVoiceLabel,
             defaultPreferences = prefs[SettingsKeys.DEFAULT_PREFERENCES].orEmpty(),
             assistantName = prefs[SettingsKeys.ASSISTANT_NAME].orEmpty(),
+            userDescription = prefs[SettingsKeys.USER_DESCRIPTION].orEmpty(),
             assistantAvatarVersion = prefs[SettingsKeys.ASSISTANT_AVATAR_VERSION] ?: 0L,
             globalSystemPrompt = prefs[SettingsKeys.GLOBAL_SYSTEM_PROMPT].orEmpty(),
             assistantStickersEnabled = prefs[SettingsKeys.ASSISTANT_STICKERS] ?: DefaultSettings.assistantStickersEnabled,
@@ -227,6 +229,7 @@ internal class SettingsPreferences(context: Context, private val preferences: Da
                 }
             }
             fill(SettingsKeys.ASSISTANT_NAME, input.assistantName.trim().take(24), "")
+            fill(SettingsKeys.USER_DESCRIPTION, input.userDescription.trim(), "")
             fill(SettingsKeys.GLOBAL_SYSTEM_PROMPT, input.globalSystemPrompt.trim(), "")
             fill(SettingsKeys.DEFAULT_PREFERENCES, input.defaultPreferences.trim(), "")
             if (input.themeMode in com.simplechat.app.settings.ThemeMode.entries.map { it.name }) fill(SettingsKeys.THEME_MODE, input.themeMode, DefaultSettings.themeModeId)

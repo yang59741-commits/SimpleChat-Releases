@@ -41,6 +41,7 @@ internal class MemoryToolSession(
     private val onActiveRecalled: ((Set<String>) -> Unit)? = null,
     private val onActiveUpdated: ((String) -> Unit)? = null,
     private val immersive: Boolean = false,
+    private val userDescription: String = "",
 ) : MemoryTools {
     private val responses = MemoryToolResponses(aliasOf, nowMs, readOnly, immersive)
     private val explicitWrite = MemoryRules.isExplicitMemoryIntent(userText, previousUserText, previousAssistantText)
@@ -352,6 +353,9 @@ internal class MemoryToolSession(
                 remindAt = effectiveRemindAt,
                 clearReminder = clearReminder,
             )
+            if (userDescription.isNotBlank() && DescribedFacts(userDescription).covers(candidate)) {
+                return result("already_described", "「关于我」已包含这项资料。未保存，也无需再请求确认，请继续正常回复。")
+            }
             saves++
             onSuggestion?.invoke(candidate)
             return result(

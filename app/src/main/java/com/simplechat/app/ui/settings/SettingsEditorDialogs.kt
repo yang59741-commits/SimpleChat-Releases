@@ -115,14 +115,19 @@ internal fun SettingsEditorDialogs(
             },
         )
 
-        SettingsDialog.DefaultPreferences -> {
+        SettingsDialog.DefaultPreferences, SettingsDialog.UserDescription -> {
+            val aboutMe = activeDialog == SettingsDialog.UserDescription
             var saving by remember { mutableStateOf(false) }
             var saveFailed by remember { mutableStateOf(false) }
             TextInputDialog(
-                title = stringResource(R.string.settings_default_preferences),
-                initial = stored.defaultPreferences,
-                placeholder = stringResource(R.string.settings_default_preferences_placeholder),
-                description = stringResource(R.string.settings_default_preferences_description),
+                title = stringResource(if (aboutMe) R.string.settings_user_description else R.string.settings_default_preferences),
+                initial = if (aboutMe) stored.userDescription else stored.defaultPreferences,
+                placeholder = stringResource(
+                    if (aboutMe) R.string.settings_user_description_placeholder else R.string.settings_default_preferences_placeholder,
+                ),
+                description = stringResource(
+                    if (aboutMe) R.string.settings_user_description_hint else R.string.settings_default_preferences_description,
+                ),
                 multiline = true,
                 saving = saving,
                 error = if (saveFailed) stringResource(R.string.settings_default_preferences_save_failed) else null,
@@ -133,7 +138,7 @@ internal fun SettingsEditorDialogs(
                         saveFailed = false
                         scope.launch {
                             try {
-                                store.setDefaultPreferences(value)
+                                if (aboutMe) store.setUserDescription(value) else store.setDefaultPreferences(value)
                                 dialog = null
                             } catch (_: IOException) {
                                 saveFailed = true

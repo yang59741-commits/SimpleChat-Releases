@@ -9,12 +9,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -30,14 +27,11 @@ import com.simplechat.app.ui.effectiveBottomInsetPx
 internal class ChatScreenBounds {
     val hostOriginHolder = HostOriginHolder()
     val hostHeightPxHolder = intArrayOf(0)
-    var hostWidthPx by mutableIntStateOf(0)
     val fabBoundsHolder = AnchorBoundsHolder()
     val readingResumeBoundsHolder = AnchorBoundsHolder()
     val backToBottomCoords = arrayOfNulls<LayoutCoordinates>(1)
     val readingResumeCoords = arrayOfNulls<LayoutCoordinates>(1)
     var topBarHeight by mutableIntStateOf(0)
-    var composerTopInRoot by mutableFloatStateOf(Float.NaN)
-    var statsChipRectInRoot by mutableStateOf(Rect.Zero)
     val composerInset = ComposerInsetState()
 }
 

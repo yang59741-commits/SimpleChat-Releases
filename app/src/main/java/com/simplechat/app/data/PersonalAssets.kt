@@ -52,6 +52,7 @@ data class BackupPersonalAssets(
     val tokens: List<TokenLedgerEntry> = emptyList(),
     val images: List<ImageUsageEntry> = emptyList(),
     val balances: Map<String, String> = emptyMap(),
+    val userDescription: String = "",
 )
 
 class PersonalAssetStore internal constructor(
@@ -67,6 +68,7 @@ class PersonalAssetStore internal constructor(
         val s = settings.flow.first()
         return BackupPersonalAssets(
             assistantName = s.assistantName, globalSystemPrompt = s.globalSystemPrompt, defaultPreferences = s.defaultPreferences,
+            userDescription = s.userDescription,
             hasAvatar = s.assistantAvatarVersion > 0 && avatar.isFile,
             themeMode = s.themeModeId, accentColor = s.accentColorId, fontScale = s.fontScale,
             followSystemFont = s.followSystemFont, coldStartAnimation = s.coldStartAnimation, language = s.languageId,

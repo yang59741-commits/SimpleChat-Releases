@@ -15,13 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -40,6 +39,7 @@ import com.simplechat.app.R
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.ui.chat.ChatViewModel
 import com.simplechat.app.ui.chat.ReasoningLevel
+import com.simplechat.app.ui.chat.label
 import com.simplechat.app.ui.common.AppSwitch
 import com.simplechat.app.ui.common.DashedDivider
 import com.simplechat.app.ui.common.SketchShapes
@@ -65,7 +65,6 @@ internal fun AdventurePlusPanel(
         ratio >= 0.75f -> colors.warning
         else -> MaterialTheme.colorScheme.primary
     }
-    val supportsThinking = vm.settings.model.supportsThinking
     val currentLevel = vm.settings.reasoningLevel
 
     Column(
@@ -110,7 +109,7 @@ internal fun AdventurePlusPanel(
 
         DashedDivider()
 
-        // 2) 思考程度 4 档行
+        // 2) 思考程度
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -122,21 +121,11 @@ internal fun AdventurePlusPanel(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .alpha(if (supportsThinking) 1f else 0.45f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val options = remember {
-                    listOf(
-                        ReasoningLevel.OFF to R.string.adventure_think_off,
-                        ReasoningLevel.LOW to R.string.adventure_think_low,
-                        ReasoningLevel.MEDIUM to R.string.adventure_think_medium,
-                        ReasoningLevel.HIGH to R.string.adventure_think_high,
-                    )
-                }
-                options.forEach { (level, labelRes) ->
+                ReasoningLevel.sliderOrder.forEach { level ->
                     val selected = currentLevel == level
                     val primary = MaterialTheme.colorScheme.primary
                     Box(
@@ -144,18 +133,18 @@ internal fun AdventurePlusPanel(
                             .weight(1f)
                             .heightIn(min = 40.dp)
                             .clickable(
-                                enabled = supportsThinking,
                                 role = Role.Button,
                                 onClick = {
                                     vm.updateSettings(vm.settings.copy(reasoningLevel = level))
                                 },
                             )
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                            .padding(vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = stringResource(labelRes),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                            text = level.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 14.5.sp),
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             color = if (selected) colors.sayText else colors.processText,
                             maxLines = 1,

@@ -31,9 +31,9 @@
     <string name="tour_title_voice">Talk out loud</string>
     <string name="tour_text_voice">Open the top-right menu to start a voice call. Allow microphone access when asked. Check speech recognition and playback under More if you have trouble.</string>
     <string name="tour_title_think_entry">Switch models and reasoning</string>
-    <string name="tour_text_think_entry">Use the reasoning control in the composer to choose a model and effort. Available options depend on the model.</string>
+    <string name="tour_text_think_entry">Tap the picture or level next to the plus sign to switch models or adjust reasoning.</string>
     <string name="tour_title_stats_entry">Check space in a long chat</string>
-    <string name="tour_text_stats_entry">Open usage in the composer to check the context space left in this conversation. Summarize older turns when space runs low.</string>
+    <string name="tour_text_stats_entry">Tap the ring next to the sticker button to see how much context is left. Summarize older turns when space runs low.</string>
     <string name="tour_title_setup_entry">Adjust this conversation</string>
     <string name="tour_text_setup_entry">Open chat settings from + to name this thread, apply presets or pause long-term memory. Put temporary instructions here.</string>
     <string name="tour_title_hold">Long-press a message</string>
@@ -224,9 +224,9 @@
     <string name="tour_text_reset_portrait">With a custom picture selected, choose Restore default and save. This brings back the original portrait and its illustrated tutorial actions.</string>
     <string name="tour_chapter_thinking">Models and reasoning</string>
     <string name="tour_title_reason">Choose reasoning effort</string>
-    <string name="tour_text_reason">Use lighter effort for everyday questions and higher effort for complex tasks. Some models use low effort even when off. Web search also appears here when supported.</string>
+    <string name="tour_text_reason">Off is on the left. Choosing any other level requests reasoning from the selected model. Support depends on the provider. Some providers use a minimum effort even when Off.</string>
     <string name="tour_title_model_choice">Find a model</string>
-    <string name="tour_text_model_choice">Search by keyword and tap a model to switch. If a new model is missing, check its visibility under API settings.</string>
+    <string name="tour_text_model_choice">Tap a model to switch. In an existing chat, tap the lock beside a model to remember it for this chat. Tap again to unlock. The icons at the top right refresh and manage models.</string>
     <string name="tour_title_model_rules">Remember a model for one chat</string>
     <string name="tour_text_model_rules">In an existing conversation, enable the per-chat model option to keep its choice. Turn it off to follow the default again.</string>
     <string name="tour_chapter_stats">Context usage</string>

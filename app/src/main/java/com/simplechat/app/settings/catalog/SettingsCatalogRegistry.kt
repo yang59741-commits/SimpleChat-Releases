@@ -122,6 +122,7 @@ object SettingsCatalogRegistry {
         const val APPEARANCE_FOLLOW_SYSTEM_FONT = "appearance.follow_system_font"
         const val APPEARANCE_FONT_SCALE = "appearance.font_scale"
         const val APPEARANCE_ASSISTANT_NAME = "appearance.assistant_name"
+        const val APPEARANCE_USER_DESCRIPTION = "appearance.user_description"
         const val APPEARANCE_ASSISTANT_STICKERS_ENABLED = "appearance.assistant_stickers_enabled"
         const val CHARACTER_STUDIO = "appearance.character_studio"
         const val APPEARANCE_ASSISTANT_AVATAR = "appearance.assistant_avatar"
@@ -222,6 +223,7 @@ object SettingsCatalogRegistry {
         "StoredSettings.ttsVoiceLabel" to Keys.VOICE_SYSTEM_TTS_RESET,
         "StoredSettings.defaultPreferences" to Keys.PROMPT_DEFAULT_PREFERENCES,
         "StoredSettings.assistantName" to Keys.APPEARANCE_ASSISTANT_NAME,
+        "StoredSettings.userDescription" to Keys.APPEARANCE_USER_DESCRIPTION,
         "StoredSettings.assistantAvatarVersion" to Keys.APPEARANCE_ASSISTANT_AVATAR,
         "StoredSettings.globalSystemPrompt" to Keys.PROMPT_GLOBAL_SYSTEM,
         "StoredSettings.assistantStickersEnabled" to Keys.APPEARANCE_ASSISTANT_STICKERS_ENABLED,

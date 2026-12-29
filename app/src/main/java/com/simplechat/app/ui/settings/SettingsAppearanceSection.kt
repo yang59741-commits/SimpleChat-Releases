@@ -40,6 +40,7 @@ import com.simplechat.app.ui.theme.primary
 @Composable
 internal fun SettingsAppearanceSection(
     stored: StoredSettings,
+    onEditUserDescription: () -> Unit,
     themeMode: ThemeMode,
     accentColor: AccentColor,
     language: AppLanguage,
@@ -55,7 +56,6 @@ internal fun SettingsAppearanceSection(
     var accentMenuOpen by remember { mutableStateOf(false) }
     var languageMenuOpen by remember { mutableStateOf(false) }
 
-    // ── 个性化：只影响观感 ──
     SettingsSectionLabel(stringResource(R.string.settings_group_personal), modifier = Modifier.guideAnchor(GuideTarget.SettingsStyle))
 
     var profileSheetOpen by remember { mutableStateOf(false) }
@@ -70,6 +70,18 @@ internal fun SettingsAppearanceSection(
             label = stringResource(R.string.assistant_profile),
             value = stored.resolvedAssistantName(stringResource(R.string.assistant_default_name)),
             onClick = { profileSheetOpen = true },
+        )
+
+        RowDivider()
+
+        SettingsNavRow(
+            icon = AppIcons.Edit,
+            settingKey = "appearance.user_description",
+            label = stringResource(R.string.settings_user_description),
+            value = stringResource(
+                if (stored.userDescription.isBlank()) R.string.setting_value_unset else R.string.settings_user_description_set,
+            ),
+            onClick = onEditUserDescription,
         )
 
         RowDivider()

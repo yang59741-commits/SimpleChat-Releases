@@ -49,7 +49,7 @@ internal class ChatVoiceCalls(private val chat: ChatSession) {
             "当前正在与用户进行实时语音通话。请保持以上角色设定，用自然、简短流畅的口语回应，不要输出 Markdown 格式、列表符号、网址或贴纸标记。"
         }
         val voiceMemory = if (conversationPaused) "" else chat.memoryEngine.voiceContext(originId.orEmpty(), connection.splashBirthday)
-        val instructions = listOfNotNull(persona, voiceMemory, summary, medication, voiceGuide)
+        val instructions = listOfNotNull(persona, userDescriptionPrompt(connection.userDescription), voiceMemory, summary, medication, voiceGuide)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
             .take(DoubaoRealtimeProtocol.MAX_INSTRUCTIONS_CHARS)

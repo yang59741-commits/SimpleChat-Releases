@@ -133,11 +133,12 @@ class ChatViewModel(
     fun switchVariant(target: UiMessage, variantIndex: Int) = session.branches.switchVariant(target, variantIndex)
 
     val settings get() = session.configuration.settings
+    internal val userDescription get() = session.configuration.stored.userDescription
     val presets get() = session.configuration.presets
     val models get() = session.configuration.models
     val modelGroups get() = session.configuration.modelGroups
     val activeProfileId get() = session.configuration.activeProfileId
-    val offThinkingAsLow get() = session.configuration.offThinkingAsLow
+    internal val conversationModelLock get() = session.configuration.conversationModelLock
     val conversationModelLocked get() = session.configuration.conversationModelLocked
     val ttsVoiceName get() = session.configuration.ttsVoiceName
     val apiStyle get() = session.configuration.apiStyle
@@ -154,14 +155,13 @@ class ChatViewModel(
     fun refreshAfterExternalSettingsMutation() = session.configuration.refreshAfterExternalSettingsMutation()
     val canSelectModel get() = session.configuration.canSelectModel
     fun selectModel(profileId: String, model: ModelInfo) = session.configuration.selectModel(profileId, model)
-    fun toggleConversationModelLock() = session.configuration.toggleConversationModelLock()
-    fun setCurrentModelThinking(enabled: Boolean) = session.configuration.setCurrentModelThinking(enabled)
+    fun toggleConversationModelLock(profileId: String = activeProfileId, model: ModelInfo = settings.model) =
+        session.configuration.toggleConversationModelLock(profileId, model.id)
     fun setCurrentModelWindowOverride(window: Int?) = session.configuration.setCurrentModelWindowOverride(window)
     fun setCurrentModelMaxOutputOverride(maxOutput: Int?) =
         session.configuration.setCurrentModelMaxOutputOverride(maxOutput)
     internal fun originalFilePolicy() = session.configuration.originalFilePolicy()
     internal fun originalFileError(attachments: List<Attachment>) = session.configuration.originalFileError(attachments)
-    fun toggleWebSearch() = session.configuration.toggleWebSearch()
     internal fun speechSettingsFor(message: UiMessage) = session.configuration.speechSettingsFor(message)
     fun updateSettings(next: ConversationSettings) = session.configuration.updateSettings(next)
     fun refreshModels() = session.configuration.refreshModels()

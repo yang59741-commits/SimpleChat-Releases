@@ -160,6 +160,7 @@ fun ConversationSettingsPanelContent(
     contextCap: Int = ContextBudget.AUTO_CAP,
     memoryPaused: Boolean = false,
     onToggleMemoryPaused: (() -> Unit)? = null,
+    userDescription: String = "",
 ) {
     val colors = LocalChatColors.current
     var promptPreviewExpanded by remember { mutableStateOf(false) }
@@ -340,7 +341,7 @@ fun ConversationSettingsPanelContent(
 
         // 最终提示词预览：创作工具最怕黑盒，必须能一眼看到实际发出去的内容
         Spacer(Modifier.size(10.dp))
-        val composed = settings.composedSystemPrompt(presets)
+        val composed = settings.composedSystemPrompt(presets).withSystemMemory(userDescriptionPrompt(userDescription))
         Row(
             modifier = Modifier
                 .clip(PillShape)

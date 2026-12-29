@@ -17,7 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -139,8 +138,7 @@ internal fun ChatComposerArea(
     hasConnectivityRollback: Boolean = false,
     onRollbackConnectivity: (() -> Unit)? = null,
     onSlashSettingActiveChange: (Boolean) -> Unit = {},
-    onStatsChipPositioned: ((Rect) -> Unit)? = null,
-    onResumeReading: (() -> Unit)? = null,
+    miniBookmark: ReadingBookmarkState? = null,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -339,7 +337,7 @@ internal fun ChatComposerArea(
                 )
             }
 
-            Box(Modifier.weight(1f, fill = false)) {
+            Box(Modifier.weight(1f, fill = false).readingPanelBounds()) {
                 // ── 面板零：附件与设置 ────────────────────────────────
                 // 与下面三个面板**同一个容器**（浮在输入栏上方的卡片），
                 // 不是 Material 的 ModalBottomSheet —— 那个满宽、自带蒙版，
@@ -419,10 +417,8 @@ internal fun ChatComposerArea(
                         activeProfileId = vm.activeProfileId,
                         onSelectModel = vm::selectModel,
                         modelSelectionEnabled = vm.canSelectModel,
-                        onToggleModelThinking = vm::setCurrentModelThinking,
-                        offThinkingAsLow = vm.offThinkingAsLow,
-                        conversationModelLocked = vm.conversationModelLocked,
-                        canLockConversationModel = vm.currentConversationId != null,
+                        conversationModelLock = vm.conversationModelLock,
+                        canLockConversationModel = vm.currentConversationId != null && !vm.switching,
                         onToggleConversationModelLock = vm::toggleConversationModelLock,
                         onManageModels = manageModels,
                         onRefreshModels = { vm.refreshModels() },
@@ -466,6 +462,7 @@ internal fun ChatComposerArea(
                     PageGuide(TourChapter.CONVERSATION)
                     ConversationSettingsPanelContent(
                         settings = vm.settings,
+                        userDescription = vm.userDescription,
                         contextCap = vm.effectiveContextCapTokens,
                         onSettingsChange = { vm.updateSettings(it) },
                         presets = vm.presets,
@@ -510,8 +507,7 @@ internal fun ChatComposerArea(
             offlineControl = offlineControl,
             onOpenSettingsAssistant = onOpenSettingsAssistant,
             onSlashSettingActiveChange = onSlashSettingActiveChange,
-            onStatsChipPositioned = onStatsChipPositioned,
-            onResumeReading = onResumeReading,
+            miniBookmark = miniBookmark,
             onSend = onSend,
         )
 

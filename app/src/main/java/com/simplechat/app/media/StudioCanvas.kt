@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -23,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,8 +39,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
@@ -47,6 +50,7 @@ import com.simplechat.app.ui.LocalImeSuppressed
 import com.simplechat.app.ui.bottomInsetPadding
 import com.simplechat.app.ui.chat.ChatComposerAttachButton
 import com.simplechat.app.ui.chat.ChatComposerSendButton
+import com.simplechat.app.ui.chat.needsCompactChatComposer
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
@@ -343,7 +347,19 @@ internal fun StudioPanelActions.StudioCanvas(
                 }
             }
 
-            // ── 浮顶栏（戴画家帽的小狼头像 + 画室名胶囊 + 纸面渐隐）──
+            // 键盘挤占横屏高度时，和聊天页一样将顶栏与输入框并排。
+            val windowSize = LocalWindowInfo.current.containerSize
+            val density = LocalDensity.current
+            val statusBars = WindowInsets.statusBars
+            val wide = windowSize.width > windowSize.height && windowSize.width >= with(density) { 600.dp.roundToPx() }
+            val viewportHeight = windowSize.height
+            val sideBySide by remember(wide, viewportHeight, density, imeInsets, imeSuppressed) {
+                derivedStateOf {
+                    val imeHeight = if (imeSuppressed.suppressed) 0 else imeInsets.getBottom(density)
+                    needsCompactChatComposer(wide, viewportHeight, imeHeight, topBarHeight.px, with(density) { 120.dp.roundToPx() })
+                }
+            }
+            val headerWidth = if (sideBySide) 300.dp else 0.dp
             ImageStudioTopBar(
                 painterAvatar = painterAvatar,
                 studioLabel = studioLabel,
@@ -367,12 +383,12 @@ internal fun StudioPanelActions.StudioCanvas(
                 historyEnabled = historyReady && !picking,
                 newChatEnabled = !picking && !submitting,
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(if (sideBySide) Alignment.TopStart else Alignment.TopCenter)
+                    .then(if (sideBySide) Modifier.width(headerWidth) else Modifier)
                     .onSizeChanged { topBarHeight.px = it.height },
             )
 
             // ── 悬浮轻提示（不占底部流式高度，彻底消除输入栏上下跳动）──
-            val density = LocalDensity.current
             StudioFloatingToast(
                 text = toastText,
                 error = toastError,
@@ -381,42 +397,33 @@ internal fun StudioPanelActions.StudioCanvas(
                     .padding(bottom = with(density) { controlsHeight.px.toDp() } + 8.dp),
             )
 
-            ComposerBottomFade(modifier = Modifier.align(Alignment.BottomCenter))
+            ComposerBottomFade(modifier = Modifier.align(Alignment.BottomCenter).padding(start = headerWidth))
 
-            // ── 底部精简创作台（可选展开画布面板 + 单行工具条 + 输入胶囊）──
+            // ── 底部创作台（可展开的画布面板 + 内含工具条的输入框）──
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .padding(start = headerWidth)
                     .fillMaxWidth()
-                    .layout { measurable, constraints ->
-                        val maxH = constraints.maxHeight
-                        val cappedMaxH = if (maxH == Constraints.Infinity) {
-                            maxH
-                        } else {
-                            val minus48 = maxH - 48.dp.roundToPx()
-                            maxOf(minus48, maxH / 2).coerceIn(constraints.minHeight, maxH)
-                        }
-                        val placeable = measurable.measure(constraints.copy(maxHeight = cappedMaxH))
-                        layout(placeable.width, placeable.height) {
-                            placeable.placeRelative(0, 0)
-                        }
-                    }
-                    .onSizeChanged { controlsHeight.px = it.height }
-                    .verticalScroll(rememberScrollState(), reverseScrolling = true),
+                    .studioControlsBelowHeader { if (sideBySide) statusBars.getTop(this) else topBarHeight.px }
+                    .onSizeChanged { controlsHeight.px = it.height },
             ) {
-                StudioCanvasSettingsPanel(
-                    visible = canvasPanelOpen,
-                    watermarkHighlight = watermarkHighlight,
-                    onHighlightFinished = { watermarkHighlight = 0 },
-                    aspectPreset = aspectPreset,
-                    watermark = watermark,
-                    transparent = transparent,
-                    enabled = canEditDraft,
-                    onSelectAspect = { aspectPreset = it },
-                    onWatermarkChange = this@StudioCanvas::updateWatermark,
-                    onTransparentChange = { transparent = it },
-                    transparencySupported = transparencySupported,
-                )
+                // 先给输入框留位，画幅面板在顶栏下方的剩余空间内独立滚动。
+                Box(Modifier.weight(1f, fill = false)) {
+                    StudioCanvasSettingsPanel(
+                        visible = canvasPanelOpen,
+                        watermarkHighlight = watermarkHighlight,
+                        onHighlightFinished = { watermarkHighlight = 0 },
+                        aspectPreset = aspectPreset,
+                        watermark = watermark,
+                        transparent = transparent,
+                        enabled = canEditDraft,
+                        onSelectAspect = { aspectPreset = it },
+                        onWatermarkChange = this@StudioCanvas::updateWatermark,
+                        onTransparentChange = { transparent = it },
+                        transparencySupported = transparencySupported,
+                    )
+                }
                 if (canvasPanelOpen) Spacer(Modifier.height(6.dp))
 
                 // 写下一轮草稿时，停止操作留在状态条，避免点发送时误停或翻看旧图时找不到停止键。
@@ -429,29 +436,6 @@ internal fun StudioPanelActions.StudioCanvas(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp),
                     )
                 }
-                StudioComposerToolbar(
-                    lastReference = lastResult,
-                    aspectPreset = aspectPreset,
-                    watermark = watermark,
-                    transparent = transparent,
-                    canvasPanelOpen = canvasPanelOpen,
-                    vaultCount = liveSelectedVaultCards.size,
-                    showLastReference = lastResult != null && refs.referenceIndex(lastResult) < 0 &&
-                        plannedReferenceCount(refs + lastResult, anchorImage ?: lastRecord.anchorImage ?: lastResult, liveSelectedVaultCards) <= ReferenceImages.MAX,
-                    estimatedFen = estimatedFen,
-                    enabled = canEditDraft,
-                    onToggleCanvasPanel = { canvasPanelOpen = !canvasPanelOpen },
-                    onOpenVault = {
-                        canvasPanelOpen = false
-                        showVaultSheet = true
-                    },
-                    onAttachLastReference = {
-                        lastResult?.let { prev ->
-                            addReferences(listOf(prev), lockAnchor = lastRecord.anchorImage ?: prev)
-                        }
-                    },
-                )
-
                 val promptHint = stringResource(
                     when (refs.size) {
                         0 -> R.string.imagegen_prompt_hint
@@ -497,7 +481,14 @@ internal fun StudioPanelActions.StudioCanvas(
                     else -> canSubmit && prompt.text.isNotBlank()
                 }
                 ConversationComposer(
-                    modifier = Modifier.guideAnchor(GuideTarget.StudioComposer),
+                    modifier = Modifier
+                        .guideAnchor(GuideTarget.StudioComposer)
+                        .layout { measurable, constraints ->
+                            // 横屏或参考图很多时仍需给画幅面板留出可滑动区域。
+                            val reserve = if (canvasPanelOpen) minOf(96.dp.roundToPx(), constraints.maxHeight / 2) else 0
+                            val field = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight - reserve))
+                            layout(field.width, field.height) { field.placeRelative(0, 0) }
+                        },
                     value = prompt,
                     onValueChange = { prompt = it },
                     placeholder = if (busy && prompt.text.isBlank()) stringResource(R.string.imagegen_busy_draft_ready) else promptHint,
@@ -534,6 +525,30 @@ internal fun StudioPanelActions.StudioCanvas(
                                 )
                             }
                         }
+                    },
+                    toolbar = {
+                        StudioComposerToolbar(
+                            lastReference = lastResult,
+                            aspectPreset = aspectPreset,
+                            watermark = watermark,
+                            transparent = transparent,
+                            canvasPanelOpen = canvasPanelOpen,
+                            vaultCount = liveSelectedVaultCards.size,
+                            showLastReference = lastResult != null && refs.referenceIndex(lastResult) < 0 &&
+                                plannedReferenceCount(refs + lastResult, anchorImage ?: lastRecord.anchorImage ?: lastResult, liveSelectedVaultCards) <= ReferenceImages.MAX,
+                            estimatedFen = estimatedFen,
+                            enabled = canEditDraft,
+                            onToggleCanvasPanel = { canvasPanelOpen = !canvasPanelOpen },
+                            onOpenVault = {
+                                canvasPanelOpen = false
+                                showVaultSheet = true
+                            },
+                            onAttachLastReference = {
+                                lastResult?.let { prev ->
+                                    addReferences(listOf(prev), lockAnchor = lastRecord.anchorImage ?: prev)
+                                }
+                            },
+                        )
                     },
                     trailing = {
                         ChatComposerSendButton(

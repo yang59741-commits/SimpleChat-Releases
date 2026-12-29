@@ -3,11 +3,9 @@ package com.simplechat.app.ui.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.LocalTextStyle
@@ -39,12 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -56,8 +51,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -79,30 +72,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** 按住说话时，上滑超过这个距离即视为取消。 */
 private val VoiceCancelSlop = 56.dp
 
-/**
- * 输入区。
- *
- * 思考胶囊常驻在上方；输入时展开为文本区和工具栏。
- *
- * ```
- * [ 思考 · high ⌄ ]
- * [ ＋ ][ 搜索 ]  文本 / 展开后的工具栏  [占用][语音][↑/■]
- * ```
- *
- * 编辑器保持同一个实例，布局变形不重建输入连接。设置在加号菜单中。
- */
+/** 文字独占上排，工具靠下。始终使用同一个编辑器，保留选区、焦点和输入法连接。 */
 @Composable
-fun InputBar(
+internal fun InputBar(
     text: String,
     onTextChange: (String) -> Unit,
     reasoningLevel: ReasoningLevel,
-    supportsThinking: Boolean,
-    offThinkingAsLow: Boolean = false,
     thinkingPanelOpen: Boolean,
-    /** 搜索独立开关，通道不支持时不显示。 */
-    webSearchEnabled: Boolean = false,
-    showWebSearch: Boolean = false,
-    onToggleWebSearch: () -> Unit = {},
     /** Remote MCP 工具按需开关，仅在配置并同步到可用工具时显示。 */
     showMcpTools: Boolean = false,
     mcpToolsEnabled: Boolean = false,
@@ -130,9 +106,9 @@ fun InputBar(
     onCancelEdit: () -> Unit = {},
     /** 面板展开时减轻输入栏投影。 */
     panelExpanded: Boolean = false,
-    /** 上下文占用。圆环 + 长度，点开是统计面板。 */
+    /** 上下文占用环，点开查看具体用量。 */
     contextStats: ContextStats,
-    /** 是否正在自动或手动压缩上下文；为真时在占用签上给出轻量压缩中指示。 */
+    /** 是否正在自动或手动压缩上下文；为真时在圆环内给出轻量压缩中指示。 */
     compacting: Boolean = false,
     statsPanelOpen: Boolean,
     onOpenStatsPanel: () -> Unit,
@@ -158,11 +134,10 @@ fun InputBar(
     sendSignal: Int = 0,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    /** 为真时收起思考、智能搜索与上下文三个默认胶囊（表情联想展示期间使用）。 */
-    hideDefaultCapsules: Boolean = false,
-    /** 上下文小签的根坐标，退出组合时重置为 [Rect.Zero]。 */
+    /** 上下文环热区的根坐标，退出组合时重置为 [Rect.Zero]。 */
     onStatsChipPositioned: ((Rect) -> Unit)? = null,
-    onResumeReading: (() -> Unit)? = null,
+    miniBookmark: ReadingBookmarkState? = null,
+    hideDefaultCapsules: Boolean = false,
     focusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     val colors = LocalChatColors.current
@@ -200,122 +175,31 @@ fun InputBar(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp),
-    ) {
-        // ── 胶囊上方一排小签（demo `.chips`）：思考档位 · 联网 · 上下文占用 ──
-        if (!compact) {
-            val showDefaultCapsules = !hideDefaultCapsules
-            val showChipRow = showDefaultCapsules || showMcpTools || showOfflineVoice || onResumeReading != null
-            val latestStatsPositioned by rememberUpdatedState(onStatsChipPositioned)
-            LaunchedEffect(showDefaultCapsules) {
-                if (!showDefaultCapsules) latestStatsPositioned?.invoke(Rect.Zero)
-            }
-            AnimatedVisibility(
-                visible = showChipRow,
-                enter = expandVertically(tween(200, easing = MotionEasing)) + fadeIn(tween(160)),
-                exit = shrinkVertically(tween(160, easing = MotionEasing)) + fadeOut(tween(120)),
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+        if (!compact && (showMcpTools || showOfflineVoice)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, end = 4.dp, bottom = 8.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val chipScroll = rememberScrollState()
-                    Row(
-                        Modifier.weight(1f).drawWithContent {
-                            drawContent()
-                            if (chipScroll.canScrollForward) {
-                                val fade = 12.dp.toPx().coerceAtMost(size.width)
-                                drawRect(Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, colors.pageBackground),
-                                    startX = size.width - fade,
-                                    endX = size.width,
-                                ))
-                            }
-                        }.horizontalScroll(chipScroll),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AnimatedVisibility(
-                            visible = showDefaultCapsules,
-                            enter = expandHorizontally(tween(180, easing = MotionEasing)) + fadeIn(tween(150)),
-                            exit = shrinkHorizontally(tween(150, easing = MotionEasing)) + fadeOut(tween(120)),
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ThinkingChip(
-                                    level = reasoningLevel,
-                                    supportsThinking = supportsThinking,
-                                    offThinkingAsLow = offThinkingAsLow,
-                                    expanded = thinkingPanelOpen,
-                                    onClick = onOpenThinkingPanel,
-                                )
-                                if (showWebSearch) WebSearchChip(enabled = webSearchEnabled, onClick = onToggleWebSearch)
-                            }
-                        }
-                        if (showMcpTools) McpToolsChip(enabled = mcpToolsEnabled, onClick = onToggleMcpTools)
-                        if (showOfflineVoice) {
-                            offlineControl()
-                        }
-                    }
-                    if (onResumeReading != null) {
-                        val resumeLabel = stringResource(R.string.chat_resume_reading)
-                        ComposerChip(
-                            on = false,
-                            onClick = onResumeReading,
-                            seed = 53,
-                            modifier = Modifier.semantics { contentDescription = resumeLabel },
-                        ) { tint ->
-                            Text(stringResource(R.string.chat_resume_reading_short), style = ChipTextStyle, color = tint, maxLines = 1)
-                        }
-                    }
-                    AnimatedVisibility(
-                        visible = showDefaultCapsules,
-                        enter = expandHorizontally(tween(180, easing = MotionEasing)) + fadeIn(tween(150)),
-                        exit = shrinkHorizontally(tween(150, easing = MotionEasing)) + fadeOut(tween(120)),
-                    ) {
-                        if (onStatsChipPositioned != null) {
-                            DisposableEffect(Unit) {
-                                onDispose { latestStatsPositioned?.invoke(Rect.Zero) }
-                            }
-                        }
-                        ContextMeterChip(
-                            stats = contextStats,
-                            compacting = compacting,
-                            expanded = statsPanelOpen,
-                            onClick = onOpenStatsPanel,
-                            modifier = if (onStatsChipPositioned != null) {
-                                Modifier.onGloballyPositioned { coords ->
-                                    if (showDefaultCapsules) {
-                                        val r = coords.boundsInRoot()
-                                        onStatsChipPositioned(
-                                            Rect(
-                                                left = r.left.roundToInt().toFloat(),
-                                                top = r.top.roundToInt().toFloat(),
-                                                right = r.right.roundToInt().toFloat(),
-                                                bottom = r.bottom.roundToInt().toFloat(),
-                                            ),
-                                        )
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            },
-                        )
-                    }
-                }
+                if (showMcpTools) McpToolsChip(enabled = mcpToolsEnabled, onClick = onToggleMcpTools)
+                if (showOfflineVoice) offlineControl()
             }
         }
 
-        // ── 输入胶囊（demo `.pill.sk`）：[＋] [文本] [停止 / 发送 / 麦克风] ──
-        ChatComposerPill {
+        // 迷你爪单独占用框沿上方的空间，给附件和表情联想条让位，纸条末端由输入框盖住。
+        if (!compact && miniBookmark != null) {
+            MiniReadingBookmark(
+                onResume = miniBookmark.onResume,
+                interactive = !miniBookmark.animating,
+                gripProvider = miniBookmark.gripProvider,
+                retractProvider = miniBookmark.retractProvider,
+            )
+        }
+        ChatComposerPill(Modifier.readingInputRail(compact)) {
             // ── 「修改输入」标题行 ─────────────────────────
             if (editingLabel != null && !compact) {
                 Row(
@@ -353,129 +237,147 @@ fun InputBar(
                     fieldValue = TextFieldValue(text = text, selection = TextRange(text.length))
                 }
             }
-            // 按钮贴底（demo `align-items:flex-end`）：多行时文本往上长，两颗钮留在拇指边
+            BasicTextField(
+                value = fieldValue,
+                onValueChange = {
+                    fieldValue = it
+                    if (it.text != text) onTextChange(it.text)
+                },
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    // 在测量期根据当前键盘高度限制最大高度，横屏 / 分屏键盘动画全程零重组
+                    .layout { measurable, constraints ->
+                        val keyboardHeightPx = if (imeSuppressed.suppressed) 0 else imeInsets.getBottom(this)
+                        val maxEditorHeightPx = ((window.containerSize.height - keyboardHeightPx) * 0.4f)
+                            .roundToInt().coerceIn(44.dp.roundToPx(), 160.dp.roundToPx())
+                        val minEditorHeightPx = 40.dp.roundToPx()
+                        val clampedMax = maxEditorHeightPx.coerceIn(
+                            constraints.minHeight,
+                            constraints.maxHeight,
+                        )
+                        val clampedMin = minEditorHeightPx.coerceIn(
+                            constraints.minHeight,
+                            clampedMax,
+                        )
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = clampedMin, maxHeight = clampedMax),
+                        )
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
+                    .focusRequester(focusRequester)
+                    /*
+                     * 按住说话：只挂在**空输入框**上，且不消费短按 ——
+                     * 点一下照常聚焦、光标照常落位，打字与说话不会互相抢。
+                     */
+                    .pointerInput(holdToTalkActive) {
+                        if (!holdToTalkActive) return@pointerInput
+                        val cancelSlop = VoiceCancelSlop.toPx()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val releasedEarly = withTimeoutOrNull(
+                                viewConfiguration.longPressTimeoutMillis,
+                            ) { waitForUpOrCancellation() }
+                            if (releasedEarly != null) return@awaitEachGesture
+
+                            onVoiceHoldStart()
+                            /*
+                             * 按住期间向上滑超过 [VoiceCancelSlop] 就算取消 ——
+                             * 松手时不发送、也不保留识别结果。这是"说错了想撤回"
+                             * 唯一的即时出口：不给它，用户只能等发出去再删。
+                             */
+                            var cancelled = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                if (!cancelled && down.position.y - change.position.y > cancelSlop) {
+                                    cancelled = true
+                                    // 越过取消线的那一下：手指挡着屏幕，靠这一震知道「松手就不发了」
+                                    haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                }
+                                change.consume()
+                            }
+                            if (cancelled) onVoiceHoldCancel() else onVoiceHoldEnd()
+                        }
+                    }
+                    // 用户点回输入框时收起面板，避免键盘与面板同时占屏
+                    .onFocusChanged {
+                        if (it.isFocused) onTextFieldFocused()
+                    },
+                textStyle = LocalTextStyle.current.merge(
+                    MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                    ),
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                maxLines = 6,
+                decorationBox = { inner ->
+                    Box(
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 5.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (text.isEmpty()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // 正在听：前面跳一组声波条，告诉用户"麦克风是开着的"
+                                if (voiceListening) {
+                                    VoiceBars(color = MaterialTheme.colorScheme.primary, height = 16.dp)
+                                    Spacer(Modifier.size(10.dp))
+                                }
+                                Text(
+                                    text = when {
+                                        voiceListening -> stringResource(R.string.voice_listening)
+                                        holdToTalkActive -> stringResource(R.string.input_hint_hold_to_talk)
+                                        else -> stringResource(R.string.input_hint)
+                                    },
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 23.sp),
+                                    color = if (voiceListening) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        colors.placeholder
+                                    },
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        inner()
+                    }
+                },
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (canAttach) {
                     Box(Modifier.guideAnchor(GuideTarget.Attach)) {
                         ChatComposerAttachButton(expanded = attachPanelOpen, onClick = onAttachClick)
                     }
-                } else {
-                    Spacer(Modifier.width(6.dp))
                 }
-                BasicTextField(
-                    value = fieldValue,
-                    onValueChange = {
-                        fieldValue = it
-                        if (it.text != text) onTextChange(it.text)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        // 在测量期根据当前键盘高度限制最大高度，横屏 / 分屏键盘动画全程零重组
-                        .layout { measurable, constraints ->
-                            val keyboardHeightPx = if (imeSuppressed.suppressed) 0 else imeInsets.getBottom(this)
-                            val maxEditorHeightPx = ((window.containerSize.height - keyboardHeightPx) * 0.4f)
-                                .roundToInt().coerceIn(44.dp.roundToPx(), 160.dp.roundToPx())
-                            val minEditorHeightPx = PillButtonSize.roundToPx()
-                            val clampedMax = maxEditorHeightPx.coerceIn(
-                                constraints.minHeight,
-                                constraints.maxHeight,
-                            )
-                            val clampedMin = minEditorHeightPx.coerceIn(
-                                constraints.minHeight,
-                                clampedMax,
-                            )
-                            val placeable = measurable.measure(
-                                constraints.copy(minHeight = clampedMin, maxHeight = clampedMax),
-                            )
-                            layout(placeable.width, placeable.height) {
-                                placeable.placeRelative(0, 0)
-                            }
-                        }
-                        .focusRequester(focusRequester)
-                        /*
-                         * 按住说话：只挂在**空输入框**上，且不消费短按 ——
-                         * 点一下照常聚焦、光标照常落位，打字与说话不会互相抢。
-                         */
-                        .pointerInput(holdToTalkActive) {
-                            if (!holdToTalkActive) return@pointerInput
-                            val cancelSlop = VoiceCancelSlop.toPx()
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val releasedEarly = withTimeoutOrNull(
-                                    viewConfiguration.longPressTimeoutMillis,
-                                ) { waitForUpOrCancellation() }
-                                if (releasedEarly != null) return@awaitEachGesture
-
-                                onVoiceHoldStart()
-                                /*
-                                 * 按住期间向上滑超过 [VoiceCancelSlop] 就算取消 ——
-                                 * 松手时不发送、也不保留识别结果。这是"说错了想撤回"
-                                 * 唯一的即时出口：不给它，用户只能等发出去再删。
-                                 */
-                                var cancelled = false
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    if (!cancelled && down.position.y - change.position.y > cancelSlop) {
-                                        cancelled = true
-                                        // 越过取消线的那一下：手指挡着屏幕，靠这一震知道「松手就不发了」
-                                        haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                    }
-                                    change.consume()
-                                }
-                                if (cancelled) onVoiceHoldCancel() else onVoiceHoldEnd()
-                            }
-                        }
-                        // 用户点回输入框时收起面板，避免键盘与面板同时占屏
-                        .onFocusChanged {
-                            if (it.isFocused) onTextFieldFocused()
-                        },
-                    textStyle = LocalTextStyle.current.merge(
-                        MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 16.sp,
-                            lineHeight = 23.sp,
-                        ),
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    maxLines = 6,
-                    decorationBox = { inner ->
-                        Box(
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (text.isEmpty()) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    // 正在听：前面跳一组声波条，告诉用户"麦克风是开着的"
-                                    if (voiceListening) {
-                                        VoiceBars(color = MaterialTheme.colorScheme.primary, height = 16.dp)
-                                        Spacer(Modifier.size(10.dp))
-                                    }
-                                    Text(
-                                        text = when {
-                                            voiceListening -> stringResource(R.string.voice_listening)
-                                            holdToTalkActive -> stringResource(R.string.input_hint_hold_to_talk)
-                                            else -> stringResource(R.string.input_hint)
-                                        },
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 23.sp),
-                                        color = if (voiceListening) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            colors.placeholder
-                                        },
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            inner()
-                        }
-                    },
-                )
+                val showDefaults = !compact && !hideDefaultCapsules
+                // 右侧操作优先测量，剩余宽度容纳小图和档位。
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    DefaultComposerControl(showDefaults) {
+                        ComposerThinkingButton(
+                            level = reasoningLevel,
+                            expanded = thinkingPanelOpen,
+                            onClick = onOpenThinkingPanel,
+                        )
+                    }
+                }
+                DefaultComposerControl(showDefaults) {
+                    ContextMeterRing(
+                        stats = contextStats,
+                        compacting = compacting,
+                        expanded = statsPanelOpen,
+                        onClick = onOpenStatsPanel,
+                        modifier = Modifier.observeMeterBounds(showDefaults, onStatsChipPositioned),
+                    )
+                }
                 if (compact && editingLabel != null) {
                     PillButton(
                         icon = AppIcons.Close, contentDescription = stringResource(R.string.input_cancel_edit),
@@ -510,4 +412,23 @@ fun InputBar(
             }
         }
     }
+}
+
+@Composable
+private fun DefaultComposerControl(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)) + expandHorizontally(tween(180, easing = MotionEasing)),
+        exit = fadeOut(tween(120)) + shrinkHorizontally(tween(150, easing = MotionEasing)),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun Modifier.observeMeterBounds(visible: Boolean, onPositioned: ((Rect) -> Unit)?): Modifier {
+    if (onPositioned == null || !visible) return this
+    val latest by rememberUpdatedState(onPositioned)
+    DisposableEffect(Unit) { onDispose { latest(Rect.Zero) } }
+    return onGloballyPositioned { latest(it.boundsInRoot()) }
 }

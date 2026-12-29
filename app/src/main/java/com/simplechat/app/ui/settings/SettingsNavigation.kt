@@ -60,6 +60,7 @@ internal sealed interface SettingsDialog {
     /** 地区（时间地点提醒里的地点那一项）。 */
     data object Location : SettingsDialog
     data object DefaultPreferences : SettingsDialog
+    data object UserDescription : SettingsDialog
     /** 编辑预设；[preset] 为 null 表示新建。 */
     data class PresetEditor(val preset: Preset?) : SettingsDialog
     data class DeletePreset(val preset: Preset) : SettingsDialog

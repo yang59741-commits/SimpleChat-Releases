@@ -38,7 +38,7 @@ class ReadingPositionTest {
         assertEquals(
             ReadingBookmarkMode.FULL,
             resolveReadingBookmarkMode(
-                hostWidthDp = 360f,
+                space = ReadingBookmarkMode.FULL,
                 focusReading = false,
                 hasTailSpeechNote = false,
                 lowestUserClearanceDp = 160f,
@@ -48,7 +48,7 @@ class ReadingPositionTest {
         assertEquals(
             ReadingBookmarkMode.FULL,
             resolveReadingBookmarkMode(
-                hostWidthDp = 360f,
+                space = ReadingBookmarkMode.FULL,
                 focusReading = false,
                 hasTailSpeechNote = false,
                 lowestUserClearanceDp = null,
@@ -58,17 +58,17 @@ class ReadingPositionTest {
         assertEquals(
             ReadingBookmarkMode.COMPACT,
             resolveReadingBookmarkMode(
-                hostWidthDp = 360f,
+                space = ReadingBookmarkMode.FULL,
                 focusReading = false,
                 hasTailSpeechNote = false,
                 lowestUserClearanceDp = 72f,
             ),
         )
-        // 末条就是用户消息（净空不足短签）→ 彻底退让隐藏，绝不压用户文字或右对齐操作栏
+        // 末条就是用户消息（净空不足短签）→ 使用同排迷你爪，绝不压用户文字或右对齐操作栏
         assertEquals(
-            ReadingBookmarkMode.HIDDEN,
+            ReadingBookmarkMode.MINI,
             resolveReadingBookmarkMode(
-                hostWidthDp = 360f,
+                space = ReadingBookmarkMode.FULL,
                 focusReading = false,
                 hasTailSpeechNote = false,
                 lowestUserClearanceDp = 12f,
@@ -78,7 +78,7 @@ class ReadingPositionTest {
         assertEquals(
             ReadingBookmarkMode.COMPACT,
             resolveReadingBookmarkMode(
-                hostWidthDp = 360f,
+                space = ReadingBookmarkMode.FULL,
                 focusReading = true,
                 hasTailSpeechNote = false,
                 lowestUserClearanceDp = 160f,
@@ -87,17 +87,17 @@ class ReadingPositionTest {
         assertEquals(
             ReadingBookmarkMode.COMPACT,
             resolveReadingBookmarkMode(
-                hostWidthDp = 360f,
+                space = ReadingBookmarkMode.FULL,
                 focusReading = false,
                 hasTailSpeechNote = true,
                 lowestUserClearanceDp = 160f,
             ),
         )
-        // 极窄分屏 → 隐藏
+        // 极窄分屏 → 迷你爪
         assertEquals(
-            ReadingBookmarkMode.HIDDEN,
+            ReadingBookmarkMode.MINI,
             resolveReadingBookmarkMode(
-                hostWidthDp = 280f,
+                space = readingBookmarkSpace(280f, 180f, clearsBubble = true),
                 focusReading = false,
                 hasTailSpeechNote = false,
                 lowestUserClearanceDp = 180f,
@@ -108,15 +108,15 @@ class ReadingPositionTest {
     @Test fun overlayYieldsToHeaderVariantControlsAndFullWidthReadingContent() {
         fun mode(room: Float = 150f, focus: Boolean = false, note: Boolean = false,
                  variants: Boolean = false, streaming: Boolean = false) = resolveReadingBookmarkMode(
-            hostWidthDp = 360f, focusReading = focus, hasTailSpeechNote = note,
-            lowestUserClearanceDp = null, headerClearanceDp = room,
+            space = readingBookmarkSpace(360f, room, clearsBubble = true), focusReading = focus, hasTailSpeechNote = note,
+            lowestUserClearanceDp = null,
             hasVariants = variants, streaming = streaming,
         )
         assertEquals(ReadingBookmarkMode.COMPACT, mode(room = 60f))
-        assertEquals(ReadingBookmarkMode.HIDDEN, mode(room = 40f))
-        assertEquals(ReadingBookmarkMode.HIDDEN, mode(variants = true))
-        assertEquals(ReadingBookmarkMode.HIDDEN, mode(focus = true, note = true))
-        assertEquals(ReadingBookmarkMode.HIDDEN, mode(focus = true, streaming = true))
+        assertEquals(ReadingBookmarkMode.MINI, mode(room = 40f))
+        assertEquals(ReadingBookmarkMode.MINI, mode(variants = true))
+        assertEquals(ReadingBookmarkMode.MINI, mode(focus = true, note = true))
+        assertEquals(ReadingBookmarkMode.MINI, mode(focus = true, streaming = true))
     }
 
     @Test fun bookmarkStripCenterBiasesRightOfStatsChipWhileClearingAiTextAndScreenEdge() {

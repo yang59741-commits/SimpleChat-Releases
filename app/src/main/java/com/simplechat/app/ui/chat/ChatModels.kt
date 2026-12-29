@@ -33,13 +33,13 @@ val ConversationMode.caption: String get() = Res.get(when (this) {
     ConversationMode.ROLEPLAY -> R.string.mode_roleplay_caption
 })
 
-val ReasoningLevel.label: String get() = Res.get(when (this) {
-    ReasoningLevel.OFF -> R.string.reasoning_off
-    ReasoningLevel.LOW -> R.string.reasoning_level_low
-    ReasoningLevel.MEDIUM -> R.string.reasoning_level_medium
-    ReasoningLevel.HIGH -> R.string.reasoning_high
-    ReasoningLevel.MAX -> R.string.reasoning_max
-})
+val ReasoningLevel.label: String get() = when (this) {
+    ReasoningLevel.OFF -> "Off"
+    ReasoningLevel.LOW -> "Low"
+    ReasoningLevel.MEDIUM -> "Medium"
+    ReasoningLevel.HIGH -> "High"
+    ReasoningLevel.MAX -> "Max"
+}
 
 internal enum class ReplyRecovery { KEYS, RESET, COMPACT, SYSTEM_ROUTE, RETRY }
 internal data class FailedReply(val conversationId: String, val replyId: String, val profileId: String, val error: String, val action: ReplyRecovery)
@@ -66,8 +66,11 @@ data class ConversationSettings(
     val defaultPreferences: String = "",
     val globalSystemPrompt: String = "",
 ) {
-    /** 实际是否开启思考：模型支持且档位非 OFF。 */
-    val thinkingEnabled: Boolean get() = model.supportsThinking && reasoningLevel.enabled
+    val thinkingEnabled: Boolean get() = reasoningLevel.enabled
+
+    /** 选档即按原来的手动启用方式请求思考，只覆盖聊天请求，不改写服务商保存的能力标记。 */
+    internal val requestModel: ModelInfo
+        get() = if (thinkingEnabled && !model.supportsThinking) model.copy(supportsThinking = true) else model
 
     val reasoningEffort: String?
         get() = if (thinkingEnabled) reasoningLevel.apiValue else null

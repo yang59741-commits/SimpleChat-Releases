@@ -17,7 +17,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import com.simplechat.app.App
 import com.simplechat.app.AppContainer
@@ -44,7 +46,7 @@ import kotlinx.coroutines.withContext
  * - 沉浸全屏画布 + 画家帽小狼浮顶栏（轻点头像/画室名直接翻阅手账画册）；
  * - 空态采用手绘 2D 立体「Painting」字标（画板 a + 画笔 i + 小兽爪 i）与联动画幅的短灵感卡片；
  * - 成品图统一为拍立得作品卡（收藏后于右上角显示静默星标）+ 与主聊天同款的安静图标操作行（圈改 / 重画 ▾ / 保存 / 更多，同行整合版本切换）；
- * - 底部单行工具条（可视化画幅与设置面板 / 素材卡 / 右端固定预估费用）+ 悬浮不抖动轻提示 + 缩略图下方显性「＋图N」秒插签。
+ * - 输入框下排工具条（可视化画幅与设置面板 / 素材卡 / 右端固定预估费用）+ 悬浮不抖动轻提示 + 缩略图下方显性「＋图N」秒插签。
  */
 @Composable
 internal fun MediaPanel(
@@ -116,8 +118,15 @@ internal fun MediaPanel(
                 onWatermarkLocated()
             }
         }
+        val focusManager = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
         LaunchedEffect(canvasPanelOpen) {
-            if (!canvasPanelOpen) watermarkHighlight = 0
+            if (canvasPanelOpen) {
+                focusManager.clearFocus()
+                keyboard?.hide()
+            } else {
+                watermarkHighlight = 0
+            }
         }
 
         val visibleHistory = remember(history, conversationId) {

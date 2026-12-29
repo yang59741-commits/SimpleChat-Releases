@@ -50,10 +50,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MemorySuggestionTurnTest {
-    private enum class Outcome { SUCCESS, CONFIRM_SAVE, FAILURE, CANCEL, PAUSE, PAUSE_EXTRACTION }
+    private enum class Outcome { SUCCESS, CONFIRM_SAVE, ALREADY_DESCRIBED, FAILURE, CANCEL, PAUSE, PAUSE_EXTRACTION }
 
     @Test fun completedTurnOffersSuggestionUntilMemoryBecomesReadOnly() = runTurn(Outcome.SUCCESS)
     @Test fun confirmingSuggestionShowsSavedBannerAndAutoDismisses() = runTurn(Outcome.CONFIRM_SAVE)
+    @Test fun preferenceInUserDescriptionNeedsNoConfirmationOrMemoryWrite() = runTurn(Outcome.ALREADY_DESCRIBED)
     @Test fun failedTurnDiscardsSuggestion() = runTurn(Outcome.FAILURE)
     @Test fun stoppedTurnDiscardsSuggestion() = runTurn(Outcome.CANCEL)
     @Test fun pausingWhileTheAnswerIsPendingDiscardsSuggestion() = runTurn(Outcome.PAUSE)
@@ -82,6 +83,8 @@ class MemorySuggestionTurnTest {
         val extractionStarted = CompletableDeferred<Call>()
         val extractionReleased = CompletableDeferred<Unit>()
         val suggestionReceipt = CompletableDeferred<String>()
+        val description = if (outcome == Outcome.ALREADY_DESCRIBED) "我叫小林。平时喜欢喝冰美式。" else ""
+        val initialMessages = CompletableDeferred<JSONArray>()
         var active: ChatViewModel? = null
         try {
             NetworkRouting.save(routing.copy(chat = "SYSTEM"))
@@ -92,6 +95,7 @@ class MemorySuggestionTurnTest {
             settings.setApiStyle("OPENAI")
             settings.setWebSearch(false)
             settings.setConversationSummaries(false)
+            settings.setUserDescription(description)
             val conversation = repo.createConversation(ConversationMode.CREATIVE, "CUSTOM", model, title = "Fixture")
 
             val userText = "我平时喜欢喝冰美式"
@@ -128,7 +132,10 @@ class MemorySuggestionTurnTest {
                         else -> error("Unexpected extraction request $requestNumber")
                     }
                 } else when (requestNumber) {
-                    1 -> call("read_memories", "{}")
+                    1 -> {
+                        initialMessages.complete(messages)
+                        call("read_memories", "{}")
+                    }
                     2 -> call("save_memory", args)
                     3 -> {
                         // This request exists only after the real memory tool returned its receipt.
@@ -173,7 +180,14 @@ class MemorySuggestionTurnTest {
                     return@withContext
                 }
                 val receipt = withTimeout(12_000) { suggestionReceipt.await() }
-                assertEquals("queued_for_confirmation", JSONObject(receipt).getString("status"))
+                if (outcome == Outcome.ALREADY_DESCRIBED) {
+                    val system = initialMessages.await().getJSONObject(0)
+                    assertEquals("system", system.getString("role"))
+                    assertTrue(system.getString("content").contains(description))
+                    assertEquals("already_described", JSONObject(receipt).getString("status"))
+                } else {
+                    assertEquals("queued_for_confirmation", JSONObject(receipt).getString("status"))
+                }
                 assertTrue("Suggestion became visible before the reply was committed", vm.pendingMemorySuggestions.isEmpty())
                 val replyId = vm.messages.last().id
                 if (outcome == Outcome.CANCEL) vm.stop()
@@ -183,11 +197,15 @@ class MemorySuggestionTurnTest {
                 }
                 allowAnswer.countDown()
                 val status = when (outcome) {
-                    Outcome.SUCCESS, Outcome.CONFIRM_SAVE, Outcome.PAUSE, Outcome.PAUSE_EXTRACTION -> MessageStatus.DONE
+                    Outcome.SUCCESS, Outcome.CONFIRM_SAVE, Outcome.ALREADY_DESCRIBED,
+                    Outcome.PAUSE, Outcome.PAUSE_EXTRACTION -> MessageStatus.DONE
                     Outcome.FAILURE -> MessageStatus.ERROR
                     Outcome.CANCEL -> MessageStatus.STOPPED
                 }
                 await { !vm.isStreaming && db.messageDao().findById(replyId)?.status == status.name }
+                if (outcome == Outcome.ALREADY_DESCRIBED) {
+                    assertEquals("收到。", db.messageDao().findById(replyId)?.content)
+                }
                 when (outcome) {
                     Outcome.SUCCESS -> {
                         await { vm.pendingMemorySuggestions.size == 1 }
@@ -222,6 +240,7 @@ class MemorySuggestionTurnTest {
             settings.removeProfile(profile)
             settings.setWebSearch(previous.webSearch)
             settings.setConversationSummaries(previous.conversationSummaries)
+            settings.setUserDescription(previous.userDescription)
             NetworkRouting.save(routing)
             repo.searchIndexer.awaitPendingRequests()
             db.close()
