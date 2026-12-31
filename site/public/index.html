@@ -15,6 +15,9 @@
   const saved = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const asked = new URLSearchParams(location.search).get("lang");
   const root = document.documentElement;
+  const today = new Date();
+  if ((today.getMonth() === 11 && today.getDate() === 31) ||
+      (today.getMonth() === 0 && today.getDate() <= 3)) root.dataset.newYear = "";
   root.dataset.theme = saved("fu-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day");
   root.dataset.lang = asked || saved("fu-lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
 })();
@@ -56,6 +59,13 @@
       </p>
     </div>
     <img class="mascot" src="assets/stickers/happy.webp" width="160" height="160" alt="小狼阿烈" data-en-alt="Alie the wolf">
+    <aside class="new-year">
+      <img src="assets/stickers/party.webp" loading="lazy" width="144" height="144" alt="撒花庆祝的阿烈" data-en-alt="Alie popping confetti">
+      <p>
+        <strong data-en="Happy New Year!">元旦快乐！</strong>
+        <span data-en="May you always have someone who listens.">愿你想说的每句话，<br>都有人认真听。</span>
+      </p>
+    </aside>
   </section>
 
   <section class="setup">

@@ -111,6 +111,19 @@ h2 { font-size: 1.4rem; line-height: 1.3; }
   font-weight: 500;
 }
 .mascot { width: 132px; height: 132px; border-radius: 18px; background: var(--field); padding: 8px; }
+.new-year, [data-new-year] .mascot { display: none; }
+[data-new-year] .new-year {
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  gap: .5rem;
+  width: 11rem;
+  text-align: center;
+  text-wrap: balance;
+  font-size: .94rem;
+  line-height: 1.6;
+}
+.new-year strong { display: block; color: var(--say); font-size: clamp(1rem, 5vw, 1.18rem); margin-bottom: .2rem; }
 
 .adventure { display: grid; gap: .9rem; padding: clamp(1.15rem, 4vw, 2rem); }
 .story { background: var(--field); padding: 1rem 1.15rem; border-radius: 14px; }
@@ -184,6 +197,14 @@ footer p:first-child { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; }
 @media (max-width: 720px) {
   .hero { grid-template-columns: minmax(0, 1fr); }
   .mascot { order: -1; width: 84px; height: 84px; }
+  [data-new-year] .new-year {
+    order: -1;
+    grid-template-columns: clamp(4rem, 22vw, 6rem) minmax(0, 1fr);
+    justify-items: start;
+    gap: .8rem;
+    width: auto;
+    text-align: left;
+  }
   .steps { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 540px) {
