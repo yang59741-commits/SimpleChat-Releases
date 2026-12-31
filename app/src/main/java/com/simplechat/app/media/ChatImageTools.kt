@@ -66,7 +66,7 @@ class ChatImageTools private constructor(
             append("本轮用户想新绘聊天表情。调用 generate_image 只会准备一张候选，等用户在输入框上方点『画一张』才开画。不要以现成 [[sticker:id]] 替代。")
             append("用 sticker_label 取名。$CHAT_STICKER_NAME_GUIDE")
             append("不要宣称已经开始绘制或已存入表情库，不要要求文字回复来确认。")
-            append("应用会按情绪自动补原生样图。prompt 只描述动作、神态、道具及用户明确要求的细节，默认半身、方形、透明背景，人物身份由应用提供，请勿擅自指定物种或毛色。")
+            append("应用会按情绪自动补原生样图。prompt 只描述动作、神态、道具及用户明确要求的细节，默认半身、方形，应用自动决定透明处理方式，请省略 transparent，人物身份由应用提供，请勿擅自指定物种或毛色。")
             append("不要自加服饰、场景、画风词或图号。除非用户指定原图或素材卡，请省略参考图标识。")
         }
         append("本轮可用参考图本地标识：")
@@ -125,7 +125,7 @@ class ChatImageTools private constructor(
                         }
                         putJsonObject("reference_ids") {
                             put("type", "array")
-                            put("description", "多参考图或素材卡标识数组（最多 10 项，仅限本轮提供的本地标识），可同时选择角色卡、画风卡与历史图片")
+                            put("description", "多参考图或素材卡标识数组（含展开后的素材卡图片及编辑锚点最多 ${sticker?.limit ?: MediaApi.MAX_REFERENCES} 张，仅限本轮提供的本地标识），可同时选择角色卡、画风卡与历史图片")
                             putJsonObject("items") {
                                 put("type", "string")
                             }
@@ -233,7 +233,7 @@ class ChatImageTools private constructor(
             ?.takeIf { it.isNotEmpty() && it.length <= 16_000 } ?: return rejected("提示词为空或过长")
         val sketchNote = (args["sketch_note"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty().take(60)
         val aspectRatio = args.aspectRatio()
-        val transparent = args.transparent()
+        val transparent = args.transparent() && (sticker == null || (sticker.prefersTransparent && sticker.supportsAlpha))
         val watermark = (args["watermark"] as? JsonPrimitive)?.booleanOrNull ?: true
         val includeWeather = (args["include_weather"] as? JsonPrimitive)?.booleanOrNull ?: false
 
@@ -262,8 +262,9 @@ class ChatImageTools private constructor(
                 rejected("本轮已执行一次生成，新的修改请在下一条消息提出")
             }
         }
-        val assembled = resolveReferences(selectedIds, includeWeather, transparent) ?: return needsReference()
-        if (assembled.references.size > MediaApi.MAX_REFERENCES) return rejected("参考图超过上限（含素材卡和锚点），最多 ${MediaApi.MAX_REFERENCES} 张。")
+        val assembled = resolveReferences(selectedIds, includeWeather, transparent, prompt) ?: return needsReference()
+        val limit = sticker?.limit ?: MediaApi.MAX_REFERENCES
+        if (assembled.references.size > limit) return rejected("参考图超过上限（含素材卡和锚点），最多 $limit 张。")
         if (assembled.stickerSources?.singlePng == true) {
             val primary = assembled.references.firstOrNull() ?: assembled.stickerSources.appearance
             if (assembled.references.size > 1 || (primary != null && !primary.mime.equals("image/png", true))) {
@@ -416,12 +417,14 @@ class ChatImageTools private constructor(
         selectedIds: List<String>,
         includeWeather: Boolean,
         transparent: Boolean,
+        action: String = "",
     ): AssembledInput? {
         val finalRefs = mutableListOf<Attachment>()
         val selectedVaultCards = mutableListOf<VaultCard>()
         val vaultRanges = LinkedHashMap<String, IntRange>()
         var anchorImage: Attachment? = null
         var anchorPair: Pair<Int, Int>? = null
+        var extraPortrait: Attachment? = null
 
         for (id in selectedIds) {
             when (val slot = slots[id]) {
@@ -454,7 +457,12 @@ class ChatImageTools private constructor(
                 is ChatImageReferenceSlot.VaultCardSlot -> {
                     val loaded = slot.loader().filter { it.isImage }
                     if (loaded.isEmpty()) return null
-                    val taken = if (sticker != null && slot.card.fromReward) loaded.take(1) else loaded
+                    val taken = if (sticker != null && slot.card.fromReward) {
+                        if (slot.card.kind == VaultCardKind.CHARACTER) {
+                            extraPortrait = loaded.firstOrNull { !sameImage(it, loaded.first()) }
+                        }
+                        loaded.take(1)
+                    } else loaded
                     selectedVaultCards += slot.card
                     if (taken.isNotEmpty()) {
                         val startOneBased = finalRefs.size + 1
@@ -469,6 +477,7 @@ class ChatImageTools private constructor(
         val stickerSources = sticker?.prepare(
             finalRefs, slots.values, selectedVaultCards, vaultRanges,
             singlePng = transparent && MediaApi.requiresSingleTransparentReference(pricingModel),
+            action = action, extraPortrait = extraPortrait,
         )
         val promptCards = if (stickerSources == null) selectedVaultCards else selectedVaultCards.filterNot { it.fromReward }
         val weatherNote = if (includeWeather) try { weatherNoteProvider?.invoke() }
@@ -530,6 +539,8 @@ class ChatImageTools private constructor(
             pricingModel: String = "",
             stickerLoader: (suspend (String, Boolean) -> Attachment)? = null,
             characterLoader: (suspend () -> Attachment?)? = null,
+            stickerPricingModel: String = pricingModel,
+            imageModel: String = stickerPricingModel,
         ): ChatImageTools {
             val direct = permitsImageGeneration(userText, hasRecentImage || slots.values.any { it is ChatImageReferenceSlot.SingleImage })
             val soft = !direct && hasSoftImageCue(userText, hasRecentImage)
@@ -537,13 +548,13 @@ class ChatImageTools private constructor(
             val isSticker = stickerLoader != null && (direct || soft) && requestsChatSticker(request)
             return ChatImageTools(
                 directAuthorized = direct && !isSticker,
-                pricingModel = pricingModel,
+                pricingModel = if (isSticker) stickerPricingModel else pricingModel,
                 confirmAuthorized = soft || isSticker,
                 slots = slots,
                 legacySingleRefOnly = false,
                 editingImage = requestsImageEdit(userText),
                 sticker = if (isSticker) {
-                    ChatStickerReferences(request, stickerLoader, characterLoader)
+                    ChatStickerReferences(request, stickerLoader, characterLoader, imageModel)
                 } else null,
                 weatherNoteProvider = weatherNoteProvider,
                 generateRequest = generate,

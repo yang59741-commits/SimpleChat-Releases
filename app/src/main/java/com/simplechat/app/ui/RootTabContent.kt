@@ -94,11 +94,12 @@ internal fun RootNavigationState.RootTabContent(
                 onMemoryCheckInDismissed = { activeMemoryCheckIn = null },
                 edgeSwipeState = edgeSwipeState,
             )
-            if (showGuide && tab == RootTab.CHAT && activeMemoryCheckIn == null && pendingChatShare == null) {
+            if (showGuide && zineRoute == null && tab == RootTab.CHAT && activeMemoryCheckIn == null && pendingChatShare == null) {
                 FirstMeetGuide(
                     replay = replayGuide,
                     onDismiss = this@RootTabContent::finishGuide,
                     onOpenShelf = this@RootTabContent::showShelf,
+                    onOpenCenter = { tourCenterOpen = true },
                     onSetup = { zineRoute = ZineRoute.Setup },
                     onMore = { navigateToSettingRoute(AppSettingRoute.SETTINGS_ROOT, null) },
                 )
@@ -106,11 +107,7 @@ internal fun RootNavigationState.RootTabContent(
         }
 
         RootTab.MORE -> SettingsScreen(
-            onReplayGuide = {
-                switchTab(RootTab.CHAT)
-                replayGuide = true
-                showGuide = true
-            },
+            onReplayGuide = { tourCenterOpen = true },
             onQuickSetup = { zineRoute = ZineRoute.Setup },
             focusReading = focusReading,
             onFocusReading = {

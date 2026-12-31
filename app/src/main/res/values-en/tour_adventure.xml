@@ -1,0 +1,23 @@
+<resources>
+    <string name="tour_chapter_travel">Find the adventure shelf</string>
+    <string name="tour_title_trip_entry">Reveal the compass</string>
+    <string name="tour_text_trip_entry">Tap the chat portrait and choose Profile. Confirm Immersive roleplay to lock it on for this chat only. Tap the portrait again and choose the Adventure compass.</string>
+    <string name="tour_title_trip_shelf">Pick a book or write one</string>
+    <string name="tour_text_trip_shelf">Tap Surprise Me to preview a book. Choose Write to generate a draft from an idea or write by hand, then save it to the shelf. Use Import for a JSON script or text in the section template.</string>
+    <string name="tour_title_trip_depart">Your bookmark will wait</string>
+    <string name="tour_text_trip_depart">Tap a spine to preview a book. Opening a new one starts a chat. Tap a bookmark or Continue to resume, or choose Start Over. In the story, expand the hanging sign for tips.</string>
+    <string name="tour_chapter_story">Playing and branching</string>
+    <string name="tour_title_trip_turn">Your turn to write</string>
+    <string name="tour_text_trip_turn">Scroll the sign for context. Hold a bubble or narration to copy the message. Tap stickers to enlarge. Select text, tap Thought or Action to wrap it, then tap again to exit. Tap + for thinking and sticker options.</string>
+    <string name="tour_title_trip_tree">Try another path</string>
+    <string name="tour_text_trip_tree">Swipe left from the middle of the right edge, or tap the branch icon or a milestone. Revisit a stop before the ending to branch off. Regular stories also offer bright dotted circles. Swipe right to close.</string>
+    <string name="tour_title_trip_home">Pause or end a story</string>
+    <string name="tour_text_trip_home">Back pauses the story. Confirm End to make it read-only. Return home opens a new chat. When available, Remember this adventure is on by default and marks it as fiction. Switch it off first to skip saving.</string>
+    <string name="tour_chapter_yihui">Three days in 《回忆》</string>
+    <string name="tour_title_yihui_choice">Look below the choices</string>
+    <string name="tour_text_yihui_choice">Tap a line to send it immediately. If the text field is visible, you can write your own. Clear the text and sticker and close the tray to see suggestions again. With only a board, choose a line to continue.</string>
+    <string name="tour_title_yihui_voice">Read Yi’s thoughts</string>
+    <string name="tour_text_yihui_voice">You play Yi and your companion plays Hui. At the first meteor shower, choose a wish or write your own to rewind three days. Hui forgets the earlier conversation. Yi’s thoughts hint at where you could go next.</string>
+    <string name="tour_title_yihui_collect">Earn the bottle cap</string>
+    <string name="tour_text_yihui_collect">Revisit a stop on the tree and choose again. With memory on, a shared moment or familiar name may unlock a summit choice. Collect both branches and both endings to earn a bottle cap on the shelf.</string>
+</resources>

@@ -1,0 +1,22 @@
+<resources>
+    <string name="tour_practice_note">练习便签 · 给窗台的花浇水</string>
+    <string name="tour_practice_edit">长按会打开编辑。这里只练手，原便签不会变。</string>
+    <string name="tour_practice_restore">已经划去。再点一次，试试从「已完成」恢复。</string>
+    <string name="tour_practice_cross">轻点这张练习便签标完成，长按试试编辑。</string>
+    <string name="tour_practice_resume">轻点音符会从暂停处接着读。试试长按。</string>
+    <string name="tour_practice_send">空草稿时轻点会发出贴纸。这里没有发送。</string>
+    <string name="tour_practice_discard">长按会清除续听位置。这里没有清除，轻点再试。</string>
+    <string name="tour_practice_preview">长按只看大图。再点一下，看看区别。</string>
+    <string name="tour_practice_silent">音符练习 · 不会播放声音</string>
+    <string name="tour_practice_sticker">表情练习 · 模拟空草稿</string>
+    <string name="tour_practice_tap_hold">先轻点上面这张卡，再长按试试。</string>
+    <string name="tour_practice_day">第 1 版 · 晴天</string>
+    <string name="tour_practice_night">第 2 版 · 月夜</string>
+    <string name="tour_practice_history">右滑 · 打开历史</string>
+    <string name="tour_practice_index">左滑 · 打开目录与分支</string>
+    <string name="tour_practice_chat">练习消息 · 在这里左右滑</string>
+    <string name="tour_practice_compare">正在看上一版 · 松手回到月夜</string>
+    <string name="tour_practice_swipe">向左滑看目录，向右滑看历史。这里只演示方向。</string>
+    <string name="tour_practice_hold_art">在月亮上按住看上一版，松手回来。也可以滑动换版。</string>
+    <string name="tour_practice_next_art">这张是第一版。反向滑回月夜，再按住对比。</string>
+</resources>

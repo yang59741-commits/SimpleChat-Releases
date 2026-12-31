@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.theme.TextPrimaryLight
 
@@ -147,6 +149,7 @@ internal fun BoxScope.BrainActionLeaves(
             modifier = Modifier
                 .align(AbsoluteAlignment.TopLeft)
                 .absolutePadding(left = layout.searchLeft, top = layout.searchTop)
+                .guideAnchor(GuideTarget.BrainSearch)
                 .zIndex(25f),
         )
     }

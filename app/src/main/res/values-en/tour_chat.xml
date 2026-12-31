@@ -1,0 +1,49 @@
+<resources>
+    <string name="tour_chapter_reading">Pick up where you left off</string>
+    <string name="tour_title_read_paw">A paw marks your place</string>
+    <string name="tour_text_read_paw">Leave while reading older messages. When you return, tap the vertical tab by the composer to jump back. In tight spaces, look for a tiny paw on its top left edge.</string>
+    <string name="tour_title_read_flow">Explore other versions</string>
+    <string name="tour_text_read_flow">Scroll or send to tuck the paw away. Tap an older bubble for tools, scroll to hide them. Refresh offers a rewrite or, when available, a continuation. The arrows beside ‹ 2/3 › switch versions and later messages.</string>
+    <string name="tour_title_read_actions">Find the original words</string>
+    <string name="tour_text_read_actions">Tap Copy to select a passage and paste it into the composer to edit. Tap a citation card for its source. For excerpts sent to the model, open the context ring and tap Last request.</string>
+
+    <string name="tour_chapter_speak">Read aloud and resume</string>
+    <string name="tour_title_speak_start">Listen to a reply</string>
+    <string name="tour_text_speak_start">Tap the speaker on a finished reply within 24 hours. Tap an older bubble to reveal it. Hold the speaker to generate fresh audio and clear its saved position.</string>
+    <string name="tour_title_speak_note">Pause with the square</string>
+    <string name="tour_text_speak_note">Tap the square on one of the last three assistant replies in this chat to leave a music note. On older replies it stops playback. You can keep three notes across all chats.</string>
+    <string name="tour_title_speak_resume">Tap the note to resume</string>
+    <string name="tour_text_speak_resume">Tap the note or speaker to continue. Hold the note to discard it. Notes last up to an hour and expire at midnight, when the reply turns 24 hours old or when it leaves the latest three.</string>
+
+    <string name="tour_chapter_stickers">Pick and organize stickers</string>
+    <string name="tour_title_sticker_pick">Hold for a preview</string>
+    <string name="tour_text_sticker_pick">Open stickers and hold one to preview. With an empty draft and no reply streaming, a tap sends it. Type first to attach it, then tap × to remove it. Hold a sticker in chat to clip it to your journal.</string>
+    <string name="tour_title_sticker_group">Make a group</string>
+    <string name="tour_text_sticker_group">Scroll the group bar sideways. Tap ＋ to add a group or hold yours to rename or delete it. Hold a custom sticker to move or save it. Deleting a group returns its stickers to Custom.</string>
+    <string name="tour_title_sticker_suggest">Try typing “hugs”</string>
+    <string name="tour_text_sticker_suggest">Under ＋, turn on sticker suggestions. Type up to 15 characters on one line and tap a match to attach it. After the last match, suggestions fade in 5 seconds. Thinking and the context ring return in 10.</string>
+
+    <string name="tour_chapter_make_sticker">Make a custom sticker</string>
+    <string name="tour_title_sticker_ask">Describe a pose</string>
+    <string name="tour_text_sticker_ask">Under ＋, let the assistant send stickers. Try “Make a new sticker with a squinty smile and one paw over the face” for a proposal. When Custom is empty, tap Make sticker to pick an image.</string>
+    <string name="tour_title_sticker_confirm">Check the cost first</string>
+    <string name="tour_text_sticker_confirm">Choose a separate sticker model under More → Multimodal and extension services → Image generation. Review references and cost. Tap Draw to submit and save the result in Custom, or dismiss with Not now.</string>
+    <string name="tour_title_sticker_adjust">Fine-tune this one</string>
+    <string name="tour_text_sticker_adjust">Tap Pose &amp; style to edit the action or composition or choose a sticker preset from the character studio. Add a pose reference if there is room. Tap Apply once to review before drawing.</string>
+
+    <string name="tour_chapter_notes">Sticky notes</string>
+    <string name="tour_title_note_board">Keep plans close</string>
+    <string name="tour_text_note_board">Open Sticky notes from the top right chat menu. Tap ＋ to add a note or its text to edit. Locking lets the assistant read it but prevents changes and deletion. A side board can appear as you plan.</string>
+    <string name="tour_title_note_cross">Tap to check it off</string>
+    <string name="tour_text_note_cross">Tap a side note to finish it, or expand Done and tap again to reopen. Hold to edit. Tap empty chat space or flick right to close. Swipe it away three times in a row without interacting for 15 quiet minutes.</string>
+    <string name="tour_title_note_restore">Bring a note back</string>
+    <string name="tour_text_note_restore">Tap Restore beside a crossed-out note. After the assistant deletes notes, you have 8 seconds to undo. The Bin keeps up to 100 notes for up to 14 days. Emptying it is permanent.</string>
+
+    <string name="tour_chapter_reminders">Reminders and suggestions</string>
+    <string name="tour_title_note_due">Give it a deadline</string>
+    <string name="tour_text_note_due">When adding or editing a note, choose today, tomorrow or three days from now. For a specific time, tap Custom, pick the date and time, then save. Clear and save to remove the deadline.</string>
+    <string name="tour_title_note_alarm">When a note is due</string>
+    <string name="tour_text_note_alarm">Turn on Note reminders in Sticky notes. Without notification permission, reminders appear only in the app. When an active note is due, mark it done, dismiss or snooze for 30 minutes. Snoozing keeps the deadline.</string>
+    <string name="tour_title_note_propose">Review suggestions</string>
+    <string name="tour_text_note_propose">When a note suggestion appears in chat, review it and edit with the pencil. Confirm the items you want to add to the board, or dismiss the suggestion.</string>
+</resources>

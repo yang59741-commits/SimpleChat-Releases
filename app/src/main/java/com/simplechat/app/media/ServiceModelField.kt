@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardActionButton
 import com.simplechat.app.ui.settings.SettingsNavRow
 import com.simplechat.app.ui.settings.TextInputDialog
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -86,7 +86,7 @@ internal fun ServiceModelField(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            CapsuleButton(
+            CardActionButton(
                 text = stringResource(when {
                     loading -> R.string.models_refreshing
                     choices.isEmpty() -> R.string.service_fetch_models
@@ -94,16 +94,15 @@ internal fun ServiceModelField(
                 }),
                 modifier = Modifier.heightIn(min = 48.dp),
                 leadingIcon = AppIcons.Refresh,
-                selected = choices.isEmpty(),
+                emphasized = choices.isEmpty(),
                 enabled = enabled && !loading && !missing,
                 onClick = { failure = null; loading = true },
             )
             if (choices.isNotEmpty()) {
-                CapsuleButton(
+                CardActionButton(
                     text = stringResource(R.string.service_choose_models, choices.size),
                     leadingIcon = AppIcons.ListChecks,
                     modifier = Modifier.heightIn(min = 48.dp),
-                    selected = true,
                     enabled = enabled && !loading,
                     onClick = { picking = true },
                 )

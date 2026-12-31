@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardActionButton
 import com.simplechat.app.ui.common.CrayonHatch
 import com.simplechat.app.ui.common.LoadedImage
 import com.simplechat.app.ui.common.SketchShapes
@@ -138,7 +138,7 @@ internal fun RewardCard(
                             )
                         }
                         if (sharpState == LoadedImage.Missing) {
-                            CapsuleButton(text = stringResource(R.string.viewer_image_missing), onClick = onOpenReward)
+                            CardActionButton(text = stringResource(R.string.viewer_image_missing), leadingIcon = AppIcons.Image, onClick = onOpenReward)
                         }
                         if (!tearing) {
                             milestone?.let {
@@ -239,17 +239,16 @@ internal fun RewardCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.actionText,
                     )
-                    record == null -> MedicationAction(
+                    record == null -> CardActionButton(
                         stringResource(R.string.daily_window_check_in),
                         onTakePhoto,
-                        icon = AppIcons.Camera,
+                        leadingIcon = AppIcons.Camera,
                         enabled = !locked,
                     )
-                    image == null -> CapsuleButton(
+                    image == null -> CardActionButton(
                         text = stringResource(if (photo == null) R.string.daily_checkin_details else R.string.v3_med_photo_view),
                         leadingIcon = AppIcons.Image,
                         onClick = onOpenPhoto,
-                        modifier = Modifier.sizeIn(minHeight = 48.dp),
                     )
                 }
             }
@@ -395,10 +394,9 @@ private fun RewardMessage(icon: ImageVector, title: String, hint: String?, actio
         hint?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = colors.actionText, textAlign = TextAlign.Center)
         }
-        CapsuleButton(
+        CardActionButton(
             text = action,
             onClick = onAction,
-            modifier = Modifier.sizeIn(minHeight = 48.dp),
         )
     }
 }

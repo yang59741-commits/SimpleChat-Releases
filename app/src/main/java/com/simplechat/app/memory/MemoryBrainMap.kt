@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.rememberMotionEnabled
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.TabularNumbers
@@ -243,7 +245,7 @@ internal fun MemoryBrainMap(
                     history = history,
                     enabled = canUndo,
                     onUndo = onUndo,
-                    modifier = Modifier.padding(end = 6.dp),
+                    modifier = Modifier.padding(end = 6.dp).guideAnchor(GuideTarget.BrainHistory),
                 )
                 Box(
                     modifier = Modifier

@@ -56,7 +56,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenuCheck
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardChoices
 import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.SoftLineWidth
@@ -344,20 +344,12 @@ internal fun TextInputDialog(
                     )
                     Spacer(Modifier.size(6.dp))
                 }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    presets.forEach { (presetLabel, presetValue) ->
-                        CapsuleButton(
-                            text = presetLabel,
-                            selected = value.trim().equals(presetValue, ignoreCase = true),
-                            enabled = !saving,
-                            onClick = { field = TextFieldValue(presetValue, TextRange(presetValue.length)) },
-                        )
-                    }
-                }
+                CardChoices(
+                    options = presets.map { (label, preset) -> preset to label },
+                    selected = presets.firstOrNull { value.trim().equals(it.second, ignoreCase = true) }?.second,
+                    onSelect = { field = TextFieldValue(it, TextRange(it.length)) },
+                    enabled = !saving,
+                )
             }
 
             // 空字段已有占位提示时，保留禁用状态，避免首次打开就重复显示相同的红字。

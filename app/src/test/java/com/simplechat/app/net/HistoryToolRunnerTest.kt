@@ -89,6 +89,44 @@ class HistoryToolRunnerTest {
         assertEquals(listOf(HistoryToolRunner.SEARCH_NAME, HistoryToolRunner.READ_NAME), names(plain.definitions(alwaysRead = false)))
     }
 
+    @Test fun `directory grants only displayed handles and successful reads can page until revoked`() {
+        var directory = mapOf("D1" to "first", "D2" to "second")
+        val reads = mutableListOf<HistoryReadQuery>()
+        val history = HistoryToolRunner(
+            search = { "{}" },
+            read = {
+                reads += it
+                if (it.conversationId == "first") """{"error":"deleted"}""" else """{"conversation_id":"second"}"""
+            },
+            directory = { directory },
+        )
+        fun read(id: String) = history.run(HistoryToolRunner.READ_NAME, """{"conversation_id":"$id"}""")
+        assertTrue(HistoryToolRunner.READ_NAME in names(history.definitions(alwaysRead = false)))
+        assertEquals(HistoryToolRunner.HISTORY_UNAVAILABLE, read("D3"))
+        assertEquals(HistoryToolRunner.HISTORY_UNAVAILABLE, read("second"))
+        read("D1")
+        assertEquals(HistoryToolRunner.HISTORY_UNAVAILABLE, read("first"))
+        read("D2")
+        history.run(HistoryToolRunner.READ_NAME, """{"conversation_id":"second","before_message_id":"m1"}""")
+        directory = emptyMap()
+        assertEquals(HistoryToolRunner.HISTORY_UNAVAILABLE, read("D2"))
+        assertEquals(HistoryToolRunner.HISTORY_UNAVAILABLE, read("second"))
+        assertEquals(listOf(
+            HistoryReadQuery("first"), HistoryReadQuery("second"), HistoryReadQuery("second", beforeMessageId = "m1"),
+        ), reads)
+    }
+
+    @Test fun `directory uses the same four reads as other sources and cannot override a refusal`() {
+        val directory = { mapOf("D1" to "first") }
+        val read: suspend (HistoryReadQuery) -> String = { """{"conversation_id":"first"}""" }
+        val denied = HistoryToolRunner(search = null, read = read, directory = directory)
+        val args = """{"conversation_id":"D1"}"""
+        assertEquals(HistoryToolRunner.HISTORY_UNAVAILABLE, denied.run(HistoryToolRunner.READ_NAME, args))
+        val history = HistoryToolRunner(search = { "{}" }, read = read, directory = directory, extraReadable = { listOf("memory") })
+        repeat(4) { assertTrue("first" in history.run(HistoryToolRunner.READ_NAME, args)) }
+        assertTrue("阅读次数已用尽" in history.run(HistoryToolRunner.READ_NAME, """{"conversation_id":"memory"}"""))
+    }
+
     @Test fun `relative dates belong to the turn reminder and denial removes both tools`() {
         val policy = runner().policy()
         assertTrue("今天是" !in policy)

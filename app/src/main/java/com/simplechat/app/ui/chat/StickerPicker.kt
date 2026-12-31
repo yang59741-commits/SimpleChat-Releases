@@ -48,6 +48,8 @@ import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonized
 import com.simplechat.app.ui.common.rememberAssistantProfile
 import com.simplechat.app.ui.common.softLine
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalChatColors
 
 internal val StickerSmileIcon by lazy {
@@ -170,7 +172,8 @@ internal fun StickerPicker(
     } else key(activeTab) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(if (wide) 6 else 4),
-            modifier = Modifier.fillMaxWidth().heightIn(max = if (wide) 126.dp else 216.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = if (wide) 126.dp else 216.dp)
+                .guideAnchor(GuideTarget.StickerGrid),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(vertical = 4.dp),

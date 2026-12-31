@@ -35,6 +35,8 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.TopBarCircleButton
 import com.simplechat.app.ui.common.crayonBorder
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 
@@ -77,6 +79,7 @@ internal fun AdventureNavigation(
         Box {
             TopBarCircleButton(
                 icon = AppIcons.Branch,
+                modifier = Modifier.guideAnchor(GuideTarget.TripTree),
                 contentDescription = stringResource(R.string.adventure_tree_title),
                 onClick = onOpenTree,
                 seed = 19,
@@ -108,6 +111,7 @@ internal fun AdventureNavigation(
             AdventureTextLink(
                 text = stringResource(R.string.adventure_end_short),
                 onClick = onFinish,
+                modifier = Modifier.guideAnchor(GuideTarget.TripFinish),
                 enabled = actionEnabled,
             )
         }

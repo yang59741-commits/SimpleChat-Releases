@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tour_chapter_files">文件、照片与分享</string>
+    <string name="tour_title_file_import">提取内容，还是直传 PDF？</string>
+    <string name="tour_text_file_import">点「＋ → 文件」多选文档，本机提取文字和表格，PDF 每次最多选 12 页。原件直传仅限 PDF，每条合计最多 128 MiB。DeepSeek 官方连接请用「文件」。</string>
+    <string name="tour_title_file_shelf">在书架上翻照片</string>
+    <string name="tour_text_file_shelf">横滑书架，点文件查看，长按可拉出消息书签。点相框看大图，轻点藏起工具，双击或双指缩放，放大后拖动看细节。还原后左右滑换图，下拉退出。</string>
+    <string name="tour_title_file_share">从别的应用带进来</string>
+    <string name="tour_text_file_share">在系统分享或划词菜单里选 Fu chat。分享至空白新对话会先填入草稿。出现弹窗时，选「填入输入框」可先改再发。解释、翻译和总结会直接提问。</string>
+    <string name="tour_chapter_branches">版本、分支与导出</string>
+    <string name="tour_title_branch_versions">同一问题，换个模型答</string>
+    <string name="tour_text_branch_versions">轻点旧回复显示操作栏，点循环箭头选「换模型重写」。新回答保存在原问题下，全局模型不变。点版本号两侧的箭头切换，对应的后续消息也会跟着切换。</string>
+    <string name="tour_title_branch_tree">给分支起名，或另开对话</string>
+    <string name="tour_text_branch_tree">点聊天右上角「… → 目录与分支 → 分支树」，点节点切换，点铅笔命名，留空保存可清除。想另开一段聊天，点消息下的分叉图标，复制到这条为止，原对话保留。</string>
+    <string name="tour_title_branch_export">导出当前分支或全部版本</string>
+    <string name="tour_text_branch_export">点「＋ → 对话设置」，往下找「导出当前对话」。TXT 和 Markdown 只写当前选中的分支。要保留这段对话的所有分支和版本，选 JSON。分享前检查文件原文。</string>
+    <string name="tour_chapter_shortcuts">常用快捷操作</string>
+    <string name="tour_title_tap_more">再点一次当前标签</string>
+    <string name="tour_text_tap_more">开屏动画播放时，轻点屏幕或按返回就能跳过。底栏再点「聊天」回到最新消息，再点「记忆」回到记忆库顶部，再点「更多」回到设置首页。</string>
+    <string name="tour_title_private_flame">三击火苗切换打卡显示</string>
+    <string name="tour_text_private_flame">在「打卡进度」快速连点火苗三次，确认开启保护。重复操作可恢复。提醒照常，原照隐藏，相关内容按规则折叠，可能遗漏。完整备份仍含原文和照片。</string>
+    <string name="tour_title_quick_assistant">用斜杠叫出设置助手</string>
+    <string name="tour_text_quick_assistant">普通聊天里新写一条纯文字「/设置 调大字号」，点发送就把问题交给设置助手，不写进聊天记录。只想打开助手，可单发 /help，或点右上角「… → 设置助手」。</string>
+    <string name="tour_chapter_formats">表格、公式与画板</string>
+    <string name="tour_title_text_table">复制表格有两种方式</string>
+    <string name="tour_text_text_table">宽表可以左右滑。点表格上方的行列数全屏查看。轻点「复制」得到制表符分隔的内容，方便粘进电子表格。长按同一按钮，复制 Markdown 原文。</string>
+    <string name="tour_title_text_math">放大公式和流程图</string>
+    <string name="tour_text_text_math">点公式或流程图预览，双指缩放，拖动看细节。双击公式切换放大和适屏，还能复制 LaTeX。双击流程图可在原尺寸和适屏间切换。</string>
+    <string name="tour_title_text_board">试运行一块画板</string>
+    <string name="tour_text_text_board">HTML、HTM 或 SVG 代码块写完后，点「预览画板」。画板会拦截外部资源，依赖联网的内容可能不显示。切到「源码」可以复制，回到画板点「重新运行」从头试。</string>
+</resources>

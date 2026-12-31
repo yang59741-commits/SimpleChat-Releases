@@ -66,6 +66,7 @@ internal fun StickerConfirmationBar(
     onAdjust: (StickerDrawing) -> Unit,
     onConfirm: (PendingImageProposal) -> Unit,
     onDismiss: () -> Unit,
+    guideReady: Boolean = false,
 ) {
     val store = (LocalContext.current.applicationContext as App).container.stickerTemplates
     var failed by remember(proposal.id) { mutableStateOf(false) }
@@ -100,6 +101,7 @@ internal fun StickerConfirmationBar(
     if (editing) {
         StickerTuningDialog(
             proposal, drawing ?: StickerDrawing(), templates?.items.orEmpty(),
+            guideReady = guideReady,
             onDismiss = { editing = false },
             onApply = { onAdjust(it); editing = false },
         )

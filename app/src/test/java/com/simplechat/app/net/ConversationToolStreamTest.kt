@@ -1,5 +1,7 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.data.ConversationDirectory
+import com.simplechat.app.db.LinkedConversationRow
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
@@ -78,6 +80,58 @@ class ConversationToolStreamTest {
 
     private fun bare(name: String, id: String, arguments: String): StreamEvent =
         StreamEvent.ToolCallDelta(ToolCallDeltaDto(0, id, FunctionDeltaDto(name, arguments)))
+
+    @Test fun `the model can leave every directory entry unopened`() = runBlocking {
+        val directory = ConversationDirectory.snapshot(listOf(LinkedConversationRow("old", "上周的旅行", 1)))
+        val greeting = OutMessageDto("user", MessageContent.text("抱抱我吧\n" + directory.text))
+        val events = SearchChatStream(
+            search = null,
+            historyDirectory = { directory.idsByAlias },
+            historySearch = { throw AssertionError("No search requested") },
+            historyRead = { throw AssertionError("No read requested") },
+            complete = {
+                assertEquals("auto", it.toolChoice)
+                flowOf(StreamEvent.Content("来，抱一下。"), StreamEvent.Done)
+            },
+        ).stream(request.copy(messages = listOf(greeting))).toList()
+        assertEquals(listOf(StreamEvent.Content("来，抱一下。"), StreamEvent.Done), events)
+    }
+
+    @Test fun `a greeting lets the model read its chosen directory entry without a keyword or search turn`() = runBlocking {
+        val directory = ConversationDirectory.snapshot(listOf(
+            LinkedConversationRow("private-one", "最近的电影", 2),
+            LinkedConversationRow("private-two", "面试准备", 1),
+        ))
+        val greeting = OutMessageDto("user", MessageContent.text("我回来啦\n" + directory.text))
+        val reads = mutableListOf<HistoryReadQuery>()
+        var turns = 0
+        val events = SearchChatStream(
+            search = null,
+            historyDirectory = { directory.idsByAlias },
+            historySearch = { throw AssertionError("Unexpected keyword search") },
+            historyRead = {
+                reads += it
+                """{"conversation_id":"private-two","messages":[{"role":"user","text":"明天下午三点去面试"}]}"""
+            },
+            complete = { req ->
+                turns++
+                if (turns == 1) {
+                    assertTrue(reads.isEmpty())
+                    assertTrue("D2 面试准备" in req.messages.last().content.jsonPrimitive.content)
+                    assertTrue("不必有共同关键词" in req.messages.first().content.jsonPrimitive.content)
+                    assertFalse("private-two" in req.messages.toString() + req.tools.toString())
+                    flowOf(bare("read_conversation", "direct", """{"conversation_id":"D2"}"""), StreamEvent.Done)
+                } else {
+                    assertEquals("direct", req.messages.last().toolCallId)
+                    assertTrue("三点去面试" in req.messages.last().content.jsonPrimitive.content)
+                    flowOf(StreamEvent.Content("回来啦，下午还顺利吗？"), StreamEvent.Done)
+                }
+            },
+        ).stream(request.copy(messages = listOf(greeting))).toList()
+        assertEquals(2, turns)
+        assertEquals(listOf(HistoryReadQuery("private-two")), reads)
+        assertEquals(listOf("reading", "done"), events.filterIsInstance<StreamEvent.HistoryStatus>().map { it.stage })
+    }
 
     @Test fun `keyword-free search and read run with an empty query instead of being refused`() = runBlocking {
         val searchQueries = mutableListOf<String>()

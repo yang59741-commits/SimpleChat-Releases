@@ -175,7 +175,10 @@ internal class StickerConfirmationBarUiTest {
                         val restored = requireNotNull(vm.pendingSticker)
                         assertTrue(restored.prompt.contains(pose))
                         assertFalse(restored.prompt.contains(watercolor))
-                        assertEquals(2, restored.references.size)
+                        assertEquals(
+                            listOf("alie_confused.webp", "alie_happy.webp", "alie_cheer.webp", "alie_ok.webp", "alie_hug.webp"),
+                            restored.references.map { it.name },
+                        )
                         assertEquals("27", vm.composerFor(conversation).input.value)
                     }
                 }

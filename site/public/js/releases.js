@@ -2,6 +2,18 @@
 window.FU_REPO = "yang59741-commits/SimpleChat-Releases";
 window.FU_RELEASES = [
   {
+    v: "1.8.4", date: "2026-12-31", bytes: 73980131,
+    sha: "ebea26fa05cdc6431e3d6c2801a5555604b045b62fc24d4723b51b95d16e55b4",
+    title: ["教学中心、19 张新表情和分用途绘图", "Tour center, 19 new stickers and separate image models"],
+    notes: [
+      ["首次引导精简到 7 步。打开「更多 → 教学中心」，搜索 54 章教学，按手势查找操作，或在示例里练习划掉便签、切换画作版本等动作。", "The introduction takes seven steps. Search 54 chapters in More → Tour center, browse gestures or practice crossing off notes and comparing artwork versions."],
+      ["阿烈新增 19 张日常表情，内置表情共 44 张。输入「遵命」「吃瓜」或 🧋 试试。短语和 Emoji 也能联想到自制表情。", "Alie has 19 new reactions, for a total of 44 built-in stickers. Try typing “salute”, “popcorn” or 🧋. Phrases and emoji also suggest custom stickers."],
+      ["画表情时按模型容量搭配画风、动作和角色参考图，点「画一张」前能核对数量和费用。遇到纯黑或纯白背景，应用会尝试在本机去背。", "Sticker drawing fits style, pose and character references to the chosen model. Review the count and cost before confirming. The app can remove plain black or white backgrounds on-device."],
+      ["在「更多 → 多模态与扩展服务 → 图像生成」可为自制表情和每日奖励图分别选渠道、填密钥和选模型。同机覆盖升级会保留已保存的密钥、绘图模型和首选账号。表情和奖励图默认跟随通用绘图，杂志封面配置保持不变。", "Under Image generation in More, you can set a separate provider, key and model for custom stickers and daily rewards. Updating in place keeps saved keys, image models and the preferred account. Both features use the general service by default. Magazine cover settings stay as they are."],
+      ["开启「最近会话目录」后，普通和沉浸聊天里，模型都可以从目录中选一段旧聊，读过再决定是否提起。关掉目录后仍可按需查找历史。", "With the recent chat directory on, the model can choose a past chat to read before deciding whether to bring it up in either mode. You can still request history searches with the directory off."],
+    ],
+  },
+  {
     v: "1.8.3", date: "2026-12-30", bytes: 66072500,
     sha: "857ae26fe3d31755bf4c63f26a0c49ae002107e84ad4d5b6a9de57afa0dba770",
     title: ["双排输入框、五档思考与「关于我」", "Two-row input, five thinking levels and About me"],

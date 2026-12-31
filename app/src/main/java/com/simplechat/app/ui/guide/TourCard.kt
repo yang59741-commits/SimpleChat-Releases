@@ -147,10 +147,9 @@ private fun TourExplanation(
 ) {
     val step = player.step
     val welcome = player.chapter == TourChapter.CORE && player.index == 0
-    val title = if (welcome) stringResource(step.title, rememberAssistantProfile().name) else stringResource(step.title)
-    val text = if (step.target == GuideTarget.CheckIn && LocalMedicationPrivacy.current) {
-        R.string.guide_private_check_body
-    } else step.body
+    val title = if (welcome) stringResource(step.title, rememberAssistantProfile().name)
+        else stringResource(step.visibleTitle(LocalMedicationPrivacy.current))
+    val text = step.visibleBody(LocalMedicationPrivacy.current)
     Column(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!compact) {
             TourHeading(player, onContents)
@@ -174,25 +173,29 @@ private fun TourExplanation(
             color = MaterialTheme.colorScheme.onSurface,
         )
         if (step.body == R.string.tour_text_hold) BookmarkTourDemo()
+        TourGestureDemo(step)
     }
 }
 
 @Composable
 private fun TourHeading(player: TourPlayback, onContents: (Boolean) -> Unit) {
     val ink = LocalChatColors.current.sayText
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(
+        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             stringResource(player.chapter.heading),
-            Modifier.weight(1f), color = ink,
+            Modifier.padding(end = 6.dp), color = ink,
             style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
         )
-        Text(
-            stringResource(R.string.guide_progress, player.index + 1 - player.first, player.chapter.steps.size - player.first),
-            Modifier.background(LocalChatColors.current.fieldBackground, CircleShape)
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (player.chapter == TourChapter.CORE) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.guide_progress, player.index + 1 - player.first, player.chapter.steps.size - player.first),
+                Modifier.background(LocalChatColors.current.fieldBackground, CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface,
+            )
             TextButton(onClick = { onContents(true) }) { Text(stringResource(R.string.tour_contents), color = ink) }
         }
     }
@@ -245,7 +248,7 @@ private fun TourPortrait(step: TourStep, modifier: Modifier) {
 
 @Composable
 private fun TourControls(player: TourPlayback) {
-    player.step.link?.let { link ->
+    player.step.link?.takeUnless { player.preview }?.let { link ->
         OutlinedButton(onClick = player::followLink, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(link.label), color = LocalChatColors.current.sayText)
         }
@@ -254,7 +257,11 @@ private fun TourControls(player: TourPlayback) {
         if (!player.last) {
             TextButton(onClick = player::close) {
                 Text(
-                    stringResource(if (player.chapter == TourChapter.CORE) R.string.guide_skip else R.string.tour_skip_page),
+                    stringResource(when {
+                        player.preview -> R.string.tour_to_directory
+                        player.chapter == TourChapter.CORE -> R.string.guide_skip
+                        else -> R.string.tour_skip_page
+                    }),
                     color = LocalChatColors.current.sayText,
                 )
             }
@@ -264,6 +271,7 @@ private fun TourControls(player: TourPlayback) {
         }
         Button(onClick = player::next) {
             val label = when {
+                player.preview && player.last -> R.string.tour_to_directory
                 player.last && player.chapter == TourChapter.CORE -> R.string.tour_begin_chat
                 player.last -> R.string.tour_done
                 player.chapter == TourChapter.CORE && player.index == 0 -> R.string.tour_start
@@ -276,6 +284,11 @@ private fun TourControls(player: TourPlayback) {
 
 @Composable
 private fun TourContents(player: TourPlayback, modifier: Modifier, onReturn: () -> Unit) {
+    var browse by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (browse) {
+        TourDirectory(modifier, onClose = { browse = false })
+        return
+    }
     val name = rememberAssistantProfile().name
     Text(stringResource(R.string.tour_topics), style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onSurface)
@@ -288,11 +301,17 @@ private fun TourContents(player: TourPlayback, modifier: Modifier, onReturn: () 
                 ) {
                     Text((index - player.first + 1).toString(), Modifier.padding(end = 12.dp))
                     Text(
-                        if (index == 0) stringResource(step.title, name) else stringResource(step.title),
+                        if (step.title == R.string.tour_title_hello) stringResource(step.title, name)
+                        else stringResource(step.visibleTitle(LocalMedicationPrivacy.current)),
                         Modifier.weight(1f), fontWeight = if (player.index == index) FontWeight.Bold else FontWeight.Normal,
                     )
                 }
             }
+        }
+    }
+    if (!player.preview) {
+        OutlinedButton(onClick = { browse = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.journal_replay))
         }
     }
     TextButton(onClick = onReturn, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.tour_back)) }

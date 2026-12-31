@@ -1,0 +1,23 @@
+<resources>
+    <string name="tour_chapter_chat_tools">Composer and voice shortcuts</string>
+    <string name="tour_chapter_navigation">History, index and new chats</string>
+    <string name="tour_chapter_places">Profile and bottom tabs</string>
+    <string name="tour_link_brain">Explore the brain map</string>
+    <string name="tour_section_start">Essentials</string>
+    <string name="tour_section_chat">Chat and reading</string>
+    <string name="tour_section_companion">Companion and adventures</string>
+    <string name="tour_section_tools">Stickers, voice and studio</string>
+    <string name="tour_section_memory">Memory, notes and check-ins</string>
+    <string name="tour_section_journal">Journal and weekly issues</string>
+    <string name="tour_section_config">Connections, preferences and backups</string>
+    <string name="tour_all">All</string>
+    <string name="tour_updated">Updates</string>
+    <string name="tour_gestures">Gestures</string>
+    <string name="tour_title_private_status">Review check-ins</string>
+    <string name="tour_text_private_status">Tap a date to review its check-in. To change the display, use the same gesture in the progress section.</string>
+    <string name="tour_search_hint">Search tours</string>
+    <string name="tour_clear_search">Clear tour search</string>
+    <string name="tour_on_chat">In chat</string>
+    <string name="tour_no_matches">No matches here. Try a different word or switch to All.</string>
+    <string name="tour_to_directory">Back to list</string>
+</resources>

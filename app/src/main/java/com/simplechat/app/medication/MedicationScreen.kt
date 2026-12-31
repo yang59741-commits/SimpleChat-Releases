@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
 import com.simplechat.app.data.userMessage
+import com.simplechat.app.media.forRewardDrawing
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuDivider
@@ -126,7 +127,8 @@ fun MedicationScreen(
     val reward by rewardStore.flow.collectAsState(initial = remember(rewardStore) { rewardStore.read() })
     val rewardStatus by rewardEngine.status.collectAsState()
     /** null = 配置还没读出来，这时不下「未配置」的结论，免得闪一下警告。 */
-    val mediaConfig by container.mediaConfigStore.flow.collectAsState(initial = null)
+    val services by container.mediaConfigStore.flow.collectAsState(initial = null)
+    val mediaConfig = services?.forRewardDrawing()
     val readiness = mediaConfig?.let { RewardReadiness.of(reward.settings, it.effectiveImageApiKey) }
     val todayReward = reward.images[today]
     val missed = dose.expired && record == null

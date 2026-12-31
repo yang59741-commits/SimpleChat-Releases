@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppSlider
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardChoices
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.settings.RowDivider
@@ -139,26 +138,16 @@ internal fun ServiceFields.SpeechServiceSettings(perform: (suspend () -> Unit) -
                 RowDivider(inset = 16.dp)
                 if (!draft.useCompatibleTts) {
                     TextRow(modelLabel, draft.ttsModel, TtsModelStandard) { c, v -> c.copy(ttsModel = v) }
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        CapsuleButton(
-                            text = stringResource(R.string.services_tts_model_standard),
-                            selected = draft.ttsModel == TtsModelStandard,
-                            enabled = editable,
-                            onClick = { draft = draft.copy(ttsModel = TtsModelStandard) },
-                        )
-                        CapsuleButton(
-                            text = stringResource(R.string.services_tts_model_expressive),
-                            selected = draft.ttsModel == TtsModelExpressive,
-                            enabled = editable,
-                            onClick = { draft = draft.copy(ttsModel = TtsModelExpressive) },
-                        )
-                    }
+                    CardChoices(
+                        options = listOf(
+                            TtsModelStandard to stringResource(R.string.services_tts_model_standard),
+                            TtsModelExpressive to stringResource(R.string.services_tts_model_expressive),
+                        ),
+                        selected = draft.ttsModel,
+                        onSelect = { draft = draft.copy(ttsModel = it) },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                        enabled = editable,
+                    )
                     RowDivider(inset = 16.dp)
                 }
 
@@ -174,30 +163,16 @@ internal fun ServiceFields.SpeechServiceSettings(perform: (suspend () -> Unit) -
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            CapsuleButton(
-                                text = stringResource(R.string.services_tts_tone_steady),
-                                selected = draft.ttsToneMode == SpeechToneMode.STEADY,
-                                enabled = editable,
-                                onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.STEADY) },
-                            )
-                            CapsuleButton(
-                                text = stringResource(R.string.services_tts_tone_warm),
-                                selected = draft.ttsToneMode == SpeechToneMode.WARM,
-                                enabled = editable,
-                                onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.WARM) },
-                            )
-                            CapsuleButton(
-                                text = stringResource(R.string.services_tts_tone_off),
-                                selected = draft.ttsToneMode == SpeechToneMode.OFF,
-                                enabled = editable,
-                                onClick = { draft = draft.copy(ttsToneMode = SpeechToneMode.OFF) },
-                            )
-                        }
+                        CardChoices(
+                            options = listOf(
+                                SpeechToneMode.STEADY to stringResource(R.string.services_tts_tone_steady),
+                                SpeechToneMode.WARM to stringResource(R.string.services_tts_tone_warm),
+                                SpeechToneMode.OFF to stringResource(R.string.services_tts_tone_off),
+                            ),
+                            selected = draft.ttsToneMode,
+                            onSelect = { draft = draft.copy(ttsToneMode = it) },
+                            enabled = editable,
+                        )
                     }
                     RowDivider(inset = 16.dp)
                 }

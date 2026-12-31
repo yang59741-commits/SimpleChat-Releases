@@ -11,7 +11,8 @@ import org.junit.Test
 
 class ChatStickerReferencesTest {
     private val sticker = "画一张阿烈开心的表情包"
-    private val native = listOf("alie_happy", "alie_thinking")
+    private val fixed = listOf("alie_confused", "alie_happy", "alie_cheer")
+    private val native = fixed + listOf("alie_ok", "alie_hug")
     private val loaded = mutableListOf<String>()
     private var generated: ChatImageRequest? = null
     private var pending: PendingImageProposal? = null
@@ -33,12 +34,14 @@ class ChatStickerReferencesTest {
         slots: List<ChatImageReferenceSlot> = listOf(style, character),
         args: String = """{"prompt":"开心"}""",
         model: String = "",
+        stickerModel: String = model,
+        stickerPrice: String = model,
     ): String {
         val tools = ChatImageTools.enhanced(
             userText = text,
             slots = slots.associateBy { it.id },
             hasRecentImage = slots.any { it is ChatImageReferenceSlot.SingleImage },
-            pricingModel = model,
+            pricingModel = model, imageModel = stickerModel, stickerPricingModel = stickerPrice,
             stickerLoader = { id, asPng -> loaded += id; image(id, asPng) },
             onPendingProposal = { pending = it },
             generate = {
@@ -50,11 +53,12 @@ class ChatStickerReferencesTest {
         return Json.parseToJsonElement(receipt).jsonObject.getValue("status").jsonPrimitive.content
     }
 
-    @Test fun nativeStylePrecedesOneRewardCharacterWithoutPrivateNotes() = runBlocking {
+    @Test fun nativeStylePrecedesTwoRewardAnglesWithoutPrivateNotes() = runBlocking {
         assertEquals("pending_confirmation", submit())
         assertNull(generated)
         val request = requireNotNull(pending)
-        assertEquals(native + "front", request.references.map { it.name })
+        assertEquals(native + listOf("front", "side"), request.references.map { it.name })
+        assertTrue("图4、图5只示范表情和动作" in request.prompt && "图6、图7只辅助核对" in request.prompt)
         assertTrue("图1" in request.prompt && "图2" in request.prompt && "图3" in request.prompt)
         assertFalse("私有备注" in request.prompt)
     }
@@ -68,9 +72,39 @@ class ChatStickerReferencesTest {
         assertNull(generated)
         val request = requireNotNull(pending)
         assertEquals(listOf("user") + native, request.references.map { it.name })
-        assertTrue("图2、图3是原生" in request.prompt)
-        assertFalse("图4" in request.prompt)
+        assertTrue("图1是指定原图" in request.prompt && "图2、图3、图4是原生" in request.prompt)
+        assertTrue("图5、图6只示范" in request.prompt)
+        assertFalse("图7" in request.prompt)
         assertFalse("私有备注" in request.prompt)
+    }
+
+    @Test fun modelLimitAndPriceComeFromStickerSettingsAndLeaveSpaceForOnePose() = runBlocking {
+        assertEquals("pending_confirmation", submit(
+            text = "请帮我画一张比心的表情包", slots = emptyList(),
+            model = Seedream55Model, stickerModel = "qwen-image-3.0", stickerPrice = "",
+            args = """{"prompt":"举爪比心","transparent":true}""",
+        ))
+        val offer = requireNotNull(pending)
+        assertEquals(listOf("alie_confused", "alie_love"), offer.references.map { it.name })
+        assertFalse(offer.options.transparent)
+        assertTrue(offer.removeStickerBackground)
+        val adjusted = offer.withDrawing(StickerDrawing(pose = image("pose")))
+        assertEquals(offer.references + image("pose"), adjusted.references)
+        assertEquals(-1, adjusted.estimatedCostFen)
+        assertTrue("图3仅供参考" in adjusted.prompt)
+        assertNull(generated)
+    }
+
+    @Test fun twoRewardAnglesAreDeduplicatedAndDoNotReorderExplicitReferences() = runBlocking {
+        val portraits = reward(VaultCardKind.CHARACTER, "front", "front", "side")
+        assertEquals("pending_confirmation", submit(slots = listOf(portraits)))
+        assertEquals(native + listOf("front", "side"), requireNotNull(pending).references.map { it.name })
+        assertEquals("pending_confirmation", submit(
+            slots = listOf(portraits), args = """{"prompt":"开心","reference_id":"${portraits.id}"}""",
+        ))
+        val offer = requireNotNull(pending)
+        assertEquals(listOf("front") + native + "side", offer.references.map { it.name })
+        assertTrue("图1、图7只辅助核对" in offer.prompt)
     }
 
     @Test fun modelCannotTurnAPortraitIntoAStickerRequest() = runBlocking {
@@ -100,8 +134,8 @@ class ChatStickerReferencesTest {
         assertEquals("pending_confirmation", submit("做张贴纸"))
         assertNull(generated)
         val refs = requireNotNull(pending).references
-        assertEquals(loaded, refs.take(2).map { it.name })
-        assertEquals(3, refs.size)
+        assertEquals(native, loaded)
+        assertEquals(loaded + listOf("front", "side"), refs.map { it.name })
     }
 
     @Test fun selectedRewardStyleOnlyGuidesIdentity() = runBlocking {
@@ -109,7 +143,7 @@ class ChatStickerReferencesTest {
         assertNull(generated)
         val request = requireNotNull(pending)
         assertEquals(listOf("painting") + native, request.references.map { it.name })
-        assertTrue("图1只辅助核对" in request.prompt && "图2、图3是原生" in request.prompt)
+        assertTrue("图1只辅助核对" in request.prompt && "图2、图3、图4是原生" in request.prompt)
         assertFalse("私有备注" in request.prompt || "严格参考" in request.prompt)
         assertTrue(request.vaultLabels.isEmpty())
         assertEquals("挥手", request.userPrompt)
@@ -169,17 +203,17 @@ class ChatStickerReferencesTest {
         assertEquals(1, offered)
         val proposal = requireNotNull(pending)
         assertEquals("害羞", proposal.stickerLabel)
-        assertEquals(listOf("alie_shy", "alie_happy"), proposal.references.map { it.name })
-        assertTrue("图1、图2是原生" in proposal.prompt)
+        assertEquals(fixed + listOf("alie_shy", "alie_sweat"), proposal.references.map { it.name })
+        assertTrue("图1、图2、图3是原生" in proposal.prompt && "图4、图5只示范" in proposal.prompt)
     }
 
     @Test fun specificStickerNameTakesPrecedenceOverShorterName() = runBlocking {
         for (name in listOf("圣诞抱抱", "Christmas hug")) {
             assertEquals("pending_confirmation", submit("画一张阿烈的${name}表情包", slots = emptyList()))
-            assertEquals("alie_xmas_hug", requireNotNull(pending).references.first().name)
+            assertEquals("alie_xmas_hug", requireNotNull(pending).references[fixed.size].name)
         }
         assertEquals("pending_confirmation", submit("画一张阿烈的抱抱表情包", slots = emptyList()))
-        assertEquals("alie_hug", requireNotNull(pending).references.first().name)
+        assertEquals("alie_hug", requireNotNull(pending).references[fixed.size].name)
     }
 
     @Test fun quotesNegationAndPortraitExpressionsDoNotLoadStickerReferences() = runBlocking {
@@ -190,7 +224,7 @@ class ChatStickerReferencesTest {
         assertTrue(loaded.isEmpty())
     }
 
-    @Test fun requestedEmotionLeadsAndTransparentSquareIsUsedOnSeedream55() = runBlocking {
+    @Test fun requestedEmotionFollowsFixedStyleAndTransparentSquareIsUsedOnSeedream55() = runBlocking {
         assertEquals("pending_confirmation", submit(
             text = "帮我做一个委屈得掉眼泪的表情包",
             args = """{"prompt":"含着泪花，双手揪住衣角"}""",
@@ -198,9 +232,11 @@ class ChatStickerReferencesTest {
         ))
         assertNull(generated)
         val request = requireNotNull(pending)
-        assertEquals(listOf("alie_sad", "alie_happy", "front"), request.references.map { it.name })
-        assertTrue(request.prompt.contains("图1、图2是原生"))
-        assertTrue(request.prompt.contains("图3只辅助核对"))
+        assertEquals(fixed + listOf("alie_sad", "alie_hug", "front", "side"), request.references.map { it.name })
+        assertTrue(request.prompt.contains("图1、图2、图3是原生"))
+        assertTrue(request.prompt.contains("图6、图7只辅助核对"))
+        assertEquals(23 + 7 * 5, request.estimatedCostFen)
+        assertEquals(23 + 8 * 5, request.withDrawing(StickerDrawing(pose = image("pose"))).estimatedCostFen)
         assertTrue(request.prompt.endsWith("含着泪花，双手揪住衣角"))
         assertTrue(request.options.transparent)
         assertEquals("2048x2048", request.options.effectiveSize)
@@ -224,8 +260,9 @@ class ChatStickerReferencesTest {
         ))
         assertNull(generated)
         val request = requireNotNull(pending)
-        assertEquals(listOf("alie_sleepy", "alie_happy"), request.references.map { it.name })
+        assertEquals(fixed + listOf("alie_sleepy", "alie_thinking"), request.references.map { it.name })
         assertFalse(request.options.transparent)
+        assertFalse(request.removeStickerBackground)
         assertEquals("3:4", request.options.aspectRatio)
     }
 
@@ -237,7 +274,7 @@ class ChatStickerReferencesTest {
         assertNull(generated)
         val request = requireNotNull(pending)
         assertTrue(request.options.transparent)
-        assertEquals(image("alie_happy", png = true), request.references.single())
+        assertEquals(image("alie_confused", png = true), request.references.single())
     }
     @Test fun characterOverrideReplacesRewardReferenceWhileNativeStickersSetTheStyle() = runBlocking {
         val tools = ChatImageTools.enhanced(
@@ -256,9 +293,9 @@ class ChatStickerReferencesTest {
         tools.execute("generate_image", """{"prompt":"低头脸红"}""")
         assertNull(generated)
         val result = requireNotNull(pending)
-        assertEquals(listOf("alie_shy", "alie_happy", "character.png"), result.references.map { it.name })
+        assertEquals(fixed + listOf("alie_shy", "alie_sweat", "character.png"), result.references.map { it.name })
         assertFalse(result.prompt.contains("默认画阿烈"))
-        assertTrue(result.prompt.contains("角色以图3为准"))
+        assertTrue(result.prompt.contains("角色以图6为准"))
         assertFalse(result.prompt.contains("私有备注"))
     }
 }

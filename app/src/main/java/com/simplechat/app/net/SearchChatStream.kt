@@ -25,9 +25,12 @@ internal class SearchChatStream(
     /** 不经检索也可直接阅读的会话（本轮记忆条目的来源会话）。 */
     private val historyReadable: () -> Collection<String> = { emptyList() },
     private val immersiveHistory: Boolean = false,
+    private val historyDirectory: () -> Map<String, String> = { emptyMap() },
 ) {
     fun stream(request: ChatRequestDto): Flow<StreamEvent> = flow {
-        val history = HistoryToolRunner(historySearch, historyRead, historyReadable, immersive = immersiveHistory)
+        val history = HistoryToolRunner(
+            historySearch, historyRead, historyReadable, immersive = immersiveHistory, directory = historyDirectory,
+        )
         val web = search?.let(::WebSearchSession)
         val messages = request.messages.toMutableList()
         val policy = listOf(

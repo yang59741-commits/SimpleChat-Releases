@@ -1,4 +1,10 @@
 <resources>
+    <string name="drawing_general">General</string>
+    <string name="drawing_stickers">Custom stickers</string>
+    <string name="drawing_rewards">Daily rewards</string>
+    <string name="drawing_separate">Use a separate provider and model</string>
+    <string name="drawing_separate_hint">After you save, only the provider below receives these references and prompts. Switch off to use the general service and keep these settings for later.</string>
+    <string name="drawing_follow">Uses the general model (%1$s). Switch on to enter separate keys and choose another model.</string>
     <string name="service_provider_ark">Volcengine Ark</string>
     <string name="service_provider_bailian">Alibaba Cloud Model Studio</string>
     <string name="service_provider_siliconflow">SiliconFlow</string>

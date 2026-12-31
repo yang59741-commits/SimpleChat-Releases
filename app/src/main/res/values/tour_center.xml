@@ -1,0 +1,23 @@
+<resources>
+    <string name="tour_chapter_chat_tools">输入栏和语音入口</string>
+    <string name="tour_chapter_navigation">历史、目录与新对话</string>
+    <string name="tour_chapter_places">从头像和底栏出发</string>
+    <string name="tour_link_brain">去看脑图</string>
+    <string name="tour_section_start">从这里开始</string>
+    <string name="tour_section_chat">聊天与阅读</string>
+    <string name="tour_section_companion">角色与奇遇</string>
+    <string name="tour_section_tools">表情、声音与画室</string>
+    <string name="tour_section_memory">记忆、便签与打卡</string>
+    <string name="tour_section_journal">手账与周刊</string>
+    <string name="tour_section_config">接入、偏好与备份</string>
+    <string name="tour_all">全部</string>
+    <string name="tour_updated">新增与变化</string>
+    <string name="tour_gestures">手势</string>
+    <string name="tour_title_private_status">查看打卡进度</string>
+    <string name="tour_text_private_status">点开日历中的日期，看看当天的打卡记录。想切换显示方式，在打卡进度处使用原来的手势。</string>
+    <string name="tour_search_hint">搜操作或功能，如「左滑」「奇遇」</string>
+    <string name="tour_clear_search">清空教学搜索</string>
+    <string name="tour_on_chat">去聊天页演示</string>
+    <string name="tour_no_matches">这一栏没找到。换个词，或切到「全部」试试。</string>
+    <string name="tour_to_directory">返回目录</string>
+</resources>

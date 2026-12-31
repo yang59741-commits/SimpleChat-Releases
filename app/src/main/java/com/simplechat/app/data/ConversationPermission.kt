@@ -12,8 +12,15 @@ private fun directText(message: String): String = message
     .replace(Regex("`[^`]*`|“[^”]*”|\"[^\"]*\"|‘[^’]*’|(?<![A-Za-z])'[^']*'"), " ")
     .lineSequence().filterNot { it.trimStart().startsWith(">") }.joinToString("\n")
 
-private fun deniesConversationLookup(direct: String): Boolean =
-    Regex("(?:不要|不许|禁止|不能|不可以|不可|不允许|无需|不用|别).{0,35}$SCOPE|(?:don't|do not|must not|never).{0,50}$ENGLISH_SCOPE", RegexOption.IGNORE_CASE).containsMatchIn(direct)
+private val historyRefusal = Regex(
+    """(?:不要|不许|禁止|不能|不可以|不可|不允许|无需|不用|别)(?:.{0,35}$SCOPE|""" +
+        """(?:再|去|主动){0,3}(?:翻|看|查|搜|读|参考)(?:看|阅|找|一下)?""" +
+        """(?:旧账|旧对话|旧聊天|聊天记录|对话记录|历史(?:消息|会话|对话|聊天|记录|(?=[了啦吧呀啊，,。.!！?？\s]|$))))|""" +
+        """(?:don't|don’t|do not|must not|never).{0,50}(?:$ENGLISH_SCOPE|(?:chat|conversation) history\b)""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun deniesConversationLookup(direct: String): Boolean = historyRefusal.containsMatchIn(direct)
 
 /** Permission belongs to the current user turn; quoted examples and previous turns grant nothing. */
 internal fun permitsConversationLookup(message: String): Boolean {

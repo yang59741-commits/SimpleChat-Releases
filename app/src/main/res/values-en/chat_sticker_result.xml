@@ -1,4 +1,5 @@
 <resources>
+    <string name="chat_sticker_service_changed">The sticker provider or model changed. No references were sent. Request a new sticker to review the updated proposal.</string>
     <string name="chat_sticker_confirm_title">Draw a “%1$s” sticker?</string>
     <string name="chat_sticker_confirm_body">Send reference images (%1$d) and save the result to Custom.</string>
     <string name="chat_sticker_text_only">Draw from the description and save to Custom.</string>

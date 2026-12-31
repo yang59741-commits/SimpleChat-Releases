@@ -16,14 +16,22 @@ internal class ConversationDirectoryLookup(db: AppDatabase) {
     private val conversations = db.conversationDao()
     private val summaries = ActiveConversationSummaries(db)
 
-    suspend fun block(currentId: String, query: String, now: Long = System.currentTimeMillis()): String {
+    suspend fun block(currentId: String, query: String, now: Long = System.currentTimeMillis()): String =
+        snapshot(currentId, query, now).text
+
+    suspend fun snapshot(
+        currentId: String,
+        query: String,
+        now: Long = System.currentTimeMillis(),
+        include: (String) -> Boolean = { true },
+    ): ConversationDirectory.Snapshot {
         val recent = conversations.linkedRecentConversations(currentId, ConversationDirectory.LIMIT)
-        if (recent.isEmpty()) return ""
+        if (recent.isEmpty()) return ConversationDirectory.Snapshot()
         val related = if (recent.size < ConversationDirectory.LIMIT || query.trim().length < 2) emptyList() else {
-            val skip = recent.take(ConversationDirectory.LIMIT - 2).map { it.id } + currentId
+            val skip = recent.filter { include(it.id) }.take(ConversationDirectory.LIMIT - 2).map { it.id } + currentId
             val range = RecallQuery.historyRange(query.substringBefore('\n'), now)
             try {
-                val matches = related(SearchTokens.directoryQuery(query), skip, range, now)
+                val matches = related(SearchTokens.directoryQuery(query), skip, range, now, include)
                 if (range != null && matches.size < 2) {
                     matches + inPeriod(skip + matches.map { it.id }, range)
                 } else matches
@@ -32,9 +40,9 @@ internal class ConversationDirectoryLookup(db: AppDatabase) {
                 emptyList()
             }
         }
-        val rows = ConversationDirectory.select(currentId, recent, related)
+        val rows = ConversationDirectory.select(currentId, recent, related, include)
         val byId = summaries.findAll(rows.map { it.id }).associateBy { it.conversationId }
-        return ConversationDirectory.block(rows, byId)
+        return ConversationDirectory.snapshot(rows, byId)
     }
 
     private suspend fun inPeriod(skip: List<String>, range: LongRange): List<LinkedConversationRow> {
@@ -48,9 +56,11 @@ internal class ConversationDirectoryLookup(db: AppDatabase) {
 
     private suspend fun related(
         tokens: SearchTokens.Query, skip: List<String>, range: LongRange?, now: Long,
+        include: (String) -> Boolean,
     ): List<LinkedConversationRow> {
         if (tokens.isEmpty) return emptyList()
         val hits = conversations.directoryMatches(tokens.match, skip, range?.first, range?.last)
+            .filter { include(it.conversationId) }
             .mapNotNull { it.historyHit(tokens) }
         if (hits.isEmpty()) return emptyList()
         val headers = conversations.linkedHeaders(hits.map { it.conversationId }.distinct()).associateBy { it.id }

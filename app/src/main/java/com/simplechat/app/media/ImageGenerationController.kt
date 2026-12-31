@@ -144,6 +144,8 @@ class ImageGenerationController(
         usageSource: String = if (managedReply) "panel" else "chat",
         effectivePrompt: String = prompt,
         stickerLabel: String = "",
+        removeStickerBackground: Boolean = true,
+        confirmedSticker: MediaConfig? = null,
     ): String {
         require(prompt.isNotBlank()) { "Image description is empty" }
         val startRequest = synchronized(jobs) {
@@ -167,7 +169,9 @@ class ImageGenerationController(
                 estimatedCostFen = -1,
             )
             val start = CompletableDeferred<Unit>()
-            jobs[id] = scope.launch(start = CoroutineStart.UNDISPATCHED) { execute(original, start) }
+            jobs[id] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                execute(original, start, removeStickerBackground, confirmedSticker)
+            }
             mutableState.update { it.copy(pendingRequests = it.pendingRequests + original) }
             start
         }
@@ -235,7 +239,12 @@ class ImageGenerationController(
         }
     }
 
-    private suspend fun execute(original: ImageGeneration, start: CompletableDeferred<Unit>) {
+    private suspend fun execute(
+        original: ImageGeneration,
+        start: CompletableDeferred<Unit>,
+        removeStickerBackground: Boolean,
+        confirmedSticker: MediaConfig?,
+    ) {
         var begun = false
         var completed = false
         val started = System.nanoTime()
@@ -245,7 +254,7 @@ class ImageGenerationController(
             currentCoroutineContext().ensureActive()
             awaitReady()
             if (state.value.records.any { it.id == original.id }) return
-            val snapshot = config()
+            val snapshot = if (original.isChatSticker) confirmedSticker ?: config().forStickerDrawing() else config()
             // A stop during the write must see that the record was created.
             val record = withContext(NonCancellable) {
                 historyStore.begin(original.copy(imageModel = snapshot.imageModel, estimatedCostFen = ImageOptions.estimatedCostFen(
@@ -255,10 +264,19 @@ class ImageGenerationController(
             publish(record)
             currentCoroutineContext().ensureActive()
             val references = record.referenceImages.map { materialize(it) }
-            val image = generateWithOptions(snapshot, record.effectivePrompt, references, record.options)
+            val generated = generateWithOptions(snapshot, record.effectivePrompt, references, record.options)
             val seconds = ((System.nanoTime() - started) / 1_000_000_000).toInt().coerceAtLeast(1)
-            val costFen = ImageOptions.estimatedCostFen(references.size, record.options, ImageOptions.pricingModel(snapshot), image)
+            val costFen = ImageOptions.estimatedCostFen(references.size, record.options, ImageOptions.pricingModel(snapshot), generated)
             withContext(NonCancellable) {
+                // 预览和表情库共用结果，抠图失败时保留已付费的原图。
+                val image = if (record.isChatSticker && removeStickerBackground) {
+                    try {
+                        withContext(Dispatchers.Default) { cutOutGeneratedSticker(generated) }
+                    } catch (error: Exception) {
+                        report(error)
+                        generated
+                    }
+                } else generated
                 // 只在这次网络请求成功时入库。历史回放、切换会话、恢复备份都不能重复创建贴纸。
                 val stickerSaveFailed = if (record.isChatSticker) {
                     try {

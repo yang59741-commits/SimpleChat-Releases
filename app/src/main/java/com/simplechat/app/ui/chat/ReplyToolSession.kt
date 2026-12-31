@@ -2,7 +2,11 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.ConversationDirectory
 import com.simplechat.app.data.Res
+import com.simplechat.app.media.ImageOptions
+import com.simplechat.app.media.drawingTarget
+import com.simplechat.app.media.forStickerDrawing
 import com.simplechat.app.media.isDeepSeekModel
 import com.simplechat.app.memory.MemoryContext
 import com.simplechat.app.memory.VoiceMemoryExtractor
@@ -81,16 +85,19 @@ internal class ReplyToolSession(
             current?.let { originalFileProblem(it.attachments, turn.baseUrl) }?.let { throw AppTextException(it) }
             return ReplyInputs(turn.systemPrompt(), current?.id, null, null, null, null, ReplyWebSearch())
         }
-        // 冷启动时界面的暂停列表可能还没加载完，读取失败时不发送便签也不开放工具。
-        val pausedAtStart = if (turnStartedPaused || chat.memory.isMemoryPaused(conversationId) ||
-            stickyNoteStore == null || userTurn == null
-        ) true else try {
-            conversationId in chat.memoryStore.read().pausedConversationIds || chat.memory.isMemoryPaused(conversationId)
+        // 冷启动时界面的暂停列表可能还没加载完。读不到时不附带便签或其他会话目录。
+        val pausedIds = if (turnStartedPaused || chat.memory.isMemoryPaused(conversationId) || userTurn == null) {
+            null
+        } else try {
+            chat.memoryStore.read().pausedConversationIds
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
         }
+        val pausedAtStart = if (stickyNoteStore == null || chat.memory.isMemoryPaused(conversationId)) {
+            true
+        } else pausedIds?.contains(conversationId)
         // 只处理刚提交的对话；在检索记忆或请求模型前即可展开，历史消息和重试不重播。
         followPlanDiscussion = turn.newChatInput && StickyNoteContext.isAllowedForTurn(
             pausedAtStart, stickyNoteRoleplay, stickyNoteContinuation,
@@ -108,11 +115,6 @@ internal class ReplyToolSession(
             }
         }
         val companion = interaction.prepare()
-        val directory = if (turn.stored.recentDirectory && turn.historyAuthorized) {
-            try { repository.recentConversationDirectory(conversationId, interaction.query) }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { "" }
-        } else ""
         val memory = userTurn?.takeUnless { turnStartedPaused }?.let { user ->
             memoryEngine.contextWithSources(
                 query = interaction.query,
@@ -142,6 +144,22 @@ internal class ReplyToolSession(
                 stream.consume(StreamEvent.BlockStart(localIndex--, block))
             },
         )
+        val directory = if (pausedIds != null && conversationId !in pausedIds && directoryAllowed()) {
+            try {
+                repository.recentConversationSnapshot(conversationId, interaction.query) {
+                    it !in pausedIds && !chat.memory.isMemoryPaused(it)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ConversationDirectory.Snapshot()
+            }
+        } else ConversationDirectory.Snapshot()
+        // 两条协议共用模型看到的编号。后续暂停或关闭目录只撤销访问，不重排编号。
+        val historyDirectory = {
+            if (directoryAllowed()) directory.idsByAlias.filterValues { !chat.memory.isMemoryPaused(it) }
+            else emptyMap()
+        }
         val turnContext = userTurn?.let { user ->
             val rawMemoryText = memory?.text.orEmpty()
             val memoryText = if ((prefix != null || guardedMemoryTools == null) && memory?.overflowed == true) {
@@ -160,7 +178,7 @@ internal class ReplyToolSession(
                 memoryText,
                 clockLine,
                 stickyNoteContext.text.takeIf { it.isNotBlank() },
-                directory,
+                directory.text,
                 chat.medication.medicationPrompt(chat.currentConversationId),
                 if (turn.historyAuthorized) HistoryToolRunner.datePolicy(java.time.LocalDate.now()) else null,
                 web.context,
@@ -191,14 +209,16 @@ internal class ReplyToolSession(
         } else null
         // The Anthropic channel has no outer loop of ours: history runs as native client tools.
         val historyTools = if (turn.extendedRequested) {
-            HistoryToolRunner(historySearch, historyRead, { receipts.memorySources }, immersive = turn.immersiveRoleplay)
-                .asClientTools { stage ->
-                    if (stage != "done") {
-                        chat.backgroundTasks?.updateChatPhase(turn.claim, com.simplechat.app.system.ChatStreamPhase.HISTORY_LOOKUP)
-                    }
-                    turn.updateReply { it.copy(historyLookupStatus = stage.takeUnless { s -> s == "done" }) }
-                    stream.noteToolWait(stage != "done")
+            HistoryToolRunner(
+                historySearch, historyRead, { receipts.memorySources },
+                immersive = turn.immersiveRoleplay, directory = historyDirectory,
+            ).asClientTools { stage ->
+                if (stage != "done") {
+                    chat.backgroundTasks?.updateChatPhase(turn.claim, com.simplechat.app.system.ChatStreamPhase.HISTORY_LOOKUP)
                 }
+                turn.updateReply { it.copy(historyLookupStatus = stage.takeUnless { s -> s == "done" }) }
+                stream.noteToolWait(stage != "done")
+            }
         } else null
         val mcpTools = mcpTools()
         val memoryTools = combineClientTools(guardedMemoryTools, stickyNoteTools, imageTools, historyTools, mcpTools, web.clientTool)?.let { delegate ->
@@ -215,8 +235,12 @@ internal class ReplyToolSession(
             }
         }
         return ReplyInputs(web.systemPrompt(system), currentUserId, turnContext, memoryTools, historySearch, historyRead, web,
-            companion, ::markCompanionUsed)
+            companion, ::markCompanionUsed, historyDirectory)
     }
+
+    private fun directoryAllowed(): Boolean =
+        turn.stored.recentDirectory && turn.mayReadHistory() && chat.configuration.stored.recentDirectory &&
+            !chat.memory.isMemoryPaused(conversationId)
 
     private suspend fun memoryTools(memory: MemoryContext?): MemoryTools? {
         val aliasResolver: (String) -> String? = { raw ->
@@ -364,17 +388,25 @@ internal class ReplyToolSession(
         val imageTurn = turn.imageTurn
         val stickerLoader = chat.stickerLoader
         val imageGenerationController = chat.imageGenerationController
-        val offerImage: (com.simplechat.app.media.PendingImageProposal) -> Unit = { proposal ->
-            if (turn.isActive()) {
-                if (proposal.isChatSticker) {
-                    turnSticker = proposal
-                } else {
-                    chat.images.offerImage(replyId, proposal)
-                    turn.updateReply { it.copy(pendingImageProposal = proposal) }
+        if (imageTurn == null) {
+            if (prefix != null || !turn.allowStickers || userTurn == null || stickerLoader == null ||
+                !com.simplechat.app.media.maySuggestChatSticker(userTurn.content)
+            ) return null
+            return com.simplechat.app.media.ChatStickerSuggestion { label, action ->
+                if (turn.isActive()) {
+                    val sticker = chat.mediaConfigStore.flow.first().forStickerDrawing()
+                    val offer = com.simplechat.app.media.prepareSuggestedSticker(
+                        label, action, Triple(conversationId, userTurn.id, replyId),
+                        ImageOptions.pricingModel(sticker), stickerLoader, chat.characterLoader, chat.visualVaultStore,
+                        imageModel = sticker.imageModel, userRequest = userTurn.content,
+                    )
+                    if (turn.isActive()) turnSticker = offer.copy(stickerTarget = sticker.drawingTarget)
                 }
             }
         }
-        return if (imageTurn != null) com.simplechat.app.media.ChatImageTools.enhanced(
+        val imageService = chat.mediaConfigStore.flow.first()
+        val sticker = imageService.forStickerDrawing()
+        return com.simplechat.app.media.ChatImageTools.enhanced(
             userText = requireNotNull(userTurn).content,
             slots = imageTurn.slots,
             stickerLoader = stickerLoader,
@@ -382,7 +414,9 @@ internal class ReplyToolSession(
             hasRecentImage = imageTurn.hasRecentImage,
             weatherNoteProvider = chat.weatherNoteProvider,
             proposalContext = Triple(conversationId, userTurn.id, replyId),
-            pricingModel = com.simplechat.app.media.ImageOptions.pricingModel(chat.mediaConfigStore.flow.first()),
+            pricingModel = ImageOptions.pricingModel(imageService),
+            stickerPricingModel = ImageOptions.pricingModel(sticker),
+            imageModel = sticker.imageModel,
             generate = { request ->
                 chat.backgroundTasks?.updateChatPhase(turn.claim, com.simplechat.app.system.ChatStreamPhase.IMAGE_TOOL)
                 imageGenerationController.awaitReady()
@@ -404,24 +438,21 @@ internal class ReplyToolSession(
                 try { imageGenerationController.await(id) }
                 finally { turn.reply.imageToolId = null }
             },
-            onPendingProposal = offerImage,
+            onPendingProposal = { proposal ->
+                if (turn.isActive()) {
+                    if (proposal.isChatSticker) {
+                        turnSticker = proposal.copy(stickerTarget = sticker.drawingTarget)
+                    } else {
+                        chat.images.offerImage(replyId, proposal)
+                        turn.updateReply { it.copy(pendingImageProposal = proposal) }
+                    }
+                }
+            },
             onDirectionProposal = { proposal ->
                 chat.images.offerDirection(replyId, proposal)
                 turn.updateReply { it.copy(imageDirectionProposal = proposal) }
             },
-        ) else if (prefix == null && turn.allowStickers && userTurn != null && stickerLoader != null &&
-            com.simplechat.app.media.maySuggestChatSticker(userTurn.content)
-        ) {
-            com.simplechat.app.media.ChatStickerSuggestion { label, action ->
-                if (turn.isActive()) {
-                    offerImage(com.simplechat.app.media.prepareSuggestedSticker(
-                        label, action, Triple(conversationId, userTurn.id, replyId),
-                        com.simplechat.app.media.ImageOptions.pricingModel(chat.mediaConfigStore.flow.first()),
-                        stickerLoader, chat.characterLoader, chat.visualVaultStore,
-                    ))
-                }
-            }
-        } else null
+        )
     }
 
     private fun mcpTools(): MemoryTools? {
@@ -471,6 +502,7 @@ internal class ReplyInputs(
     val web: ReplyWebSearch,
     val companion: (suspend (Int) -> String)? = null,
     val markCompanionUsed: () -> Unit = {},
+    val historyDirectory: () -> Map<String, String> = { emptyMap() },
 )
 
 private val LocalClockFormatter: DateTimeFormatter =

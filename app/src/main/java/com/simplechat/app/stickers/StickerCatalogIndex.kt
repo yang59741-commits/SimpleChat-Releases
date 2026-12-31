@@ -17,6 +17,7 @@ class StickerCatalogIndex private constructor(
     val customAll: List<AlieSticker>,
     val customByGroup: Map<String, List<AlieSticker>>,
     val groupNameMap: Map<String, List<AlieSticker>>,
+    private val customNameBuckets: Map<Char, List<Int>>,
     private val exactMap: Map<String, List<IndexedMatch>>,
     private val charBuckets: Map<Char, List<IndexedTerm>>,
 ) {
@@ -36,9 +37,9 @@ class StickerCatalogIndex private constructor(
      * 1. 标签精确命中（中文名 / 英文名）
      * 2. 分组名精确命中
      * 3. 标签包含命中 / 标签前缀命中
-     * 4. 内置情绪词精确命中
+     * 4. 自制场景词和情绪词精确命中
      * 5. 分组名包含命中 & 内置情绪词包含命中（更长更具体的词、越靠近输入末尾越靠前）
-     * 6. 自制贴纸 `sceneHint` 命中
+     * 6. 自制贴纸场景词包含命中，其余词项都未命中时查找名称中间的汉字
      * 同分时按 [recentRank]（预构建 Map，O(1) 查表）升序，再按目录顺序升序。
      */
     fun suggest(
@@ -51,7 +52,7 @@ class StickerCatalogIndex private constructor(
         if (rawQuery.codePointCount(0, rawQuery.length) > maxQueryCodePoints) return emptyList()
 
         val query = normalizeTerm(rawQuery)
-        if (query.isEmpty()) return emptyList()
+        if (query.isEmpty() || '\n' in query || "://" in query || query.startsWith('/')) return emptyList()
 
         var bestScores: HashMap<Int, Int>? = null
         fun record(stickerIndex: Int, score: Int) {
@@ -133,6 +134,13 @@ class StickerCatalogIndex private constructor(
             }
         }
 
+        // 词表以外的短语也可以从自制名称中间查找。只查首字命中桶，跳过单字和英文碎片。
+        if (bestScores == null && queryLen >= 2 && query.all { it in '\u4e00'..'\u9fff' }) {
+            for (index in customNameBuckets[query.first()].orEmpty()) {
+                val sticker = all[index]
+                if (query in sticker.label || query in sticker.englishLabel || query in sticker.group) record(index, 1)
+            }
+        }
         val scores = bestScores ?: return emptyList()
         if (scores.size == 1) {
             val onlyIndex = scores.keys.first()
@@ -201,7 +209,7 @@ class StickerCatalogIndex private constructor(
         private const val SCORE_GROUP_PREFIX = 330_000
         private const val SCORE_GROUP_TOKEN = 310_000
         private const val SCORE_ASCII_PREFIX = 280_000
-        private const val SCORE_EXACT_SCENE_HINT = 240_000
+        private const val SCORE_EXACT_SCENE_HINT = 430_000
         private const val SCORE_SCENE_HINT_CONTAINS = 200_000
 
         /** 预构建「贴纸 ID → 最近使用位次」映射，供 Compose 通过 `remember(recentStickerIds)` 复用。 */
@@ -227,6 +235,7 @@ class StickerCatalogIndex private constructor(
             val normGroupStickers = LinkedHashMap<String, MutableList<AlieSticker>>()
             val normGroupIndices = LinkedHashMap<String, MutableList<Int>>()
 
+            val customNames = mutableMapOf<Char, MutableList<Int>>()
             val exactBuilder = HashMap<String, LinkedHashMap<Int, Int>>()
             val termBuilder = LinkedHashMap<TermKey, MutableList<Int>>()
 
@@ -275,14 +284,23 @@ class StickerCatalogIndex private constructor(
                     addTerm(normEnglish, TermKind.LABEL, index)
                 }
 
-                // 2) 内置贴纸中英情绪/场景同义词 + 单字精确触发词
-                BUILT_IN_KEYWORDS[sticker.id]?.let { keywords ->
-                    for (kw in keywords) {
-                        val normKw = normalizeTerm(kw)
-                        if (normKw.isEmpty() || normKw == normLabel || normKw == normEnglish) continue
-                        addExact(normKw, index, SCORE_EXACT_KEYWORD + normKw.length * 100)
-                        addTerm(normKw, TermKind.KEYWORD, index)
+                // 2) 自制名称与分组在建索引时展开同义词，不把分组、联想词传给模型。
+                val keywords = if (sticker.isCustom) {
+                    val names = setOf(normLabel, normEnglish, normalizeTerm(sticker.group))
+                    for (name in names) for (ch in name) {
+                        if (ch !in '\u4e00'..'\u9fff') continue
+                        val indices = customNames.getOrPut(ch) { mutableListOf() }
+                        if (indices.lastOrNull() != index) indices.add(index)
                     }
+                    customKeywords(names)
+                } else BUILT_IN_KEYWORDS[sticker.id].orEmpty()
+                for (kw in keywords) {
+                    val normKw = normalizeTerm(kw)
+                    if (normKw == normLabel || normKw == normEnglish) continue
+                    if (sticker.isCustom && normKw.singleOrNull()?.isLetterOrDigit() == true) continue
+                    val inName = normKw in normLabel || normKw in normEnglish
+                    addExact(normKw, index, SCORE_EXACT_KEYWORD + normKw.length * 100 + if (inName) 1 else 0)
+                    addTerm(normKw, TermKind.KEYWORD, index)
                 }
                 BUILT_IN_EXACT_ONLY[sticker.id]?.let { exactWords ->
                     for (kw in exactWords) {
@@ -370,12 +388,29 @@ class StickerCatalogIndex private constructor(
                 customAll = customList,
                 customByGroup = customByGroupImmutable,
                 groupNameMap = groupNameMapImmutable,
+                customNameBuckets = customNames,
                 exactMap = exactMap,
                 charBuckets = bucketBuilder,
             )
         }
 
         private data class TermKey(val text: String, val kind: TermKind)
+
+        private fun customKeywords(names: Set<String>): Set<String> = buildSet {
+            for (raw in names) {
+                val name = raw.take(40)
+                for (start in name.indices) {
+                    if (start > 0 && isAsciiWordChar(name[start - 1]) && isAsciiWordChar(name[start])) continue
+                    val limit = minOf(name.length, start + DEFAULT_MAX_QUERY_CODE_POINTS)
+                    for (end in start + 1..limit) {
+                        if (end < name.length && isAsciiWordChar(name[end - 1]) && isAsciiWordChar(name[end])) continue
+                        val word = name.substring(start, end)
+                        val related = relatedStickerWords[word] ?: continue
+                        if (!isExcludedContextMatch(word, name, start, end)) addAll(related)
+                    }
+                }
+            }
+        }
 
         private fun containsScore(kind: TermKind, termLen: Int, endPos: Int): Int {
             val base = when (kind) {
@@ -468,6 +503,7 @@ class StickerCatalogIndex private constructor(
         /** 仅精确输入单字时触发，防止普通长句里的普通字误触（如「好困难」「麻烦帮我」）。 */
         private val BUILT_IN_EXACT_ONLY: Map<String, List<String>> = mapOf(
             "alie_hug" to listOf("抱"),
+            "alie_sigh" to listOf("唉"),
             "alie_happy" to listOf("耶", "爽", "乐"),
             "alie_pat" to listOf("乖"),
             "alie_cheer" to listOf("赞", "冲", "棒"),
@@ -480,117 +516,6 @@ class StickerCatalogIndex private constructor(
             "alie_sleepy" to listOf("困", "睡"),
             "alie_ok" to listOf("行", "妥", "懂"),
             "alie_eat" to listOf("饿", "馋"),
-        )
-
-        /** 内置贴纸的中英情绪、Emoji 与日常高频触发词（构建期一次性规范化进倒排桶）。 */
-        private val BUILT_IN_KEYWORDS: Map<String, List<String>> = mapOf(
-            "alie_hug" to listOf(
-                "拥抱", "求抱抱", "求抱", "抱一下", "抱一个", "抱住", "抱紧", "贴贴", "安慰",
-                "辛苦了", "辛苦啦", "别难过", "心疼", "暖心", "想抱", "来抱", "温暖", "撑不住",
-                "hugs", "cuddle", "embrace", "comfort", "hold me", "there there", "🫂",
-            ),
-            "alie_happy" to listOf(
-                "高兴", "快乐", "哈哈", "哈哈哈", "嘿嘿", "嘻嘻", "笑死", "好耶",
-                "太好了", "真好", "愉快", "欢乐", "美滋滋", "元气", "大笑", "太棒",
-                "早安", "你好", "哈喽", "生日快乐", "恭喜", "欢呼",
-                "haha", "hahaha", "hehe", "lol", "lmao", "yay", "joy", "cheerful",
-                "glad", "smile", "laugh", "hello", "hi", "hey", "awesome", "hooray",
-                "😄", "😁", "😂", "🥳",
-            ),
-            "alie_pat" to listOf(
-                "摸头", "摸摸", "拍拍", "顺毛", "乖乖", "好乖", "真乖", "安抚",
-                "不哭", "没事的", "揉揉", "呼呼",
-                "pat", "pat pat", "good job", "soothe", "gentle",
-            ),
-            "alie_cheer" to listOf(
-                "加油呀", "打气", "冲鸭", "冲呀", "冲冲冲", "奥利给", "你可以", "你能行", "撑腰", "鼓励",
-                "必胜", "好运", "努力", "拼了", "太棒了", "真棒", "好棒", "厉害", "绝了", "棒棒", "干巴爹",
-                "cheer", "go for it", "you got this", "fighting", "awesome",
-                "bravo", "good luck", "lets go", "let's go", "woohoo", "💪", "🎉",
-            ),
-            "alie_confused" to listOf(
-                "困惑", "问号", "什么情况", "什么意思", "啥意思", "怎么回事", "不懂", "没懂", "不明白", "搞不懂",
-                "奇怪", "迷茫", "懵了", "懵", "歪头", "为什么", "为啥", "真的吗", "啊这", "啥", "？？？", "???", "??",
-                "confused", "huh", "what", "why", "weird", "strange", "wtf", "wait what", "question", "dunno", "idk", "❓",
-            ),
-            "alie_smug" to listOf(
-                "骄傲", "哼哼", "厉害吧", "小意思", "洒洒水", "那必须", "那是当然", "那当然",
-                "轻松", "拿捏", "稳了", "自信", "机智", "聪明", "夸我", "显摆",
-                "proud", "heh", "ez", "easy", "nailed it", "cool", "flex", "boss", "clever", "genius", "😏", "😎",
-            ),
-            "alie_shy" to listOf(
-                "脸红", "不好意思", "羞羞", "羞涩", "捂脸", "腼腆", "哎呀", "社恐",
-                "讨厌啦", "过奖", "哪里哪里",
-                "blush", "blushing", "bashful", "embarrassed", "flustered", "aww", "uwu", "😳", "🫣",
-            ),
-            "alie_sweat" to listOf(
-                "尴尬", "无语", "擦汗", "冷汗", "出汗", "汗颜", "社死", "赔笑", "救命", "绷不住",
-                "麻了", "离谱", "完蛋", "糟糕", "失策", "翻车", "挠头", "抱歉", "对不起", "头大", "emmm", "emm",
-                "sweat", "sweating", "oops", "uh oh", "yikes", "cringe", "oof", "whew", "phew", "bruh", "sorry", "😅", "😰",
-            ),
-            "alie_sad" to listOf(
-                "难过", "伤心", "呜呜", "呜呜呜", "想哭", "哭了", "大哭", "哭哭",
-                "好惨", "太惨", "惨了", "泪目", "破防", "失落", "沮丧", "不开心", "不高兴", "心碎",
-                "不太开心", "不太高兴", "不快乐", "高兴不起来", "开心不起来",
-                "可怜", "emo", "难受", "求安慰", "郁闷", "酸了", "扎心", "蓝瘦", "嘤嘤",
-                "sad", "cry", "crying", "sob", "upset", "lonely",
-                "depressed", "pout", "tears", "sigh", "qaq", "😢", "😭", "🥺",
-            ),
-            "alie_shock" to listOf(
-                "惊讶", "惊呆", "天呐", "天哪", "我的天", "卧槽", "我靠", "我天", "哇塞", "哇哦", "哇噻", "不会吧",
-                "真的假的", "吓死了", "吓我一跳", "惊了", "离大谱", "居然", "竟然", "吃惊", "不可思议", "好家伙", "炸裂",
-                "shock", "omg", "wow", "whoa", "surprised", "no way", "stunned", "jaw drop", "😱", "🤯", "😲",
-            ),
-            "alie_angry" to listOf(
-                "好凶", "凶巴巴", "生气", "气死了", "气死", "好气", "讨厌", "火大",
-                "抓狂", "暴躁", "烦死了", "好烦", "太烦", "烦躁", "愤怒", "咬你", "揍你", "不理你", "坏蛋", "过分", "炸毛",
-                "angry", "mad", "grr", "hmph", "annoyed", "furious", "rage", "ugh", "pissed", "😡", "😠", "😤",
-            ),
-            "alie_love" to listOf(
-                "爱你", "爱了", "好爱", "超爱", "最爱", "比心", "心动", "贴贴",
-                "可爱", "好可爱", "太可爱", "么么哒", "么么", "亲亲", "星星眼",
-                "表白", "喜欢你", "真甜", "甜甜", "心心", "谢谢", "谢谢你", "感谢", "多谢", "宝贝",
-                "love you", "heart", "cute", "adorable", "crush", "xoxo", "kiss", "sweet", "lovely",
-                "thanks", "thank you", "thx", "❤️", "❤", "🥰", "😍", "💕",
-            ),
-            "alie_sleepy" to listOf(
-                "好困", "困了", "困死", "太困", "犯困", "睡觉", "想睡", "睡了",
-                "去睡", "熬夜", "打哈欠", "哈欠", "好累", "累了", "累死",
-                "休息", "歇会", "躺平", "早点睡", "午睡", "安安",
-                "goodnight", "nighty", "gn", "sleepy", "tired", "sleep", "nap",
-                "zzz", "yawn", "bedtime", "exhausted", "drowsy", "😴", "🥱", "🌙",
-            ),
-            "alie_thinking" to listOf(
-                "想想", "想一下", "我想想", "想一想", "琢磨", "寻思", "考虑", "研究", "分析",
-                "沉思", "思索", "小本本", "记下来", "让我想想", "让我想", "有道理", "原来如此", "细想",
-                "think", "hmm", "hmmm", "wonder", "wondering", "ponder", "consider", "curious",
-                "let me think", "interesting", "🤔",
-            ),
-            "alie_ok" to listOf(
-                "好的", "好嘞", "好滴", "好哒", "没问题", "可以", "明白", "知道了",
-                "了解", "点赞", "超赞", "太赞", "成交", "安排", "okok", "ojbk",
-                "遵命", "行吧", "妥妥的", "搞定", "完成", "好的呢", "记住了",
-                "ok", "okay", "okey", "roger", "copy", "sure", "deal", "alright", "noted",
-                "done", "thumbs up", "nice", "yep", "yup", "👌", "👍",
-            ),
-            "alie_eat" to listOf(
-                "吃饭", "开饭", "恰饭", "饿了", "好饿", "饿死",
-                "好吃", "美味", "真香", "馋了", "好馋", "美食", "早饭", "早餐",
-                "午饭", "午餐", "晚饭", "晚餐", "宵夜", "夜宵", "外卖",
-                "奶茶", "咖啡", "火锅", "烧烤", "零食", "炫饭", "想吃", "吃什么", "吃啥", "投喂",
-                "eat", "eating", "food", "hungry", "starving", "yummy", "yum",
-                "delicious", "dinner", "lunch", "breakfast", "snack", "coffee", "foodie",
-                "🍜", "🍚", "🍔", "☕",
-            ),
-            "alie_mischief" to listOf("坏笑", "搞怪", "捣蛋", "恶作剧", "prank", "mischievous", "😏"),
-            "alie_silly" to listOf("笨蛋", "小笨蛋", "傻乎乎", "呆呆", "goofy", "silly goose", "🤪"),
-            "alie_proud" to listOf("墨镜", "耍帅", "帅气", "酷酷", "sunglasses", "looking cool", "😎"),
-            "alie_bashful" to listOf("扭捏", "不好意思", "对手指", "羞答答", "embarrassed", "shyly", "👉👈"),
-            "alie_bonk" to listOf("敲脑袋", "敲一下", "敲敲头", "脑瓜崩", "head bonk", "boop", "🔨"),
-            "alie_defeat" to listOf("输惨", "输了", "失败了", "一败涂地", "defeat", "i lost", "🌧️"),
-            "alie_xmas_hug" to listOf("圣诞节", "圣诞快乐", "圣诞拥抱", "xmas hug", "christmas", "🎄"),
-            "alie_xmas_heart" to listOf("圣诞爱心", "圣诞快乐", "圣诞节", "xmas heart", "christmas", "🎅"),
-            "alie_delighted" to listOf("乐滋滋", "心里美", "喜滋滋", "美滋滋的", "delight", "bliss", "🥰"),
         )
     }
 }

@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.simplechat.app.R
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 
 private const val DrawerTravelFraction = 0.28f
 internal const val ArchiveGroundAspectRatio = 960f / 540f
@@ -148,6 +150,7 @@ internal fun ArchiveDrawerStage(
                         top = groundHeight * DrawerTopRatioInGround,
                     )
                     .size(drawerWidth, drawerHeight)
+                    .guideAnchor(GuideTarget.ArchiveDrawer)
                     .zIndex(1f)
                     .graphicsLayer {
                         // Keep closed box balanced inside the leaf ring, gliding naturally when opened

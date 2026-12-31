@@ -123,7 +123,7 @@
     <string name="stats_compact_threshold_off" formatted="false">Auto-compact is off (95% hard guard still active)</string>
     <string name="settings_conversation_summaries">Conversation search summaries</string>
     <string name="settings_recent_directory">Recent chat directory</string>
-    <string name="settings_recent_directory_hint">Include titles, dates and available summaries for up to 8 recent or relevant chats. With memory on, relevant preferences, promises and excerpts from the same character may also be included. Turning this off still allows history searches on demand.</string>
+    <string name="settings_recent_directory_hint">Include titles, dates and available summaries for up to 8 recent or relevant chats. During small talk in regular or immersive mode, the assistant may read a chat on another topic before deciding whether to mention it. With memory on, it can also use relevant preferences and plans shared with the same character. History search still works with the directory off.</string>
     <string name="settings_conversation_summaries_hint">After a chat, a light model writes a short summary and keywords so other chats can find it even when worded differently. Uses a small number of tokens.</string>
     <string name="settings_about_title">About Fu chat</string>
     <string name="settings_export_all">Export all data</string>
@@ -498,7 +498,7 @@
     <string name="assistant_avatar_failed">Couldn\'t read that image, try another one</string>
     <string name="assistant_edit_profile">Edit profile</string>
     <string name="assistant_immersive_roleplay">Immersive roleplay</string>
-    <string name="assistant_immersive_roleplay_hint">Stay in character, continue scenes and hide memory and chat citations. With memory and the recent directory on, the character may occasionally recall a happy moment during small talk.</string>
+    <string name="assistant_immersive_roleplay_hint">Starting with the next reply, stay in character, continue the scene and hide memory and chat citations. Both modes can revisit chats from the recent chat directory.</string>
     <string name="assistant_immersive_roleplay_confirm_title">Enable immersive roleplay for this chat?</string>
     <string name="assistant_immersive_roleplay_confirm_message">Immersive roleplay starts with the next reply. Existing messages will stay unchanged. Only this chat will be locked in immersive roleplay, and you cannot turn it off here. To use normal mode, start a new chat.</string>
     <string name="assistant_immersive_roleplay_confirm_action">Enable and lock</string>
@@ -1223,7 +1223,7 @@
     <string name="med_reward_failed_hint">Your check-in is not affected</string>
     <string name="med_reward_regenerate">Regenerate reward picture</string>
     <string name="med_reward_cd">Today\'s reward picture</string>
-    <string name="med_reward_unset_key">The reward picture needs an image API key: Settings → Models and keys → Image generation</string>
+    <string name="med_reward_unset_key">The reward picture needs an image API key. Check Daily rewards under More → Multimodal services → Image generation.</string>
     <string name="med_reward_unset_subject">The reward picture requires a reference image: upload at least one character or style image under “Daily reward picture”</string>
     <string name="med_check_in_hint">Take a photo after finishing your daily task to check in</string>
     <string name="med_reward_photo_cd">That day\'s check-in photo</string>
@@ -1677,7 +1677,7 @@
     <string name="sticker_mint_action">Make sticker</string>
     <string name="sticker_mint_title">Create chat sticker</string>
     <string name="sticker_mint_label_hint">Sticker name (e.g. Coffee, Cozy)</string>
-    <string name="sticker_mint_opaque_hint">This image has a background — we\'ll extract a transparent PNG (%1$s) and add a white journal outline</string>
+    <string name="sticker_mint_opaque_hint">Your sticker image provider will receive the original to extract the subject (%1$s). The app will clean up the background and add a white outline on this device.</string>
     <string name="sticker_mint_transparent_hint">Already transparent — adds a white sticker outline right away (usable by you &amp; %1$s)</string>
     <string name="sticker_mint_confirm">Save sticker</string>
     <string name="sticker_mint_extracting">Extracting transparent sticker…</string>

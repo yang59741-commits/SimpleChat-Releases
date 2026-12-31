@@ -71,6 +71,34 @@ class CustomStickerAssetsTest {
         }
     }
 
+    @Test fun onlyPaidExtractionCanKeepAnOpaqueResultWithRoundedCorners() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(app.cacheDir, "sticker-test-${UUID.randomUUID()}").apply { mkdirs() }
+        val registry = AlieStickers.customFlow.value
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.BLUE)
+            val bytes = ByteArrayOutputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                it.toByteArray()
+            }
+            val store = CustomStickerStore(root)
+            assertThrows(IllegalArgumentException::class.java) { store.saveProcessedPng("Blue", bytes) }
+            val image = Attachment(Attachment.Kind.IMAGE, "test.png", "image/png", Base64.getEncoder().encodeToString(bytes))
+            val paid = store.saveExtractedSticker("Blue", image)
+            assertEquals(listOf(paid), CustomStickerStore(root).read())
+            val saved = BitmapFactory.decodeFile(File(store.dir, paid.file).path)
+            try {
+                assertEquals(Color.TRANSPARENT, saved.getPixel(0, 0))
+                assertEquals(Color.BLUE, saved.getPixel(256, 256))
+            } finally { saved.recycle() }
+        } finally {
+            bitmap.recycle()
+            AlieStickers.setCustomStickers(registry)
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun onlyTransparentExtractsAreAddedAndTheirOutlineSurvivesReopening() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(app.cacheDir, "sticker-test-${UUID.randomUUID()}").apply { mkdirs() }

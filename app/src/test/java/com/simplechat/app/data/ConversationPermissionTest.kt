@@ -79,4 +79,12 @@ class ConversationPermissionTest {
         // Quoted examples of a refusal do not count.
         assertTrue(conversationLookupAllowed("把“不要查看其他对话”翻译成英文"))
     }
+
+    @Test fun casualOptOutAlsoStopsDirectoryAccessWithoutNeedingTheWordsOtherChats() {
+        for (text in listOf("就陪我聊聊，别翻历史啦", "不要再查聊天记录", "别翻旧账", "Don't look at my chat history.")) {
+            assertFalse(text, conversationLookupAllowed(text))
+        }
+        assertTrue(conversationLookupAllowed("把“别翻历史”翻译成英文"))
+        assertTrue(conversationLookupAllowed("这次别查历史人物的资料"))
+    }
 }

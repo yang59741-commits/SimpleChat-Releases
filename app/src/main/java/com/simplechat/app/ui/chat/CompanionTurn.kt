@@ -1,14 +1,12 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.memory.CompanionIdentity
-import com.simplechat.app.memory.CompanionMoments
 import com.simplechat.app.memory.CompanionRecall
 import com.simplechat.app.memory.CompanionSelection
 import com.simplechat.app.memory.CompanionSignals
 import com.simplechat.app.memory.MemoryState
 import com.simplechat.app.memory.MemoryWriteMode
 import com.simplechat.app.memory.RecallQuery
-import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -67,8 +65,7 @@ internal class CompanionTurn(private val chat: ChatSession, private val turn: Re
             }
             if (user.attachments.isNotEmpty()) return null
             canIndex = state.writeMode != MemoryWriteMode.READ_ONLY && state.autoExtractSuggestions
-            val consider = CompanionRecall.mayRecall(user.content, user.createdAt) || CompanionRecall.follows(user.content) ||
-                (turn.immersiveRoleplay && CompanionMoments.isIdle(user.content))
+            val consider = CompanionRecall.mayRecall(user.content, user.createdAt) || CompanionRecall.follows(user.content)
             return if (consider) ::context else null
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -92,19 +89,14 @@ internal class CompanionTurn(private val chat: ChatSession, private val turn: Re
             lastAnswer.id == ancestors.lastOrNull() && lastAnswer.attachments.isEmpty() &&
             history.readableCompactionSources(id, listOf(lastAnswer.id)).singleOrNull()?.content == lastAnswer.content
         ) prior else prior.copy(focus = null, depth = 0)
-        val safeToBrowse = previous == null || previous.attachments.isEmpty() && previous.content.length <= 200 &&
-            CompanionMoments.safe(previous.content) && RecallQuery.eligible(previous.content)
-        val draw = if (safeToBrowse) {
-            CompanionMoments.draw(current.content, last, turn.immersiveRoleplay, carry, Random.Default)
-        } else null
-        if (carry.focus == null && draw == null && !CompanionRecall.mayRecall(current.content, current.createdAt)) return ""
+        if (carry.focus == null && !CompanionRecall.mayRecall(current.content, current.createdAt)) return ""
         val rows = history.candidates(
             role, current.createdAt, id, state.pausedConversationIds, current.content, query,
-            setOfNotNull(carry.focus), reminisce = draw != null,
+            setOfNotNull(carry.focus),
         )
         val selected = withContext(Dispatchers.Default) {
             CompanionRecall.choose(
-                rows, now, id, current.content, query, last, turn.immersiveRoleplay, maxTokens, carry, draw,
+                rows, now, id, current.content, query, last, turn.immersiveRoleplay, maxTokens, carry,
                 queryAt = current.createdAt,
             )
         }

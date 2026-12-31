@@ -25,6 +25,8 @@ import com.simplechat.app.system.PreparedExternalShare
 import com.simplechat.app.ui.chat.ChatViewModel
 import com.simplechat.app.ui.chat.resolveStudioConversationIsImageChat
 import com.simplechat.app.ui.chat.shouldResetImageChatOnStudioExit
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.TourEditionSeen
 import com.simplechat.app.ui.history.HistoryViewModel
 import com.simplechat.app.ui.history.hasStudioHistoryTarget
 import com.simplechat.app.ui.settings.opensRewardSettings
@@ -83,7 +85,8 @@ internal fun rememberRootNavigationState(
     val adventureRouteState = rememberSaveable { mutableStateOf<AdventureRoute?>(null) }
     val preAdventureConversationIdState = rememberSaveable { mutableStateOf<String?>(null) }
     val showGuideState = rememberSaveable { mutableStateOf(!journalPrefs.getBoolean("met", false)) }
-    val replayGuideState = rememberSaveable { mutableStateOf(false) }
+    val replayGuideState = rememberSaveable { mutableStateOf<TourChapter?>(null) }
+    val tourCenterOpenState = rememberSaveable { mutableStateOf(false) }
     val openShelfState = rememberSaveable { mutableStateOf(false) }
     val settingsAssistantOpenState = rememberSaveable { mutableStateOf(false) }
     val pendingRewardDayState = rememberSaveable { mutableStateOf<String?>(null) }
@@ -116,6 +119,7 @@ internal fun rememberRootNavigationState(
             preAdventureConversationIdState = preAdventureConversationIdState,
             showGuideState = showGuideState,
             replayGuideState = replayGuideState,
+            tourCenterOpenState = tourCenterOpenState,
             openShelfState = openShelfState,
             settingsAssistantOpenState = settingsAssistantOpenState,
             pendingRewardDayState = pendingRewardDayState,
@@ -148,7 +152,8 @@ internal class RootNavigationState(
     adventureRouteState: MutableState<AdventureRoute?>,
     preAdventureConversationIdState: MutableState<String?>,
     showGuideState: MutableState<Boolean>,
-    replayGuideState: MutableState<Boolean>,
+    replayGuideState: MutableState<TourChapter?>,
+    tourCenterOpenState: MutableState<Boolean>,
     openShelfState: MutableState<Boolean>,
     settingsAssistantOpenState: MutableState<Boolean>,
     pendingRewardDayState: MutableState<String?>,
@@ -184,6 +189,7 @@ internal class RootNavigationState(
     var preAdventureConversationId by preAdventureConversationIdState
     var showGuide by showGuideState
     var replayGuide by replayGuideState
+    var tourCenterOpen by tourCenterOpenState
     var openShelf by openShelfState
     var settingsAssistantOpen by settingsAssistantOpenState
     var pendingRewardDay by pendingRewardDayState
@@ -292,8 +298,8 @@ internal class RootNavigationState(
 
     fun finishGuide() {
         showGuide = false
-        replayGuide = false
-        journalPrefs.edit().putBoolean("met", true).apply()
+        replayGuide = null
+        journalPrefs.edit().putBoolean("met", true).putBoolean(TourEditionSeen, true).apply()
     }
     fun openJournalSource(conversation: String, message: String) {
         zineRoute = null
@@ -326,6 +332,8 @@ internal class RootNavigationState(
         tourTab = null
         requestedRewardPage = null
         showGuide = false
+        replayGuide = null
+        tourCenterOpen = false
         zineRoute = null
         if (adventureRoute != null) {
             if (openingConversation) adventureRoute = null else exitAdventureToChat()

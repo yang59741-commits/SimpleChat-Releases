@@ -77,6 +77,10 @@ import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.common.softLine
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.PageGuide
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.coroutineScope
@@ -162,6 +166,15 @@ internal fun AdventureScreen(
     }
     val canLeave = !adventure.busy && !vm.isSubmittingChatInput
     var confirmFinish by remember(currentConvId, adventure.playing) { mutableStateOf(false) }
+    // 首幕自动展开时不打断阅读。
+    var guideRequested by rememberSaveable(currentConvId) { mutableStateOf(false) }
+    val guideReady = initialMessageId == null && adventure.playing && settledTail != null &&
+        !adventure.actionBlocked && !vm.compacting && !treeOpen && !confirmFinish && !adventure.endingPageOpen &&
+        adventure.branchBanner == null && adventure.error == null && vm.banner == null
+    PageGuide(
+        if (story.isYiHui) TourChapter.YIHUI else TourChapter.STORY,
+        ready = guideRequested && signExpanded && guideReady && !boardHidden,
+    ) { guideRequested = false }
     if (confirmFinish) {
         AppConfirmDialog(
             title = stringResource(R.string.adventure_confirm_finish_title),
@@ -253,10 +266,13 @@ internal fun AdventureScreen(
                     story = story,
                     round = round,
                     expanded = signExpanded,
-                    onToggleExpanded = { signExpanded = !signExpanded },
+                    onToggleExpanded = {
+                        signExpanded = !signExpanded
+                        guideRequested = signExpanded && guideReady
+                    },
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                         .widthIn(max = 584.dp)
-                        .hideBoardWithIme(ime)
+                        .hideBoardWithIme(ime).guideAnchor(GuideTarget.TripBoard)
                         .padding(horizontal = 14.dp, vertical = 4.dp),
                     maxBoardHeight = boardHeight,
                 )

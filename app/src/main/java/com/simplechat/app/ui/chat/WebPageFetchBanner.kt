@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
@@ -111,7 +114,36 @@ internal fun WebPageFetchBanner(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (!attached) com.simplechat.app.ui.common.CapsuleButton(text = stringResource(R.string.di_system_proxy), selected = allowProxy, enabled = !fetching, onClick = { onProxyChange(!allowProxy) })
+        if (!attached) {
+            Row(
+                modifier = Modifier
+                    .toggleable(
+                        value = allowProxy,
+                        enabled = !fetching,
+                        role = Role.Checkbox,
+                        onValueChange = onProxyChange,
+                    )
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    if (allowProxy) AppIcons.CircleCheck else AppIcons.Circle,
+                    contentDescription = null,
+                    tint = if (allowProxy && !fetching) MaterialTheme.colorScheme.primary else colors.placeholder,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.di_system_proxy),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when {
+                        fetching -> colors.placeholder
+                        allowProxy -> colors.sayText
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+        }
         IconCircleButton(
             icon = AppIcons.Close,
             contentDescription = stringResource(R.string.action_close),

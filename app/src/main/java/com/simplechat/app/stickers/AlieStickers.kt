@@ -53,6 +53,25 @@ object AlieStickers {
         AlieSticker("alie_xmas_hug", "圣诞抱抱", "Christmas hug"),
         AlieSticker("alie_xmas_heart", "圣诞比心", "Christmas heart"),
         AlieSticker("alie_delighted", "美滋滋", "Delighted"),
+        AlieSticker("alie_salute", "眨眼敬礼", "Winking salute"),
+        AlieSticker("alie_flower", "送你一朵花", "A flower"),
+        AlieSticker("alie_yawn", "抱枕打哈欠", "Pillow yawn"),
+        AlieSticker("alie_peek", "探头偷看", "Peeking"),
+        AlieSticker("alie_tears", "委屈咬手帕", "Tearful"),
+        AlieSticker("alie_cake", "接住蛋糕", "Catch the cake"),
+        AlieSticker("alie_boba", "吨吨喝奶茶", "Bubble tea"),
+        AlieSticker("alie_facepalm", "捂脸笑哭", "Facepalm"),
+        AlieSticker("alie_eyeroll", "无语摊爪", "Eye roll"),
+        AlieSticker("alie_sigh", "叹气", "Sigh"),
+        AlieSticker("alie_nope", "打咩", "Nope"),
+        AlieSticker("alie_please", "合爪拜托", "Pretty please"),
+        AlieSticker("alie_kiss", "送飞吻", "Blowing a kiss"),
+        AlieSticker("alie_clap", "鼓掌", "Applause"),
+        AlieSticker("alie_party", "撒花庆祝", "Confetti"),
+        AlieSticker("alie_melon", "前排吃瓜", "Eating melon"),
+        AlieSticker("alie_waiting", "敲碗等更", "Eagerly waiting"),
+        AlieSticker("alie_morning", "早安咖啡", "Good morning"),
+        AlieSticker("alie_typing", "疯狂打字", "Typing away"),
     )
 
     private val _customFlow = MutableStateFlow<List<AlieSticker>>(emptyList())
@@ -475,7 +494,7 @@ object AlieStickers {
         val care = "表情仅传达关怀，不据此推断已打卡。"
         return if (enabled) {
             "消息中的 [[sticker:id]] 代表对应表情贴纸；$care" +
-                "日常聊天、问候、安慰、庆祝、鼓励或用户点名要现有表情时，可以主动选一张契合情绪的表情。放在回复末尾另起一行，最多一张，使用 [[sticker:id]] 格式" +
+                "日常聊天可以主动选一张贴合心情的内置或自制表情，比如答应时敬礼、道谢时送花、庆祝时撒花。不要用嘲笑或翻白眼回应烦恼。点名要现有表情时按名称选，指定自制时选 custom_ 开头的 id。只用目录中已有的 id。放在回复末尾另起一行，最多一张，使用 [[sticker:id]] 格式" +
                 "（如 [[sticker:alie_hug]]，只填英文 id，不要带=中文、反引号、星号或反斜杠转义）；" +
                 "禁止在回复开头或正文中间插入表情，严禁输出 [表情：名称] 之类的文字标记。" +
                 "严肃技术问答、健康建议和紧急话题只用文字。用户想要新表情时优先用本轮的表情提议工具，等待用户在输入框上方点「画一张」确认，不要用已有表情替代或自行声称已画好。可用 id：${catalogText(privacyEnabled)}。"

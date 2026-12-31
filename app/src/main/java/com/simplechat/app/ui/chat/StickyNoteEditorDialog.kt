@@ -65,6 +65,9 @@ import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.performToggle
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.settings.FieldBox
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
@@ -87,6 +90,7 @@ fun StickyNoteEditorDialog(
     onDismiss: () -> Unit,
     onSave: suspend (content: String, colorIndex: Int, dueAt: Long?, locked: Boolean) -> Unit,
     defaultColorIndex: Int = 0,
+    guideReady: Boolean = false,
 ) {
     val context = LocalContext.current
     val colors = LocalChatColors.current
@@ -150,6 +154,7 @@ fun StickyNoteEditorDialog(
         onDismissRequest = dismiss,
         properties = DialogProperties(decorFitsSystemWindows = false),
     ) {
+        ChatPageGuide(TourChapter.REMINDERS, ready = guideReady && !saving)
         LaunchedEffect(initial == null) {
             if (initial == null) {
                 withFrameNanos { }
@@ -275,7 +280,7 @@ fun StickyNoteEditorDialog(
             // 截止时间预设
             Spacer(Modifier.size(12.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().guideAnchor(GuideTarget.NoteDue),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

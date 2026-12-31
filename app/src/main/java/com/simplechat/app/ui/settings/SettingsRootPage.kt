@@ -38,9 +38,11 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.TourEditionSeen
 import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.ThemeMode
+import com.simplechat.app.zine.journalPrefs
 
 @Composable
 internal fun SettingsRootPage(
@@ -447,12 +449,20 @@ internal fun SettingsRootPage(
     SettingsSectionLabel(stringResource(R.string.settings_about))
     val update by (LocalContext.current.applicationContext as com.simplechat.app.App).container.appUpdates.state.collectAsState()
 
+    val context = LocalContext.current
+    var showTourUpdate by remember(context) {
+        val prefs = context.journalPrefs()
+        mutableStateOf(prefs.getBoolean("met", false) && !prefs.getBoolean(TourEditionSeen, false))
+    }
     SettingsCard {
         SettingsNavRow(
             icon = AppIcons.Chalkboard,
             label = stringResource(R.string.journal_replay),
-            value = null,
-            onClick = onReplayGuide,
+            value = if (showTourUpdate) stringResource(R.string.tour_updated) else null,
+            onClick = {
+                showTourUpdate = false
+                onReplayGuide()
+            },
         )
         RowDivider()
         SettingsNavRow(

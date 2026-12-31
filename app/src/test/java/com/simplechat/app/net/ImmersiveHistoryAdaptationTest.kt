@@ -64,6 +64,21 @@ class ImmersiveHistoryAdaptationTest {
         assertNull(denied.asClientTools {})
     }
 
+    @Test fun `immersive client tools can choose one directory entry and keep its digest view`() = runBlocking {
+        val reads = mutableListOf<HistoryReadQuery>()
+        val stages = mutableListOf<String>()
+        val tools = HistoryToolRunner(
+            search = { throw AssertionError("Directory reads should not search") },
+            read = { reads += it; """{"conversation_id":"chosen"}""" },
+            immersive = true,
+            directory = { mapOf("D1" to "other", "D2" to "chosen") },
+        ).asClientTools { stages += it }!!
+        assertTrue("不必有共同关键词" in tools.policy)
+        tools.execute("read_conversation", """{"conversation_id":"D2","view":"digest"}""")
+        assertEquals(listOf(HistoryReadQuery("chosen", view = "digest")), reads)
+        assertEquals(listOf("reading", "done"), stages)
+    }
+
     @Test
     fun `SearchChatStream wires immersiveHistory into HistoryToolRunner while keeping WebSearchSession untouched`() = runBlocking {
         val request = ChatRequestDto("deepseek", listOf(OutMessageDto("user", MessageContent.text("你还记得上次聊过的事吗"))), true)

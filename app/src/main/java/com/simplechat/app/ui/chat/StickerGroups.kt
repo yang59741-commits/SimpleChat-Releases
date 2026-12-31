@@ -65,6 +65,8 @@ import com.simplechat.app.ui.common.CrayonSegmentFill
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.rememberMotionEnabled
 import com.simplechat.app.ui.common.segmentScribbleRadius
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.settings.ChoiceDialog
 import com.simplechat.app.ui.settings.TextInputDialog
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -246,7 +248,7 @@ internal fun StickerGroupTabBar(
     val fadeColor = colors.card
 
     Box(
-        modifier = modifier
+        modifier = modifier.guideAnchor(GuideTarget.StickerGroups)
             .fillMaxWidth()
             .height(height)
             .preferHorizontalScroll { listState.canScrollBackward || listState.canScrollForward }

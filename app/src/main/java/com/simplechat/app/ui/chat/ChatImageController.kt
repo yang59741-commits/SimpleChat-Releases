@@ -16,8 +16,10 @@ import com.simplechat.app.media.MediaApi
 import com.simplechat.app.media.PendingImageProposal
 import com.simplechat.app.media.StickerDrawing
 import com.simplechat.app.media.adjustSticker
+import com.simplechat.app.media.confirmStickerDrawing
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
@@ -155,6 +157,9 @@ internal class ChatImageController(private val chat: ChatSession) {
             try {
                 imageGenerationController.awaitReady()
                 val exists = repository.hasImageReply(proposal.sourceConversationId, proposal.sourceMessageId, replyId)
+                val confirmedSticker = proposal.stickerTarget?.let { target ->
+                    chat.mediaConfigStore.flow.first().confirmStickerDrawing(target)
+                }
                 if (pendingImageProposals[replyId] !== original) return@launch
                 if (proposal.isChatSticker && pendingSticker !== original) return@launch
                 if (!exists || proposal.sourceConversationId != currentConversationId || messages.none { it.id == replyId }) {
@@ -165,6 +170,8 @@ internal class ChatImageController(private val chat: ChatSession) {
                     prompt = proposal.userPrompt,
                     effectivePrompt = proposal.prompt,
                     stickerLabel = proposal.stickerLabel,
+                    removeStickerBackground = proposal.removeStickerBackground,
+                    confirmedSticker = confirmedSticker,
                     references = proposal.references,
                     sourceConversationId = proposal.sourceConversationId,
                     sourceMessageId = proposal.sourceMessageId,

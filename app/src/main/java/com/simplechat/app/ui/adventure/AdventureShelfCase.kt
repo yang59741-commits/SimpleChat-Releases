@@ -52,6 +52,8 @@ import com.simplechat.app.ui.common.SoftLineWidth
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.softLine
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import java.io.File
@@ -131,7 +133,8 @@ internal fun AdventureShelfTier(
     val capIndex = books.indexOfFirst { it.isYiHui && progressFor(it.id).isFullyCollected(it) }
     Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(186.dp).padding(start = 22.dp, end = 20.dp),
+            modifier = Modifier.fillMaxWidth().height(186.dp).padding(start = 22.dp, end = 20.dp)
+                .then(if (firstIndex == 0) Modifier.guideAnchor(GuideTarget.TripBooks) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.Bottom,
         ) {

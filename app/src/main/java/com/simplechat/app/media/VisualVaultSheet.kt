@@ -60,6 +60,7 @@ import com.simplechat.app.medication.LocalMedicationPrivacy
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardActionButton
 import com.simplechat.app.ui.common.CrayonSheet
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.JournalDialog
@@ -328,12 +329,16 @@ internal fun VaultCardRow(
             }
         }
         if (onPick != null) {
-            CapsuleButton(
+            CardActionButton(
                 text = if (selected) stringResource(R.string.imagegen_as_reference_added) else stringResource(R.string.vault_use_card),
                 onClick = onPick,
             )
         }
-        if (onEdit != null) CapsuleButton(text = stringResource(R.string.action_edit), onClick = onEdit)
+        if (onEdit != null) CardActionButton(
+            text = stringResource(R.string.action_edit),
+            emphasized = false,
+            onClick = onEdit,
+        )
         if (onDelete != null) {
             IconCircleButton(
                 icon = AppIcons.Trash,

@@ -3,9 +3,6 @@ package com.simplechat.app.media
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,7 +34,7 @@ import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.WebSearchApi
 import com.simplechat.app.net.WebSearchProvider
 import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardChoices
 import com.simplechat.app.ui.common.PrimaryPillButton
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
@@ -309,23 +306,16 @@ fun ServicesPage(
         help = stringResource(R.string.services_search_hint),
     )
     SettingsCard {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CapsuleButton(
-                text = stringResource(R.string.services_search_provider_tavily),
-                selected = draft.searchProvider == WebSearchProvider.TAVILY,
-                enabled = loaded && !busy,
-                onClick = { draft = draft.withSearchProvider(WebSearchProvider.TAVILY) },
-            )
-            CapsuleButton(
-                text = stringResource(R.string.services_search_provider_bocha),
-                selected = draft.searchProvider == WebSearchProvider.BOCHA,
-                enabled = loaded && !busy,
-                onClick = { draft = draft.withSearchProvider(WebSearchProvider.BOCHA) },
-            )
-        }
+        CardChoices(
+            options = listOf(
+                WebSearchProvider.TAVILY to stringResource(R.string.services_search_provider_tavily),
+                WebSearchProvider.BOCHA to stringResource(R.string.services_search_provider_bocha),
+            ),
+            selected = draft.searchProvider,
+            onSelect = { draft = draft.withSearchProvider(it) },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            enabled = editable,
+        )
         RowDivider(inset = 16.dp)
         var requestedSlots by rememberSaveable(draft.searchProvider) { mutableIntStateOf(1) }
         val slots = maxOf(requestedSlots, (draft.searchApiKeys.indexOfLast(String::isNotBlank) + 2).coerceAtLeast(1))
@@ -426,32 +416,17 @@ fun ServicesPage(
         RowDivider(inset = 16.dp)
         ServiceModelField(MediaService.EMBEDDING, services.mediaApi, draft.embeddingBaseUrl,
             draft.embeddingApiKey, draft.embeddingModel, editable) { draft = draft.copy(embeddingModel = it) }
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CapsuleButton(
-                text = stringResource(R.string.services_embedding_dim_512),
-                selected = draft.embeddingDimensions == 512,
-                enabled = loaded && !busy,
-                onClick = { draft = draft.copy(embeddingDimensions = 512) },
-            )
-            CapsuleButton(
-                text = stringResource(R.string.services_embedding_dim_1024),
-                selected = draft.embeddingDimensions == 1024,
-                enabled = loaded && !busy,
-                onClick = { draft = draft.copy(embeddingDimensions = 1024) },
-            )
-            CapsuleButton(
-                text = stringResource(R.string.memory_index_auto_dims),
-                selected = draft.embeddingDimensions == 0,
-                enabled = loaded && !busy,
-                onClick = { draft = draft.copy(embeddingDimensions = 0) },
-            )
-        }
+        CardChoices(
+            options = listOf(
+                512 to stringResource(R.string.services_embedding_dim_512),
+                1024 to stringResource(R.string.services_embedding_dim_1024),
+                0 to stringResource(R.string.memory_index_auto_dims),
+            ),
+            selected = draft.embeddingDimensions,
+            onSelect = { draft = draft.copy(embeddingDimensions = it) },
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+            enabled = editable,
+        )
         RowDivider(inset = 16.dp)
         SettingsActionRow(
             label = stringResource(R.string.services_embedding_sync),

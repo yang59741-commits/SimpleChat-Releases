@@ -50,6 +50,9 @@ import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.TopBarCircleButton
 import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.settings.SettingsTopBar
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
@@ -82,6 +85,7 @@ fun StickyNoteManageScreen(
     nowMillis: Long = System.currentTimeMillis(),
     remindersEnabled: Boolean = true,
     onToggleRemindersEnabled: (suspend (Boolean) -> Unit)? = null,
+    guidesReady: Boolean = false,
 ) {
     val context = LocalContext.current
     val colors = LocalChatColors.current
@@ -122,6 +126,9 @@ fun StickyNoteManageScreen(
     var confirmEmptyBin by remember { mutableStateOf(false) }
     var confirmClearDone by remember { mutableStateOf(false) }
 
+    val manualEntry = guidesReady && initialFocusNoteId == null && !initialOpenNewEditor
+    ChatPageGuide(TourChapter.NOTES, ready = manualEntry && !editorOpen && confirmLockedDeleteTarget == null &&
+        confirmPurgeTarget == null && !confirmEmptyBin && !confirmClearDone)
     var initialFocusHandled by remember(initialFocusNoteId, initialOpenNewEditor) { mutableStateOf(false) }
     LaunchedEffect(initialFocusNoteId, initialOpenNewEditor, notes) {
         if (initialFocusHandled) return@LaunchedEffect
@@ -205,6 +212,7 @@ fun StickyNoteManageScreen(
                     }
                     TopBarCircleButton(
                         icon = AppIcons.Add,
+                        modifier = Modifier.guideAnchor(GuideTarget.NoteAdd),
                         contentDescription = stringResource(R.string.sticky_board_new),
                         enabled = liveCount < maxLiveNotes,
                         seed = 19,
@@ -234,7 +242,7 @@ fun StickyNoteManageScreen(
                         StickyManageTab.BIN -> tabBinLabel
                     }
                 },
-                modifier = Modifier.padding(horizontal = Space.Screen, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = Space.Screen, vertical = 8.dp).guideAnchor(GuideTarget.NoteTabs),
             )
 
             // ── 分组辅助操作条 ────────────────────────────────
@@ -419,6 +427,7 @@ fun StickyNoteManageScreen(
     if (editorOpen) {
         val target = editingNote
         StickyNoteEditorDialog(
+            guideReady = manualEntry,
             initial = target,
             defaultColorIndex = Math.floorMod(liveCount, STICKY_NOTE_COLOR_COUNT),
             onDismiss = {

@@ -1,0 +1,23 @@
+<resources>
+    <string name="tour_chapter_travel">从名片到奇遇书架</string>
+    <string name="tour_title_trip_entry">让指南针出现在头像旁</string>
+    <string name="tour_text_trip_entry">点聊天头像，进「人物设定」确认开启「沉浸式角色扮演」。开启后仅这段对话会锁定为沉浸模式。再点头像，选指南针「奇遇」。</string>
+    <string name="tour_title_trip_shelf">抽一本，或自己写</string>
+    <string name="tour_text_trip_shelf">点「随机抽一本」先看看介绍。「写一本」可以用一句话生成，也能手写，写好点「放上奇遇书架」。已有剧本，点「导入」选标准 JSON 或分段文本。</string>
+    <string name="tour_title_trip_depart">书签会等你回来</string>
+    <string name="tour_text_trip_depart">点书脊看介绍，翻开新书会另开对话。没读完的书，点封面书签或「接着读」续上，也能「从头开始」。进入故事后，展开顶部告示板看玩法。</string>
+    <string name="tour_chapter_story">奇遇玩法与分支</string>
+    <string name="tour_title_trip_turn">轮到你写下一句</string>
+    <string name="tour_text_trip_turn">点轮次牌看背景，板内可上下滑。长按气泡或旁白复制整条消息，点贴纸放大。选中文字，点「心理」或「动作」加括号，再点跳出。点「＋」调思考和主动发表情。</string>
+    <string name="tour_title_trip_tree">从走过的地方岔出去</string>
+    <string name="tour_text_trip_tree">从消息区右缘中段向左滑，或点顶栏分支图标、对话里的路标。点走过的非结局节点另开分支，原路保留。普通剧本还可点亮色虚线圈探路，右滑收起。</string>
+    <string name="tour_title_trip_home">暂停和结束，各有去处</string>
+    <string name="tour_text_trip_home">左上角返回书架会留书签。确认「结束」后，这一局只能回顾。结局页点「回到日常」会新开聊天。允许写入时，「把这段奇遇记下来」默认开启，会标明虚构，可先关闭。</string>
+    <string name="tour_chapter_yihui">《回忆》里的三天</string>
+    <string name="tour_title_yihui_choice">木牌下还有输入框吗？</string>
+    <string name="tour_text_yihui_choice">在《回忆》里，点木牌上的一句话就会直接送出。有输入框时也能自己写，清空文字、移除贴纸并收起工具面板，建议就会回来。只有木牌时，选一条继续。</string>
+    <string name="tour_title_yihui_voice">听听伊没说出口的话</string>
+    <string name="tour_text_yihui_voice">入书后你是伊，同行的人是荟。第一场流星雨时，选一句心愿或自己写下愿望，时间会倒流三天。荟不记得之前的对话，留意伊的心声，里面藏着下一站的线索。</string>
+    <string name="tour_title_yihui_collect">给书架留一枚瓶盖</string>
+    <string name="tour_text_yihui_collect">点剧情树里走过的地方，回到书页重选。记忆开启且有合适的共同经历或称呼线索时，山顶可能多出相认选项。集齐两条支线和两个结局，书架上就会多一枚中奖瓶盖。</string>
+</resources>

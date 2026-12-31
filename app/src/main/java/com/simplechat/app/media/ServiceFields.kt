@@ -25,7 +25,7 @@ internal class ServiceFields(
     val services: AppContainer,
     val editable: Boolean,
     val highlight: String,
-    private val savedSites: List<ServiceSite>,
+    val savedSites: List<ServiceSite>,
     private val open: (FieldEdit) -> Unit,
 ) {
     var draft by draftState

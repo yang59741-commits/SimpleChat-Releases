@@ -105,6 +105,7 @@ class ChatApi(
         requireTerminalEvent: Boolean = false,
         progress: ChatStreamProgress? = null,
         immersiveHistory: Boolean = false,
+        historyDirectory: () -> Map<String, String> = { emptyMap() },
     ): Flow<StreamEvent> {
         val request = buildChatRequest(
             model = model,
@@ -145,6 +146,7 @@ class ChatApi(
                         memoryTools = memoryTools,
                         historyReadable = historyReadable,
                         immersiveHistory = immersiveHistory,
+                        historyDirectory = historyDirectory,
                     ).stream(request),
                 )
             }

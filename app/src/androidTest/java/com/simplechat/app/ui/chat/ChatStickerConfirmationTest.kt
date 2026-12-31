@@ -135,7 +135,10 @@ class ChatStickerConfirmationTest {
             { AttachmentFiles.materialize(sandbox, it) },
             generateWithOptions = { _, _, references, _ ->
                 draws.incrementAndGet()
-                check(references.size == 2)
+                assertEquals(
+                    listOf("alie_confused.webp", "alie_happy.webp", "alie_cheer.webp", "alie_ok.webp", "alie_hug.webp"),
+                    references.map { it.name },
+                )
                 loadChatStickerReference(app.assets, "alie_happy", asPng = true)
             },
             onChanged = repo::applyImageGeneration,

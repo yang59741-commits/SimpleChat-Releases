@@ -4,33 +4,10 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.ui.chat.AlieStickers
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-private val nativeStickers = AlieStickers.builtIn
-// 先匹配完整的长名称，例如“圣诞抱抱”优先于“抱抱”。
-private val nativeLabels = nativeStickers.flatMap {
-    listOf(it.label to it.id, it.englishLabel to it.id)
-}.sortedByDescending { it.first.length }
-
-private val moodAliases = mapOf(
-    "alie_sad" to Regex("""难过|伤心|哭|泪|sad|cry""", RegexOption.IGNORE_CASE),
-    "alie_angry" to Regex("""生气|气鼓鼓|愤怒|angry""", RegexOption.IGNORE_CASE),
-    "alie_shy" to Regex("""脸红|害臊|害羞|blush""", RegexOption.IGNORE_CASE),
-    "alie_sleepy" to Regex("""困|睡|打哈欠|sleep|yawn""", RegexOption.IGNORE_CASE),
-    "alie_shock" to Regex("""惊讶|惊呆|吓一跳|surpris""", RegexOption.IGNORE_CASE),
-    "alie_hug" to Regex("""拥抱|抱一抱|抱住"""),
-    "alie_eat" to Regex("""吃饭|好饿|饿了|hungry""", RegexOption.IGNORE_CASE),
-)
-
-private fun nativeExamples(request: String): List<String> {
-    val closest = nativeLabels.firstOrNull { request.contains(it.first, ignoreCase = true) }?.second
-        ?: moodAliases.entries.firstOrNull { it.value.containsMatchIn(request) }?.key
-    return listOfNotNull(closest, "alie_happy", "alie_thinking").distinct().take(2)
-}
 
 /** 只读随应用发布的普通表情。模型和聊天消息都不能指定资源名。 */
 internal suspend fun loadChatStickerReference(assets: AssetManager, id: String, asPng: Boolean): Attachment =
@@ -53,17 +30,48 @@ internal suspend fun loadChatStickerReference(assets: AssetManager, id: String, 
         }
     }
 
-/** 显式图片和编辑锚点先按原序编号，再补画风图。 */
+private const val stickerColor = """(?:深|浅|淡|纯|天|湖|米|粉|藏)?[白黑灰棕红橙黄绿青蓝紫粉金银咖]色?"""
+private const val englishColor = """(?:light |dark )?(?:white|black|gray|grey|brown|red|orange|yellow|green|blue|purple|pink|gold|silver)"""
+private val keepStickerBackground = Regex(
+    """((?:不要|不用|无需|去掉|移除|别|不)(?:再|用|加|做成|画成)?|\b(?:no|without|remove|don't keep|do not keep) (?:a |the )?)?""" +
+        """(?:不透明|(?:不要|不用|别|无需|禁止)(?:自动)?(?:透明|抠图|去背|去掉背景|移除背景)|""" +
+        """(?:带|保留(?:原图|原有|原)?的?|纯色|$stickerColor)(?:背景|底色|底)|纯底|""" +
+        """(?:背景|底色)(?:用|是|为|改成|换成|设为|[：:])\s*$stickerColor|""" +
+        """\b(?:opaque|(?:solid|$englishColor) background|keep (?:the )?(?:original )?background|(?:don't|do not) remove (?:the )?background)\b)""",
+    RegexOption.IGNORE_CASE,
+)
+
+// 连同否定词一起匹配，不能把「不要深蓝底」里的「蓝底」重新当作要求。
+internal fun stickerBackground(request: String): String? =
+    keepStickerBackground.findAll(request).lastOrNull { it.groups[1] == null }?.value
+
+internal fun prefersTransparentSticker(request: String) = stickerBackground(request) == null
+
+/** 兼容站点的定价 ID 可能为空，参考图容量须看实际的模型名。 */
+internal fun stickerReferenceLimit(model: String): Int {
+    val name = model.substringAfterLast('/').lowercase().replace('_', '-')
+    return when {
+        name.startsWith("qwen-image-3.0") -> 3
+        name.startsWith("nano-banana-3") -> 8
+        name.startsWith("wan2.7-image") -> 9
+        name == "dall-e-2" || name == "dalle-2" -> 1
+        name in setOf("dall-e-3", "dalle-3", "qwen-image", "qwen-image-plus", "qwen-image-max") -> 0
+        else -> MediaApi.MAX_REFERENCES
+    }
+}
+
+/** 显式图片和编辑锚点先按原序编号，再补画风、动作和角色。 */
 internal class ChatStickerReferences(
     private val request: String,
     private val loadSticker: suspend (String, Boolean) -> Attachment,
     private val loadCharacter: (suspend () -> Attachment?)? = null,
+    imageModel: String = "",
 ) {
-    // 仅已知支持多参考图透明输出的模型默认抠图。单图模型有原图格式限制。
-    val prefersTransparent = !Regex(
-        """不透明|不要透明|[白黑纯]底|(?:带|保留|纯色|白色|黑色)背景|\b(?:opaque|solid background)\b""",
-        RegexOption.IGNORE_CASE,
-    ).containsMatchIn(request)
+    private val background = stickerBackground(request)
+    val prefersTransparent = background == null
+    val limit = stickerReferenceLimit(imageModel)
+    val supportsAlpha = imageModel.startsWith("gpt-image-1") ||
+        (imageModel.startsWith("doubao-seedream") && MediaApi.supportsTransparentOutput(imageModel))
 
     suspend fun prepare(
         references: List<Attachment>,
@@ -71,21 +79,31 @@ internal class ChatStickerReferences(
         selectedCards: List<VaultCard>,
         ranges: Map<String, IntRange>,
         singlePng: Boolean,
+        action: String = "",
+        extraPortrait: Attachment? = null,
     ): StickerSources {
-        val max = if (singlePng) 1 else MediaApi.MAX_REFERENCES
+        val max = if (singlePng) 1 else limit
+        // 给微调保留最后一格。已指定的原图和编辑锚点不受此预留影响。
+        val room = (max - references.size - if (max > 1) 1 else 0).coerceAtLeast(0)
         val selectedSubject = references.isNotEmpty() || selectedCards.any { it.kind == VaultCardKind.CHARACTER }
-        val appearance = if (selectedSubject) null else loadCharacter?.invoke()
-        val native = nativeExamples(request)
-            .take((max - references.size - if (appearance != null) 1 else 0).coerceAtLeast(0))
-            .map { loadSticker(it, singlePng) }
-        val portrait = if (appearance == null && !selectedSubject && references.size + native.size < max) {
-            slots.filterIsInstance<ChatImageReferenceSlot.VaultCardSlot>()
+        val appearance = if (selectedSubject || room == 0) null else loadCharacter?.invoke()
+        val portraits = when {
+            extraPortrait != null && room >= 5 -> listOf(extraPortrait)
+            selectedSubject || appearance != null || room < 2 -> emptyList()
+            else -> slots.filterIsInstance<ChatImageReferenceSlot.VaultCardSlot>()
                 .firstOrNull { it.card.fromReward && it.card.kind == VaultCardKind.CHARACTER && it.card.imageFiles.isNotEmpty() }
-                ?.loader?.invoke()?.firstOrNull { it.isImage }
-        } else null
+                ?.loader?.invoke().orEmpty().filter { it.isImage }.distinctBy { it.path ?: it.data }
+                .take(if (room >= 6) 2 else 1)
+        }
+        val examples = stickerExampleIds("$request $action", room - portraits.size - if (appearance == null) 0 else 1)
+        val (style, mood) = examples.partition { it in stickerStyleIds }
         return StickerSources(
-            references.toList(), native, appearance, portrait, selectedSubject,
-            selectedCards.filter { it.fromReward }.flatMap { ranges.getValue(it.id) }, singlePng,
+            explicit = references.toList(), native = (style + mood).map { loadSticker(it, singlePng) },
+            styleCount = style.size, appearance = appearance, rewardPortraits = portraits,
+            selectedSubject = selectedSubject, selectedStyle = selectedCards.any { !it.fromReward && it.kind == VaultCardKind.STYLE },
+            selectedFaces = selectedCards.filter { it.fromReward }.flatMap { ranges.getValue(it.id) },
+            originals = (1..references.size).filterNot { index -> ranges.values.any { index in it } },
+            singlePng = singlePng, limit = max, background = background,
         )
     }
 }

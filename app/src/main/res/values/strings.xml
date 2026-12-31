@@ -125,7 +125,7 @@
     <string name="stats_compact_threshold_off">自动压缩已关闭（95% 仍会兜底保护）</string>
     <string name="settings_conversation_summaries">会话检索摘要</string>
     <string name="settings_recent_directory">最近会话目录</string>
-    <string name="settings_recent_directory_hint">提供最多 8 个近期或相关会话的标题、日期与已有摘要。开启记忆时，还可按话题参考同一角色的相处偏好、约定与互动原文。关闭后停止自动附带这些内容，仍可按需查找历史。</string>
+    <string name="settings_recent_directory_hint">提供最多 8 个近期或相关会话的标题、日期和已有摘要。普通和沉浸模式下闲聊时，即使话题不同，助手也可挑一段旧聊，读过再决定是否提起。开启记忆后还可参考同一角色的相关偏好和约定。关闭目录后仍可按需查找历史。</string>
     <string name="settings_conversation_summaries_hint">对话结束后用轻量模型写一段摘要和关键词，跨会话查找时换个说法也能找到。会消耗少量 token。</string>
     <string name="settings_about_title">关于 Fu chat</string>
     <string name="settings_export_all">导出所有数据</string>
@@ -499,7 +499,7 @@
     <string name="assistant_avatar_failed">这张图片读不出来，换一张试试</string>
     <string name="assistant_edit_profile">编辑形象</string>
     <string name="assistant_immersive_roleplay">沉浸式角色扮演</string>
-    <string name="assistant_immersive_roleplay_hint">延续角色与场景，隐藏记忆和会话引用。开启记忆及近期目录后，闲聊时可能偶尔想起同角色的愉快往事。</string>
+    <string name="assistant_immersive_roleplay_hint">从下一条回复起延续角色与场景，隐藏记忆和会话引用。普通和沉浸聊天都能从最近会话目录回看旧聊。</string>
     <string name="assistant_immersive_roleplay_confirm_title">为当前对话开启沉浸模式？</string>
     <string name="assistant_immersive_roleplay_confirm_message">沉浸模式从下一条回复开始生效，已有对话内容会保留。只有当前对话会锁定为沉浸模式，开启后无法关闭。想用普通模式时，可以新建对话。</string>
     <string name="assistant_immersive_roleplay_confirm_action">开启并锁定</string>
@@ -1219,7 +1219,7 @@
     <string name="med_reward_failed_hint">不影响打卡</string>
     <string name="med_reward_regenerate">重新生成奖励图</string>
     <string name="med_reward_cd">今天的奖励图</string>
-    <string name="med_reward_unset_key">奖励图还缺生图 API Key：设置 → 模型与密钥 → 图像生成</string>
+    <string name="med_reward_unset_key">奖励图还缺生图密钥。到「更多 → 多模态与扩展服务 → 图像生成」查看「每日奖励图」使用的渠道。</string>
     <string name="med_reward_unset_subject">奖励图还缺参考图：需在「每日奖励图」上传至少一张角色或画风参考图</string>
     <string name="med_check_in_hint">完成每日打卡后拍一张照片才算打卡</string>
     <string name="med_reward_photo_cd">这天的打卡照片</string>
@@ -1673,7 +1673,7 @@
     <string name="sticker_mint_action">做成贴纸</string>
     <string name="sticker_mint_title">做成专属聊天贴纸</string>
     <string name="sticker_mint_label_hint">给贴纸起个名字（如：喝咖啡、贴贴）</string>
-    <string name="sticker_mint_opaque_hint">这张图带有背景，会先以透明底重提主体（%1$s），再加手账白边入库</string>
+    <string name="sticker_mint_opaque_hint">原图将发给自制表情使用的绘图服务提取主体（%1$s），再在本机整理背景并加手账白边。</string>
     <string name="sticker_mint_transparent_hint">已是透明底图，直接加手账白边存入自制贴纸库（你和%1$s都能发）</string>
     <string name="sticker_mint_confirm">存入贴纸库</string>
     <string name="sticker_mint_extracting">正在透明重提主体…</string>

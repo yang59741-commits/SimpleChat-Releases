@@ -1,5 +1,6 @@
 package com.simplechat.app
 
+import com.simplechat.app.media.forRewardDrawing
 import com.simplechat.app.medication.streakDays
 
 import android.app.Activity
@@ -471,7 +472,7 @@ class AppContainer(private val app: Application) {
     val rewardEngine by lazy {
         com.simplechat.app.medication.RewardEngine(
             store = rewardStore,
-            config = { mediaConfigStore.flow.first() },
+            config = { mediaConfigStore.flow.first().forRewardDrawing() },
             generate = { config, prompt, references, options ->
                 mediaApi.generateImage(config, prompt, references, options).also { output ->
                     tokenLedgerStore.appendImage(

@@ -1,0 +1,37 @@
+<resources>
+    <string name="tour_chapter_brain">The memory map</string>
+    <string name="tour_title_brain_zones">Open a puzzle piece</string>
+    <string name="tour_text_brain_zones">Tap a piece to see its memories. Drag the header up to expand or down to collapse. Tap a memory to read it or hold to select several. In list view, choose Brain from the … menu.</string>
+    <string name="tour_title_brain_leaves">Two green leaves</string>
+    <string name="tour_text_brain_leaves">Tap Search once you have memories. A second leaf appears after two regular memories. With long-term memory on, tap it to review AI suggestions. Changes wait for your approval.</string>
+    <string name="tour_title_brain_undo">Undo up to three changes</string>
+    <string name="tour_text_brain_undo">The newest leaf is dark green on the right. Tap a leaf to check the count. The checkmark undoes that change and every later one. Tap × to keep them.</string>
+    <string name="tour_chapter_archive">Memory Archive</string>
+    <string name="tour_title_archive_draw">Find the drawer</string>
+    <string name="tour_text_archive_draw">Scroll down the brain map and tap the drawer by the fallen leaves. Choosing Move to warehouse from a memory’s … menu sends it to the auxiliary model for a shorter summary.</string>
+    <string name="tour_title_archive_restore">Bring a memory back</string>
+    <string name="tour_text_archive_restore">Tap the info icon for the rules. Before seven days pass and before compression, tap Return to active on a pending memory. For a short summary, open … and choose Restore to active.</string>
+    <string name="tour_title_archive_compress">Before you compress</string>
+    <string name="tour_text_archive_compress">Before tapping Compress, restore any short summaries you want to keep. Confirming sends a batch to the model, possibly including recent entries. Only summaries and keywords remain. This cannot be undone.</string>
+    <string name="tour_chapter_journal">Daily journal</string>
+    <string name="tour_title_journal_clip">Keep a favorite line</string>
+    <string name="tour_text_journal_clip">Hold a message and choose Clip. Hold and drag over a passage, or leave it unselected for the full text. Include the entire sticker label and brackets to keep the sticker. Pick a color, add a note and tap Clip to journal.</string>
+    <string name="tour_title_journal_wall">Revisit a day</string>
+    <string name="tour_text_journal_wall">Tap a date under This week to see notes created, updated or due that day. Expand the list for more than four. Tap a linked source below a clipping to revisit that version of the message.</string>
+    <string name="tour_title_journal_image">Save a little artwork</string>
+    <string name="tour_text_journal_image">In the studio, tap … below a picture and choose Clip to Zine. Add a caption or make it this week’s cover. Tap the picture in your journal to enlarge it, then tap again to close.</string>
+    <string name="tour_chapter_reader">Read the weekly journal</string>
+    <string name="tour_title_issue_shelf">Pick an issue</string>
+    <string name="tour_text_issue_shelf">In Memory, choose Weekly and browse by month. Tap a finalized issue to preview it. Swipe to flip, tap outside to close, or tap a page to read. Draft issues open directly.</string>
+    <string name="tour_title_issue_flip">Turn the folded corner</string>
+    <string name="tour_text_issue_flip">Tap the seal if the cover is still wrapped. Swipe sideways to turn pages, or tap the folded lower-right corner to advance. Before the issue is final, use the top tabs to jump to a page.</string>
+    <string name="tour_title_issue_edit">A day for edits</string>
+    <string name="tour_text_issue_edit">An issue becomes final 24 hours after its first binding. Until then, tap … and choose Edit this issue. Use Lock parts of this issue to preserve favorite passages through rebinding or AI polishing.</string>
+    <string name="tour_chapter_scraps">Weekly keepsakes</string>
+    <string name="tour_title_issue_clipboard">Leaf through the notes</string>
+    <string name="tour_text_issue_clipboard">On page four, look for completed notes under voice clips. Tap or swipe left through the stack, swipe right to go back, and tap the last board to restack. Without voice clips, the cost chart shows static highlights below.</string>
+    <string name="tour_title_issue_bottle">Open a bottle</string>
+    <string name="tour_text_issue_bottle">Scroll down page three and tap a bottle to read the memory inside. Choose Put back when you finish, or tap View in memory library if the link is available.</string>
+    <string name="tour_title_issue_ticket">A ticket for two</string>
+    <string name="tour_text_issue_ticket">Finish an adventure this week and a ticket may appear just before the closing letter. Scroll through This week’s story to reread the dialogue or scene. Return to the adventure shelf to play again.</string>
+</resources>

@@ -70,10 +70,7 @@ internal fun MediaConfig.withServiceBaseUrl(service: MediaService, value: String
     val url = serviceBase(value, service.route)
     fun same(old: String) = serviceBase(old, service.route) == url
     return when (service) {
-        MediaService.IMAGE -> if (same(imageBaseUrl)) copy(imageBaseUrl = url) else copy(
-            imageBaseUrl = url, imageApiKey = "", imageApiKey2 = "", imageActiveKeySlot = 0,
-            imageModel = if (url == ArkImageBaseUrl) Seedream55Model else "",
-        )
+        MediaService.IMAGE -> withDrawingService(DrawingUse.GENERAL, drawingService(DrawingUse.GENERAL).changeSite(url))
         MediaService.VISION -> if (same(visionBaseUrl)) copy(visionBaseUrl = url)
             else copy(visionBaseUrl = url, visionApiKey = "", visionModel = "")
         MediaService.EMBEDDING -> if (same(embeddingBaseUrl)) copy(embeddingBaseUrl = url)

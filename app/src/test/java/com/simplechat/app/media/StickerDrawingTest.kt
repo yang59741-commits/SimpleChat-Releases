@@ -47,10 +47,10 @@ class StickerDrawingTest {
 
     @Test fun suggestedStickerDefaultsAreRecoverableAfterRepeatedEdits() = runBlocking {
         val original = suggested()
-        assertEquals(listOf("alie_happy", "alie_thinking"), original.references.map { it.name })
+        assertEquals(listOf("alie_confused", "alie_happy", "alie_cheer", "alie_ok", "alie_hug"), original.references.map { it.name })
         assertTrue("原生聊天表情" in original.prompt && "蜡笔" in original.prompt)
         assertTrue(original.options.transparent)
-        assertEquals(33, original.estimatedCostFen)
+        assertEquals(48, original.estimatedCostFen)
         val edit = StickerDrawing(StickerDesign(stylePrompt = "蓝色水彩"), pose = image("pose"), posePrompt = "向左看")
         val first = original.withDrawing(edit)
         assertEquals(first, first.withDrawing(edit))
@@ -64,6 +64,38 @@ class StickerDrawingTest {
         assertEquals(original.id, changed.id)
         assertEquals(original.userPrompt, changed.userPrompt)
         assertEquals(original.replyMessageId, changed.replyMessageId)
+    }
+
+    @Test fun editsThatKeepTheBackgroundAreReversibleAndDisableBothKindsOfExtraction() = runBlocking {
+        val original = suggested()
+        val adjusted = original.adjustSticker(StickerDrawing(posePrompt = "保留背景"))
+        assertFalse(adjusted.options.transparent)
+        assertFalse(adjusted.removeStickerBackground)
+        val restored = adjusted.adjustSticker(StickerDrawing())
+        assertTrue(restored.options.transparent)
+        assertTrue(restored.removeStickerBackground)
+        assertTrue(prefersTransparentSticker("不要白底，帮我去掉背景"))
+        assertFalse(prefersTransparentSticker("keep the background"))
+        assertFalse(original.withDrawing(StickerDrawing(StickerDesign(stylePrompt = "黑底"))).removeStickerBackground)
+    }
+
+    @Test fun explicitColorsAndOriginalBackgroundOverrideTheWhitePaperFallbackWithoutExposingTheChat() = runBlocking {
+        for (instruction in listOf("蓝底", "深蓝色背景", "保留原图背景", "背景用粉色", "blue background", "keep the original background")) {
+            val offer = prepareSuggestedSticker(
+                "挥手", "笑着挥手", Triple("c", "u", "a"), "",
+                loadSticker = { id, _ -> image(id) }, loadCharacter = null, vault = null,
+                userRequest = "我想要一张挥手表情，$instruction",
+            )
+            assertFalse(instruction, offer.removeStickerBackground)
+            assertTrue(instruction, instruction in offer.prompt)
+            assertFalse("用纯白底" in offer.prompt || "无场景" in offer.prompt || "我想要" in offer.prompt)
+            val adjusted = suggested().adjustSticker(StickerDrawing(posePrompt = instruction))
+            assertFalse(adjusted.options.transparent || adjusted.removeStickerBackground)
+        }
+        for (instruction in listOf("不要蓝底", "不保留原图背景", "去掉深蓝色背景", "without a blue background", "remove the white background")) {
+            assertTrue(instruction, prefersTransparentSticker(instruction))
+        }
+        assertEquals("蓝底", stickerBackground("不要白底，改用蓝底"))
     }
 
     @Test fun templateReplacesTheGlobalCharacterAndNativeStyleWhilePoseOnlyGuidesComposition() = runBlocking {

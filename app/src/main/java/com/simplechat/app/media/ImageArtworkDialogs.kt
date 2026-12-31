@@ -89,7 +89,7 @@ internal fun MintStickerDialog(
     LaunchedEffect(image) {
         isTransparent = container.customStickerStore.isAlreadyTransparent(context, image)
         try {
-            mintConfig = if (isTransparent == true) MediaConfig() else container.mediaConfigStore.flow.first()
+            mintConfig = if (isTransparent == true) MediaConfig() else container.mediaConfigStore.flow.first().forStickerDrawing()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -125,13 +125,12 @@ internal fun MintStickerDialog(
                         )
                     }
                 }
-                val options = com.simplechat.app.ui.chat.CustomStickerStore.extractOptions
                 val config = mintConfig
                 val hint = when {
                     isTransparent == true -> stringResource(R.string.sticker_mint_transparent_hint, assistantName)
                     config == null -> ""
                     else -> {
-                        val cost = ImageOptions.estimatedCostFen(1, options = options, model = ImageOptions.pricingModel(config))
+                        val cost = ImageOptions.estimatedCostFen(1, options = config.stickerExtractionOptions(), model = ImageOptions.pricingModel(config))
                         val price = if (cost < 0) stringResource(R.string.image_cost_unknown)
                             else "≈¥%.2f".format(java.util.Locale.US, cost / 100.0)
                         stringResource(R.string.sticker_mint_opaque_hint, price)
@@ -200,7 +199,7 @@ internal fun MintStickerDialog(
                                                 model = model,
                                                 source = "sticker",
                                                 referenceCount = 1,
-                                                transparent = true,
+                                            transparent = cfg.stickerExtractionOptions().transparent,
                                                 estimatedCostFen = cost,
                                                 createdAt = System.currentTimeMillis(),
                                             ),

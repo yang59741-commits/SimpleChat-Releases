@@ -60,6 +60,9 @@ import com.simplechat.app.media.StickerDrawing
 import com.simplechat.app.media.StickerTemplate
 import com.simplechat.app.media.rememberReferenceImagePicker
 import com.simplechat.app.media.withDrawing
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.HelpInfoButton
 import com.simplechat.app.ui.common.JournalDialog
@@ -89,6 +92,7 @@ internal fun StickerTuningDialog(
     templates: List<StickerTemplate>,
     onDismiss: () -> Unit,
     onApply: (StickerDrawing) -> Unit,
+    guideReady: Boolean = false,
 ) {
     val store = (LocalContext.current.applicationContext as App).container.stickerTemplates
     val scope = rememberCoroutineScope()
@@ -184,6 +188,7 @@ internal fun StickerTuningDialog(
     val defaultThumbnail = rememberDefaultStickerThumbnail()
 
     JournalDialog(onDismissRequest = onDismiss, properties = DialogProperties(decorFitsSystemWindows = false)) {
+        ChatPageGuide(TourChapter.MAKE_STICKER, ready = guideReady && !loading)
         StickerTuningDialogBody(
             stickerLabel = proposal.stickerLabel,
             pose = draft.pose,
@@ -326,6 +331,7 @@ internal fun ColumnScope.StickerTuningDialogBody(
                 cursorBrush = SolidColor(scheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .guideAnchor(GuideTarget.StickerAdjust)
                     .onFocusChanged { poseFocused = it.isFocused }
                     .semantics { contentDescription = poseLabel },
                 decorationBox = { inner ->

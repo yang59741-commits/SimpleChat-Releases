@@ -5,7 +5,6 @@ import com.simplechat.app.db.CompanionEvidence
 import com.simplechat.app.net.TokenizerFamily
 import java.time.LocalDateTime
 import java.time.ZoneId
-import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -14,7 +13,6 @@ class CompanionInteractionTest {
     private fun at(iso: String) = LocalDateTime.parse(iso).atZone(zone).toInstant().toEpochMilli()
     private val now = at("2027-01-06T16:30")
     private val day = 86_400_000L
-    private val seed = (0L..1000L).first { Random(it).nextInt(16) == 0 }
     private val usage = CompanionUsage()
     private val plan = CompanionEvidence("plan", "elsewhere", "我明天下午三点去面试", "祝你顺利。", now - day)
     private val first = CompanionEvidence("one", "old", "我们一起聊过看萤火虫，那次好开心！", "那晚聊天真有趣。", now - 30 * day)
@@ -23,8 +21,10 @@ class CompanionInteractionTest {
     private fun preview(
         text: String, rows: List<CompanionEvidence>, ancestors: List<String> = emptyList(),
         time: Long = now, scope: String = "fox", chat: String = "here", immersive: Boolean = true,
-        last: String = "", budget: Int = 240, randomSeed: Long = seed,
-    ) = usage.preview(rows, time, scope, chat, text, text, last, immersive, budget, randomSeed, ancestors)
+        last: String = "", budget: Int = 240,
+    ) = CompanionRecall.choose(
+        rows, time, chat, text, text, last, immersive, budget, usage.snapshot(scope, chat, time, ancestors),
+    )
 
     @Test fun deadlinesUseTheSourceCalendarAndRequireVerificationAfterTheDueTime() {
         val source = at("2026-12-31T23:45")
@@ -119,38 +119,35 @@ class CompanionInteractionTest {
         assertTrue(preview("你好棒", listOf(style), listOf("r1"), time = now + 6 * 3_600_000).text.isNotBlank())
     }
 
-    @Test fun seededSmallTalkSamplesAtMostOneWarmMomentAndRespectsCooldown() {
-        val rows = listOf(first, second)
-        val sample = preview("随便聊聊吧", rows)
-        assertTrue(sample.text, sample.spontaneous)
-        assertEquals(1, sample.sources.size)
-        assertTrue(("风筝" in sample.text) xor ("萤火虫" in sample.text))
-        assertEquals(sample, preview("随便聊聊吧", rows))
-        assertTrue(TokenEstimate.of(sample.text, TokenizerFamily.CLAUDE) <= 240)
-        val choices = (1L..256L).map { preview("随便聊聊吧", rows, randomSeed = it) }
-        assertEquals(setOf("one", "two"), choices.flatMap { it.sources }.toSet())
-        assertTrue(choices.count { it.spontaneous } in 1..40)
-        usage.commit("fox", "here", "greeting", now, sample)
-        assertEquals("", preview("随便聊聊吧", rows, listOf("greeting"), time = now + day - 1).text)
-        assertTrue(preview("随便聊聊吧", rows, listOf("greeting"), time = now + day + 1).spontaneous)
+    @Test fun smallTalkLeavesTheChoiceToTheModelEvenWithOneDuePlanAndTwoWarmMemories() {
+        val rows = listOf(first, second, plan)
+        for (immersive in listOf(false, true)) {
+            for (text in listOf("随便聊聊吧", "我回来啦", "早安", "今天好累", "hi")) {
+                assertEquals(text, CompanionSelection.Empty, preview(text, rows, immersive = immersive))
+            }
+            val requested = preview("还记得面试吗", rows, immersive = immersive)
+            assertEquals(setOf(plan.replyId), requested.sources)
+            assertTrue("已到期" in requested.text)
+            assertTrue(TokenEstimate.of(requested.text, TokenizerFamily.CLAUDE) <= 240)
+        }
     }
 
-    @Test fun noSpontaneousTaskCrisisPrivacyOrOrdinaryModeAndActualTopicHasPriority() {
+    @Test fun tasksDistressAndPrivateDetailsNeverCauseAnUnrequestedExcerpt() {
         val rows = listOf(first)
         for (current in listOf("你好，帮我改代码", "我快撑不住了", "别翻历史", "不要查看其他对话", "hello, write a report")) {
-            assertFalse(preview(current, rows).spontaneous)
+            assertEquals(CompanionSelection.Empty, preview(current, rows))
         }
         for (privateText in listOf("家里", "医院", "工资", "住址和电话", "密码", "自残", "贷款", "失眠", "medical")) {
             val sensitive = first.copy(user = first.user + privateText)
-            assertFalse(preview("随便聊聊", listOf(sensitive)).spontaneous)
-            assertFalse(preview("随便聊聊", rows, last = privateText).spontaneous)
+            assertEquals(CompanionSelection.Empty, preview("随便聊聊", listOf(sensitive)))
+            assertEquals(CompanionSelection.Empty, preview("随便聊聊", rows, last = privateText))
         }
-        assertFalse(preview("随便聊聊", rows, immersive = false).spontaneous)
-        assertFalse(preview("随便聊聊", rows, budget = 58).spontaneous)
-        assertFalse(preview("随便聊聊", listOf(first.copy(createdAt = now - day))).spontaneous)
+        assertEquals(CompanionSelection.Empty, preview("随便聊聊", rows, immersive = false))
+        assertEquals(CompanionSelection.Empty, preview("随便聊聊", rows, budget = 58))
+        assertEquals(CompanionSelection.Empty, preview("随便聊聊", listOf(first.copy(createdAt = now - day))))
         val remembered = preview("还记得萤火虫吗", rows)
         assertTrue("萤火虫" in remembered.text)
-        assertFalse(remembered.spontaneous)
+        assertEquals(setOf(first.replyId), remembered.sources)
     }
 
     @Test fun broadRequestsPreferImportantEventsAndDuplicatesDoNotInflateTheContext() {

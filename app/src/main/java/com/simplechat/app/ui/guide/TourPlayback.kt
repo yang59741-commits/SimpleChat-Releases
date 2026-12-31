@@ -14,8 +14,9 @@ internal class TourPlayback(
     val chapter: TourChapter,
     val replay: Boolean,
     saved: Int,
+    val preview: Boolean = false,
 ) {
-    val first = if (replay && chapter == TourChapter.CORE) 1 else 0
+    val first = if (replay && !preview && chapter == TourChapter.CORE) 1 else 0
     var index by mutableIntStateOf(when {
         replay -> first
         saved == TourCompleted || saved in chapter.steps.indices -> saved
@@ -44,10 +45,14 @@ internal class TourPlayback(
     fun close() = leave(TourExit(TourCompleted, null))
 
     fun followLink() {
-        if (index == TourCompleted) return
+        if (preview || index == TourCompleted) return
         val link = step.link ?: return
-        // Returning to a parent resumes after the link. Leaving the opening tour finishes it.
-        val next = if (chapter == TourChapter.CORE || last || replay) TourCompleted else index + 1
+        // 接入后回到发送步骤。手动重看、切换脑图和前往其他主页面都不补弹。
+        val next = when {
+            replay || last || link == TourLink.BRAIN -> TourCompleted
+            chapter == TourChapter.CORE && link != TourLink.QUICK -> TourCompleted
+            else -> index + 1
+        }
         leave(TourExit(next, link))
     }
 

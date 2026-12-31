@@ -140,7 +140,11 @@ class ChatRepository(
 
     /** 近期与相关会话的目录。调用方必须先确认本轮允许读取其他会话。 */
     suspend fun recentConversationDirectory(currentConversationId: String, query: String = ""): String =
-        withContext(Dispatchers.IO) { directory.block(currentConversationId, query) }
+        recentConversationSnapshot(currentConversationId, query).text
+
+    internal suspend fun recentConversationSnapshot(
+        currentConversationId: String, query: String, include: (String) -> Boolean = { true },
+    ) = withContext(Dispatchers.IO) { directory.snapshot(currentConversationId, query, include = include) }
 
     suspend fun readLinkedConversation(
         currentConversationId: String,

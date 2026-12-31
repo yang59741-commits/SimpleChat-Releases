@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.ui.chat.rememberAttachmentImageState
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardActionButton
 import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.common.JournalDialogAction
 import com.simplechat.app.ui.common.LoadedImage
@@ -90,9 +90,9 @@ internal fun StudioRequestStatus(
             if (onLocate != null) Icon(AppIcons.ChevronRight, null, Modifier.size(18.dp), tint = colors.processText)
         }
         if (record.status == ImageGenerationStatus.RUNNING) {
-            CapsuleButton(text = stringResource(R.string.live_action_stop), leadingIcon = AppIcons.Stop, onClick = onStop)
+            CardActionButton(text = stringResource(R.string.live_action_stop), leadingIcon = AppIcons.Stop, onClick = onStop)
         } else if (onRetry != null) {
-            CapsuleButton(text = stringResource(R.string.action_retry), onClick = onRetry)
+            CardActionButton(text = stringResource(R.string.action_retry), leadingIcon = AppIcons.Refresh, onClick = onRetry)
         }
     }
 }

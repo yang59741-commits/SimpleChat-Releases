@@ -1,0 +1,49 @@
+<resources>
+    <string name="tour_chapter_reading">接着上次读</string>
+    <string name="tour_title_read_paw">小爪子替你留了页</string>
+    <string name="tour_text_read_paw">翻到旧消息中途离开，再回来时先点输入框旁的竖签，就能回到上次读的那一行。地方窄时，找输入框左上沿的迷你爪。</string>
+    <string name="tour_title_read_flow">点开旧消息，看看别的版本</string>
+    <string name="tour_text_read_flow">滑动或发消息，爪爪就收起。点旧气泡展开工具，滚动收起。点刷新可重写，支持时还能续写。点 ‹ 2/3 › 两侧箭头切换版本，后文也会跟着换。</string>
+    <string name="tour_title_read_actions">找一句原话</string>
+    <string name="tour_text_read_actions">点复制可选取片段，粘回输入框再改。点回复下的引用卡查看来源。想知道上次发了什么，点上下文环里的「查看上次请求」看节选。</string>
+
+    <string name="tour_chapter_speak">朗读与续听</string>
+    <string name="tour_title_speak_start">让这条回复读给你听</string>
+    <string name="tour_text_speak_start">回复写完后，24 小时内可以点喇叭听。旧回复先点气泡。想重新合成，长按喇叭，会清掉这条的续听位置。</string>
+    <string name="tour_title_speak_note">听到一半，点一下方块</string>
+    <string name="tour_text_speak_note">这段对话最近三条助手回复，点方块暂停会留下小音符。更早的回复点方块只会停止。整个应用最多留三个音符。</string>
+    <string name="tour_title_speak_resume">点音符接着听</string>
+    <string name="tour_text_speak_resume">点音符或喇叭续听，长按音符放弃位置。音符最多留一小时，到了午夜、回复满 24 小时或不再是最近三条之一，就会消失。</string>
+
+    <string name="tour_chapter_stickers">挑表情，收进分组</string>
+    <string name="tour_title_sticker_pick">先长按，放心看大图</string>
+    <string name="tour_text_sticker_pick">点输入栏的表情图标，长按预览。空草稿且没在生成时，轻点直接发出。先写字再选，就能一起发。点 × 取下。长按聊天里的贴纸还能单独夹进手账。</string>
+    <string name="tour_title_sticker_group">给喜欢的表情分个组</string>
+    <string name="tour_text_sticker_group">横滑分组栏，点 ＋ 新建，长按自建组改名或删除。长按自制表情能移组或存相册。删组后，里面的表情会回到「自制」。</string>
+    <string name="tour_title_sticker_suggest">打出「抱一下」试试</string>
+    <string name="tour_text_sticker_suggest">在输入栏 ＋ 开启本机短句联想。手打 15 字以内的单行短句，点候选贴到草稿。最后一次匹配后，联想条 5 秒收起，思考和上下文环 10 秒后回来。</string>
+
+    <string name="tour_chapter_make_sticker">画一张专属表情</string>
+    <string name="tour_title_sticker_ask">说说你想要的动作</string>
+    <string name="tour_text_sticker_ask">在输入栏 ＋ 允许助手主动发表情，试着说「想要一张新贴纸，眯眼笑，一只爪捂脸」。助手可以先给你一个方案。「自制」为空时，也能点「做成贴纸」选图。</string>
+    <string name="tour_title_sticker_confirm">先看张数和费用</string>
+    <string name="tour_text_sticker_confirm">「更多 → 多模态与扩展服务 → 图像生成」可为自制表情单选模型。核对参考图和费用提示，点「画一张」才提交。成功后收进「自制」，点「先不画」可关闭。</string>
+    <string name="tour_title_sticker_adjust">只改这一张</string>
+    <string name="tour_text_sticker_adjust">确认前点「姿势与画风」，改动作或构图，也能从角色工坊的表情方案里挑一套。有空位时可加一张姿势图。点「应用到本次」返回，再核对后决定是否绘制。</string>
+
+    <string name="tour_chapter_notes">随手记，慢慢做</string>
+    <string name="tour_title_note_board">计划写在便签板</string>
+    <string name="tour_text_note_board">从聊天右上角菜单进「便签板」，点 ＋ 新建，点正文编辑。点锁后助手仍能查看，但不能改删。聊到计划，右边也可能探出一块夹板。</string>
+    <string name="tour_title_note_cross">轻点划去，长按细改</string>
+    <string name="tour_text_note_cross">在侧栏点一条标完成，展开「已完成」再点可恢复。长按进编辑。点聊天空白处或向右甩收起，连续三次直接划走，侧栏会安静 15 分钟。</string>
+    <string name="tour_title_note_restore">划错了还能找回</string>
+    <string name="tour_text_note_restore">看到刚划去的便签，点「恢复」。助手删除后可在 8 秒内撤回，也能去回收站找。回收站最多留 100 条、14 天，清空后无法恢复。</string>
+
+    <string name="tour_chapter_reminders">截止提醒与便签建议</string>
+    <string name="tour_title_note_due">约个具体时间</string>
+    <string name="tour_text_note_due">新建或编辑便签时，选今天、明天或 3 天后。想精确到几点，点「自定义」，先选日期再选时间，最后保存。点「清除」再保存就取消期限。</string>
+    <string name="tour_title_note_alarm">到点轻轻提醒</string>
+    <string name="tour_text_note_alarm">在便签板开启「便签截止提醒」。没开系统通知时只在应用内提醒。进行中的便签到期后可标完成、收起或延后 30 分钟提醒，截止时间不变。</string>
+    <string name="tour_title_note_propose">提议由你拍板</string>
+    <string name="tour_text_note_propose">聊天里出现便签建议时，点「逐条查看」或「调整」，可以用铅笔修改内容。勾选后确认才会写入便签板，不想保留就点「忽略」。</string>
+</resources>

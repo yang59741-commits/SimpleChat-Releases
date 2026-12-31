@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tour_chapter_web">智能搜索与网页</string>
+    <string name="tour_title_web_auto">什么时候会上网查？</string>
+    <string name="tour_text_web_auto">支持的连接默认开着「智能搜索」，普通提问由模型判断要不要查。到「更多 → API 配置」关闭。在「多模态与扩展服务 → 联网搜索」选优先服务，测试可能计费。</string>
+    <string name="tour_title_web_force">查一个主题，或读指定网页</string>
+    <string name="tour_text_web_force">试试「请联网搜索北京天气」。OpenAI 兼容和 DeepSeek 官方扩展通道会先搜再答。要读指定网页，粘贴链接，点「抓取网页正文并附带」，预览后发送。</string>
+    <string name="tour_title_web_sources">顺着编号核对来源</string>
+    <string name="tour_text_web_sources">对照回答里的 [1] 等编号查看来源，留意原文日期。搜索词会发给外部服务，别带上隐私。备用的 DeepSeek 独立搜索另行计费。</string>
+    <string name="tour_chapter_calls">语音通话</string>
+    <string name="tour_title_call_prepare">拨通前先配好声音</string>
+    <string name="tour_text_call_prepare">先在「多模态与扩展服务 → 朗读」填入已开通豆包实时语音的密钥和音色 ID。回聊天点右上角「… → 语音聊天」，确认拨通并允许使用麦克风。</string>
+    <string name="tour_title_call_talk">说到一半也能打断</string>
+    <string name="tour_text_call_talk">点「我说完了」交给对方，点「打断」接过话头。点字幕或滑到底再上滑，可看记录、逐条复制。「拍给 TA 看」和「相册」会把照片交给识图服务。</string>
+    <string name="tour_title_call_finish">收起和挂断有区别</string>
+    <string name="tour_text_call_finish">返回聊天会收起通话，浮条上可以静音或挂断。要结束就点红色电话。已完成的对话会留下文字记录。</string>
+    <string name="tour_chapter_artwork">画室进阶</string>
+    <string name="tour_title_art_versions">按住看上一版</string>
+    <string name="tour_text_art_versions">同一轮左右滑换版，点版号看缩略图。按住画作对比上一版，松手还原。修改图有原图时，点开大图再长按，就能看到修改前的样子。</string>
+    <string name="tour_title_art_actions">找回旧画的操作栏</string>
+    <string name="tour_text_art_actions">点旧画上方的提示词气泡，展开画下的操作。点保存存入相册，长按保存可另选位置。「…」里还能作参考、制成贴纸或夹进周刊。</string>
+    <string name="tour_title_art_library">把常画的角色存成素材卡</string>
+    <string name="tour_text_art_library">点画作的「… → 存为角色卡」，下次点输入区的「素材卡」就能带上。打开画室顶部的历史，在「全部画作」按提示词或素材卡搜索，也能多选保存到相册。</string>
+</resources>

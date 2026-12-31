@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.*
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import java.time.LocalDate
@@ -186,7 +188,7 @@ internal fun DailyWeek(
     val accent = if (dark) Color(0xFFFFAD87) else Color(0xFFAC432D)
     val locale = LocalConfiguration.current.locales[0]
     val rotations = remember(progress.window.start) { weeklyStampRotations(progress.window.start) }
-    Column {
+    Column(Modifier.guideAnchor(GuideTarget.JournalWeek)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.daily_week), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.width(8.dp))

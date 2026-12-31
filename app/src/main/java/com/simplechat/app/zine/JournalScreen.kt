@@ -41,6 +41,8 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.TopBarCircleButton
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.paper
+import com.simplechat.app.ui.guide.PageGuide
+import com.simplechat.app.ui.guide.TourChapter
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import java.time.LocalDate
@@ -149,6 +151,8 @@ internal fun JournalScreen(
     }
     var removing by remember(week.id, finalized) { mutableStateOf<ZineExcerpt?>(null) }
     var picture by remember(art) { mutableStateOf<Pair<String, String>?>(null) }
+    PageGuide(TourChapter.JOURNAL, ready = !weekly && messages != null && !chatError && !memoryError &&
+        picture == null && removing == null)
     val stamped = progress.days.any { it.hasMed && (weekly || it.date == page) }
     val hasItems = turns.isNotEmpty() || entries.isNotEmpty() || clips.isNotEmpty() || art.isNotEmpty() || stickyNotes.isNotEmpty()
     LaunchedEffect(page, weekly, hasItems, stamped) {

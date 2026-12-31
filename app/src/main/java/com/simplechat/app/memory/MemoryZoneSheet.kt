@@ -69,6 +69,8 @@ import com.simplechat.app.ui.common.SketchShape
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.hardShadow
 import com.simplechat.app.ui.common.rememberMotionEnabled
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.settings.RowDivider
 import com.simplechat.app.ui.settings.SettingsFootnote
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -294,7 +296,7 @@ private fun ZoneSheetHeader(
                 HelpInfoButton(
                     title = stringResource(zone.sheetTitleRes),
                     message = stringResource(R.string.memory_warehouse_help),
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(26.dp).guideAnchor(GuideTarget.ArchiveHeader),
                 )
             } else {
                 MemoryZoneIcon(zone = zone, modifier = Modifier.size(18.dp))
@@ -311,7 +313,8 @@ private fun ZoneSheetHeader(
                 SheetActionChip(stringResource(R.string.memory_zone_add_here), AppIcons.Add, accent = true, enabled = enabled, seed = 83) { actions.onAddInZone(zone) }
             }
             if (zone == MemoryZone.WAREHOUSE && showCompressAction) {
-                SheetActionChip(stringResource(R.string.memory_warehouse_compress), AppIcons.Collapse, loading = compressingWarehouse, enabled = canCompress, seed = 85, onClick = actions.onCompressWarehouse)
+                SheetActionChip(stringResource(R.string.memory_warehouse_compress), AppIcons.Collapse, loading = compressingWarehouse, enabled = canCompress, seed = 85,
+                    modifier = Modifier.guideAnchor(GuideTarget.ArchiveCompress), onClick = actions.onCompressWarehouse)
             }
             IconCircleButton(
                 icon = if (expanded) AppIcons.ChevronDown else AppIcons.ChevronUp,
@@ -516,12 +519,13 @@ private fun SheetActionChip(
     loading: Boolean = false,
     enabled: Boolean = true,
     seed: Int = 81,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
     val primary = MaterialTheme.colorScheme.primary
     Row(
-        modifier = Modifier
+        modifier = modifier
             .widthIn(max = 112.dp)
             .crayonPressable(ChipShape, if (accent) primary.copy(alpha = 0.12f) else colors.fieldBackground, onClick = onClick, enabled = enabled, shadow = false, borderWidth = 1.dp, borderColor = if (accent) primary.copy(alpha = 0.45f) else colors.crayonLine.copy(alpha = 0.45f), seed = seed)
             .padding(horizontal = 8.dp, vertical = 4.dp),

@@ -33,6 +33,8 @@ data class PendingImageProposal(
     val userPrompt: String = prompt,
     val stickerLabel: String = "",
     val stickerPlan: StickerPlan? = null,
+    internal val removeStickerBackground: Boolean = false,
+    internal val stickerTarget: DrawingTarget? = null,
 ) {
     val isChatSticker: Boolean get() = stickerLabel.isNotBlank()
 }

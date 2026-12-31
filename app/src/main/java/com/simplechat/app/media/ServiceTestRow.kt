@@ -40,7 +40,8 @@ internal fun ServiceTestRow(
     var result by remember(draft) { mutableStateOf<String?>(null) }
     SettingsActionRow(
         label = if (testing) stringResource(R.string.api_testing) else label,
-        hint = result ?: missing ?: hint,
+        hint = result ?: missing,
+        help = hint,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         collapseLongHint = false,
         enabled = enabled && missing == null && !testing,

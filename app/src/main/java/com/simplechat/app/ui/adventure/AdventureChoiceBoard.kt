@@ -39,6 +39,8 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.translucentPaper
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 import kotlin.math.cos
@@ -60,7 +62,7 @@ internal fun AdventureChoiceBoard(
     val accent = if (dark) AdventureHoney else AdventureInk
 
     Column(
-        modifier = modifier
+        modifier = modifier.guideAnchor(GuideTarget.YiHuiChoices)
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .translucentPaper(SketchShapes.CardNeat, wood.copy(alpha = 0.9f))

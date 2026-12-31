@@ -1,0 +1,37 @@
+<resources>
+    <string name="tour_chapter_brain">记忆脑图</string>
+    <string name="tour_title_brain_zones">点开一块拼图</string>
+    <string name="tour_text_brain_zones">点拼图看分类，上拉面板标题展开，下拉收起。点记忆看全文，长按进入批量管理。若在列表里，从右上角「…」切回「脑图」。</string>
+    <string name="tour_title_brain_leaves">左下角的两片绿叶</string>
+    <string name="tour_text_brain_leaves">有记录时，点「搜索」找记忆。普通记忆攒够两条就会长出整理叶。开启长期记忆后，点它看 AI 建议，确认才会改动。</string>
+    <string name="tour_title_brain_undo">树枝记得最近三步</string>
+    <string name="tour_text_brain_undo">右边的深绿叶最新。点一片叶子，先看要撤回几步。点对勾会撤回这一步和之后的所有改动，想保留就点叉。</string>
+    <string name="tour_chapter_archive">长期档案柜</string>
+    <string name="tour_title_archive_draw">落叶旁藏着抽屉</string>
+    <string name="tour_text_archive_draw">在脑图往下翻，点落叶旁的抽屉看公共仓库。想收起一条活跃记忆，在它的「…」里选「移入仓库」，内容会交给辅助模型提炼。</string>
+    <string name="tour_title_archive_restore">想把记忆带回来时</string>
+    <string name="tour_text_archive_restore">点档案柜标题旁的说明看规则。入仓未满 7 天且还没压缩，待提炼的记忆可点「退回活跃区」，简记则在「…」里选「恢复到活跃」。</string>
+    <string name="tour_title_archive_compress">压缩前，再看一眼</string>
+    <string name="tour_text_archive_compress">看到「压缩」时，先取回想留的简记。确认后会把一批简记和摘要发给整理模型，连刚入仓的简记也可能入选。成功后只留摘要和关键词，无法撤销。</string>
+    <string name="tour_chapter_journal">每日手账</string>
+    <string name="tour_title_journal_clip">把喜欢的那句夹进来</string>
+    <string name="tour_text_journal_clip">长按聊天消息，选「夹手账」。再长按正文拖选，不选就收全文。选全贴纸名称和括号才能保留贴纸。挑个颜色、写句批注，点「夹进手账」。</string>
+    <string name="tour_title_journal_wall">翻回这周的某一天</string>
+    <string name="tour_text_journal_wall">点「本周足迹」里的日期，看看当天新建、更新或到期的便签。超过四张就点「展开全部」。点摘录下的来源，还能回到当时那版消息。</string>
+    <string name="tour_title_journal_image">把画也放进手账</string>
+    <string name="tour_text_journal_image">在画室点画作下的「…」，选「夹进周刊」，可以写图注、设为本周封面。回到手账，在「留下的画」里点图放大，再点一下收起。</string>
+    <string name="tour_chapter_reader">周刊书架与阅读</string>
+    <string name="tour_title_issue_shelf">从书架翻开一期</string>
+    <string name="tour_text_issue_shelf">在记忆页切到「周刊」，点月份旁的箭头找往期。点已定稿的封面，左右滑动预览，点空白放回书架，点书页进入阅读。未定稿的会直接打开。</string>
+    <string name="tour_title_issue_flip">试试右下角的折页</string>
+    <string name="tour_text_issue_flip">如果封面还贴着封条，先点它拆封。左右滑动翻页，或点右下角的折角翻到下一页。定稿前还可以点顶部页签直接跳页。</string>
+    <string name="tour_title_issue_edit">留一天慢慢改</string>
+    <string name="tour_text_issue_edit">首次装订后 24 小时定稿。此前点右上角「…」选「编辑本期文字」。怕重新装订或 AI 润色改掉某段话，就在同一菜单里选「锁定本期内容」。</string>
+    <string name="tour_chapter_scraps">周刊里的小收藏</string>
+    <string name="tour_title_issue_clipboard">一张张翻看便签</string>
+    <string name="tour_text_issue_clipboard">第 4 页收着已完成的便签。语音下方有一叠夹板时，轻点或左滑看下一张，右滑翻回，点最后一张重新叠好。没有语音时，费用图下只展示摘录。</string>
+    <string name="tour_title_issue_bottle">捞起一封瓶中信</string>
+    <string name="tour_text_issue_bottle">翻到第 3 页，往下找漂流瓶。点瓶子读信，读完选「放回瓶中」。想看看原来的记忆，有「在记忆库查看」时就点它。</string>
+    <string name="tour_title_issue_ticket">我们俩的奇遇票根</string>
+    <string name="tour_text_issue_ticket">这周走到奇遇结局，周刊就有机会收下一张双人票根。在封底前找「本周故事」，往下翻读对白或故事片段。要再玩一次，请回奇遇书架。</string>
+</resources>

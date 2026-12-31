@@ -48,7 +48,6 @@ internal class CompanionHistory(private val db: AppDatabase) {
         user: String,
         query: String,
         includeIds: Set<String>,
-        reminisce: Boolean = false,
     ): List<CompanionEvidence> = withContext(Dispatchers.Default) {
         if (scope.isBlank() || before <= 1 || conversationId in paused || user.isBlank() ||
             user.length > 512 || !RecallQuery.eligible(user) || !RecallQuery.eligible(query)
@@ -73,13 +72,7 @@ internal class CompanionHistory(private val db: AppDatabase) {
                     if (start <= end) routes += dao.companionEvidence(scope, before, excluded, start, end, count)
                 }
                 if (range != null) window(range.first, range.last, 48)
-                if (reminisce) {
-                    window(day(30), day(7), 12)
-                    window(day(120), day(30) - 1, 12)
-                    window(day(365), day(120) - 1, 12)
-                } else {
-                    window(1, minOf(cutoff, day(30)), 12)
-                }
+                window(1, minOf(cutoff, day(30)), 12)
                 suspend fun matches(match: String, start: Long, end: Long, count: Int) {
                     if (match.isBlank() || end < start) return
                     routes += dao.companionMatches(scope, before, excluded, match, start, end, count)
@@ -90,7 +83,7 @@ internal class CompanionHistory(private val db: AppDatabase) {
                     matches(topic, range?.first ?: 1L, minOf(cutoff, range?.last ?: cutoff), 56)
                     matches(CompanionCandidates.revisionMatch, range?.first ?: 1L, cutoff, 28)
                     matches(CompanionCandidates.eventMatch, range?.first ?: 1L, minOf(cutoff, range?.last ?: cutoff), 24)
-                    if (!reminisce && range == null) matches(CompanionCandidates.preferenceMatch, 1L, cutoff, 16)
+                    if (range == null) matches(CompanionCandidates.preferenceMatch, 1L, cutoff, 16)
                 } catch (_: SQLiteException) {
                     // Keep the indexed time windows during an FTS rebuild. Do not sync on send.
                 }

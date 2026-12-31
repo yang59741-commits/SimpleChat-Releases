@@ -84,6 +84,8 @@ data class MediaConfig(
     val ttsApiKey: String = "",
     val ttsVoice: String = "",
     val ttsCompatibleModel: String = "",
+    val stickerDrawing: DrawingService = DrawingService(),
+    val rewardDrawing: DrawingService = DrawingService(),
 ) {
     internal val seedreamCoverEnabled: Boolean get() = seedreamMagazineCover == true
 
@@ -273,14 +275,19 @@ class MediaConfigStore(
     ) = withContext(Dispatchers.IO) {
         val normalized = config.normalizedImageConfig()
         normalized.validateSearchKeys()
-        normalized.validateImageKeys()
-        if (normalized.hasImageApiKey) {
-            mediaRequire(normalized.imageModel.isNotBlank(), R.string.service_image_model_required)
-            MediaApi.secureUrl(normalized.imageBaseUrl)
+        val drawings = buildList {
+            add(normalized)
+            if (normalized.stickerDrawing.enabled) add(normalized.forStickerDrawing())
+            if (normalized.rewardDrawing.enabled) add(normalized.forRewardDrawing())
+        }
+        for (drawing in drawings) {
+            drawing.validateImageKeys()
+            if (drawing.hasImageApiKey) mediaRequire(drawing.imageModel.isNotBlank(), R.string.service_image_model_required)
+            if (drawing.hasImageApiKey || drawing.imageBaseUrl.isNotBlank()) MediaApi.secureUrl(drawing.imageBaseUrl)
         }
         if (normalized.visionApiKey.isNotBlank()) mediaRequire(normalized.visionModel.isNotBlank(), R.string.service_vision_model_required)
         normalized.validateCompatibleTts()
-        listOf(normalized.imageBaseUrl, normalized.asrBaseUrl, normalized.visionBaseUrl, normalized.embeddingBaseUrl, normalized.chatBaseUrl)
+        listOf(normalized.asrBaseUrl, normalized.visionBaseUrl, normalized.embeddingBaseUrl, normalized.chatBaseUrl)
             .filter(String::isNotBlank).forEach { MediaApi.secureUrl(it) }
         listOf(normalized.asrApiKey, normalized.visionApiKey, normalized.speechApiKey)
             .filter(String::isNotBlank).forEach { mediaRequire(it.trim().all { c -> c.code in 33..126 }, R.string.media_err_key_format) }
@@ -342,8 +349,8 @@ class MediaConfigStore(
         fun mergeImport(text: String, current: MediaConfig): MediaConfig {
             val config = try {
                 val incoming = json.parseToJsonElement(text).jsonObject.filter { (name, value) ->
-                    // 只有专用封面设置能授权付费绘制封面。
-                    if (name == "monetwlCover" || name == "seedreamMagazineCover") return@filter false
+                    // 导入通用连接不能更改专用渠道或启用后台绘图。
+                    if (name in setOf("monetwlCover", "seedreamMagazineCover", "stickerDrawing", "rewardDrawing")) return@filter false
                     when (value) {
                         is JsonNull -> false
                         is JsonPrimitive -> !value.isString || value.content.isNotBlank()

@@ -56,7 +56,7 @@ internal fun TourReplayButton(onClick: () -> Unit) {
     }
 }
 
-private val TourChapter.progressKey get() = "tour.page.$name"
+private val TourChapter.progressKey get() = if (this == TourChapter.CORE) "tour.intro.2" else "tour.page.$name"
 
 internal fun android.content.Context.hasCompletedPageGuide(chapter: TourChapter): Boolean =
     journalPrefs().getInt(chapter.progressKey, 0) == TourCompleted
@@ -73,6 +73,7 @@ internal fun PageGuide(
     val context = LocalContext.current
     val prefs = remember(context) { context.journalPrefs() }
     key(chapter, replay) {
+        // 旧版初见有 20 步，未读完的数字不再对应新版的七步。已见面标记仍由首页管理。
         val pref = chapter.progressKey
         // Never restore a completed automatic tour from a tab's stale saved composition.
         val player = if (replay) {
@@ -102,7 +103,7 @@ internal fun PageGuide(
                 }
                 TourWindow(player, host) { exit ->
                     // The original "met" flag in RootScreen remains authoritative for the welcome tour.
-                    if (chapter == TourChapter.CORE) prefs.edit().remove(pref).apply()
+                    if (chapter == TourChapter.CORE && exit.checkpoint == TourCompleted) prefs.edit().remove(pref).apply()
                     else prefs.edit().putInt(pref, exit.checkpoint).apply()
                     ended = true
                     onExit(exit.link)
@@ -113,7 +114,7 @@ internal fun PageGuide(
 }
 
 @Composable
-private fun TourWindow(player: TourPlayback, host: GuideHost, onExit: (TourExit) -> Unit) {
+internal fun TourWindow(player: TourPlayback, host: GuideHost?, onExit: (TourExit) -> Unit) {
     var mounted by remember { mutableStateOf(true) }
     var contents by rememberSaveable { mutableStateOf(false) }
     val motion = rememberMotionEnabled()
@@ -136,14 +137,14 @@ private fun TourWindow(player: TourPlayback, host: GuideHost, onExit: (TourExit)
     }
 
     val step = player.step
-    val anchor = if (contents) null else step.target?.let { target ->
+    val anchor = if (contents || host == null) null else step.target?.let { target ->
         host.anchors[target] ?: when (target) {
             // The compact composer hides both chips.
             GuideTarget.ThinkingEntry, GuideTarget.StatsEntry -> host.anchors[GuideTarget.Composer]
             else -> null
         }
     }
-    var positioned by remember(step, anchor, contents) { mutableStateOf(step.target == null || contents) }
+    var positioned by remember(step, anchor, contents) { mutableStateOf(step.target == null || contents || host == null) }
     LaunchedEffect(step, anchor, contents) {
         if (positioned) return@LaunchedEffect
         withFrameNanos { }
@@ -156,7 +157,13 @@ private fun TourWindow(player: TourPlayback, host: GuideHost, onExit: (TourExit)
         }
     }
     Dialog(
-        onDismissRequest = { if (contents) contents = false else player.back() },
+        onDismissRequest = {
+            when {
+                contents -> contents = false
+                player.preview -> player.close()
+                else -> player.back()
+            }
+        },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             dismissOnClickOutside = false,

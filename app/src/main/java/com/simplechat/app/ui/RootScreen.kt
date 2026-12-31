@@ -54,6 +54,7 @@ import com.simplechat.app.ui.guide.GuideScope
 import com.simplechat.app.ui.guide.LocalGuideHost
 import com.simplechat.app.ui.guide.LocalGuideReady
 import com.simplechat.app.ui.guide.LocalTabTourRequested
+import com.simplechat.app.ui.guide.TourCenter
 import com.simplechat.app.ui.history.HistoryViewModel
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.launch
@@ -412,6 +413,8 @@ private fun RootNavigation(
             },
         ) {
             val memoryTarget = remember { MemoryTarget() }
+            val canGuide = LocalGuideReady.current && !voiceChatOpen && !settingsAssistantOpen &&
+                !tourCenterOpen && drawerState.isClosed && !drawerState.isAnimationRunning
             CompositionLocalProvider(
                 com.simplechat.app.ui.common.LocalOpenCharacterStudio provides {
                     dismissFullscreenOverlays()
@@ -422,8 +425,7 @@ private fun RootNavigation(
                 LocalMemoryTarget provides memoryTarget,
                 LocalBottomTabInset provides bottomTabInset,
                 LocalImeSuppressed provides imeSuppressed,
-                LocalGuideReady provides (LocalGuideReady.current && !voiceChatOpen && !settingsAssistantOpen &&
-                    adventureRoute == null && drawerState.isClosed && !drawerState.isAnimationRunning),
+                LocalGuideReady provides (canGuide && adventureRoute == null),
                 LocalTabTourRequested provides (tourTab == tab),
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -473,8 +475,18 @@ private fun RootNavigation(
 
                     ZineOverlays(pageTurn, coverPreviewReady) { requestedWeek.value = it }
 
+                    if (tourCenterOpen) {
+                        TourCenter(onClose = { tourCenterOpen = false }) { chapter ->
+                            tourCenterOpen = false
+                            switchTab(RootTab.CHAT)
+                            replayGuide = chapter
+                            showGuide = true
+                        }
+                    }
                     if (stickyNotesManageOpen) {
                         StickyNoteManageScreen(
+                            guidesReady = canGuide && !showGuide && !chatViewModel.isStreaming &&
+                                !chatViewModel.isSubmittingChatInput && !chatViewModel.isSubmittingImage,
                             notes = chatViewModel.stickyNotes,
                             onBack = navigation::closeStickyNotesManage,
                             onCreateNote = chatViewModel::createStickyNote,
@@ -493,7 +505,9 @@ private fun RootNavigation(
                         )
                     }
 
-                    AdventureOverlay(adventureDrafts)
+                    CompositionLocalProvider(LocalGuideReady provides canGuide) {
+                        AdventureOverlay(adventureDrafts)
+                    }
 
                     /*
                      * 抽屉遮罩 —— 显式画，不依赖 Material 内置 scrim。

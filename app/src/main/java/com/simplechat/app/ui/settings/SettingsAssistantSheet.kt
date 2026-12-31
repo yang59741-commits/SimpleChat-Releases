@@ -53,7 +53,7 @@ import com.simplechat.app.settings.catalog.AppSettingRoute
 import com.simplechat.app.settings.catalog.SettingsChangeProposal
 import com.simplechat.app.settings.catalog.SettingsUndoSnapshot
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardActionButton
 import com.simplechat.app.ui.common.DashedDivider
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SheetHandle
@@ -282,10 +282,9 @@ fun SettingsAssistantSheetContent(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                CapsuleButton(
+                CardActionButton(
                     text = stringResource(R.string.settings_assistant_banner_rollback),
                     leadingIcon = AppIcons.Refresh,
-                    selected = true,
                     onClick = { onRollbackConnectivity(connectivityUndo) },
                 )
             }

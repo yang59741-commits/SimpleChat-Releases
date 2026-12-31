@@ -37,7 +37,7 @@ import com.simplechat.app.ui.chat.rememberAttachmentImage
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardActionButton
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.crayonBorder
@@ -230,8 +230,9 @@ internal fun HistoryResultRow(
                 )
             }
             if (record.status == ImageGenerationStatus.SUCCEEDED && image?.isImage == true) {
-                CapsuleButton(
+                CardActionButton(
                     text = stringResource(R.string.imagegen_as_reference),
+                    leadingIcon = AppIcons.Image,
                     enabled = canUseReference(image),
                     onClick = { onUseReference(image) },
                 )

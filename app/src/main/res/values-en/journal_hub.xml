@@ -5,7 +5,7 @@
     <string name="journal_unread">New journal ready to read</string>
     <string name="journal_focus">Focus reading</string>
     <string name="journal_focus_hint">Use a wider, more widely spaced system font with less decoration.</string>
-    <string name="journal_replay">Replay tutorial</string>
+    <string name="journal_replay">Tour center</string>
     <string name="journal_sample">Read sample</string>
     <string name="journal_memory_limit">The first %1$d characters are ready to edit before saving.</string>
     <string name="journal_clipped">Saved to this week’s journal only</string>

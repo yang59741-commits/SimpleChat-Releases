@@ -1,14 +1,10 @@
 package com.simplechat.app.memory
 
-import com.simplechat.app.db.CompanionEvidence
-import kotlin.random.Random
-
 internal data class CompanionSelection(
     val text: String,
     val sources: Set<String> = emptySet(),
     val focus: String? = null,
     val depth: Int = 0,
-    val spontaneous: Boolean = false,
 ) {
     companion object { val Empty = CompanionSelection("") }
 }
@@ -17,7 +13,6 @@ internal data class CompanionRecent(
     val cooling: Set<String> = emptySet(),
     val focus: String? = null,
     val depth: Int = 0,
-    val spontaneousCooling: Boolean = false,
 )
 
 /**
@@ -33,7 +28,6 @@ internal class CompanionUsage {
         val sources: Set<String>,
         val focus: String?,
         val depth: Int,
-        val spontaneous: Boolean,
     )
 
     private val uses = ArrayDeque<Use>()
@@ -48,7 +42,6 @@ internal class CompanionUsage {
             cooling = active.filter { now - it.at < DAY / 4 }.flatMapTo(hashSetOf()) { it.sources },
             focus = prior?.focus,
             depth = prior?.depth ?: 0,
-            spontaneousCooling = active.any { it.spontaneous },
         )
     }
 
@@ -56,23 +49,12 @@ internal class CompanionUsage {
     fun commit(scope: String, conversationId: String, replyId: String, now: Long, used: CompanionSelection?) {
         uses.removeAll { now - it.at > DAY || it.anchor == replyId && it.chat == conversationId && it.scope == scope }
         if (used == null || used.sources.isEmpty() || used.text.isBlank()) return
-        uses.addLast(Use(scope, conversationId, replyId, now, used.sources, used.focus, used.depth, used.spontaneous))
+        uses.addLast(Use(scope, conversationId, replyId, now, used.sources, used.focus, used.depth))
         while (uses.size > 96) uses.removeFirst()
     }
 
     @Synchronized
     internal fun clear(chat: String) { uses.removeAll { it.chat == chat } }
-
-    /** Replay the same pure selection using already authorized candidates and visible reply IDs. */
-    fun preview(
-        rows: List<CompanionEvidence>, now: Long, scope: String, conversationId: String, current: String,
-        query: String, lastAssistant: String, immersive: Boolean, maxTokens: Int, seed: Long,
-        ancestorReplyIds: List<String>,
-    ): CompanionSelection {
-        val recent = snapshot(scope, conversationId, now, ancestorReplyIds)
-        val surprise = CompanionMoments.draw(current, lastAssistant, immersive, recent, Random(seed))
-        return CompanionRecall.choose(rows, now, conversationId, current, query, lastAssistant, immersive, maxTokens, recent, surprise)
-    }
 
     private companion object {
         const val DAY = 86_400_000L

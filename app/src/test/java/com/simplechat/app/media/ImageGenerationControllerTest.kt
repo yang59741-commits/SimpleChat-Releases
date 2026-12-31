@@ -84,6 +84,29 @@ class ImageGenerationControllerTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun onlyChatStickersUseTheDedicatedDrawingServiceAndItsPrice() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val config = MediaConfig(
+            imageModel = Seedream55Model,
+            stickerDrawing = DrawingService(enabled = true, baseUrl = "https://example.com/v1", model = "nano-banana-3"),
+        )
+        val models = mutableListOf<String>()
+        val controller = ImageGenerationController(
+            ImageHistoryStore(root), scope, { config }, ::materialize,
+            generateWithOptions = { selected, _, _, _ -> models += selected.imageModel; image("result") },
+            saveChatSticker = { _, _ -> },
+        )
+        try {
+            controller.awaitReady()
+            val sticker = controller.await(controller.submit("wave", stickerLabel = "挥手", managedReply = false))
+            val artwork = controller.await(controller.submit("portrait"))
+            assertEquals(listOf("nano-banana-3", Seedream55Model), models)
+            assertEquals("nano-banana-3", sticker.imageModel)
+            assertEquals(-1, sticker.estimatedCostFen)
+            assertEquals(Seedream55Model, artwork.imageModel)
+        } finally { scope.cancel() }
+    }
+
     @Test fun stickerIsSavedOnceAndSaveFailureDoesNotLoseTheReply() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val attempts = mutableListOf<String>()

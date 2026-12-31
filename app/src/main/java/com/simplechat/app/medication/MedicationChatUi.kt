@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardActionButton
 import com.simplechat.app.ui.common.JournalDialog
 import com.simplechat.app.ui.common.SketchShapes
 import com.simplechat.app.ui.common.SoftLineWidth
@@ -74,10 +75,10 @@ fun MedicationBanner(status: MedicationStatus, saving: Boolean, onCheckIn: () ->
             if (onSnooze != null) {
                 androidx.compose.material3.TextButton(onClick = onSnooze) { Text(stringResource(R.string.med_snooze)) }
             }
-            MedicationAction(
+            CardActionButton(
                 text = stringResource(R.string.daily_window_check_in),
                 onClick = onCheckIn,
-                icon = AppIcons.Camera,
+                leadingIcon = AppIcons.Camera,
             )
         }
     }

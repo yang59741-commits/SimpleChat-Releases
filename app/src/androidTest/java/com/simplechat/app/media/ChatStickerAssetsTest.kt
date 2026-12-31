@@ -14,7 +14,7 @@ class ChatStickerAssetsTest {
     @Test fun nativeStickersReachTheMultiImageBodyAsTransparentWebp() = runBlocking {
         val body = stickerBody("doubao-seedream-5-5", transparent = false)
         val images = body.getValue("image").jsonArray
-        assertEquals(2, images.size)
+        assertEquals(5, images.size)
         images.forEach { checkAlpha(it.jsonPrimitive.content, "image/webp") }
     }
 
@@ -40,7 +40,9 @@ class ChatStickerAssetsTest {
         tools.execute("generate_image", """{"prompt":"开心","transparent":$transparent}""")
         val request = requireNotNull(captured)
         assertTrue(request.isChatSticker)
-        val names = if (transparent) listOf("alie_happy.png") else listOf("alie_happy.webp", "alie_thinking.webp")
+        val names = if (transparent) listOf("alie_confused.png") else listOf(
+            "alie_confused.webp", "alie_happy.webp", "alie_cheer.webp", "alie_ok.webp", "alie_hug.webp",
+        )
         assertEquals(names, request.references.map { it.name })
         assertEquals(transparent, MediaApi.validateTransparentInput(config, request.options, request.references))
         return MediaApi.imageBody(config, request.prompt, request.references, request.options)

@@ -161,28 +161,48 @@ fun MemoryScreen(
             }
 
             var replayTour by rememberSaveable { mutableStateOf(false) }
+            var sectionGuide by rememberSaveable(openShelf, focusMemoryId, draftText) { mutableStateOf<TourChapter?>(null) }
+            val canGuide = LocalTabActive.current && ready && !readError && !busy && !editing && !managing &&
+                !openShelf && draftText == null && focusMemoryId == null && !scrollToTopRequested &&
+                !preferenceOpen && !sheetExpanded && !searchVisible
             PageGuide(
                 TourChapter.LIBRARY,
                 ready = (LocalTabTourRequested.current || replayTour) && segment == MemorySegment.LIBRARY &&
-                    ready && !readError && !busy && !editing && !managing && !openShelf &&
-                    draftText == null && focusMemoryId == null && !scrollToTopRequested &&
-                    !preferenceOpen && !sheetExpanded && !searchVisible,
+                    canGuide && sectionGuide == null,
                 replay = replayTour,
             ) { link ->
                 replayTour = false
-                if (link == TourLink.ZINE) {
+                if (link == TourLink.BRAIN) {
+                    showZone(null)
+                    listViewMode = false
+                    sectionGuide = TourChapter.BRAIN
+                } else if (link == TourLink.ZINE) {
                     selectSegment(MemorySegment.ZINE)
                     onOpenZineSettings()
+                }
+            }
+            if (canGuide && !replayTour) {
+                when {
+                    segment == MemorySegment.ZINE && sectionGuide == TourChapter.READER ->
+                        PageGuide(TourChapter.READER) { sectionGuide = null }
+                    segment == MemorySegment.LIBRARY && !listViewMode && selectedZone == MemoryZone.WAREHOUSE ->
+                        PageGuide(TourChapter.ARCHIVE)
+                    segment == MemorySegment.LIBRARY && !listViewMode && selectedZone == null && sectionGuide == TourChapter.BRAIN ->
+                        PageGuide(TourChapter.BRAIN) { sectionGuide = null }
                 }
             }
             MemoryJournalFrame(
                 modifier = modifier,
                 onReplayTour = {
                     if (searchVisible) closeSearch()
+                    sectionGuide = null
                     replayTour = true
                 },
                 segment = segment,
-                onSegmentChange = actions::selectSegment,
+                onSegmentChange = { next ->
+                    sectionGuide = if (next == MemorySegment.ZINE) TourChapter.READER else null
+                    selectSegment(next)
+                },
                 memoryCount = entries.size + warehouseTotalCount,
                 canManage = writable && entries.isNotEmpty(),
                 listViewMode = listViewMode,
@@ -193,6 +213,7 @@ fun MemoryScreen(
                     showZone(null)
                     filterKey = "all"
                     listViewMode = !listViewMode
+                    sectionGuide = if (!listViewMode) TourChapter.BRAIN else null
                 },
                 statusBanner = {
                     MemoryStatusBanner(

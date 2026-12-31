@@ -11,8 +11,12 @@ internal suspend fun prepareSuggestedSticker(
     loadSticker: suspend (String, Boolean) -> Attachment,
     loadCharacter: (suspend () -> Attachment?)?,
     vault: VisualVaultStore?,
+    imageModel: String = model,
+    userRequest: String = "",
 ): PendingImageProposal {
-    val style = ChatStickerReferences("$label $action", loadSticker, loadCharacter)
+    val style = ChatStickerReferences(
+        "$label $action ${unquotedImageRequest(userRequest)}", loadSticker, loadCharacter, imageModel,
+    )
     val options = ImageOptions.fromPreset(
         ImageAspectPreset.SQUARE_1_1,
         transparent = style.prefersTransparent && model.startsWith("doubao-seedream-5-5"),

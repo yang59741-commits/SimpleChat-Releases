@@ -258,6 +258,8 @@ object SettingsCatalogRegistry {
         "MediaConfig.imageApiKey2" to Keys.MEDIA_CREDENTIALS_AND_URLS,
         "MediaConfig.imageActiveKeySlot" to Keys.MEDIA_IMAGE_ACTIVE_KEY_SLOT,
         "MediaConfig.imageModel" to Keys.MEDIA_IMAGE_MODEL,
+        "MediaConfig.stickerDrawing" to Keys.MEDIA_CREDENTIALS_AND_URLS,
+        "MediaConfig.rewardDrawing" to Keys.MEDIA_CREDENTIALS_AND_URLS,
         "MediaConfig.seedreamMagazineCover" to Keys.ZINE_COVER_MODEL,
         "MediaConfig.monetwlCover" to Keys.ZINE_COVER_MODEL,
         "MediaConfig.asrBaseUrl" to Keys.MEDIA_CREDENTIALS_AND_URLS,

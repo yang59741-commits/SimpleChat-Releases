@@ -45,7 +45,7 @@ import com.simplechat.app.settings.catalog.SettingDescriptor
 import com.simplechat.app.settings.catalog.SettingRiskLevel
 import com.simplechat.app.settings.catalog.SettingScope
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.CardActionButton
 import com.simplechat.app.ui.common.DarkAvatarFilterSoft
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SketchShapes
@@ -257,10 +257,9 @@ fun SettingsSearchAssistantBar(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        CapsuleButton(
+                        CardActionButton(
                             text = stringResource(R.string.settings_assistant_search_ask_btn, trimmed),
                             leadingIcon = AppIcons.MessageCircle,
-                            selected = true,
                             onClick = { onOpenAssistant(trimmed) },
                         )
                     }

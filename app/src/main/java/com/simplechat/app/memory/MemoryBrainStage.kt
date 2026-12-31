@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.hardShadow
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.TabularNumbers
 import kotlin.math.roundToInt
@@ -78,7 +80,7 @@ internal fun BrainHeroStage(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(heroHeight),
+            .height(heroHeight).guideAnchor(GuideTarget.BrainZones),
     ) {
         // Full-size interactive 2.5D brain puzzle centered horizontally on clean paper
         BrainClayStage(

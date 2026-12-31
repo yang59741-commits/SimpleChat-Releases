@@ -215,6 +215,25 @@ class StickerGroupsAndIndexTest {
             "alie_xmas_hug" to listOf("圣诞抱抱", "Christmas hug", "圣诞节", "圣诞快乐", "christmas"),
             "alie_xmas_heart" to listOf("圣诞比心", "Christmas heart", "圣诞爱心", "圣诞快乐", "christmas"),
             "alie_delighted" to listOf("美滋滋", "Delighted", "乐滋滋", "心里美", "bliss"),
+            "alie_salute" to listOf("遵命", "交给我吧", "🫡"),
+            "alie_flower" to listOf("送你一朵花", "献花", "💐"),
+            "alie_yawn" to listOf("打哈欠", "yawning", "🥱"),
+            "alie_peek" to listOf("偷偷看一眼", "peek", "👀"),
+            "alie_tears" to listOf("委屈巴巴", "泪汪汪", "🥹"),
+            "alie_cake" to listOf("好险", "差点掉了", "🍰"),
+            "alie_boba" to listOf("想喝奶茶", "milk tea", "🧋"),
+            "alie_facepalm" to listOf("绷不住了", "捂脸", "😂"),
+            "alie_eyeroll" to listOf("翻白眼", "我真服了", "🙄"),
+            "alie_sigh" to listOf("唉", "叹口气", "😮‍💨"),
+            "alie_nope" to listOf("打咩", "才不要", "🙅"),
+            "alie_please" to listOf("拜托啦", "求求你", "🙏"),
+            "alie_kiss" to listOf("亲一口", "mua", "😘"),
+            "alie_clap" to listOf("鼓掌", "bravo", "👏"),
+            "alie_party" to listOf("恭喜你", "撒花", "🎉"),
+            "alie_melon" to listOf("吃瓜", "前排围观", "🍉"),
+            "alie_waiting" to listOf("敲碗", "催更啦", "🥣"),
+            "alie_morning" to listOf("早上好", "咖啡", "☕"),
+            "alie_typing" to listOf("疯狂打字", "敲键盘", "💻"),
         )
 
         assertEquals(AlieStickers.builtIn.map { it.id }, cases.map { it.first })
@@ -229,6 +248,29 @@ class StickerGroupsAndIndexTest {
         for (sticker in AlieStickers.builtIn) {
             assertEquals("Exact ZH label failed for ${sticker.id}", sticker.id, index.suggest(sticker.label).first().id)
             assertEquals("Exact EN label failed for ${sticker.id}", sticker.id, index.suggest(sticker.englishLabel).first().id)
+        }
+    }
+
+    @Test
+    fun customNamesAndGroupsBorrowActionsAndMatchMiddleWordsLocally() {
+        val tea = AlieSticker("custom_tea", "小熊捧奶茶", "Boba", customFile = "a.png")
+        val wave = AlieSticker("custom_wave", "小狼探班", "Welcome", customFile = "b.png", group = "挥手问好")
+        val rest = AlieSticker("custom_rest", "小狼摸鱼中", "Book", customFile = "c.png")
+        val upset = AlieSticker("custom_upset", "不开心", "Upset", customFile = "d.png")
+        val index = StickerCatalogIndex.build(AlieStickers.builtIn + listOf(tea, wave, rest, upset))
+        assertEquals(tea, index.suggest("🧋", buildRecentRank(listOf(tea.id))).first())
+        assertTrue(tea in index.suggest("下午茶"))
+        assertEquals("alie_yawn", index.suggest("打哈欠").first().id)
+        assertEquals("alie_morning", index.suggest("咖啡").first().id)
+        assertTrue(wave in index.suggest("你好呀"))
+        assertEquals(wave, index.suggest("👋").single())
+        assertEquals(rest, index.suggest("摸鱼").single())
+        assertTrue(index.suggest("摸").isEmpty())
+        assertFalse(rest in index.suggest("ok"))
+        assertFalse(upset in index.suggest("开心"))
+        assertTrue(upset in index.suggest("伤心"))
+        for (text in listOf("pancake", "counterparty", "prototyping", "https://ok.com", "/抱抱", "晚安\n早安")) {
+            assertTrue(text, index.suggest(text).isEmpty())
         }
     }
 

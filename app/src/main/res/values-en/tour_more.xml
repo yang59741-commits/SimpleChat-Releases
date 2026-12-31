@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tour_chapter_files">Files, photos and sharing</string>
+    <string name="tour_title_file_import">Extract content or send a PDF?</string>
+    <string name="tour_text_file_import">Tap + → File to select documents and extract text and tables locally. Pick up to 12 pages per PDF. Only PDFs can be sent as originals, up to 128 MiB per message. Use File on official DeepSeek.</string>
+    <string name="tour_title_file_shelf">Browse the attachment shelf</string>
+    <string name="tour_text_file_shelf">Scroll the shelf sideways. Tap a file to open it or hold for message tools. Tap a frame to view, tap to hide controls, double-tap or pinch to zoom and drag to pan. Zoom out to swipe between photos or pull down to close.</string>
+    <string name="tour_title_file_share">Share from another app</string>
+    <string name="tour_text_file_share">Choose Fu chat from Share or the text selection menu. Shares to an empty chat become drafts. In the dialog, Put into input lets you edit first. Explain, Translate and Summarize send a request.</string>
+    <string name="tour_chapter_branches">Versions, branches and export</string>
+    <string name="tour_title_branch_versions">Try another model</string>
+    <string name="tour_text_branch_versions">Tap an older reply for its tools. Open the refresh menu and choose Rewrite with model. This adds a version without changing the default model. The arrows beside the version switch replies and their follow-ups.</string>
+    <string name="tour_title_branch_tree">Name a branch or start a chat</string>
+    <string name="tour_text_branch_tree">Open … → Message index and branches → Branches. Tap a node to switch or its pencil to name it. Save a blank name to clear it. The fork icon below a message copies the chat through that point into a new chat.</string>
+    <string name="tour_title_branch_export">Export one path or all versions</string>
+    <string name="tour_text_branch_export">Open + → Chat settings → Export this conversation. TXT and Markdown use the active path. Choose JSON to keep every branch and version in this chat. Review the file before sharing.</string>
+    <string name="tour_chapter_shortcuts">Everyday shortcuts</string>
+    <string name="tour_title_tap_more">Tap the active tab again</string>
+    <string name="tour_text_tap_more">Tap the splash screen or press Back to skip the animation. Tap the active tab again to jump to the latest chat message, the top of the memory library or the main More page.</string>
+    <string name="tour_title_private_flame">Triple-tap the flame</string>
+    <string name="tour_text_private_flame">Triple-tap the flame under Progress and confirm. Repeat to restore. Reminders continue. Original photos are hidden, but filters may miss related content. Full backups retain the text and photos.</string>
+    <string name="tour_title_quick_assistant">Call Settings Assistant with /</string>
+    <string name="tour_text_quick_assistant">In a regular chat, send “/settings Increase the font size” as a new text-only message. It goes to Settings Assistant and stays out of chat history. To open without asking, send /help or tap … → Settings Assistant.</string>
+    <string name="tour_chapter_formats">Tables, formulas and previews</string>
+    <string name="tour_title_text_table">Two ways to copy a table</string>
+    <string name="tour_text_text_table">Swipe sideways across a wide table. Tap the row and column count for full screen. Tap Copy for tab-separated data to paste into a spreadsheet. Hold Copy for Markdown instead.</string>
+    <string name="tour_title_text_math">Zoom in on formulas and diagrams</string>
+    <string name="tour_text_text_math">Tap a formula or diagram preview. Pinch to zoom and drag to pan. Double-tap a formula to zoom in or fit, or copy its LaTeX. Double-tap a diagram to switch between actual size and fit.</string>
+    <string name="tour_title_text_board">Try an interactive preview</string>
+    <string name="tour_text_text_board">Tap Preview on a completed HTML, HTM or SVG code block. The canvas blocks external resources, so online content may be missing. Switch to Source to copy the code or return to Canvas and tap Reload to start over.</string>
+</resources>

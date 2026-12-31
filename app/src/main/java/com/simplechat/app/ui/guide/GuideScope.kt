@@ -35,6 +35,9 @@ internal enum class GuideTarget {
     RewardSource, RewardStyle, RewardSave, ZineSchedule, ZineStamp, ZineCover,
     MemoryPreference, MemoryAdd, MemorySegments, DailyProgress, DailyReminder, DailyReward,
     StudioComposer, StudioAttach, StudioRatio,
+    BrainZones, BrainSearch, BrainHistory, ArchiveDrawer, ArchiveHeader, ArchiveCompress, JournalWeek,
+    TripActions, TripBooks, TripBoard, TripTree, TripFinish, YiHuiChoices,
+    StickerGrid, StickerGroups, StickerAdjust, NoteAdd, NoteTabs, NoteDue,
 }
 
 internal class GuideAnchor {

@@ -5,7 +5,7 @@
     <string name="journal_unread">手账已整理好，点开查看</string>
     <string name="journal_focus">专注阅读</string>
     <string name="journal_focus_hint">放宽正文，增加行距，使用系统字体，淡去气泡边框和投影。</string>
-    <string name="journal_replay">重看新手教学</string>
+    <string name="journal_replay">教学中心</string>
     <string name="journal_sample">试读灯塔样刊</string>
     <string name="journal_memory_limit">已选取前 %1$d 字，保存前可以修改。</string>
     <string name="journal_clipped">已夹进本周手账，未写入长期记忆</string>

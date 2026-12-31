@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tour_chapter_web">Smart search and links</string>
+    <string name="tour_title_web_auto">When does chat search?</string>
+    <string name="tour_text_web_auto">Smart search is on by default for supported connections. The model decides when to search. Turn it off in More → API. Choose a provider in Multimodal and extension services → Web search. Tests may incur charges.</string>
+    <string name="tour_title_web_force">Search a topic or read a page</string>
+    <string name="tour_text_web_force">Try “Search the web for Beijing weather” on OpenAI-compatible or official DeepSeek extended connections. For one page, paste a URL, tap Fetch webpage text as attachment and preview before sending.</string>
+    <string name="tour_title_web_sources">Check the sources</string>
+    <string name="tour_text_web_sources">Match numbers like [1] to the sources and check publication dates. External services receive search terms, so keep personal details out. The DeepSeek Search API fallback costs extra.</string>
+    <string name="tour_chapter_calls">Voice calls</string>
+    <string name="tour_title_call_prepare">Set up a call</string>
+    <string name="tour_text_call_prepare">In Multimodal and extension services → Read aloud, enter a key enabled for Doubao real-time voice and a voice ID. In chat, tap the top-right … → Voice chat, confirm and allow microphone access.</string>
+    <string name="tour_title_call_talk">Take the floor</string>
+    <string name="tour_text_call_talk">Tap Done speaking or Interrupt to take turns. Tap captions or swipe up past the bottom to view and copy transcript lines. Camera and gallery pictures go to the vision service.</string>
+    <string name="tour_title_call_finish">Minimize or hang up</string>
+    <string name="tour_text_call_finish">Back minimizes a live call. Use the call bar to mute or tap the red phone to hang up. Completed exchanges stay in the chat.</string>
+    <string name="tour_chapter_artwork">Studio shortcuts</string>
+    <string name="tour_title_art_versions">Hold to compare</string>
+    <string name="tour_text_art_versions">Swipe to change versions or tap the version number for thumbnails. Hold to compare the previous version, then release. Open an edit full screen and hold to see the original when available.</string>
+    <string name="tour_title_art_actions">Show tools for an older picture</string>
+    <string name="tour_text_art_actions">Tap an older prompt bubble to reveal tools below its picture. Tap Save for the gallery or hold Save to choose a location. Open … to reuse it as a reference, make a sticker or add it to Weekly.</string>
+    <string name="tour_title_art_library">Keep a character in the Vault</string>
+    <string name="tour_text_art_library">Open … → Save character on a picture. Tap Vault by the composer to reuse it. In studio history, search all artwork by prompt or card and save multiple pictures to your gallery.</string>
+</resources>

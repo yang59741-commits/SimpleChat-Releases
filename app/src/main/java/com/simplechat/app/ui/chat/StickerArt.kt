@@ -188,6 +188,25 @@ private fun descriptionResource(id: String): Int? = when (id) {
     "alie_xmas_hug" -> R.string.sticker_art_alie_xmas_hug
     "alie_xmas_heart" -> R.string.sticker_art_alie_xmas_heart
     "alie_delighted" -> R.string.sticker_art_alie_delighted
+    "alie_salute" -> R.string.sticker_art_alie_salute
+    "alie_flower" -> R.string.sticker_art_alie_flower
+    "alie_yawn" -> R.string.sticker_art_alie_yawn
+    "alie_peek" -> R.string.sticker_art_alie_peek
+    "alie_tears" -> R.string.sticker_art_alie_tears
+    "alie_cake" -> R.string.sticker_art_alie_cake
+    "alie_boba" -> R.string.sticker_art_alie_boba
+    "alie_facepalm" -> R.string.sticker_art_alie_facepalm
+    "alie_eyeroll" -> R.string.sticker_art_alie_eyeroll
+    "alie_sigh" -> R.string.sticker_art_alie_sigh
+    "alie_nope" -> R.string.sticker_art_alie_nope
+    "alie_please" -> R.string.sticker_art_alie_please
+    "alie_kiss" -> R.string.sticker_art_alie_kiss
+    "alie_clap" -> R.string.sticker_art_alie_clap
+    "alie_party" -> R.string.sticker_art_alie_party
+    "alie_melon" -> R.string.sticker_art_alie_melon
+    "alie_waiting" -> R.string.sticker_art_alie_waiting
+    "alie_morning" -> R.string.sticker_art_alie_morning
+    "alie_typing" -> R.string.sticker_art_alie_typing
     else -> null
 }
 

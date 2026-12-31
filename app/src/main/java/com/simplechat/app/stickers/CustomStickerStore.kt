@@ -17,6 +17,9 @@ import com.simplechat.app.data.PersonalArchive
 import com.simplechat.app.media.ImageOptions
 import com.simplechat.app.media.MediaApi
 import com.simplechat.app.media.MediaConfig
+import com.simplechat.app.media.cutOutGeneratedSticker
+import com.simplechat.app.media.stickerExtractionOptions
+import com.simplechat.app.media.stickerExtractionPrompt
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
@@ -169,7 +172,7 @@ class CustomStickerStore(
     /**
      * 一键铸造透明贴纸：
      * - 已经是透明底 PNG → 直接加柔和手账白边入库（零额外生图费）；
-     * - 普通不透明图 → 自动调 Seedream 5.5 `background="transparent"` 透明重提主体后再加白边入库。
+     * - 普通不透明图 → 调表情绘图服务提取主体，兼容纯底输出后在本机抠图。
      */
     suspend fun mintFromAttachment(
         context: Context,
@@ -188,20 +191,26 @@ class CustomStickerStore(
         } finally {
             decoded.recycle()
         }
-        val sourceBytes = if (alreadyTransparent) {
-            rawBytes
+        if (alreadyTransparent) {
+            saveProcessedPng(label, rawBytes)
         } else {
+            val extractOptions = config.stickerExtractionOptions()
             val extracted = mediaApi.generateImage(
                 config = config,
-                prompt = EXTRACT_STICKER_PROMPT,
+                prompt = stickerExtractionPrompt(extractOptions.transparent),
                 references = listOf(inline),
                 options = extractOptions,
             )
             val cost = ImageOptions.estimatedCostFen(1, options = extractOptions, model = ImageOptions.pricingModel(config), output = extracted)
             onExtracted(config.imageModel, cost)
-            Base64.getDecoder().decode(extracted.data)
+            saveExtractedSticker(label, extracted)
         }
-        saveProcessedPng(label = label, pngBytes = sourceBytes, addOutline = true)
+    }
+
+    /** 已付费的重提结果若仍没有可靠的透明轮廓，保留画面并用本地圆角装框，不重复请求。 */
+    internal fun saveExtractedSticker(label: String, extracted: Attachment): CustomStickerRecord {
+        val bytes = Base64.getDecoder().decode(cutOutGeneratedSticker(extracted).data)
+        return saveProcessedPng(label, frameSticker(bytes, allowOpaque = true), addOutline = false)
     }
 
     /**
@@ -251,6 +260,27 @@ class CustomStickerStore(
         }
     }
 
+    private fun frameSticker(bytes: ByteArray, allowOpaque: Boolean): ByteArray {
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("无法读取贴纸图片")
+        try {
+            val framed = when {
+                MediaApi.hasTransparentPixels(decoded) -> addJournalWhiteOutline(decoded)
+                allowOpaque -> formatOpaqueStickerBitmap(decoded)
+                else -> throw IllegalArgumentException("图片未包含透明背景")
+            }
+            try {
+                return ByteArrayOutputStream().use { out ->
+                    check(framed.compress(Bitmap.CompressFormat.PNG, 100, out))
+                    out.toByteArray()
+                }
+            } finally {
+                if (framed !== decoded) framed.recycle()
+            }
+        } finally {
+            decoded.recycle()
+        }
+    }
+
     /** 纯文件落盘入口（便于本地与 JVM 单元测试直接验证）。 */
     fun saveProcessedPng(
         label: String,
@@ -262,25 +292,7 @@ class CustomStickerStore(
         val id = idOverride?.takeIf { SAFE_ID.matches(it) } ?: buildStickerId()
         val fileName = "$id.png"
         dir.mkdirs()
-        val finalBytes = if (addOutline) {
-            val decoded = BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.size) ?: error("无法读取贴纸图片")
-            try {
-                require(MediaApi.hasTransparentPixels(decoded)) { "图片未包含透明背景" }
-                val outlined = addJournalWhiteOutline(decoded)
-                try {
-                    ByteArrayOutputStream().use { out ->
-                        check(outlined.compress(Bitmap.CompressFormat.PNG, 100, out))
-                        out.toByteArray()
-                    }
-                } finally {
-                    outlined.recycle()
-                }
-            } finally {
-                decoded.recycle()
-            }
-        } else {
-            pngBytes
-        }
+        val finalBytes = if (addOutline) frameSticker(pngBytes, allowOpaque = false) else pngBytes
         val record = CustomStickerRecord(id = id, label = cleanLabel, file = fileName)
         synchronized(this) {
             ensureLoaded()
@@ -554,11 +566,8 @@ class CustomStickerStore(
         fun isImageName(name: String): Boolean = PersonalArchive.isSafeName(name) &&
             (name.endsWith(".png", ignoreCase = true) || name.endsWith(".webp", ignoreCase = true))
 
-        internal val extractOptions = ImageOptions(size = "2048x2048", watermark = false, transparent = true)
         const val DIR_NAME = "custom-stickers"
         private const val STICKER_CANVAS_EDGE = 512
         private val SAFE_ID = Regex("custom_[a-z0-9_]{3,24}")
-        private const val EXTRACT_STICKER_PROMPT =
-            "完整保留图1中的主体角色或核心物件与表情动作，抠出干净完整的手账贴纸主体，纯透明背景，不要任何多余背景或文字水印，构图居中完整不裁边。"
     }
 }

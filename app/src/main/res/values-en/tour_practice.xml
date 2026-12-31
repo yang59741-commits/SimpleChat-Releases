@@ -1,0 +1,22 @@
+<resources>
+    <string name="tour_practice_note">Practice note · Water the flowers</string>
+    <string name="tour_practice_edit">Holding opens the editor. Your notes stay untouched here.</string>
+    <string name="tour_practice_restore">Checked off. Tap again to practice reopening it from Done.</string>
+    <string name="tour_practice_cross">Tap to check off this sample note, or hold to try editing.</string>
+    <string name="tour_practice_resume">A tap resumes where you paused. Now try holding.</string>
+    <string name="tour_practice_send">A tap sends a sticker with an empty draft. Nothing was sent here.</string>
+    <string name="tour_practice_discard">Holding discards the saved position. Yours is safe. Try a tap.</string>
+    <string name="tour_practice_preview">Holding opens a preview. Try a tap to see the difference.</string>
+    <string name="tour_practice_silent">Music note practice · No audio</string>
+    <string name="tour_practice_sticker">Sticker practice · Empty draft</string>
+    <string name="tour_practice_tap_hold">Tap the card above, then press and hold.</string>
+    <string name="tour_practice_day">Version 1 · Day</string>
+    <string name="tour_practice_night">Version 2 · Night</string>
+    <string name="tour_practice_history">Swipe right · History</string>
+    <string name="tour_practice_index">Swipe left · Index and branches</string>
+    <string name="tour_practice_chat">Practice message · Swipe here</string>
+    <string name="tour_practice_compare">Comparing with Day · Release for Night</string>
+    <string name="tour_practice_swipe">Swipe left for the index or right for history. This only demonstrates the directions.</string>
+    <string name="tour_practice_hold_art">Hold the moon to compare, then release. Swipe to switch versions.</string>
+    <string name="tour_practice_next_art">This is the first version. Swipe back to Night and hold to compare.</string>
+</resources>

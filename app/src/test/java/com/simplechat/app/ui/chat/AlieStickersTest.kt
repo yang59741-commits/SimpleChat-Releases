@@ -14,6 +14,10 @@ class AlieStickersTest {
     @Test fun publicCatalogContainsOnlyGeneralStickers() {
         val prompt = AlieStickers.systemInstruction(enabled = true, privacyEnabled = true)
         assertTrue(prompt.contains(hug.id))
+        for (sticker in AlieStickers.builtIn) {
+            assertTrue(prompt.contains("${sticker.id}=${sticker.label}"))
+            assertSame(sticker, AlieStickers.parse(sticker.token).trailing.single())
+        }
         assertFalse(prompt.contains("alie_med_"))
         assertFalse(AlieStickers.systemInstruction(enabled = true).contains("alie_med_"))
         assertFalse(prompt.contains("药"))

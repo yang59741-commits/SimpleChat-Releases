@@ -4,7 +4,7 @@
 
 **[中文](README.md) | English**
 
-[Download the public APK](https://app.287471.xyz/#versions) · [GitHub v1.8.3-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.8.3-public)
+[Download the public APK](https://app.287471.xyz/#versions) · [GitHub v1.8.4-public](https://github.com/yang59741-commits/SimpleChat-Releases/releases/tag/v1.8.4-public)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Introduction
@@ -45,7 +45,7 @@ Good for:
 - **Daily goals.** Choose Anytime to check in as soon as you finish. Reminders stop once you check in. Scheduled lets you choose a start time and a grace period of 1–12 hours. Each day ends at 03:00 local time, even if the grace period would run longer. Skipping setup keeps the 09:00 start with reminders off. Existing plans stay scheduled until you switch modes in Daily goal.
 - **Multi-Provider BYOK (Zero Bundled Keys)**: Save and switch freely among multiple OpenAI-compatible endpoints plus DeepSeek and OpenCode Go presets; the official DeepSeek endpoint also supports the **Anthropic-compatible extended channel** (smart web search, link reading, and inline `[ⁿ]` citations). Balance monitoring and the local Token Ledger use only user-provided read-only credentials or pure on-device accounting.
 - **MCP Tool Support**: Connect custom Streamable HTTP Model Context Protocol (MCP) servers and call external tools directly inside chat.
-- **Cross-chat memory.** With long-term memory and **Recent chat directory** enabled, the assistant can search older chats by date and topic and revisit preferences or plans shared with the same character. Later corrections, rescheduling and cancellations take priority. In immersive small talk, the character may occasionally bring up a happy memory. Regular chats stick to the topic at hand.
+- **Cross-chat memory.** The **Recent chat directory** lists titles, dates and available summaries for up to 8 recent or relevant chats. During casual conversation in regular or immersive mode, the assistant can pick a chat on another topic and read it before deciding whether to bring it up. With long-term memory on, it can also draw on preferences and plans shared with the same character. Later corrections, rescheduling and cancellations take priority. History searches remain available with the directory off.
 - **Visual Vault & Red-Crayon Circle Editing**: Conversational and standalone image generation, multi-reference citations, character & style vault cards, red-crayon circle-to-edit markup directly on images, and one-tap sticker minting with white journal borders.
 - **Offline Speech-to-Text & Realtime Voice**: On-demand offline SenseVoice transcription via ONNX Runtime (with optional tone cues), system TTS read-aloud with voice preview, and user-configured realtime voice calls with camera/gallery vision bridging.
 - **Live Streaming, Native Math & Offline Mermaid**: Token-by-token SSE Markdown streaming, collapsible thinking timer, in-place continue generating, native Compose LaTeX math (`$…$` / `$$…$$` / `\[…\]`), and offline Mermaid diagrams with fullscreen zoom.
@@ -112,7 +112,19 @@ If the helper connection is unavailable, tasks run locally where possible or pau
 
 Choose a provider for image generation, vision, embeddings or compatible read-aloud. Saved connections supply the address only. Enter a key for that provider and select **Fetch models** to search the catalog. You can also enter a model ID manually. Recommendations compare prices in the same currency and unit when available. Lightweight labels do not indicate actual prices. Save the configuration to apply your choices.
 
-Manage magazine cover providers and keys separately below Image generation. Journal settings show the current choice and let you switch models on the linked provider.
+Studio, chat images and landscape journal covers use the general image service. Custom stickers and daily rewards use it by default. To choose another provider, select the use under **Image generation**, turn on **Use a separate provider and model**, enter its key, pick a model and save. Switching it off restores the general service and keeps your separate settings. Portrait magazine covers have their own provider and key settings below Image generation.
+
+### Upgrading to 1.8.4-public
+
+[Release notes in Chinese](release-notes/1.8.4-public.md) · Version code 15
+
+Install over 1.8.3-public on the same device to keep your chats, memories, custom stickers and saved keys. Image generation keeps its endpoint, model, both keys and preferred account. Custom stickers and daily rewards use these settings by default. Magazine cover settings stay the same.
+
+We recommend exporting a full ZIP backup from Settings → Data management first. Keep the old app installed and its data intact. You will need to enter your keys again on a new device.
+
+- The introduction now takes seven steps. Search 54 chapters in **More → Tour center** or pick a gesture to practice.
+- Alie has 19 new reactions, bringing the built-in collection to 44. Short phrases and emoji also suggest custom stickers. Drawing uses references that fit the chosen model. The app can remove plain black or white backgrounds on-device.
+- With the recent chat directory on, the model can choose a conversation and read it directly. In both regular and immersive chats, it can pick up on earlier plans even if you use different words.
 
 ### Upgrading to 1.8.3-public
 

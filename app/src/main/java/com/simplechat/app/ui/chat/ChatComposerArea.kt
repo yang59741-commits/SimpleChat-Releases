@@ -155,6 +155,9 @@ internal fun ChatComposerArea(
     val context = LocalContext.current
     val resources = LocalResources.current
     val editorFocusRequester = remember(composer) { FocusRequester() }
+    val stickerGuideReady = LocalTabActive.current && !compact && composer.loaded && !vm.switching &&
+        !vm.isStreaming && !vm.isSubmittingChatInput && !vm.isSubmittingImage &&
+        !voiceChatOpen && !showActiveVoiceCallBar && voice?.state?.listening != true
     val zineState by zineStore.flow.collectAsStateWithLifecycle()
     Column(modifier = modifier) {
         Column(
@@ -281,6 +284,7 @@ internal fun ChatComposerArea(
                             )
                             sticker != null -> StickerConfirmationBar(
                                 proposal = sticker,
+                                guideReady = stickerGuideReady,
                                 editorFocusRequester = editorFocusRequester,
                                 submitting = vm.isSubmittingImage,
                                 onAdjust = { vm.adjustSticker(sticker, it) },
@@ -382,6 +386,7 @@ internal fun ChatComposerArea(
                         initialValue = remember(stickerStore) { stickerStore.currentOrDefault().recentStickerIds },
                     )
                     val (typed, selectedSticker) = splitDraft(composer.input.value)
+                    ChatPageGuide(TourChapter.STICKERS, ready = stickerGuideReady && panel == InputPanelState.STICKERS)
                     StickerPicker(
                         recent = recentStickers,
                         onCreate = onCreateSticker,

@@ -64,6 +64,15 @@ internal object CompanionSignals {
         """(?:我们(?:俩|一起|上次|那次|之前|昨天|说好|聊过)|还记得.{0,10}吗|你上次|你陪我|多亏你|谢谢你.{0,12}(?:陪|帮)|咱们(?:一起|上次|说好)|we (?:discussed|talked|agreed|worked)|thanks for (?:helping|listening))""",
         RegexOption.IGNORE_CASE,
     )
+    private val positive = Regex(
+        """开心|高兴|太棒|好棒|好玩|有趣|幸福|真好|真美|很美|好美|好喜欢|好快乐|好笑|愉快|可爱|自豪|庆祝|惊喜|温暖|谢谢你陪|""" +
+            """获奖|录取|夺冠|拿到奖|成功了|毕业啦|毕业了|\b(?:happy|proud|wonderful|delighted|celebrated|graduated|won|great fun)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val interaction = Regex(
+        """我们|咱们|陪我|你帮|谢谢你|一起|那次|第一次|我们聊|还记得|你说|聊到|聊过|\b(?:we|our|together|thanks for|first time)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val promise = Regex(
         """(?:(?:我|在下).{0,6}(?:答应你|答应主人|保证下次|下次一定|会陪你|会陪主人|会帮你|会帮主人|明天陪|下次陪|会和你一起)|""" +
             """(?:我|在下)(?:会)?(?:今天|今晚|明天|明早|明晚|后天|下周|下次|周[一二三四五六日天]).{0,10}(?:陪你|帮你|提醒你|和你一起)|""" +
@@ -142,7 +151,7 @@ internal object CompanionSignals {
             (pending.containsMatchIn(u) || scheduled.containsMatchIn(u)) && !u.endsWith("？") && !u.endsWith("?") &&
                 !u.contains("如果") && !u.contains("也许") && !u.contains("可能") -> Interaction.PENDING
             isFinished(u) -> Interaction.COMPLETED
-            together.containsMatchIn(u) || CompanionMoments.positiveInteraction(u) -> Interaction.SHARED
+            together.containsMatchIn(u) || (positive.containsMatchIn(u) && interaction.containsMatchIn(u)) -> Interaction.SHARED
             important(u) -> Interaction.COMPLETED
             occasion != null && u.length <= 48 && stage.containsMatchIn(a) -> Interaction.EXAMPLE
             else -> return null

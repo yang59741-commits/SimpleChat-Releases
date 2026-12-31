@@ -61,6 +61,10 @@ import com.simplechat.app.ui.common.crayonBorder
 import com.simplechat.app.ui.common.crayonPressable
 import com.simplechat.app.ui.common.paper
 import com.simplechat.app.ui.common.softLine
+import com.simplechat.app.ui.guide.GuideTarget
+import com.simplechat.app.ui.guide.PageGuide
+import com.simplechat.app.ui.guide.TourChapter
+import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.Dispatchers
@@ -157,6 +161,11 @@ internal fun AdventureBookshelfScreen(
         }.maxByOrNull { it.second }
     }
 
+    PageGuide(
+        TourChapter.TRAVEL,
+        ready = !adventure.isAdventure && !adventure.actionBlocked && !editorOpen &&
+            selectedBook == null && exportPayloadJson == null && toastMessage == null,
+    )
     val rows = remember(allStories) { allStories.chunked(BooksPerShelf) }
     val ornaments = remember {
         listOf(
@@ -232,7 +241,7 @@ internal fun AdventureBookshelfScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp).guideAnchor(GuideTarget.TripActions),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
