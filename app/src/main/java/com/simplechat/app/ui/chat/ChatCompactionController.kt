@@ -128,7 +128,7 @@ internal class ChatCompactionController(private val chat: ChatSession) {
         val compactKind = prepared.compactConnection.activeProfile?.kind
             ?: runCatching { ProviderKind.valueOf(prepared.compactConnection.providerId) }
                 .getOrDefault(ProviderKind.DEEPSEEK)
-        if (auto && !prepared.compactConnection.hasKey && compactKind != ProviderKind.OPENCODE_GO) {
+        if (auto && !prepared.compactConnection.canUseChat) {
             return null
         }
 

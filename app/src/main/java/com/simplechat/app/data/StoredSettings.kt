@@ -3,6 +3,7 @@ package com.simplechat.app.data
 import android.content.Context
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.net.isLocalGateway
 
 /** 持久化的全局配置。 */
 data class StoredSettings(
@@ -106,6 +107,9 @@ data class StoredSettings(
     val immersiveRoleplay: Boolean get() = immersiveRoleplaySince != null
     val activeProfile: ProviderProfile? get() = providerProfiles.firstOrNull { it.id == activeProfileId }
     val hasKey: Boolean get() = activeProfile?.hasActiveKey ?: apiKey.isNotBlank()
+    val canOmitKey: Boolean get() = activeProfile?.canOmitKey ?: (apiKey.isBlank() && isLocalGateway(baseUrl))
+    val canUseChat: Boolean get() = activeProfile?.canUseChat
+        ?: (apiKey.isNotBlank() || providerId == ProviderKind.OPENCODE_GO.name || canOmitKey)
     val offThinkingAsLow: Boolean get() = resolvedApiStyle == ApiStyle.OPENAI && activeProfile?.effectiveOffThinkingAsLow == true
     val offReasoningEffort: String? get() = if (offThinkingAsLow) ProviderProfile.OFF_THINKING_LOW_EFFORT else null
 

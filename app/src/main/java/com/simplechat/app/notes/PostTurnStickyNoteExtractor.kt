@@ -8,7 +8,6 @@ import com.simplechat.app.memory.MemoryRules
 import com.simplechat.app.memory.VoiceMemoryExtractor
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ModelInfo
-import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.TokenizerFamily
 import com.simplechat.app.net.requestPlainText
 import java.text.Normalizer
@@ -206,7 +205,7 @@ internal object PostTurnStickyNoteExtractor {
         immersiveRoleplay: Boolean = false,
         previousAssistantText: String? = null,
     ): List<PendingNoteProposal> {
-        if (!hasConnectionCredentials(connection)) return emptyList()
+        if (!connection.canUseChat) return emptyList()
         return extractAndQueueWith(
             store = store,
             model = model,
@@ -247,7 +246,7 @@ internal object PostTurnStickyNoteExtractor {
         nowMs: () -> Long = System::currentTimeMillis,
         zone: ZoneId = ZoneId.systemDefault(),
     ): List<PendingNoteProposal> {
-        if (!hasConnectionCredentials(connection)) return emptyList()
+        if (!connection.canUseChat) return emptyList()
         return extractFromVoiceTranscriptWith(
             store = store,
             model = model,
@@ -353,12 +352,6 @@ internal object PostTurnStickyNoteExtractor {
         val raw = safeRequest(VOICE_SYSTEM_PROMPT, prompt.text, requestText) ?: return emptyList()
         val sourceMessageId = safeTurns.lastOrNull { it.role == "user" }?.messageId.orEmpty()
         return safeQueue(store, convId, sourceMessageId, prompt, raw, zone, canCommit)
-    }
-
-    private fun hasConnectionCredentials(connection: StoredSettings): Boolean {
-        val kind = connection.activeProfile?.kind
-            ?: runCatching { ProviderKind.valueOf(connection.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
-        return connection.hasKey || kind == ProviderKind.OPENCODE_GO
     }
 
     private suspend fun requestAuxiliaryText(

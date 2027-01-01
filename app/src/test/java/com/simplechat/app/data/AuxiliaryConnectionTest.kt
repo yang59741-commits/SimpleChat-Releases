@@ -48,6 +48,18 @@ class AuxiliaryConnectionTest {
         assertEquals("direct", custom.copy(auxiliaryProfileId = "", auxiliaryModelId = "").auxiliaryConnection()?.activeProfileId)
     }
 
+    @Test fun explicitLocalHelperDoesNotInheritTheOfficialKey() {
+        val local = relay.copy(baseUrl = "http://192.168.1.12:8888/v1", apiKey = "")
+        val custom = settings.copy(
+            providerProfiles = listOf(local, direct), auxiliaryProfileId = local.id, auxiliaryModelId = "small",
+        ).withConnection(direct, direct.modelId)
+        val helper = requireNotNull(custom.auxiliaryConnection())
+        assertEquals(local.baseUrl, helper.baseUrl)
+        assertEquals("", helper.apiKey)
+        assertEquals(emptyList<GatewayKeyEntry>(), helper.activeCredentials().keys)
+        assertEquals(listOf("official-key"), helper.deepSeekSearchKeys())
+    }
+
     @Test fun missingAndDisabledConnectionsDoNotRerouteTaskContent() {
         val explicit = settings.copy(auxiliaryProfileId = relay.id, auxiliaryModelId = "custom-short")
         assertNull(explicit.copy(providerProfiles = listOf(direct)).auxiliaryConnection())

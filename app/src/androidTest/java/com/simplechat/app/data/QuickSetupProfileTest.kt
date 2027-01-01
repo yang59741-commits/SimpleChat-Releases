@@ -59,6 +59,24 @@ class QuickSetupProfileTest {
             assertEquals("first", selected.auxiliaryConnection()?.apiKey)
             store.setAuxiliaryModel("", "")
             assertEquals(second, store.flow.first())
+
+            val local = "http://127.0.0.1:8765/v1"
+            assertTrue(runCatching {
+                store.createQuickProfile(ProviderKind.CUSTOM, "https://one.example/v1", "", "remote")
+            }.isFailure)
+            store.createQuickProfile(ProviderKind.CUSTOM, local, "", "local")
+            val anonymous = store.flow.first()
+            assertEquals(3, anonymous.providerProfiles.size)
+            assertEquals(local, anonymous.baseUrl)
+            assertTrue(anonymous.apiKey.isEmpty() && anonymous.canUseChat)
+            store.selectProfile(second.activeProfileId)
+            store.setBaseUrl(local)
+            assertTrue(store.flow.first().activeProfile!!.effectiveKeys.isEmpty())
+            store.setApiKey("local-key")
+            store.setBaseUrl("http://127.0.0.1:8765/v2")
+            assertEquals("local-key", store.flow.first().apiKey)
+            store.setBaseUrl("http://127.0.0.1:8766/v1")
+            assertTrue(store.flow.first().activeProfile!!.effectiveKeys.isEmpty())
         } finally {
             scope.cancel()
             app.deleteSharedPreferences(name)

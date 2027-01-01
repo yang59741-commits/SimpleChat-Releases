@@ -29,16 +29,18 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.AppTextIOException
 import com.simplechat.app.ui.guide.PageGuide
 import com.simplechat.app.ui.guide.TourChapter
 import com.simplechat.app.ui.guide.TourLink
 import com.simplechat.app.ui.guide.TourReplayButton
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
-import com.simplechat.app.media.MediaApi
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.GatewayHttpException
 import com.simplechat.app.net.ModelCatalog
+import com.simplechat.app.net.NetworkPreferences
+import com.simplechat.app.net.NetworkRouting
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.SheetButton
@@ -56,6 +58,7 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
     val container = (context.applicationContext as App).container
     val store = container.settingsStore
     val settings by store.flow.collectAsState(initial = store.currentOrNull())
+    val network by NetworkRouting.flow.collectAsState(initial = NetworkPreferences())
     val scope = rememberCoroutineScope()
     val drafts = remember { ProviderKind.entries.associateWith { QuickSetupDraft(it) } }
     var provider by remember { mutableStateOf(ProviderKind.DEEPSEEK) }
@@ -65,7 +68,8 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
     var testing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val busy = testing || saving
-    val ready = draft.url.isNotBlank() && draft.key.isNotBlank()
+    val urlError = gatewayUrlError(draft.url, network.allowLanHttp)
+    val ready = urlError == null && (draft.key.isNotBlank() || draft.keyOptional)
 
     fun navigate(next: () -> Unit) {
         if (saving) return
@@ -92,6 +96,7 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
             } catch (error: Exception) {
                 draft.error = when (error) {
                     is AppTextException -> error.text.resId
+                    is AppTextIOException -> error.text.resId
                     is GatewayHttpException -> when (error.code) {
                         401, 403 -> R.string.quick_setup_auth_error
                         404, 405 -> R.string.quick_setup_no_models
@@ -141,7 +146,9 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
             Modifier.widthIn(max = Space.ContentMaxWidth).fillMaxWidth()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         ) {
-            settings?.activeProfile?.takeIf { it.hasActiveKey && it.modelId.isNotBlank() }?.let { active ->
+            settings?.activeProfile?.takeIf {
+                it.canUseChat && it.modelId.isNotBlank() && gatewayUrlError(it.effectiveBaseUrl, network.allowLanHttp) == null
+            }?.let { active ->
                 SettingsCard {
                     SettingsActionRow(
                         stringResource(R.string.quick_setup_current), "${active.name} · ${active.modelId}",
@@ -165,18 +172,28 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
                 }
                 RowDivider(16.dp)
                 SettingsActionRow(
-                    "API Key", if (draft.key.isEmpty()) stringResource(R.string.api_key_unset) else "••••••••",
+                    "API Key", when {
+                        draft.key.isNotEmpty() -> "••••••••"
+                        draft.keyOptional -> stringResource(R.string.chat_gateway_key_optional)
+                        else -> stringResource(R.string.api_key_unset)
+                    },
                     onClick = { dialog = QuickField.KEY }, enabled = !busy && draft.url.isNotBlank(),
                 )
             }
-            SettingsFootnote(stringResource(R.string.quick_setup_hint))
+            if (provider == ProviderKind.CUSTOM) {
+                SettingsFootnote(stringResource(R.string.quick_setup_local_hint))
+                Spacer(Modifier.height(10.dp))
+                GatewayLanSwitch()
+            } else {
+                SettingsFootnote(stringResource(R.string.quick_setup_hint))
+            }
             SettingsSectionLabel(stringResource(R.string.quick_setup_step_two))
             SettingsCard {
                 SettingsActionRow(
                     stringResource(if (testing) R.string.api_testing else R.string.api_test),
                     when {
-                        draft.url.isBlank() -> stringResource(R.string.api_directory_need_url)
-                        draft.key.isBlank() -> stringResource(R.string.api_keys_error_empty)
+                        urlError != null -> stringResource(urlError)
+                        !ready -> stringResource(R.string.api_keys_error_empty)
                         testing -> stringResource(R.string.models_refreshing)
                         draft.error != null && draft.error != R.string.quick_setup_save_error -> stringResource(checkNotNull(draft.error))
                         draft.tested -> stringResource(R.string.quick_setup_count, draft.models.size)
@@ -232,15 +249,16 @@ internal fun QuickSetupScreen(onBack: () -> Unit, onAdvanced: () -> Unit, onStar
         QuickField.ENDPOINT -> TextInputDialog(
             "Base URL", draft.url, "https://…", description = stringResource(R.string.quick_setup_endpoint_hint),
             confirmText = stringResource(R.string.action_ok),
-            validate = { if (runCatching { MediaApi.secureUrl(it) }.isFailure) resources.getString(R.string.media_err_https) else null },
-            onDismiss = dismiss, onConfirm = { draft.changeEndpoint(it); dismiss() },
+            validate = { raw -> gatewayUrlError(raw, network.allowLanHttp)?.let { resources.getString(it) } },
+            onDismiss = dismiss, onConfirm = { draft.changeEndpoint(it, network.allowLanHttp); dismiss() },
         )
         QuickField.KEY -> TextInputDialog(
-            "API Key", draft.key, "sk-…", secret = true, description = draft.url,
+            "API Key", draft.key, if (draft.keyOptional) stringResource(R.string.chat_gateway_key_optional) else "sk-…",
+            secret = true, description = draft.url,
             confirmText = stringResource(R.string.action_ok),
             validate = { raw ->
                 when {
-                    raw.isBlank() -> resources.getString(R.string.media_err_key_missing)
+                    raw.isBlank() && !draft.keyOptional -> resources.getString(R.string.media_err_key_missing)
                     raw.trim().any { it.code !in 33..126 } -> resources.getString(R.string.media_err_key_format)
                     else -> null
                 }

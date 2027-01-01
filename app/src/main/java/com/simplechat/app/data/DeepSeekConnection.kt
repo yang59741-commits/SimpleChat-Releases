@@ -29,9 +29,7 @@ internal fun StoredSettings.deepSeekSearchKeys(): List<String> {
 internal fun StoredSettings.auxiliaryConnection(): StoredSettings? {
     if (auxiliaryProfileId.isNotEmpty() || auxiliaryModelId.isNotEmpty()) {
         val profile = providerProfiles.firstOrNull { it.id == auxiliaryProfileId } ?: return null
-        if (auxiliaryModelId.isBlank() || profile.effectiveBaseUrl.isBlank() ||
-            (!profile.hasActiveKey && profile.kind != ProviderKind.OPENCODE_GO)
-        ) return null
+        if (auxiliaryModelId.isBlank() || profile.effectiveBaseUrl.isBlank() || !profile.canUseChat) return null
         return withConnection(profile, auxiliaryModelId)
     }
     val profile = officialDeepSeekProfile() ?: return null

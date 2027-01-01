@@ -3,9 +3,10 @@ package com.simplechat.app.ui.settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.media.MediaApi
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.RemoteModelInfo
+import com.simplechat.app.net.chatBaseUrl
+import com.simplechat.app.net.isLocalGateway
 
 /** One in-memory draft per preset. Never save a secret in a Bundle or reuse it on another endpoint. */
 internal class QuickSetupDraft(val provider: ProviderKind) {
@@ -20,8 +21,10 @@ internal class QuickSetupDraft(val provider: ProviderKind) {
     var tested by mutableStateOf(false)
         private set
 
-    fun changeEndpoint(value: String) {
-        val updated = MediaApi.secureUrl(value).trimEnd('/')
+    val keyOptional: Boolean get() = isLocalGateway(url)
+
+    fun changeEndpoint(value: String, allowLanHttp: Boolean = false) {
+        val updated = chatBaseUrl(value, allowLanHttp).trimEnd('/')
         if (url == updated) return
         url = updated
         key = ""

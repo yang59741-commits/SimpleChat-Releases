@@ -330,6 +330,7 @@ internal fun ApiKeysPage(
             label = stringResource(R.string.sw_test_all),
             hint = when {
                 baseUrl.isBlank() -> stringResource(R.string.api_directory_need_url)
+                stored.canOmitKey -> stringResource(R.string.chat_gateway_key_optional)
                 enabledCount == 0 -> stringResource(R.string.api_directory_need_key)
                 else -> batchStatus
             },

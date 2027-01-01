@@ -30,6 +30,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.Dns
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Request
 
 @Serializable
 data class NetworkPreferences(
@@ -40,6 +41,7 @@ data class NetworkPreferences(
     val asr: String = "DIRECT",
     val tts: String = "DIRECT",
     val search: String = "DIRECT",
+    val allowLanHttp: Boolean = false,
 ) {
     internal fun modeFor(service: String): String = when (service) {
         "chat" -> chat
@@ -155,6 +157,22 @@ object NetworkRouting {
     fun client(base: OkHttpClient, service: String): OkHttpClient {
         ensureLoaded()
         return buildClient(base, current.value.modeFor(service))
+    }
+
+    internal fun chatClient(base: OkHttpClient, request: Request): OkHttpClient {
+        val url = request.url
+        if (!url.isHttps && (url.username.isNotEmpty() || url.password.isNotEmpty())) {
+            throw AppTextIOException(AppText.of(R.string.chat_gateway_url_invalid))
+        }
+        // Local servers work offline and must never send keys or chat data via a system proxy.
+        if (url.isLoopbackGateway || (url.isHttps && isLanGatewayHost(url.host))) {
+            return base.newBuilder().proxy(Proxy.NO_PROXY).followRedirects(false).build()
+        }
+        if (url.isHttps) return client(base, "chat")
+        ensureLoaded()
+        if (!isLanGatewayHost(url.host)) throw AppTextIOException(AppText.of(R.string.chat_gateway_url_invalid))
+        if (!current.value.allowLanHttp) throw AppTextIOException(AppText.of(R.string.chat_gateway_lan_disabled))
+        return lanChatClient(base)
     }
 
     internal fun webPageClient(base: OkHttpClient, system: Boolean): OkHttpClient =

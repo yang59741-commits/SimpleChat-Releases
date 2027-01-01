@@ -215,7 +215,7 @@ class ChatApi(
             builder.header("Authorization", "Bearer $apiKey")
         }
         val request = builder.build()
-        val call = NetworkRouting.client(client, "chat").withChatRedirectPolicy(request).newCall(request)
+        val call = NetworkRouting.chatClient(client, request).withChatRedirectPolicy(request).newCall(request)
         // 对话流允许长时间等待，模型列表测试需要明确的结束时间。
         val timeout = call.timeout()
         if (timeout.timeoutNanos() == 0L || timeout.timeoutNanos() > TimeUnit.SECONDS.toNanos(15)) {

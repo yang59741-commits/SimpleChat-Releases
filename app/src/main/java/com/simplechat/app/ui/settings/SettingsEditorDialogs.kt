@@ -2,6 +2,7 @@ package com.simplechat.app.ui.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,7 +13,11 @@ import androidx.compose.ui.res.stringResource
 import com.simplechat.app.App
 import com.simplechat.app.R
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.net.NetworkPreferences
+import com.simplechat.app.net.NetworkRouting
 import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.net.changesLocalOrigin
+import com.simplechat.app.net.isLocalGateway
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.common.AppConfirmDialog
 import java.io.IOException
@@ -45,6 +50,7 @@ internal fun SettingsEditorDialogs(
             onDismiss = { dialog = null },
             onSelect = { picked ->
                 dialog = null
+                if (picked == provider && isLocalGateway(stored.baseUrl)) return@ChoiceDialog
                 editConnection {
                     store.setProvider(
                         providerId = picked.name,
@@ -55,17 +61,39 @@ internal fun SettingsEditorDialogs(
             },
         )
 
-        SettingsDialog.BaseUrl -> TextInputDialog(
-            title = "Base URL",
-            initial = stored.baseUrl.ifBlank { provider.defaultBaseUrl },
-            placeholder = "https://api.deepseek.com",
-            validate = { raw -> if (raw.isNotBlank() && runCatching { com.simplechat.app.media.MediaApi.secureUrl(raw) }.isFailure) resources.getString(R.string.media_err_https) else null },
-            onDismiss = { dialog = null },
-            onConfirm = { value ->
+        SettingsDialog.BaseUrl -> {
+            val network by NetworkRouting.flow.collectAsState(initial = NetworkPreferences())
+            val current = stored.baseUrl.ifBlank { provider.defaultBaseUrl }
+            var pending by remember(stored.activeProfileId, current) { mutableStateOf<String?>(null) }
+            fun saveAddress(value: String) {
                 dialog = null
                 editConnection { store.setBaseUrl(value) }
-            },
-        )
+            }
+            val replacement = pending
+            if (replacement != null) AppConfirmDialog(
+                title = stringResource(R.string.chat_gateway_clear_title),
+                message = stringResource(R.string.chat_gateway_clear_hint),
+                confirmText = stringResource(R.string.chat_gateway_clear_confirm),
+                destructive = true,
+                onDismiss = { dialog = null },
+                onConfirm = { saveAddress(replacement) },
+            ) else TextInputDialog(
+                title = "Base URL",
+                initial = current,
+                placeholder = "https://api.deepseek.com",
+                description = stringResource(R.string.chat_gateway_edit_hint),
+                validate = { raw ->
+                    if (raw.isBlank()) null else gatewayUrlError(raw, network.allowLanHttp)?.let { resources.getString(it) }
+                },
+                onDismiss = { dialog = null },
+                onConfirm = { value ->
+                    val next = value.trim().ifBlank { provider.defaultBaseUrl }
+                    if (!stored.activeProfile?.effectiveKeys.isNullOrEmpty() && changesLocalOrigin(current, next)) {
+                        pending = value
+                    } else saveAddress(value)
+                },
+            )
+        }
 
         SettingsDialog.Model -> ChoiceDialog(
             searchable = true,

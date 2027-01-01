@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="net_allow_lan_http">Allow LAN HTTP for chat gateways</string>
+    <string name="net_allow_lan_http_hint">Applies to all chat connections on private 10.x, 172.16–31.x and 192.168.x addresses. Messages and keys are unencrypted. Only enable on trusted networks. Not needed for localhost.</string>
     <string name="net_gateway_testing">Testing chat gateway…</string>
     <string name="mcp_sync_retry">Failed · Retry</string>
     <string name="mcp_sync_again">Synced · Retest</string>

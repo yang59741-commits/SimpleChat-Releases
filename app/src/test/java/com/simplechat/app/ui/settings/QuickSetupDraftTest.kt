@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.settings
 
+import com.simplechat.app.R
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.RemoteModelInfo
 import org.junit.Assert.assertEquals
@@ -8,6 +9,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuickSetupDraftTest {
+    @Test fun localGatewaysAcceptEmptyKeysAndRespectLanConsent() {
+        val draft = QuickSetupDraft(ProviderKind.CUSTOM)
+        draft.changeEndpoint("https://one.example/v1")
+        assertFalse(draft.keyOptional)
+        draft.changeKey("remote")
+        draft.changeEndpoint("http://127.0.0.1:8765/v1")
+        assertTrue(draft.keyOptional)
+        assertTrue(draft.key.isBlank())
+        draft.changeKey("local")
+        draft.changeKey("")
+        assertTrue(draft.key.isBlank())
+
+        val lan = "http://192.168.1.12:8765/v1"
+        assertTrue(runCatching { draft.changeEndpoint(lan) }.isFailure)
+        assertEquals("http://127.0.0.1:8765/v1", draft.url)
+        draft.changeEndpoint(lan, allowLanHttp = true)
+        assertTrue(draft.keyOptional)
+        assertEquals(R.string.chat_gateway_lan_disabled, gatewayUrlError(draft.url, allowLanHttp = false))
+        assertEquals(R.string.chat_gateway_url_invalid, gatewayUrlError("http://one.example", allowLanHttp = true))
+    }
+
     @Test fun changingEndpointNeverTransfersCredentialsOrResults() {
         val draft = QuickSetupDraft(ProviderKind.CUSTOM)
         draft.changeEndpoint("https://one.example/v1")

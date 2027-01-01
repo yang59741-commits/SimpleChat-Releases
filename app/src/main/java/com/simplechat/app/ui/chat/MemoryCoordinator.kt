@@ -27,7 +27,6 @@ import com.simplechat.app.memory.maintainWarehouse
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.MemoryMutation
 import com.simplechat.app.net.ModelInfo
-import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.TokenizerFamily
 import com.simplechat.app.net.requestPlainText
 import kotlinx.coroutines.CancellationException
@@ -439,9 +438,7 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
         model: ModelInfo,
         immersiveRoleplay: Boolean = false,
     ) {
-        val kind = connection.activeProfile?.kind
-            ?: runCatching { ProviderKind.valueOf(connection.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
-        if (!connection.hasKey && kind != ProviderKind.OPENCODE_GO) return
+        if (!connection.canUseChat) return
         val state = suggestionState(conversationId, voice = false) ?: return
         if (!state.autoExtractSuggestions) return
         val prompt = fitMemoryExtractionPrompt(
@@ -487,9 +484,7 @@ internal class MemoryCoordinator(private val chat: ChatSession) {
     ) {
         val turns = VoiceMemoryExtractor.extractionTurns(transcript)
         if (!VoiceMemoryExtractor.hasEnoughSignal(turns)) return
-        val kind = connection.activeProfile?.kind
-            ?: runCatching { ProviderKind.valueOf(connection.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
-        if (!connection.hasKey && kind != ProviderKind.OPENCODE_GO) return
+        if (!connection.canUseChat) return
         val state = suggestionState(conversationId, voice = true) ?: return
         val prompt = fitMemoryExtractionPrompt(
             state.entries, turns.last().text, model, chat.context.effectiveContextCapTokensFor(conversationId), VoiceMemoryExtractor.SYSTEM_PROMPT,

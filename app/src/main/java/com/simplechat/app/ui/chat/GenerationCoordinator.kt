@@ -20,7 +20,6 @@ import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.MemoryMutation
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
-import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.prefixCompletionBaseUrl
 import kotlinx.coroutines.CancellationException
@@ -143,7 +142,7 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
                 if (requiresKey && lock != null && globalSettings.providerProfiles.none { it.id == lock.profileId }) {
                     throw AppTextException(R.string.chat_reply_connection_missing)
                 }
-                if (requiresKey && !stored.hasKey && providerKind != ProviderKind.OPENCODE_GO) {
+                if (requiresKey && !stored.canUseChat) {
                     val error = Res.get(R.string.error_no_api_key)
                     chat.banner = error
                     onFailure?.invoke(error)
@@ -283,7 +282,7 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
         if (profileId == null) return null
         val profile = globalSettings.providerProfiles.firstOrNull { it.id == profileId }
             ?: throw AppTextException(R.string.chat_reply_connection_missing)
-        if (!profile.hasActiveKey && profile.kind != ProviderKind.OPENCODE_GO) {
+        if (!profile.canUseChat) {
             throw AppTextException(R.string.error_no_api_key)
         }
         return ConnectionOverride(profile, profile.applyOverrides(ModelCatalog.find(profile.kind, target.model ?: profile.modelId)))
@@ -357,7 +356,7 @@ internal class GenerationCoordinator(private val chat: ChatSession) {
         val conversationId = currentConversationId ?: return
         if (messages.none { it.id == target.id }) return
         val profile = stored.providerProfiles.firstOrNull { it.id == profileId } ?: return
-        if (!profile.hasActiveKey && profile.kind != ProviderKind.OPENCODE_GO) {
+        if (!profile.canUseChat) {
             chat.banner = Res.get(R.string.error_no_api_key)
             return
         }

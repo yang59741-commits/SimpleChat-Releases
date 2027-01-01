@@ -166,7 +166,7 @@ class AnthropicApi internal constructor(
             val parser = AnthropicStreamParser(json)
             val connection = ChatStreamAttempt(progress, poolControlsRetry)
             try {
-                val routed = com.simplechat.app.net.NetworkRouting.client(client, "chat")
+                val routed = com.simplechat.app.net.NetworkRouting.chatClient(client, httpRequest)
                 val transport = if (native) routed.newBuilder().followRedirects(false).build() else routed.withChatRedirectPolicy(httpRequest, protectAll = true)
                 connection.start(transport, httpRequest).execute().use { response ->
                     connection.headers(response.code)

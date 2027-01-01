@@ -5,7 +5,6 @@ import com.simplechat.app.adventure.AdventureBlueprint
 import com.simplechat.app.adventure.AdventureCatalog
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.userMessage
-import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.requestPlainText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -26,7 +25,7 @@ internal fun generateAdventureBlueprint(
             config.initialSettingsReady.await()
             config.modelSelectionJob?.join()
             val connection = config.stored
-            if (!connection.hasKey && config.providerKind != ProviderKind.OPENCODE_GO) {
+            if (!connection.canUseChat) {
                 onResult(null, Res.get(R.string.error_no_api_key))
                 return@launch
             }

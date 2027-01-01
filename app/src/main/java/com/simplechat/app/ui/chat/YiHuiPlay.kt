@@ -10,7 +10,6 @@ import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.userMessage
-import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.requestPlainText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,7 +19,7 @@ internal suspend fun ChatSession.adventureConnection(id: String?): StoredSetting
     configuration.modelSelectionJob?.join()
     val connection = configuration.settingsForConversation(id)
         ?: throw AppTextException(R.string.chat_reply_connection_missing)
-    if (!connection.hasKey && configuration.providerKind != ProviderKind.OPENCODE_GO) {
+    if (!connection.canUseChat) {
         throw AppTextException(R.string.error_no_api_key)
     }
     return connection

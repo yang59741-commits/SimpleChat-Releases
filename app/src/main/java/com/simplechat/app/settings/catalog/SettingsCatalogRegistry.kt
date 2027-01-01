@@ -306,6 +306,7 @@ object SettingsCatalogRegistry {
         // NetworkPreferences
         "NetworkPreferences.search" to Keys.NETWORK_ROUTE_SEARCH,
         "NetworkPreferences.chat" to Keys.NETWORK_ROUTE_CHAT,
+        "NetworkPreferences.allowLanHttp" to Keys.API_BASE_URL,
         "NetworkPreferences.vision" to Keys.NETWORK_ROUTE_VISION,
         "NetworkPreferences.embedding" to Keys.NETWORK_ROUTE_EMBEDDING,
         "NetworkPreferences.image" to Keys.NETWORK_ROUTE_IMAGE,

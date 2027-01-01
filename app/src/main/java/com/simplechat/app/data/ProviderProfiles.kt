@@ -3,6 +3,8 @@ package com.simplechat.app.data
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.net.isLocalGateway
+import com.simplechat.app.net.changesLocalOrigin
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -92,6 +94,9 @@ data class ProviderProfile(
             ?: effectiveKeys.firstOrNull { it.key.isNotBlank() }?.key.orEmpty()
 
     val hasActiveKey: Boolean get() = activeKeys.isNotEmpty()
+    // A disabled key pool must not turn into an anonymous request.
+    val canOmitKey: Boolean get() = effectiveKeys.isEmpty() && isLocalGateway(effectiveBaseUrl)
+    val canUseChat: Boolean get() = hasActiveKey || kind == ProviderKind.OPENCODE_GO || canOmitKey
 
     fun credentials(): GatewayCredentials = GatewayCredentials(
         id, effectiveKeys, keyStrategy, retryFirstKeyOnly = isMaomaoChatConnection(name, effectiveBaseUrl),
@@ -328,6 +333,7 @@ data class ProviderProfile(
     ): ProviderProfile {
         val changed = this.providerId != providerId
         if (!changed) {
+            if (changesLocalOrigin(effectiveBaseUrl, baseUrl.ifBlank { kind.defaultBaseUrl })) return this
             return copy(providerId = providerId, baseUrl = baseUrl, modelId = modelId)
         }
         val oldKind = kind

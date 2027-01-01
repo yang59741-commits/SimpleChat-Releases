@@ -24,7 +24,7 @@ internal fun evaluateSettingsHealth(inputs: SettingsCatalogLogic.HealthInputs): 
 
     // 1. 主 API Key 缺失检查（冷启动最常见痛点）
     val profileLabel = activeProfile?.name?.ifBlank { null } ?: SettingsCatalogLogic.safeProviderName(providerKind)
-    if (!stored.hasKey && providerKind != ProviderKind.OPENCODE_GO) {
+    if (!stored.canUseChat) {
         issues += SettingHealthItem(
             id = "missing_api_key",
             severity = SettingHealthSeverity.ERROR,
@@ -144,7 +144,7 @@ internal fun evaluateSettingsHealth(inputs: SettingsCatalogLogic.HealthInputs): 
     // 8. 当前模型窗口未知提示
     val baseModel = ModelCatalog.find(providerKind, stored.modelId)
     val activeModel = activeProfile?.applyOverrides(baseModel) ?: baseModel
-    if (!activeModel.isKnownWindow && stored.hasKey) {
+    if (!activeModel.isKnownWindow && stored.canUseChat) {
         issues += SettingHealthItem(
             id = "unknown_model_window",
             severity = SettingHealthSeverity.INFO,

@@ -26,6 +26,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ServiceGatewayTest {
+    @Test fun changingLocalOriginDropsPreviousServiceKeysBeforeTestingOrImporting() {
+        val old = MediaConfig(chatBaseUrl = "https://one.example/v1", chatApiKey = "first", chatApiKeys = listOf("second"))
+        val local = "http://127.0.0.1:8765/v1"
+        assertEquals(emptyList<String>(), old.withChatBaseUrl(local).allChatApiKeys())
+        val imported = MediaConfigStore.mergeImport("""{"chatBaseUrl":"$local","chatApiKey":"new"}""", old)
+        assertEquals(listOf("new"), imported.allChatApiKeys())
+        assertEquals(listOf("new"), imported.withChatBaseUrl("$local/").allChatApiKeys())
+        assertEquals(emptyList<String>(), imported.withChatBaseUrl(old.chatBaseUrl).allChatApiKeys())
+        assertTrue(runCatching { MediaApi.secureUrl(local) }.isFailure)
+    }
+
     private val base = "https://gateway.test:8443/team/v1"
     private val requests = mutableListOf<Request>()
     private val references = listOf(

@@ -88,7 +88,7 @@ class SseClient(
             val parser = SseLineParser(json)
             val connection = ChatStreamAttempt(progress, poolControlsRetry)
             try {
-                val transport = NetworkRouting.client(client, "chat").withChatRedirectPolicy(httpRequest, protectAll = hasUploads)
+                val transport = NetworkRouting.chatClient(client, httpRequest).withChatRedirectPolicy(httpRequest, protectAll = hasUploads)
                 connection.start(transport, httpRequest).execute().use { response ->
                     connection.headers(response.code)
                     val source = response.body.source()

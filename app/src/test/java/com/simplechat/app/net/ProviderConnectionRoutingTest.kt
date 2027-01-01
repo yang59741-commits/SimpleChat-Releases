@@ -15,6 +15,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProviderConnectionRoutingTest {
+    @Test fun anonymousLocalGatewayListsModelsAndStreamsWithoutAuthHeaders() = runBlocking {
+        val requests = Collections.synchronizedList(mutableListOf<Pair<String, Boolean>>())
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/v1/") { exchange ->
+            exchange.use {
+                requests += it.requestURI.path to (it.requestHeaders.containsKey("Authorization") ||
+                    it.requestHeaders.containsKey("x-api-key"))
+                it.requestBody.readBytes()
+                val payload = if (it.requestMethod == "GET") """{"data":[{"id":"local"}]}"""
+                    else "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: [DONE]\n\n"
+                val data = payload.toByteArray()
+                it.sendResponseHeaders(200, data.size.toLong())
+                it.responseBody.write(data)
+            }
+        }
+        server.start()
+        val client = ChatApi.defaultClient()
+        try {
+            val json = ChatApi.defaultJson()
+            val api = ChatApi(client, SseClient(client, json), AnthropicApi(client, json), json)
+            val url = chatBaseUrl("http://127.0.0.1:${server.address.port}/v1", false)
+            val profile = ProviderProfile("local", "Local", "CUSTOM", url, "local", "")
+            val models = api.fetchModelMetadata(url, profile.credentials()).getOrThrow()
+            assertEquals("local", models.single().id)
+            val events = api.streamChat(
+                url, "", ModelInfo("local"), listOf(OutMessageDto("user", MessageContent.text("hi"))),
+                thinkingEnabled = false, credentials = profile.credentials(),
+            ).toList()
+            assertEquals("hello", events.filterIsInstance<StreamEvent.Content>().single().text)
+            assertTrue(events.any { it == StreamEvent.Done })
+            assertEquals(listOf("/v1/models" to false, "/v1/chat/completions" to false), requests)
+        } finally {
+            server.stop(0)
+            client.connectionPool.evictAll()
+        }
+    }
+
     private data class Received(val path: String, val authorization: String?, val body: String)
 
     @Test fun `selecting equal model ids switches model listing and stream address and bearer together`() = runBlocking {

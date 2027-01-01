@@ -402,7 +402,7 @@ internal class ChatSettingsController(private val chat: ChatSession) {
                 var count = 0
                 val failures = mutableListOf<String>()
                 val requests = profiles.filter {
-                    it.effectiveBaseUrl.isNotBlank() && (it.hasActiveKey || !it.kind.modelListNeedsAuth)
+                    it.effectiveBaseUrl.isNotBlank() && (it.hasActiveKey || it.canOmitKey || !it.kind.modelListNeedsAuth)
                 }.map { profile ->
                     profile to async {
                         chat.chatApi.fetchModelMetadata(profile.effectiveBaseUrl, profile.credentials(),

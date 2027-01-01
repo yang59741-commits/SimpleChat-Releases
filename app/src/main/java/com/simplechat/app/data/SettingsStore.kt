@@ -3,6 +3,10 @@ package com.simplechat.app.data
 import android.content.Context
 import com.simplechat.app.balance.withDeepSeekBalanceSharing
 import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.net.NetworkRouting
+import com.simplechat.app.net.changesLocalOrigin
+import com.simplechat.app.net.chatBaseUrl
+import com.simplechat.app.net.isLocalGateway
 import androidx.datastore.core.DataStore
 import java.util.UUID
 import androidx.datastore.preferences.core.Preferences
@@ -56,10 +60,10 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
         modelId: String,
         models: List<com.simplechat.app.net.RemoteModelInfo> = emptyList(),
     ) {
-        val url = com.simplechat.app.media.MediaApi.secureUrl(baseUrl).trimEnd('/')
+        val url = chatBaseUrl(baseUrl, NetworkRouting.flow.first().allowLanHttp).trimEnd('/')
         val key = apiKey.trim()
         val model = modelId.trim()
-        require(key.isNotEmpty() && key.all { it.code in 33..126 })
+        require((key.isNotEmpty() || isLocalGateway(url)) && key.all { it.code in 33..126 })
         require(model.isNotEmpty() && model.none { it.isISOControl() })
         val name = kind.displayName
         storage.editPrefs { prefs ->
@@ -279,19 +283,26 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
 
     suspend fun setBaseUrl(baseUrl: String) {
         val trimmed = baseUrl.trim()
-        editProfiles { state ->
-            state.updateActive {
+        if (trimmed.isNotEmpty()) chatBaseUrl(trimmed, NetworkRouting.flow.first().allowLanHttp)
+        storage.editPrefs { prefs ->
+            val state = readProfiles(prefs)
+            val active = state.active
+            val reset = changesLocalOrigin(active.effectiveBaseUrl, trimmed.ifBlank { active.kind.defaultBaseUrl })
+            val next = state.updateActive {
                 if (it.baseUrl.trim() == trimmed) {
                     it.copy(baseUrl = trimmed)
                 } else {
                     it.copy(
                         baseUrl = trimmed,
+                        apiKey = if (reset) "" else it.apiKey,
+                        apiKeys = if (reset) emptyList() else it.apiKeys,
                         modelIds = emptyList(),
                         fetchedContextWindows = emptyMap(),
                         fetchedMaxOutputs = emptyMap(),
                     )
                 }
             }
+            writeProfiles(prefs, next.clearChangedBalanceGroups(state), if (reset) setOf(state.activeId) else emptySet())
         }
     }
 
@@ -319,10 +330,13 @@ class SettingsStore(context: Context, private val preferences: DataStore<Prefere
         modelId: String,
         extraApiKeys: List<String>? = null,
     ) {
+        if (baseUrl.isNotBlank()) chatBaseUrl(baseUrl, NetworkRouting.flow.first().allowLanHttp)
         editProfiles(replacedKeyIds = setOf(profileId)) { state ->
             state.copy(profiles = state.profiles.map {
                 if (it.id == profileId) {
-                    it.withConnectionUpdate(
+                    val reset = changesLocalOrigin(it.effectiveBaseUrl, baseUrl.ifBlank { it.kind.defaultBaseUrl })
+                    val target = if (reset) it.copy(apiKey = "", apiKeys = emptyList()) else it
+                    target.withConnectionUpdate(
                         baseUrl = baseUrl,
                         apiKey = apiKey,
                         modelId = modelId,

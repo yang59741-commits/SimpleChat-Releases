@@ -89,7 +89,7 @@ internal suspend fun ChatApi.requestPlainText(
     reasoningEffort: String? = null,
 ): String? {
     val kind = ProviderKind.entries.firstOrNull { it.name == stored.providerId } ?: ProviderKind.DEEPSEEK
-    if (stored.baseUrl.ifBlank { kind.defaultBaseUrl }.isBlank() || (!stored.hasKey && kind != ProviderKind.OPENCODE_GO)) return null
+    if (stored.baseUrl.ifBlank { kind.defaultBaseUrl }.isBlank() || !stored.canUseChat) return null
     val style = stored.resolvedApiStyle
     val events = streamPlainText(
         stored = stored,

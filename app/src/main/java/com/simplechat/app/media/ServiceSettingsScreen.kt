@@ -30,6 +30,13 @@ import com.simplechat.app.data.Res
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.deepSeekSearchKeys
 import com.simplechat.app.net.ApiStyle
+import com.simplechat.app.net.NetworkPreferences
+import com.simplechat.app.net.NetworkRouting
+import com.simplechat.app.net.changesLocalOrigin
+import com.simplechat.app.net.chatBaseUrl
+import com.simplechat.app.net.isLocalGateway
+import com.simplechat.app.ui.settings.GatewayLanSwitch
+import com.simplechat.app.ui.settings.gatewayUrlError
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.WebSearchApi
 import com.simplechat.app.net.WebSearchProvider
@@ -94,6 +101,8 @@ fun ServicesPage(
     var editing by remember { mutableStateOf<FieldEdit?>(null) }
     var leaveForVoice by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var confirmKeyReset by remember { mutableStateOf(false) }
+    val network by NetworkRouting.flow.collectAsState(initial = NetworkPreferences())
     var chatProfileId by remember { mutableStateOf("") }
     var chatProfileName by remember { mutableStateOf("") }
     var storedSettings by remember { mutableStateOf<StoredSettings?>(null) }
@@ -279,10 +288,13 @@ fun ServicesPage(
             draft = draft,
             label = stringResource(R.string.sw_test_endpoint),
             enabled = loaded && !busy,
-            missing = if (url.isBlank() || (chatProvider.modelListNeedsAuth && key.isBlank())) stringResource(R.string.service_directory_missing) else null,
+            missing = gatewayUrlError(url, network.allowLanHttp)?.let { stringResource(it) }
+                ?: if (chatProvider.modelListNeedsAuth && key.isBlank() && !isLocalGateway(url)) {
+                    stringResource(R.string.service_directory_missing)
+                } else null,
             perform = ::perform,
         ) {
-            val base = MediaApi.secureUrl(url)
+            val base = chatBaseUrl(url, network.allowLanHttp)
             val style = ApiStyle.resolve(chatProvider, chatStyle, base)
             val models = services.chatApi.fetchModelMetadata(base, key, style).getOrThrow().map { it.id }
             context.directoryTestResult(models, model)
@@ -291,13 +303,17 @@ fun ServicesPage(
     SettingsSectionLabel(stringResource(R.string.services_group_chat), modifier = Modifier.guideAnchor(GuideTarget.ServicesChat))
     SettingsFootnote(chatProfileName)
     SettingsCard {
-        UrlRow(draft.chatBaseUrl, "https://…") { c, v -> c.copy(chatBaseUrl = v) }
+        UrlRow(draft.chatBaseUrl, "https://…") { c, v -> c.withChatBaseUrl(v) }
         RowDivider(inset = 16.dp)
         fields.KeyRow(draft.chatApiKey) { c, v -> c.copy(chatApiKey = v) }
         RowDivider(inset = 16.dp)
         fields.TextRow(modelLabel, draft.chatModel, "") { c, v -> c.copy(chatModel = v) }
         ChatDirectoryRow(draft.chatBaseUrl.ifBlank { chatProvider.defaultBaseUrl },
             draft.allChatApiKeys().firstOrNull().orEmpty(), draft.chatModel)
+    }
+    if (isLocalGateway(draft.chatBaseUrl)) {
+        SettingsFootnote(stringResource(R.string.chat_gateway_key_optional))
+        GatewayLanSwitch()
     }
 
     SettingsSectionLabel(
@@ -485,34 +501,47 @@ fun ServicesPage(
     // ── 保存 ──
     Spacer(Modifier.size(24.dp))
 
+    fun saveServices() {
+        val target = draft
+        perform {
+            val chatChanged = target.chatBaseUrl != saved.chatBaseUrl ||
+                target.chatApiKey != saved.chatApiKey ||
+                target.chatModel != saved.chatModel ||
+                target.chatApiKeys.isNotEmpty()
+            store.save(target, chatProfileId.takeIf { chatChanged && it.isNotBlank() }, recoverUnreadable = recoverUnreadable)
+            recoverUnreadable = false
+            val synced = if (chatChanged && chatProfileId.isNotBlank() && target.chatApiKeys.isNotEmpty()) {
+                target.copy(chatApiKeys = emptyList())
+            } else {
+                target
+            }
+            draft = synced
+            saved = synced
+            if (chatChanged) storedSettings = settingsStore.flow.first()
+            embeddingSyncNotice = null
+            semanticIndexer.refreshCachedCount()
+            if (target.hasEmbedding) semanticIndexer.request()
+            notice = savedText
+            noticeError = false
+        }
+    }
     PrimaryPillButton(
         modifier = Modifier.guideAnchor(GuideTarget.ServicesSave),
         text = stringResource(R.string.services_save),
         enabled = dirty && !busy,
         onClick = {
-            val target = draft
-            perform {
-                val chatChanged = target.chatBaseUrl != saved.chatBaseUrl ||
-                    target.chatApiKey != saved.chatApiKey ||
-                    target.chatModel != saved.chatModel ||
-                    target.chatApiKeys.isNotEmpty()
-                store.save(target, chatProfileId.takeIf { chatChanged && it.isNotBlank() }, recoverUnreadable = recoverUnreadable)
-                recoverUnreadable = false
-                val synced = if (chatChanged && chatProfileId.isNotBlank() && target.chatApiKeys.isNotEmpty()) {
-                    target.copy(chatApiKeys = emptyList())
-                } else {
-                    target
-                }
-                draft = synced
-                saved = synced
-                if (chatChanged) storedSettings = settingsStore.flow.first()
-                embeddingSyncNotice = null
-                semanticIndexer.refreshCachedCount()
-                if (target.hasEmbedding) semanticIndexer.request()
-                notice = savedText
-                noticeError = false
-            }
+            if (!storedSettings?.activeProfile?.effectiveKeys.isNullOrEmpty() &&
+                changesLocalOrigin(saved.chatBaseUrl, draft.chatBaseUrl)
+            ) confirmKeyReset = true else saveServices()
         },
+    )
+    if (confirmKeyReset) AppConfirmDialog(
+        title = stringResource(R.string.chat_gateway_clear_title),
+        message = stringResource(R.string.chat_gateway_clear_hint),
+        confirmText = stringResource(R.string.chat_gateway_clear_confirm),
+        destructive = true,
+        onDismiss = { confirmKeyReset = false },
+        onConfirm = { confirmKeyReset = false; saveServices() },
     )
 
     val status = notice ?: if (dirty) stringResource(R.string.services_unsaved) else null

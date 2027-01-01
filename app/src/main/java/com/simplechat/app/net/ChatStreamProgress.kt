@@ -119,6 +119,7 @@ internal class ChatStreamAttempt(
 
     fun canRetry(error: IOException): Boolean =
         !timedOut && error !is InterruptedIOException && error !is CrossOriginRedirect &&
+            error !is com.simplechat.app.data.AppTextIOException &&
             (System.nanoTime() - startedAt) / 1_000_000 < StreamRetryWindowMs
 
     fun errorText(error: IOException, networkMessage: (IOException) -> String): String =

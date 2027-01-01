@@ -24,7 +24,6 @@ import com.simplechat.app.memory.birthdayMemory
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
-import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.TokenizerFamily
 import com.simplechat.app.net.anthropic.AnthropicRequest
 import kotlinx.coroutines.flow.collect
@@ -256,10 +255,7 @@ internal class ChatContextManager(private val chat: ChatSession) {
         val modelId = globalSettings.compactModelId.trim()
         if (profileId.isNotEmpty() && modelId.isNotEmpty()) {
             val profile = globalSettings.providerProfiles.firstOrNull { it.id == profileId }
-            if (profile != null &&
-                profile.effectiveBaseUrl.isNotBlank() &&
-                (profile.hasActiveKey || profile.kind == ProviderKind.OPENCODE_GO)
-            ) {
+            if (profile != null && profile.effectiveBaseUrl.isNotBlank() && profile.canUseChat) {
                 val connection = globalSettings.withConnection(profile, modelId)
                 val model = profile.applyOverrides(ModelCatalog.find(profile.kind, modelId))
                 return connection to model

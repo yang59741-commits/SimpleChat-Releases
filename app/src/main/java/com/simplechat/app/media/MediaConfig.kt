@@ -7,6 +7,9 @@ import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.SecretBox
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.net.WebSearchProvider
+import com.simplechat.app.net.NetworkRouting
+import com.simplechat.app.net.changesLocalOrigin
+import com.simplechat.app.net.chatBaseUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -186,6 +189,10 @@ data class MediaConfig(
     fun allChatApiKeys(): List<String> =
         (listOf(chatApiKey) + chatApiKeys).map(String::trim).filter(String::isNotEmpty).distinct()
 
+    internal fun withChatBaseUrl(value: String): MediaConfig =
+        if (changesLocalOrigin(chatBaseUrl, value)) copy(chatBaseUrl = value, chatApiKey = "", chatApiKeys = emptyList())
+        else copy(chatBaseUrl = value)
+
     internal fun validateChatKeys() {
         allChatApiKeys().forEach { key ->
             mediaRequire(key.all { it.code in 32..126 }, R.string.media_err_chat_key_format)
@@ -287,7 +294,7 @@ class MediaConfigStore(
         }
         if (normalized.visionApiKey.isNotBlank()) mediaRequire(normalized.visionModel.isNotBlank(), R.string.service_vision_model_required)
         normalized.validateCompatibleTts()
-        listOf(normalized.asrBaseUrl, normalized.visionBaseUrl, normalized.embeddingBaseUrl, normalized.chatBaseUrl)
+        listOf(normalized.asrBaseUrl, normalized.visionBaseUrl, normalized.embeddingBaseUrl)
             .filter(String::isNotBlank).forEach { MediaApi.secureUrl(it) }
         listOf(normalized.asrApiKey, normalized.visionApiKey, normalized.speechApiKey)
             .filter(String::isNotBlank).forEach { mediaRequire(it.trim().all { c -> c.code in 33..126 }, R.string.media_err_key_format) }
@@ -300,11 +307,14 @@ class MediaConfigStore(
         }
         val cleanExtraChatKeys = normalized.chatApiKeys.map(String::trim).filter(String::isNotEmpty).distinct()
         val hasAnyChatKey = normalized.chatApiKey.isNotBlank() || cleanExtraChatKeys.isNotEmpty()
-        val chatUrl = if (hasAnyChatKey) {
+        if (hasAnyChatKey) {
             mediaRequire(normalized.chatModel.isNotBlank(), R.string.media_err_chat_model)
             normalized.validateChatKeys()
-            MediaApi.secureUrl(normalized.chatBaseUrl).trimEnd('/')
-        } else null
+        }
+        // Saving an unrelated service must still work after LAN access is switched off.
+        val chatUrl = if (hasAnyChatKey || normalized.chatBaseUrl.isNotBlank()) {
+            chatBaseUrl(normalized.chatBaseUrl, chatProfileId == null || NetworkRouting.flow.first().allowLanHttp).trimEnd('/')
+        } else ""
         val persisted = if (chatProfileId != null && cleanExtraChatKeys.isNotEmpty()) {
             normalized.copy(chatApiKeys = emptyList())
         } else {
@@ -323,7 +333,7 @@ class MediaConfigStore(
         if (chatProfileId != null) {
             settingsStoreLazy.value.saveProfileConnection(
                 profileId = chatProfileId,
-                baseUrl = chatUrl ?: normalized.chatBaseUrl,
+                baseUrl = chatUrl,
                 apiKey = normalized.chatApiKey,
                 modelId = normalized.chatModel,
                 extraApiKeys = cleanExtraChatKeys.takeIf { it.isNotEmpty() },
@@ -365,6 +375,7 @@ class MediaConfigStore(
                 val provider = incoming["searchProvider"]?.let { json.decodeFromJsonElement<WebSearchProvider>(it) }
                     ?: current.searchProvider
                 var target = current.withSearchProvider(provider)
+                incoming["chatBaseUrl"]?.jsonPrimitive?.content?.let { target = target.withChatBaseUrl(it) }
                 for (service in MediaService.entries) {
                     val url = incoming["${service.route}BaseUrl"]?.jsonPrimitive?.content ?: continue
                     target = target.withServiceBaseUrl(service, url)

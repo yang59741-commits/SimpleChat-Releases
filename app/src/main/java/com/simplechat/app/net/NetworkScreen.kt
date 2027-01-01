@@ -41,7 +41,6 @@ import com.simplechat.app.App
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.userMessage
-import com.simplechat.app.media.MediaApi
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import okhttp3.Request
@@ -54,9 +53,9 @@ internal fun StoredSettings.chatGatewayProbeUrl(): String =
         ProviderKind.entries.firstOrNull { it.name == providerId }?.defaultBaseUrl.orEmpty()
     }
 
-internal fun chatGatewayProbeRequest(url: String): Request {
+internal fun chatGatewayProbeRequest(url: String, allowLanHttp: Boolean = false): Request {
     if (url.isBlank()) throw AppTextException(R.string.net_test_gateway_missing_url)
-    return Request.Builder().url(MediaApi.secureUrl(url)).head().build()
+    return Request.Builder().url(chatBaseUrl(url, allowLanHttp)).head().build()
 }
 
 /** 一项服务：显示名、当前取值、怎样写回。顺序即页面上的顺序。 */
@@ -169,8 +168,8 @@ fun NetworkPage() {
                     try {
                         updateStatus()
                         val code = withContext(Dispatchers.IO) {
-                            val request = chatGatewayProbeRequest(target)
-                            NetworkRouting.client(container.httpClient, "chat").newBuilder()
+                            val request = chatGatewayProbeRequest(target, current?.allowLanHttp == true)
+                            NetworkRouting.chatClient(container.httpClient, request).newBuilder()
                                 .followRedirects(false)
                                 .callTimeout(15, TimeUnit.SECONDS)
                                 .build()
@@ -188,15 +187,13 @@ fun NetworkPage() {
         SettingsActionRow(
             label = stringResource(R.string.net_all_direct),
             hint = null,
-            onClick = { choose(NetworkPreferences()) },
+            onClick = { current?.let { choose(RouteRows.fold(it) { prefs, row -> row.write(prefs, ModeDirect) }) } },
         )
         RowDivider(inset = 16.dp)
         SettingsActionRow(
             label = stringResource(R.string.net_all_system),
             hint = null,
-            onClick = {
-                choose(NetworkPreferences(ModeSystem, ModeSystem, ModeSystem, ModeSystem, ModeSystem, ModeSystem, ModeSystem))
-            },
+            onClick = { current?.let { choose(RouteRows.fold(it) { prefs, row -> row.write(prefs, ModeSystem) }) } },
         )
     }
     SettingsSectionLabel(

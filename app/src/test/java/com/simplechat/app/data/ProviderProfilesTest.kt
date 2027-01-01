@@ -4,6 +4,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProviderProfilesTest : ProviderProfileFixtures() {
+    @Test fun `local chat without a key is available without inventing credentials`() {
+        val local = first.copy(baseUrl = "http://127.0.0.1:8765/v1", apiKey = "")
+        val settings = StoredSettings(providerProfiles = listOf(first.copy(id = "other"), local))
+            .withConnection(local, local.modelId)
+        assertTrue(settings.canOmitKey)
+        assertTrue(settings.canUseChat)
+        assertFalse(settings.hasKey)
+        assertTrue(settings.activeCredentials().keys.isEmpty())
+        assertTrue(settings.copy(providerProfiles = emptyList()).canUseChat)
+        assertFalse(local.copy(baseUrl = "https://gateway.example/v1").canUseChat)
+        assertTrue(local.copy(baseUrl = "https://opencode.ai/zen/go/v1", providerId = "OPENCODE_GO").canUseChat)
+    }
+
+    @Test fun `disabling every local key does not enable anonymous chat`() {
+        val local = first.copy(
+            baseUrl = "http://localhost:8765/v1", apiKey = "",
+            apiKeys = listOf(GatewayKeyEntry("a", key = "secret", enabled = false)),
+        )
+        val settings = StoredSettings(providerProfiles = listOf(local)).withConnection(local, local.modelId)
+        assertFalse(settings.hasKey)
+        assertFalse(settings.canOmitKey)
+        assertFalse(settings.canUseChat)
+    }
+
     @Test fun `legacy connection preserves every existing connection field`() {
         val state = ProviderProfiles.legacy(StoredSettings(
             providerId = "CUSTOM", baseUrl = "https://old/v1", modelId = "old-model",

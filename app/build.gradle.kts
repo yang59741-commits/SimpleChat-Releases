@@ -37,8 +37,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "1.8.4-public"
+        versionCode = 16
+        versionName = "1.8.5-public"
         vectorDrawables { useSupportLibrary = true }
     }
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
@@ -136,8 +136,8 @@ android {
 // 开发包独立标识，不改变正式发布的版本信息。
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
     variant.outputs.forEach { output ->
-        output.versionCode.set(15)
-        output.versionName.set("1.8.4-public-dev.1")
+        output.versionCode.set(16)
+        output.versionName.set("1.8.5-public-dev.1")
     }
 }
 

@@ -19,6 +19,7 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.guide.GuideTarget
 import com.simplechat.app.ui.guide.guideAnchor
 import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.AppTextIOException
 import com.simplechat.app.data.GatewayKeyEntry
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.GatewayKeyStrategy
@@ -33,21 +34,37 @@ import com.simplechat.app.net.httpErrorText
 import com.simplechat.app.net.networkFailureRes
 import java.io.IOException
 import com.simplechat.app.net.ModelCatalog
+import com.simplechat.app.net.NetworkPreferences
+import com.simplechat.app.net.NetworkRouting
 import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.net.chatBaseUrl
 import kotlinx.coroutines.delay
 
 /** 配置页只显示本地文案，网关错误和解码异常可能含请求凭据。 */
 internal fun modelDirectoryFailure(error: Throwable): String = when (error) {
     is AppTextException -> error.text.resolve()
+    is AppTextIOException -> error.text.resolve()
     is GatewayHttpException -> httpErrorText(error.code, null)
     is IOException -> Res.get(networkFailureRes(error))
     else -> Res.get(R.string.quick_setup_test_error)
 }
 
-internal fun StoredSettings.directoryRequirement(provider: ProviderKind): Int? = when {
-    baseUrl.isBlank() && provider.defaultBaseUrl.isBlank() -> R.string.api_directory_need_url
-    provider.modelListNeedsAuth && !hasKey -> R.string.api_directory_need_key
-    else -> null
+internal fun gatewayUrlError(value: String, allowLanHttp: Boolean): Int? {
+    if (value.isBlank()) return R.string.api_directory_need_url
+    return try {
+        chatBaseUrl(value, allowLanHttp)
+        null
+    } catch (error: AppTextException) {
+        error.text.resId
+    }
+}
+
+@Composable
+internal fun StoredSettings.directoryRequirement(provider: ProviderKind): Int? {
+    val network by NetworkRouting.flow.collectAsState(initial = NetworkPreferences())
+    val address = baseUrl.ifBlank { provider.defaultBaseUrl }
+    return gatewayUrlError(address, network.allowLanHttp)
+        ?: R.string.api_directory_need_key.takeIf { provider.modelListNeedsAuth && !hasKey && !canOmitKey }
 }
 
 @Composable
@@ -96,6 +113,7 @@ internal fun ApiPage(
     val strategy = activeProfile?.keyStrategy ?: GatewayKeyStrategy.PRIORITY_FAILOVER
 
     val apiKeySummary = when {
+        stored.canOmitKey -> stringResource(R.string.chat_gateway_key_optional)
         effectiveKeys.isEmpty() -> stringResource(R.string.api_key_unset)
         enabledKeys.isEmpty() -> stringResource(R.string.api_keys_summary_all_disabled, effectiveKeys.size)
         effectiveKeys.size == 1 && enabledKeys.size == 1 -> {
@@ -182,6 +200,8 @@ internal fun ApiPage(
         )
     }
 
+    Spacer(Modifier.size(10.dp))
+    GatewayLanSwitch()
     SettingsSectionLabel(stringResource(R.string.settings_group_auth))
 
     SettingsCard {
@@ -205,7 +225,7 @@ internal fun ApiPage(
             enabled = !testing && required == null,
             onClick = onTest,
         )
-        testResult?.let {
+        testResult?.takeIf { required == null }?.let {
             Text(
                 text = it,
                 style = MaterialTheme.typography.labelMedium,
