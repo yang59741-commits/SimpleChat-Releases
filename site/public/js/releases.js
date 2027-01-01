@@ -2,6 +2,16 @@
 window.FU_REPO = "yang59741-commits/SimpleChat-Releases";
 window.FU_RELEASES = [
   {
+    v: "1.8.5", date: "2027-01-01", bytes: 73990667,
+    sha: "0502a393bd7d1e0fd57beb544deec0edabba22a873cd649329bdcb0f21054898",
+    title: ["本机和局域网聊天网关", "Chat gateways on your device or local network"],
+    notes: [
+      ["在「快速接入」选择「自定义」，就能填写 http://127.0.0.1:8765/v1 或使用 localhost。两个地址都指运行 Fu chat 的这台设备。", "Choose Custom in Quick setup and enter a URL such as http://127.0.0.1:8765/v1. Both 127.0.0.1 and localhost refer to the device running Fu chat."],
+      ["本地网关无需验证时，API Key 可以留空。可测试获取模型列表，也可以手动填写模型 ID。", "Leave the API key blank if your local gateway needs no authentication. Fetch the model list or enter a model ID manually."],
+      ["网关在同一局域网的电脑上？在「快速接入」或「API 配置」开启「允许聊天网关使用局域网 HTTP」，再填电脑的私有 IPv4 地址。此开关默认关闭。HTTP 会明文传输消息和密钥，请仅在可信网络开启。", "For a gateway on another device, enable LAN HTTP in Quick setup or API settings and enter its private IPv4 address. This is off by default. Use it only on trusted networks because HTTP sends messages and keys unencrypted."],
+    ],
+  },
+  {
     v: "1.8.4", date: "2026-12-31", bytes: 73980131,
     sha: "ebea26fa05cdc6431e3d6c2801a5555604b045b62fc24d4723b51b95d16e55b4",
     title: ["教学中心、19 张新表情和分用途绘图", "Tour center, 19 new stickers and separate image models"],
